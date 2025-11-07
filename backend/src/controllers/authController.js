@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const OTP = require('../models/OTP');
 const { sendSMS } = require('../utils/sms');
+const logger = require('../utils/logger');
 
 // Generate JWT Token
 const generateToken = (id) => {
@@ -22,13 +23,6 @@ exports.requestOTP = async (req, res) => {
   try {
     const { phoneNumber } = req.body;
 
-    if (!phoneNumber) {
-      return res.status(400).json({
-        success: false,
-        message: 'رقم الهاتف مطلوب'
-      });
-    }
-
     // Generate OTP
     const otp = generateOTP();
 
@@ -44,17 +38,19 @@ exports.requestOTP = async (req, res) => {
 
     // Send SMS (in development, just log it)
     if (process.env.NODE_ENV === 'development') {
-      console.log(`OTP for ${phoneNumber}: ${otp}`);
+      logger.info(`OTP for ${phoneNumber}: ${otp}`);
     } else {
       await sendSMS(phoneNumber, `رمز التحقق الخاص بك: ${otp}`);
     }
+
+    logger.info(`OTP requested for ${phoneNumber}`);
 
     res.status(200).json({
       success: true,
       message: 'تم إرسال رمز التحقق إلى رقم هاتفك'
     });
   } catch (error) {
-    console.error('Error in requestOTP:', error);
+    logger.error('Error in requestOTP:', { error: error.message, stack: error.stack });
     res.status(500).json({
       success: false,
       message: 'حدث خطأ في إرسال رمز التحقق'
@@ -69,17 +65,16 @@ exports.verifyOTP = async (req, res) => {
   try {
     const { phoneNumber, otp, name, role, instituteInviteCode } = req.body;
 
-    if (!phoneNumber || !otp) {
+    if (!otp) {
       return res.status(400).json({
         success: false,
-        message: 'رقم الهاتف ورمز التحقق مطلوبان'
+        message: 'رمز التحقق مطلوب'
       });
     }
 
-    // Find OTP
-    const otpRecord = await OTP.findOne({
+    // Find OTP record (not necessarily with matching OTP)
+    let otpRecord = await OTP.findOne({
       phoneNumber,
-      otp,
       verified: false,
       expiresAt: { $gt: new Date() }
     });
@@ -87,15 +82,27 @@ exports.verifyOTP = async (req, res) => {
     if (!otpRecord) {
       return res.status(400).json({
         success: false,
-        message: 'رمز التحقق غير صحيح أو منتهي الصلاحية'
+        message: 'رمز التحقق منتهي الصلاحية، يرجى طلب رمز جديد'
       });
     }
 
-    // Check attempts
+    // Check attempts before validating OTP
     if (otpRecord.attempts >= 5) {
       return res.status(400).json({
         success: false,
         message: 'تجاوزت الحد الأقصى من المحاولات، يرجى طلب رمز جديد'
+      });
+    }
+
+    // Validate OTP
+    if (otpRecord.otp !== otp) {
+      // Increment attempts counter
+      otpRecord.attempts += 1;
+      await otpRecord.save();
+
+      return res.status(400).json({
+        success: false,
+        message: 'رمز التحقق غير صحيح'
       });
     }
 
@@ -149,6 +156,8 @@ exports.verifyOTP = async (req, res) => {
     // Generate token
     const token = generateToken(user._id);
 
+    logger.info(`User logged in: ${user._id} (${user.phoneNumber})`);
+
     res.status(200).json({
       success: true,
       message: 'تم تسجيل الدخول بنجاح',
@@ -164,7 +173,7 @@ exports.verifyOTP = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Error in verifyOTP:', error);
+    logger.error('Error in verifyOTP:', { error: error.message, stack: error.stack });
     res.status(500).json({
       success: false,
       message: 'حدث خطأ في التحقق من الرمز'

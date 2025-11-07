@@ -1,9 +1,23 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
-  static const String baseUrl = 'http://localhost:5000/api';
+  // Dynamic base URL that works for both emulator and real devices
+  static String get baseUrl {
+    // Check if running on Android emulator
+    if (Platform.isAndroid) {
+      return const String.fromEnvironment('API_URL',
+          defaultValue: 'http://10.0.2.2:5000/api'); // Android emulator
+    } else if (Platform.isIOS) {
+      return const String.fromEnvironment('API_URL',
+          defaultValue: 'http://localhost:5000/api'); // iOS simulator
+    } else {
+      return const String.fromEnvironment('API_URL',
+          defaultValue: 'http://localhost:5000/api');
+    }
+  }
 
   // Get auth token
   Future<String?> getToken() async {
@@ -47,14 +61,25 @@ class ApiService {
   }) async {
     try {
       final headers = await getHeaders(requiresAuth: requiresAuth);
-      final response = await http.post(
-        Uri.parse('$baseUrl$endpoint'),
-        headers: headers,
-        body: json.encode(data),
-      );
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl$endpoint'),
+            headers: headers,
+            body: json.encode(data),
+          )
+          .timeout(const Duration(seconds: 30));
 
       return _handleResponse(response);
+    } on SocketException {
+      throw Exception('لا يوجد اتصال بالإنترنت، يرجى التحقق من الاتصال');
+    } on http.ClientException {
+      throw Exception('فشل الاتصال بالخادم، يرجى المحاولة لاحقاً');
+    } on FormatException {
+      throw Exception('خطأ في تنسيق البيانات');
     } catch (e) {
+      if (e.toString().contains('TimeoutException')) {
+        throw Exception('انتهت مهلة الاتصال، يرجى المحاولة مرة أخرى');
+      }
       throw Exception('حدث خطأ في الاتصال بالخادم');
     }
   }
@@ -73,10 +98,21 @@ class ApiService {
         uri = uri.replace(queryParameters: queryParams);
       }
 
-      final response = await http.get(uri, headers: headers);
+      final response = await http
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 30));
 
       return _handleResponse(response);
+    } on SocketException {
+      throw Exception('لا يوجد اتصال بالإنترنت، يرجى التحقق من الاتصال');
+    } on http.ClientException {
+      throw Exception('فشل الاتصال بالخادم، يرجى المحاولة لاحقاً');
+    } on FormatException {
+      throw Exception('خطأ في تنسيق البيانات');
     } catch (e) {
+      if (e.toString().contains('TimeoutException')) {
+        throw Exception('انتهت مهلة الاتصال، يرجى المحاولة مرة أخرى');
+      }
       throw Exception('حدث خطأ في الاتصال بالخادم');
     }
   }
@@ -89,14 +125,25 @@ class ApiService {
   }) async {
     try {
       final headers = await getHeaders(requiresAuth: requiresAuth);
-      final response = await http.put(
-        Uri.parse('$baseUrl$endpoint'),
-        headers: headers,
-        body: json.encode(data),
-      );
+      final response = await http
+          .put(
+            Uri.parse('$baseUrl$endpoint'),
+            headers: headers,
+            body: json.encode(data),
+          )
+          .timeout(const Duration(seconds: 30));
 
       return _handleResponse(response);
+    } on SocketException {
+      throw Exception('لا يوجد اتصال بالإنترنت، يرجى التحقق من الاتصال');
+    } on http.ClientException {
+      throw Exception('فشل الاتصال بالخادم، يرجى المحاولة لاحقاً');
+    } on FormatException {
+      throw Exception('خطأ في تنسيق البيانات');
     } catch (e) {
+      if (e.toString().contains('TimeoutException')) {
+        throw Exception('انتهت مهلة الاتصال، يرجى المحاولة مرة أخرى');
+      }
       throw Exception('حدث خطأ في الاتصال بالخادم');
     }
   }
@@ -108,13 +155,24 @@ class ApiService {
   }) async {
     try {
       final headers = await getHeaders(requiresAuth: requiresAuth);
-      final response = await http.delete(
-        Uri.parse('$baseUrl$endpoint'),
-        headers: headers,
-      );
+      final response = await http
+          .delete(
+            Uri.parse('$baseUrl$endpoint'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 30));
 
       return _handleResponse(response);
+    } on SocketException {
+      throw Exception('لا يوجد اتصال بالإنترنت، يرجى التحقق من الاتصال');
+    } on http.ClientException {
+      throw Exception('فشل الاتصال بالخادم، يرجى المحاولة لاحقاً');
+    } on FormatException {
+      throw Exception('خطأ في تنسيق البيانات');
     } catch (e) {
+      if (e.toString().contains('TimeoutException')) {
+        throw Exception('انتهت مهلة الاتصال، يرجى المحاولة مرة أخرى');
+      }
       throw Exception('حدث خطأ في الاتصال بالخادم');
     }
   }

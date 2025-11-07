@@ -45,6 +45,36 @@ exports.createRecitation = async (req, res) => {
       });
     }
 
+    // Check for scheduling conflicts
+    const conflict = await Recitation.findOne({
+      $or: [
+        // Check if student already has a recitation scheduled at the same date/time
+        {
+          student: studentId,
+          status: { $in: ['scheduled', 'rescheduled'] },
+          scheduledDate: scheduledDate,
+          scheduledTime: scheduledTime
+        },
+        // Check if teacher already has a recitation scheduled at the same date/time
+        {
+          teacher: teacherId,
+          status: { $in: ['scheduled', 'rescheduled'] },
+          scheduledDate: scheduledDate,
+          scheduledTime: scheduledTime
+        }
+      ]
+    });
+
+    if (conflict) {
+      const conflictType = conflict.student.toString() === studentId.toString()
+        ? 'للطالب'
+        : 'للشيخ';
+      return res.status(400).json({
+        success: false,
+        message: `يوجد تعارض في الموعد ${conflictType}، يرجى اختيار وقت آخر`
+      });
+    }
+
     // Create recitation
     const recitation = await Recitation.create({
       student: studentId,
@@ -107,7 +137,7 @@ exports.createRecitation = async (req, res) => {
 // @access  Private
 exports.getRecitations = async (req, res) => {
   try {
-    const { status, studentId, teacherId, startDate, endDate } = req.query;
+    const { status, studentId, teacherId, startDate, endDate, page, limit } = req.query;
 
     let query = { institute: req.user.institute };
 
@@ -122,16 +152,33 @@ exports.getRecitations = async (req, res) => {
       if (endDate) query.scheduledDate.$lte = new Date(endDate);
     }
 
+    // Pagination
+    const pageNumber = parseInt(page) || 1;
+    const limitNumber = parseInt(limit) || 10;
+    const skip = (pageNumber - 1) * limitNumber;
+
+    // Get total count for pagination info
+    const total = await Recitation.countDocuments(query);
+
     const recitations = await Recitation.find(query)
       .populate('student', 'name phoneNumber')
       .populate('teacher', 'name')
       .populate('supervisor', 'name')
-      .sort({ scheduledDate: -1 });
+      .sort({ scheduledDate: -1 })
+      .skip(skip)
+      .limit(limitNumber)
+      .lean(); // Use lean() for better performance on read-only queries
 
     res.status(200).json({
       success: true,
       count: recitations.length,
-      data: recitations
+      data: recitations,
+      pagination: {
+        page: pageNumber,
+        limit: limitNumber,
+        total,
+        pages: Math.ceil(total / limitNumber)
+      }
     });
   } catch (error) {
     console.error('Error in getRecitations:', error);

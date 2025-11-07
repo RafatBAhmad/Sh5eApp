@@ -1,12 +1,25 @@
 const twilio = require('twilio');
 
-const client = twilio(
-  process.env.TWILIO_ACCOUNT_SID,
-  process.env.TWILIO_AUTH_TOKEN
-);
+// Initialize Twilio client with validation
+const getTwilioClient = () => {
+  if (!process.env.TWILIO_ACCOUNT_SID || !process.env.TWILIO_AUTH_TOKEN) {
+    throw new Error('Twilio credentials are not configured. Please set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN environment variables.');
+  }
+
+  if (!process.env.TWILIO_PHONE_NUMBER) {
+    throw new Error('Twilio phone number is not configured. Please set TWILIO_PHONE_NUMBER environment variable.');
+  }
+
+  return twilio(
+    process.env.TWILIO_ACCOUNT_SID,
+    process.env.TWILIO_AUTH_TOKEN
+  );
+};
 
 exports.sendSMS = async (phoneNumber, message) => {
   try {
+    const client = getTwilioClient();
+
     // Ensure phone number is in E.164 format
     const formattedPhone = phoneNumber.startsWith('+') ? phoneNumber : `+${phoneNumber}`;
 

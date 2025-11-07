@@ -105,6 +105,8 @@ const recitationSchema = new mongoose.Schema({
 // Indexes for better query performance
 recitationSchema.index({ student: 1, status: 1 });
 recitationSchema.index({ teacher: 1, scheduledDate: 1 });
+recitationSchema.index({ teacher: 1, scheduledDate: 1, scheduledTime: 1 }); // For conflict detection
+recitationSchema.index({ student: 1, scheduledDate: 1, scheduledTime: 1 }); // For conflict detection
 recitationSchema.index({ institute: 1, status: 1 });
 recitationSchema.index({ certificateStatus: 1 });
 recitationSchema.index({ scheduledDate: 1 });

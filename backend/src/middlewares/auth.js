@@ -72,7 +72,7 @@ exports.checkInstitute = async (req, res, next) => {
       });
     }
 
-    if (req.user.institute.toString() !== instituteId.toString()) {
+    if (!req.user.institute || req.user.institute.toString() !== instituteId.toString()) {
       return res.status(403).json({
         success: false,
         message: 'غير مصرح لك بالوصول إلى بيانات هذه الدار'
