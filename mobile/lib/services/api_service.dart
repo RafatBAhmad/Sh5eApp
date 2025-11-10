@@ -2,20 +2,24 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class ApiService {
   // Dynamic base URL that works for both emulator and real devices
   static String get baseUrl {
-    // Check if running on Android emulator
+    // First check if API_URL is set in environment (dotenv)
+    final envApiUrl = dotenv.env['API_URL'];
+    if (envApiUrl != null && envApiUrl.isNotEmpty) {
+      return envApiUrl;
+    }
+
+    // Fallback to platform-specific defaults for development
     if (Platform.isAndroid) {
-      return const String.fromEnvironment('API_URL',
-          defaultValue: 'http://10.0.2.2:5000/api'); // Android emulator
+      return 'http://10.0.2.2:5000/api'; // Android emulator
     } else if (Platform.isIOS) {
-      return const String.fromEnvironment('API_URL',
-          defaultValue: 'http://localhost:5000/api'); // iOS simulator
+      return 'http://localhost:5000/api'; // iOS simulator
     } else {
-      return const String.fromEnvironment('API_URL',
-          defaultValue: 'http://localhost:5000/api');
+      return 'http://localhost:5000/api'; // Default fallback
     }
   }
 

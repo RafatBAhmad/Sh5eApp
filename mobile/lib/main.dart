@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'providers/auth_provider.dart';
@@ -11,6 +12,33 @@ import 'utils/theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Global error handler for Flutter framework errors
+  FlutterError.onError = (FlutterErrorDetails details) {
+    FlutterError.presentError(details);
+
+    // Log error to console in debug mode
+    if (kDebugMode) {
+      print('Flutter Error: ${details.exception}');
+      print('Stack trace: ${details.stack}');
+    }
+
+    // TODO: In production, send errors to crash reporting service (e.g., Sentry, Firebase Crashlytics)
+    // Example: Sentry.captureException(details.exception, stackTrace: details.stack);
+  };
+
+  // Global error handler for errors outside Flutter framework
+  PlatformDispatcher.instance.onError = (error, stack) {
+    if (kDebugMode) {
+      print('Platform Error: $error');
+      print('Stack trace: $stack');
+    }
+
+    // TODO: In production, send errors to crash reporting service
+    // Example: Sentry.captureException(error, stackTrace: stack);
+
+    return true;
+  };
 
   runApp(const Sh5eApp());
 }

@@ -3,6 +3,10 @@ const User = require('../models/User');
 const Group = require('../models/Group');
 const Notification = require('../models/Notification');
 const Certificate = require('../models/Certificate');
+const moment = require('moment-timezone');
+
+// Default timezone for the application (Saudi Arabia)
+const DEFAULT_TIMEZONE = process.env.TIMEZONE || 'Asia/Riyadh';
 
 // @desc    Create recitation booking
 // @route   POST /api/recitations
@@ -26,6 +30,9 @@ exports.createRecitation = async (req, res) => {
         message: 'يجب تحديد جزء واحد على الأقل'
       });
     }
+
+    // Convert scheduledDate to proper timezone
+    const scheduledDateInTimezone = moment.tz(scheduledDate, DEFAULT_TIMEZONE).toDate();
 
     // Get student details
     const student = await User.findById(studentId);
@@ -52,14 +59,14 @@ exports.createRecitation = async (req, res) => {
         {
           student: studentId,
           status: { $in: ['scheduled', 'rescheduled'] },
-          scheduledDate: scheduledDate,
+          scheduledDate: scheduledDateInTimezone,
           scheduledTime: scheduledTime
         },
         // Check if teacher already has a recitation scheduled at the same date/time
         {
           teacher: teacherId,
           status: { $in: ['scheduled', 'rescheduled'] },
-          scheduledDate: scheduledDate,
+          scheduledDate: scheduledDateInTimezone,
           scheduledTime: scheduledTime
         }
       ]
@@ -83,7 +90,7 @@ exports.createRecitation = async (req, res) => {
       teacher: teacherId,
       supervisor: req.user._id,
       parts,
-      scheduledDate,
+      scheduledDate: scheduledDateInTimezone,
       scheduledTime,
       notes,
       status: 'scheduled'

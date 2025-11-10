@@ -49,6 +49,8 @@ dependencies:
   url_launcher: ^6.2.2
   path_provider: ^2.1.1
   permission_handler: ^11.1.0
+  flutter_dotenv: ^5.1.0
+  connectivity_plus: ^5.0.2
 
   # PDF
   pdf: ^3.10.7
@@ -71,6 +73,7 @@ flutter:
   assets:
     - assets/images/
     - assets/icons/
+    - .env
 
   # Add fonts
   fonts:

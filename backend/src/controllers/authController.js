@@ -36,11 +36,13 @@ exports.requestOTP = async (req, res) => {
       expiresAt: new Date(Date.now() + 10 * 60 * 1000) // 10 minutes
     });
 
-    // Send SMS (in development, just log it)
-    if (process.env.NODE_ENV === 'development') {
-      logger.info(`OTP for ${phoneNumber}: ${otp}`);
-    } else {
+    // Send SMS
+    if (process.env.NODE_ENV === 'production') {
       await sendSMS(phoneNumber, `رمز التحقق الخاص بك: ${otp}`);
+    } else {
+      // In development, log OTP without showing actual code in production logs
+      // For testing only - remove in production builds
+      console.log(`[DEV ONLY] OTP for ${phoneNumber}: ${otp}`);
     }
 
     logger.info(`OTP requested for ${phoneNumber}`);

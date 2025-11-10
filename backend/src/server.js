@@ -2,6 +2,9 @@ const express = require('express');
 const dotenv = require('dotenv');
 const cors = require('cors');
 const rateLimit = require('express-rate-limit');
+const mongoSanitize = require('express-mongo-sanitize');
+const helmet = require('helmet');
+const compression = require('compression');
 const connectDB = require('./config/database');
 const errorHandler = require('./middlewares/errorHandler');
 const logger = require('./utils/logger');
@@ -37,18 +40,44 @@ connectDB();
 
 const app = express();
 
-// Middleware
-app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
-  credentials: true
-}));
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// Security Middleware
+app.use(helmet()); // Set security HTTP headers
 
-// Rate limiting for OTP requests
+// CORS Configuration with whitelist
+const corsOptions = {
+  origin: function (origin, callback) {
+    // Allow requests with no origin (like mobile apps or curl requests)
+    if (!origin) return callback(null, true);
+
+    const whitelist = process.env.FRONTEND_URL
+      ? process.env.FRONTEND_URL.split(',').map(url => url.trim())
+      : ['http://localhost:3000', 'http://localhost:5173'];
+
+    if (whitelist.indexOf(origin) !== -1) {
+      callback(null, true);
+    } else {
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
+  credentials: true
+};
+
+app.use(cors(corsOptions));
+
+// Body parser middleware
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// Data sanitization against NoSQL injection
+app.use(mongoSanitize());
+
+// Compression middleware
+app.use(compression());
+
+// Rate limiting for OTP requests (configurable via env vars)
 const otpLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5, // 5 requests per windowMs
+  windowMs: parseInt(process.env.OTP_RATE_LIMIT_WINDOW) || 15 * 60 * 1000, // Default: 15 minutes
+  max: parseInt(process.env.OTP_RATE_LIMIT_MAX) || 5, // Default: 5 requests
   message: {
     success: false,
     message: 'تم تجاوز عدد المحاولات المسموحة، يرجى المحاولة لاحقاً'
@@ -57,10 +86,10 @@ const otpLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// General API rate limiter
+// General API rate limiter (configurable via env vars)
 const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // 100 requests per windowMs
+  windowMs: parseInt(process.env.API_RATE_LIMIT_WINDOW) || 15 * 60 * 1000, // Default: 15 minutes
+  max: parseInt(process.env.API_RATE_LIMIT_MAX) || 100, // Default: 100 requests
   message: {
     success: false,
     message: 'تم تجاوز عدد الطلبات المسموحة، يرجى المحاولة لاحقاً'
@@ -126,6 +155,41 @@ process.on('unhandledRejection', (err, promise) => {
 process.on('uncaughtException', (err) => {
   logger.error(`Uncaught Exception: ${err.message}`, { stack: err.stack });
   process.exit(1);
+});
+
+// Graceful shutdown on SIGTERM (e.g., Docker, Kubernetes)
+process.on('SIGTERM', () => {
+  logger.info('SIGTERM received. Closing HTTP server gracefully...');
+  server.close(async () => {
+    logger.info('HTTP server closed.');
+    // Close database connection
+    const mongoose = require('mongoose');
+    try {
+      await mongoose.connection.close();
+      logger.info('MongoDB connection closed.');
+      process.exit(0);
+    } catch (err) {
+      logger.error('Error closing MongoDB connection:', err);
+      process.exit(1);
+    }
+  });
+});
+
+// Graceful shutdown on SIGINT (Ctrl+C)
+process.on('SIGINT', () => {
+  logger.info('SIGINT received. Closing HTTP server gracefully...');
+  server.close(async () => {
+    logger.info('HTTP server closed.');
+    const mongoose = require('mongoose');
+    try {
+      await mongoose.connection.close();
+      logger.info('MongoDB connection closed.');
+      process.exit(0);
+    } catch (err) {
+      logger.error('Error closing MongoDB connection:', err);
+      process.exit(1);
+    }
+  });
 });
 
 module.exports = app;
