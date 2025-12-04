@@ -1,0 +1,49 @@
+const mongoose = require('mongoose');
+
+const groupSchema = new mongoose.Schema({
+  name: {
+    type: String,
+    required: true,
+    trim: true
+  },
+  description: {
+    type: String,
+    trim: true
+  },
+  institute: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Institute',
+    required: true
+  },
+  teacher: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: true
+  },
+  schedule: [{
+    day: {
+      type: String,
+      enum: ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+    },
+    startTime: String,
+    endTime: String
+  }],
+  maxStudents: {
+    type: Number,
+    default: 30
+  },
+  isActive: {
+    type: Boolean,
+    default: true
+  }
+}, {
+  timestamps: true
+});
+
+// Index for institute lookup
+groupSchema.index({ institute: 1 });
+groupSchema.index({ teacher: 1 });
+
+const Group = mongoose.model('Group', groupSchema);
+
+module.exports = Group;

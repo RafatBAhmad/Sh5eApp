@@ -1,0 +1,116 @@
+const mongoose = require('mongoose');
+
+const recitationSchema = new mongoose.Schema({
+  student: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: true
+  },
+  institute: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Institute',
+    required: true
+  },
+  group: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Group',
+    required: true
+  },
+  teacher: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: true
+  },
+  supervisor: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: true
+  },
+  // Parts (Ajzaa) to be recited - can be one or more
+  parts: [{
+    partNumber: {
+      type: Number,
+      required: true,
+      min: 1,
+      max: 30
+    },
+    partName: {
+      type: String,
+      required: true
+    }
+  }],
+  scheduledDate: {
+    type: Date,
+    required: true
+  },
+  scheduledTime: {
+    type: String,
+    required: true
+  },
+  status: {
+    type: String,
+    enum: ['scheduled', 'completed', 'failed', 'cancelled', 'rescheduled'],
+    default: 'scheduled'
+  },
+  result: {
+    passed: {
+      type: Boolean,
+      default: null
+    },
+    grade: {
+      type: String,
+      enum: ['excellent', 'very_good', 'good', 'acceptable', 'fail', null],
+      default: null
+    },
+    score: {
+      type: Number,
+      min: 0,
+      max: 100,
+      default: null
+    },
+    notes: {
+      type: String,
+      trim: true
+    },
+    mistakes: [{
+      type: {
+        type: String,
+        enum: ['tajweed', 'memorization', 'pronunciation']
+      },
+      description: String
+    }],
+    completedAt: Date
+  },
+  // Certificate tracking
+  certificateRequested: {
+    type: Boolean,
+    default: false
+  },
+  certificateRequestedAt: {
+    type: Date
+  },
+  certificateStatus: {
+    type: String,
+    enum: ['not_requested', 'requested', 'printing', 'printed', 'delivered'],
+    default: 'not_requested'
+  },
+  notes: {
+    type: String,
+    trim: true
+  }
+}, {
+  timestamps: true
+});
+
+// Indexes for better query performance
+recitationSchema.index({ student: 1, status: 1 });
+recitationSchema.index({ teacher: 1, scheduledDate: 1 });
+recitationSchema.index({ teacher: 1, scheduledDate: 1, scheduledTime: 1 }); // For conflict detection
+recitationSchema.index({ student: 1, scheduledDate: 1, scheduledTime: 1 }); // For conflict detection
+recitationSchema.index({ institute: 1, status: 1 });
+recitationSchema.index({ certificateStatus: 1 });
+recitationSchema.index({ scheduledDate: 1 });
+
+const Recitation = mongoose.model('Recitation', recitationSchema);
+
+module.exports = Recitation;
