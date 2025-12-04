@@ -9,9 +9,13 @@ import 'screens/splash_screen.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/home/home_screen.dart';
 import 'utils/theme.dart';
+import 'services/secure_storage_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // تهيئة Secure Storage Service للتخزين الآمن
+  SecureStorageService().init();
 
   // Global error handler for Flutter framework errors
   FlutterError.onError = (FlutterErrorDetails details) {

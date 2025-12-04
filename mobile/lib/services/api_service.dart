@@ -1,11 +1,30 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:async';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter/foundation.dart';
+import 'secure_storage_service.dart';
+import '../utils/exceptions.dart';
 
+/// خدمة API للتواصل مع الخادم
+///
+/// تدعم:
+/// - المصادقة باستخدام JWT
+/// - Refresh Token Automatic refresh
+/// - Secure Storage للـ tokens
+/// - معالجة أخطاء محسّنة
 class ApiService {
-  // Dynamic base URL that works for both emulator and real devices
+  // Singleton pattern
+  static final ApiService _instance = ApiService._internal();
+  factory ApiService() => _instance;
+  ApiService._internal();
+
+  final SecureStorageService _secureStorage = SecureStorageService();
+  bool _isRefreshing = false;
+  final List<Completer<String>> _refreshQueue = [];
+
+  /// Base URL للـ API
   static String get baseUrl {
     // First check if API_URL is set in environment (dotenv)
     final envApiUrl = dotenv.env['API_URL'];
@@ -23,33 +42,44 @@ class ApiService {
     }
   }
 
-  // Get auth token
-  Future<String?> getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('token');
+  /// الحصول على Access Token
+  Future<String?> getAccessToken() async {
+    return await _secureStorage.getAccessToken();
   }
 
-  // Save auth token
-  Future<void> saveToken(String token) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('token', token);
+  /// الحصول على Refresh Token
+  Future<String?> getRefreshToken() async {
+    return await _secureStorage.getRefreshToken();
   }
 
-  // Remove auth token
-  Future<void> removeToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('token');
+  /// حفظ الـ tokens
+  Future<void> saveTokens({
+    required String accessToken,
+    required String refreshToken,
+    String? userId,
+  }) async {
+    await _secureStorage.saveTokens(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      userId: userId,
+    );
   }
 
-  // Get headers
-  Future<Map<String, String>> getHeaders({bool requiresAuth = false}) async {
+  /// حذف الـ tokens
+  Future<void> clearTokens() async {
+    await _secureStorage.clearAuth();
+  }
+
+  /// الحصول على headers للطلبات
+  Future<Map<String, String>> _getHeaders({bool requiresAuth = false}) async {
     final headers = {
       'Content-Type': 'application/json',
+      'Accept': 'application/json',
     };
 
     if (requiresAuth) {
-      final token = await getToken();
-      if (token != null) {
+      final token = await getAccessToken();
+      if (token != null && token.isNotEmpty) {
         headers['Authorization'] = 'Bearer $token';
       }
     }
@@ -57,138 +87,248 @@ class ApiService {
     return headers;
   }
 
-  // POST Request
+  /// تحديث Access Token باستخدام Refresh Token
+  Future<String?> _refreshAccessToken() async {
+    // إذا كان هناك refresh جاري، انتظر حتى ينتهي
+    if (_isRefreshing) {
+      final completer = Completer<String>();
+      _refreshQueue.add(completer);
+      return completer.future;
+    }
+
+    _isRefreshing = true;
+
+    try {
+      final refreshToken = await getRefreshToken();
+
+      if (refreshToken == null) {
+        throw SessionExpiredException();
+      }
+
+      if (kDebugMode) {
+        print('🔄 Refreshing access token...');
+      }
+
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/auth/refresh-token'),
+            headers: {'Content-Type': 'application/json'},
+            body: json.encode({'refreshToken': refreshToken}),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+
+        if (data['success'] == true) {
+          final newAccessToken = data['data']['accessToken'];
+          final newRefreshToken = data['data']['refreshToken'];
+
+          await saveTokens(
+            accessToken: newAccessToken,
+            refreshToken: newRefreshToken,
+          );
+
+          // إكمال جميع الطلبات المنتظرة
+          for (var completer in _refreshQueue) {
+            completer.complete(newAccessToken);
+          }
+          _refreshQueue.clear();
+
+          if (kDebugMode) {
+            print('✅ Access token refreshed successfully');
+          }
+
+          return newAccessToken;
+        }
+      }
+
+      throw SessionExpiredException();
+    } catch (e) {
+      // فشل الـ refresh - يجب تسجيل الدخول مرة أخرى
+      for (var completer in _refreshQueue) {
+        completer.completeError(SessionExpiredException());
+      }
+      _refreshQueue.clear();
+
+      await clearTokens();
+      rethrow;
+    } finally {
+      _isRefreshing = false;
+    }
+  }
+
+  /// معالجة HTTP Response
+  Map<String, dynamic> _handleResponse(http.Response response) {
+    try {
+      final data = json.decode(response.body);
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return data;
+      }
+
+      // معالجة أخطاء HTTP
+      final message = data['message'] ?? 'حدث خطأ غير متوقع';
+
+      switch (response.statusCode) {
+        case 400:
+          throw ValidationException(message);
+        case 401:
+          throw AuthException(message);
+        case 403:
+          throw UnauthorizedException(message);
+        case 404:
+          throw NotFoundException(message);
+        case 429:
+          throw RateLimitException(message);
+        case 500:
+        case 502:
+        case 503:
+          throw ServerException(message);
+        default:
+          throw AppException(message, code: response.statusCode.toString());
+      }
+    } on FormatException {
+      throw DataFormatException();
+    }
+  }
+
+  /// تنفيذ طلب مع إعادة المحاولة التلقائية عند 401
+  Future<Map<String, dynamic>> _executeRequestWithRetry(
+    Future<http.Response> Function() request, {
+    bool requiresAuth = false,
+  }) async {
+    try {
+      final response = await request();
+      return _handleResponse(response);
+    } on AppException catch (e) {
+      // إذا كان الخطأ 401 وهناك refresh token، حاول تحديث الـ token
+      if (e is AuthException && requiresAuth) {
+        try {
+          await _refreshAccessToken();
+          // أعد المحاولة بالـ token الجديد
+          final response = await request();
+          return _handleResponse(response);
+        } catch (refreshError) {
+          // فشل الـ refresh
+          throw SessionExpiredException();
+        }
+      }
+      rethrow;
+    }
+  }
+
+  /// معالجة الأخطاء العامة
+  Future<T> _handleApiCall<T>(Future<T> Function() apiCall) async {
+    try {
+      return await apiCall();
+    } on SocketException {
+      throw NetworkException();
+    } on http.ClientException {
+      throw ServerException();
+    } on TimeoutException {
+      throw AppException('انتهت مهلة الاتصال، يرجى المحاولة مرة أخرى');
+    } on FormatException {
+      throw DataFormatException();
+    } on AppException {
+      rethrow;
+    } catch (e) {
+      if (kDebugMode) {
+        print('❌ Unexpected error in API call: $e');
+      }
+      throw UnexpectedException('حدث خطأ في الاتصال بالخادم', e);
+    }
+  }
+
+  /// POST Request
   Future<Map<String, dynamic>> post(
     String endpoint,
     Map<String, dynamic> data, {
     bool requiresAuth = false,
   }) async {
-    try {
-      final headers = await getHeaders(requiresAuth: requiresAuth);
-      final response = await http
-          .post(
-            Uri.parse('$baseUrl$endpoint'),
-            headers: headers,
-            body: json.encode(data),
-          )
-          .timeout(const Duration(seconds: 30));
-
-      return _handleResponse(response);
-    } on SocketException {
-      throw Exception('لا يوجد اتصال بالإنترنت، يرجى التحقق من الاتصال');
-    } on http.ClientException {
-      throw Exception('فشل الاتصال بالخادم، يرجى المحاولة لاحقاً');
-    } on FormatException {
-      throw Exception('خطأ في تنسيق البيانات');
-    } catch (e) {
-      if (e.toString().contains('TimeoutException')) {
-        throw Exception('انتهت مهلة الاتصال، يرجى المحاولة مرة أخرى');
-      }
-      throw Exception('حدث خطأ في الاتصال بالخادم');
-    }
+    return _handleApiCall(() async {
+      return _executeRequestWithRetry(
+        () async {
+          final headers = await _getHeaders(requiresAuth: requiresAuth);
+          return await http
+              .post(
+                Uri.parse('$baseUrl$endpoint'),
+                headers: headers,
+                body: json.encode(data),
+              )
+              .timeout(const Duration(seconds: 30));
+        },
+        requiresAuth: requiresAuth,
+      );
+    });
   }
 
-  // GET Request
+  /// GET Request
   Future<Map<String, dynamic>> get(
     String endpoint, {
     bool requiresAuth = false,
     Map<String, String>? queryParams,
   }) async {
-    try {
-      final headers = await getHeaders(requiresAuth: requiresAuth);
-      var uri = Uri.parse('$baseUrl$endpoint');
+    return _handleApiCall(() async {
+      return _executeRequestWithRetry(
+        () async {
+          final headers = await _getHeaders(requiresAuth: requiresAuth);
+          var uri = Uri.parse('$baseUrl$endpoint');
 
-      if (queryParams != null) {
-        uri = uri.replace(queryParameters: queryParams);
-      }
+          if (queryParams != null && queryParams.isNotEmpty) {
+            uri = uri.replace(queryParameters: queryParams);
+          }
 
-      final response = await http
-          .get(uri, headers: headers)
-          .timeout(const Duration(seconds: 30));
-
-      return _handleResponse(response);
-    } on SocketException {
-      throw Exception('لا يوجد اتصال بالإنترنت، يرجى التحقق من الاتصال');
-    } on http.ClientException {
-      throw Exception('فشل الاتصال بالخادم، يرجى المحاولة لاحقاً');
-    } on FormatException {
-      throw Exception('خطأ في تنسيق البيانات');
-    } catch (e) {
-      if (e.toString().contains('TimeoutException')) {
-        throw Exception('انتهت مهلة الاتصال، يرجى المحاولة مرة أخرى');
-      }
-      throw Exception('حدث خطأ في الاتصال بالخادم');
-    }
+          return await http
+              .get(uri, headers: headers)
+              .timeout(const Duration(seconds: 30));
+        },
+        requiresAuth: requiresAuth,
+      );
+    });
   }
 
-  // PUT Request
+  /// PUT Request
   Future<Map<String, dynamic>> put(
     String endpoint,
     Map<String, dynamic> data, {
     bool requiresAuth = false,
   }) async {
-    try {
-      final headers = await getHeaders(requiresAuth: requiresAuth);
-      final response = await http
-          .put(
-            Uri.parse('$baseUrl$endpoint'),
-            headers: headers,
-            body: json.encode(data),
-          )
-          .timeout(const Duration(seconds: 30));
-
-      return _handleResponse(response);
-    } on SocketException {
-      throw Exception('لا يوجد اتصال بالإنترنت، يرجى التحقق من الاتصال');
-    } on http.ClientException {
-      throw Exception('فشل الاتصال بالخادم، يرجى المحاولة لاحقاً');
-    } on FormatException {
-      throw Exception('خطأ في تنسيق البيانات');
-    } catch (e) {
-      if (e.toString().contains('TimeoutException')) {
-        throw Exception('انتهت مهلة الاتصال، يرجى المحاولة مرة أخرى');
-      }
-      throw Exception('حدث خطأ في الاتصال بالخادم');
-    }
+    return _handleApiCall(() async {
+      return _executeRequestWithRetry(
+        () async {
+          final headers = await _getHeaders(requiresAuth: requiresAuth);
+          return await http
+              .put(
+                Uri.parse('$baseUrl$endpoint'),
+                headers: headers,
+                body: json.encode(data),
+              )
+              .timeout(const Duration(seconds: 30));
+        },
+        requiresAuth: requiresAuth,
+      );
+    });
   }
 
-  // DELETE Request
+  /// DELETE Request
   Future<Map<String, dynamic>> delete(
     String endpoint, {
     bool requiresAuth = false,
   }) async {
-    try {
-      final headers = await getHeaders(requiresAuth: requiresAuth);
-      final response = await http
-          .delete(
-            Uri.parse('$baseUrl$endpoint'),
-            headers: headers,
-          )
-          .timeout(const Duration(seconds: 30));
-
-      return _handleResponse(response);
-    } on SocketException {
-      throw Exception('لا يوجد اتصال بالإنترنت، يرجى التحقق من الاتصال');
-    } on http.ClientException {
-      throw Exception('فشل الاتصال بالخادم، يرجى المحاولة لاحقاً');
-    } on FormatException {
-      throw Exception('خطأ في تنسيق البيانات');
-    } catch (e) {
-      if (e.toString().contains('TimeoutException')) {
-        throw Exception('انتهت مهلة الاتصال، يرجى المحاولة مرة أخرى');
-      }
-      throw Exception('حدث خطأ في الاتصال بالخادم');
-    }
-  }
-
-  // Handle API response
-  Map<String, dynamic> _handleResponse(http.Response response) {
-    final data = json.decode(response.body);
-
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return data;
-    } else {
-      throw Exception(data['message'] ?? 'حدث خطأ غير متوقع');
-    }
+    return _handleApiCall(() async {
+      return _executeRequestWithRetry(
+        () async {
+          final headers = await _getHeaders(requiresAuth: requiresAuth);
+          return await http
+              .delete(
+                Uri.parse('$baseUrl$endpoint'),
+                headers: headers,
+              )
+              .timeout(const Duration(seconds: 30));
+        },
+        requiresAuth: requiresAuth,
+      );
+    });
   }
 }
