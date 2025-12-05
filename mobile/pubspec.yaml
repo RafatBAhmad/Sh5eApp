@@ -21,6 +21,7 @@ dependencies:
   shared_preferences: ^2.2.2
   hive: ^2.2.3
   hive_flutter: ^1.1.0
+  flutter_secure_storage: ^9.0.0
 
   # UI Components
   cupertino_icons: ^1.0.6
@@ -51,6 +52,7 @@ dependencies:
   permission_handler: ^11.1.0
   flutter_dotenv: ^5.1.0
   connectivity_plus: ^5.0.2
+  logger: ^2.0.2
 
   # PDF
   pdf: ^3.10.7

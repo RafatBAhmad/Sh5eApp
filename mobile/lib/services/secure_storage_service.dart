@@ -1,0 +1,207 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/foundation.dart';
+
+/// خدمة التخزين الآمن للبيانات الحساسة مثل الـ tokens
+///
+/// يستخدم Keychain في iOS و EncryptedSharedPreferences في Android
+/// لتخزين البيانات بشكل مشفر وآمن
+class SecureStorageService {
+  // Singleton pattern
+  static final SecureStorageService _instance = SecureStorageService._internal();
+  factory SecureStorageService() => _instance;
+  SecureStorageService._internal();
+
+  late final FlutterSecureStorage _storage;
+
+  /// تهيئة الخدمة
+  void init() {
+    _storage = const FlutterSecureStorage(
+      aOptions: AndroidOptions(
+        encryptedSharedPreferences: true,
+        // استخدام AES encryption
+        keyCipherAlgorithm: KeyCipherAlgorithm.RSA_ECB_PKCS1Padding,
+        storageCipherAlgorithm: StorageCipherAlgorithm.AES_GCM_NoPadding,
+      ),
+      iOptions: IOSOptions(
+        // الوصول للبيانات فقط عندما يكون الجهاز مفتوحاً
+        accessibility: KeychainAccessibility.first_unlock,
+      ),
+    );
+  }
+
+  // Keys للتخزين
+  static const String _accessTokenKey = 'auth_access_token';
+  static const String _refreshTokenKey = 'auth_refresh_token';
+  static const String _userIdKey = 'user_id';
+
+  /// حفظ Access Token
+  Future<void> saveAccessToken(String token) async {
+    try {
+      await _storage.write(key: _accessTokenKey, value: token);
+      if (kDebugMode) {
+        print('✅ Access token saved securely');
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        print('❌ Error saving access token: $e');
+      }
+      rethrow;
+    }
+  }
+
+  /// الحصول على Access Token
+  Future<String?> getAccessToken() async {
+    try {
+      return await _storage.read(key: _accessTokenKey);
+    } catch (e) {
+      if (kDebugMode) {
+        print('❌ Error reading access token: $e');
+      }
+      return null;
+    }
+  }
+
+  /// حذف Access Token
+  Future<void> deleteAccessToken() async {
+    try {
+      await _storage.delete(key: _accessTokenKey);
+      if (kDebugMode) {
+        print('✅ Access token deleted');
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        print('❌ Error deleting access token: $e');
+      }
+    }
+  }
+
+  /// حفظ Refresh Token
+  Future<void> saveRefreshToken(String token) async {
+    try {
+      await _storage.write(key: _refreshTokenKey, value: token);
+      if (kDebugMode) {
+        print('✅ Refresh token saved securely');
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        print('❌ Error saving refresh token: $e');
+      }
+      rethrow;
+    }
+  }
+
+  /// الحصول على Refresh Token
+  Future<String?> getRefreshToken() async {
+    try {
+      return await _storage.read(key: _refreshTokenKey);
+    } catch (e) {
+      if (kDebugMode) {
+        print('❌ Error reading refresh token: $e');
+      }
+      return null;
+    }
+  }
+
+  /// حذف Refresh Token
+  Future<void> deleteRefreshToken() async {
+    try {
+      await _storage.delete(key: _refreshTokenKey);
+      if (kDebugMode) {
+        print('✅ Refresh token deleted');
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        print('❌ Error deleting refresh token: $e');
+      }
+    }
+  }
+
+  /// حفظ معرف المستخدم
+  Future<void> saveUserId(String userId) async {
+    try {
+      await _storage.write(key: _userIdKey, value: userId);
+    } catch (e) {
+      if (kDebugMode) {
+        print('❌ Error saving user ID: $e');
+      }
+    }
+  }
+
+  /// الحصول على معرف المستخدم
+  Future<String?> getUserId() async {
+    try {
+      return await _storage.read(key: _userIdKey);
+    } catch (e) {
+      if (kDebugMode) {
+        print('❌ Error reading user ID: $e');
+      }
+      return null;
+    }
+  }
+
+  /// حفظ بيانات تسجيل الدخول (Access Token + Refresh Token)
+  Future<void> saveTokens({
+    required String accessToken,
+    required String refreshToken,
+    String? userId,
+  }) async {
+    try {
+      await Future.wait([
+        saveAccessToken(accessToken),
+        saveRefreshToken(refreshToken),
+        if (userId != null) saveUserId(userId),
+      ]);
+      if (kDebugMode) {
+        print('✅ All tokens saved successfully');
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        print('❌ Error saving tokens: $e');
+      }
+      rethrow;
+    }
+  }
+
+  /// حذف جميع بيانات المصادقة
+  Future<void> clearAuth() async {
+    try {
+      await Future.wait([
+        deleteAccessToken(),
+        deleteRefreshToken(),
+        _storage.delete(key: _userIdKey),
+      ]);
+      if (kDebugMode) {
+        print('✅ All auth data cleared');
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        print('❌ Error clearing auth data: $e');
+      }
+    }
+  }
+
+  /// حذف جميع البيانات المخزنة
+  Future<void> deleteAll() async {
+    try {
+      await _storage.deleteAll();
+      if (kDebugMode) {
+        print('✅ All secure storage cleared');
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        print('❌ Error clearing secure storage: $e');
+      }
+    }
+  }
+
+  /// التحقق من وجود بيانات مصادقة صالحة
+  Future<bool> hasValidAuth() async {
+    try {
+      final accessToken = await getAccessToken();
+      final refreshToken = await getRefreshToken();
+      return accessToken != null && refreshToken != null;
+    } catch (e) {
+      return false;
+    }
+  }
+}

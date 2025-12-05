@@ -8,6 +8,11 @@ const compression = require('compression');
 const connectDB = require('./config/database');
 const errorHandler = require('./middlewares/errorHandler');
 const logger = require('./utils/logger');
+const {
+  validateJWTSecret,
+  validateJWTRefreshSecret,
+  validateRequiredEnvVars
+} = require('./utils/validateEnv');
 
 // Load environment variables
 dotenv.config();
@@ -19,12 +24,11 @@ const requiredEnvVars = [
   'JWT_EXPIRE'
 ];
 
-const missingEnvVars = requiredEnvVars.filter(varName => !process.env[varName]);
+validateRequiredEnvVars(requiredEnvVars);
 
-if (missingEnvVars.length > 0) {
-  logger.error(`Missing required environment variables: ${missingEnvVars.join(', ')}`);
-  process.exit(1);
-}
+// Validate JWT secrets for security
+validateJWTSecret();
+validateJWTRefreshSecret();
 
 // Warn about optional environment variables
 if (!process.env.TWILIO_ACCOUNT_SID || !process.env.TWILIO_AUTH_TOKEN) {
