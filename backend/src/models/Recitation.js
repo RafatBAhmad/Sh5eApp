@@ -14,7 +14,7 @@ const recitationSchema = new mongoose.Schema({
   group: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Group',
-    required: true
+    default: null
   },
   teacher: {
     type: mongoose.Schema.Types.ObjectId,
@@ -105,11 +105,22 @@ const recitationSchema = new mongoose.Schema({
 // Indexes for better query performance
 recitationSchema.index({ student: 1, status: 1 });
 recitationSchema.index({ teacher: 1, scheduledDate: 1 });
-recitationSchema.index({ teacher: 1, scheduledDate: 1, scheduledTime: 1 }); // For conflict detection
-recitationSchema.index({ student: 1, scheduledDate: 1, scheduledTime: 1 }); // For conflict detection
 recitationSchema.index({ institute: 1, status: 1 });
 recitationSchema.index({ certificateStatus: 1 });
 recitationSchema.index({ scheduledDate: 1 });
+
+// Atomic conflict prevention: a teacher/student cannot have two active
+// bookings at the same date+time. Enforced at the DB level so concurrent
+// requests cannot both succeed (the check in the controller is a fast path).
+const activeStatuses = { status: { $in: ['scheduled', 'rescheduled'] } };
+recitationSchema.index(
+  { teacher: 1, scheduledDate: 1, scheduledTime: 1 },
+  { unique: true, partialFilterExpression: activeStatuses }
+);
+recitationSchema.index(
+  { student: 1, scheduledDate: 1, scheduledTime: 1 },
+  { unique: true, partialFilterExpression: activeStatuses }
+);
 
 const Recitation = mongoose.model('Recitation', recitationSchema);
 

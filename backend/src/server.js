@@ -17,40 +17,52 @@ const {
 // Load environment variables
 dotenv.config();
 
-// Validate required environment variables
-const requiredEnvVars = [
-  'MONGODB_URI',
-  'JWT_SECRET',
-  'JWT_EXPIRE'
-];
+const isTest = process.env.NODE_ENV === 'test';
 
-validateRequiredEnvVars(requiredEnvVars);
+if (!isTest) {
+  // Validate required environment variables
+  validateRequiredEnvVars(['MONGODB_URI', 'JWT_SECRET', 'JWT_EXPIRE']);
+  validateJWTSecret();
+  validateJWTRefreshSecret();
 
-// Validate JWT secrets for security
-validateJWTSecret();
-validateJWTRefreshSecret();
+  if (!process.env.TWILIO_ACCOUNT_SID || !process.env.TWILIO_AUTH_TOKEN) {
+    logger.warn('Twilio credentials not configured. SMS functionality will be disabled in production.');
+  }
 
-// Warn about optional environment variables
-if (!process.env.TWILIO_ACCOUNT_SID || !process.env.TWILIO_AUTH_TOKEN) {
-  logger.warn('Twilio credentials not configured. SMS functionality will be disabled in production.');
+  // Connect to database (tests manage their own in-memory connection)
+  connectDB();
 }
 
-if (!process.env.FRONTEND_URL) {
-  logger.warn('FRONTEND_URL not set. Using default: http://localhost:3000');
+// Optional Sentry error monitoring (enabled when SENTRY_DSN is set)
+let Sentry = null;
+if (process.env.SENTRY_DSN) {
+  try {
+    Sentry = require('@sentry/node');
+    Sentry.init({
+      dsn: process.env.SENTRY_DSN,
+      environment: process.env.NODE_ENV || 'development',
+      tracesSampleRate: parseFloat(process.env.SENTRY_TRACES_SAMPLE_RATE) || 0.1
+    });
+    logger.info('Sentry error monitoring initialized');
+  } catch (error) {
+    logger.warn('SENTRY_DSN set but @sentry/node failed to initialize:', { error: error.message });
+  }
 }
-
-// Connect to database
-connectDB();
 
 const app = express();
 
+// Trust proxy (needed behind Render/Railway/nginx for correct req.ip & rate limits)
+if (process.env.TRUST_PROXY === 'true') {
+  app.set('trust proxy', 1);
+}
+
 // Security Middleware
-app.use(helmet()); // Set security HTTP headers
+app.use(helmet());
 
 // CORS Configuration with whitelist
 const corsOptions = {
   origin: function (origin, callback) {
-    // Allow requests with no origin (like mobile apps or curl requests)
+    // Allow requests with no origin (mobile apps, curl)
     if (!origin) return callback(null, true);
 
     const whitelist = process.env.FRONTEND_URL
@@ -69,8 +81,8 @@ const corsOptions = {
 app.use(cors(corsOptions));
 
 // Body parser middleware
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // Data sanitization against NoSQL injection
 app.use(mongoSanitize());
@@ -78,37 +90,31 @@ app.use(mongoSanitize());
 // Compression middleware
 app.use(compression());
 
-// Rate limiting for OTP requests (configurable via env vars)
-const otpLimiter = rateLimit({
-  windowMs: parseInt(process.env.OTP_RATE_LIMIT_WINDOW) || 15 * 60 * 1000, // Default: 15 minutes
-  max: parseInt(process.env.OTP_RATE_LIMIT_MAX) || 5, // Default: 5 requests
-  message: {
-    success: false,
-    message: 'تم تجاوز عدد المحاولات المسموحة، يرجى المحاولة لاحقاً'
-  },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
-// General API rate limiter (configurable via env vars)
+// General API rate limiter (OTP endpoints have stricter limits in authRoutes)
 const apiLimiter = rateLimit({
-  windowMs: parseInt(process.env.API_RATE_LIMIT_WINDOW) || 15 * 60 * 1000, // Default: 15 minutes
-  max: parseInt(process.env.API_RATE_LIMIT_MAX) || 100, // Default: 100 requests
+  windowMs: parseInt(process.env.API_RATE_LIMIT_WINDOW) || 15 * 60 * 1000,
+  max: parseInt(process.env.API_RATE_LIMIT_MAX) || 300,
   message: {
     success: false,
     message: 'تم تجاوز عدد الطلبات المسموحة، يرجى المحاولة لاحقاً'
   },
   standardHeaders: true,
   legacyHeaders: false,
+  skip: () => isTest
 });
 
-// Apply rate limiting to all API routes
 app.use('/api/', apiLimiter);
 
 // Routes
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/institutes', require('./routes/instituteRoutes'));
 app.use('/api/recitations', require('./routes/recitationRoutes'));
+app.use('/api/users', require('./routes/userRoutes'));
+app.use('/api/groups', require('./routes/groupRoutes'));
+app.use('/api/notifications', require('./routes/notificationRoutes'));
+app.use('/api/certificates', require('./routes/certificateRoutes'));
+app.use('/api/attendance', require('./routes/attendanceRoutes'));
+app.use('/api/reports', require('./routes/reportRoutes'));
 
 // Health check route
 app.get('/health', async (req, res) => {
@@ -135,65 +141,59 @@ app.get('/', (req, res) => {
   res.status(200).json({
     success: true,
     message: 'Welcome to Sh5eApp API',
-    version: '1.0.0',
-    documentation: '/api/docs'
+    version: '2.0.0'
   });
 });
+
+// Sentry error capture (before our error handler)
+if (Sentry) {
+  app.use((err, req, res, next) => {
+    Sentry.captureException(err);
+    next(err);
+  });
+}
 
 // Error handler middleware (should be last)
 app.use(errorHandler);
 
-const PORT = process.env.PORT || 5000;
+// Start the HTTP server only when run directly (not when imported by tests)
+if (require.main === module) {
+  const PORT = process.env.PORT || 5000;
 
-const server = app.listen(PORT, () => {
-  logger.info(`Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
-});
-
-// Handle unhandled promise rejections
-process.on('unhandledRejection', (err, promise) => {
-  logger.error(`Unhandled Promise Rejection: ${err.message}`, { stack: err.stack });
-  server.close(() => process.exit(1));
-});
-
-// Handle uncaught exceptions
-process.on('uncaughtException', (err) => {
-  logger.error(`Uncaught Exception: ${err.message}`, { stack: err.stack });
-  process.exit(1);
-});
-
-// Graceful shutdown on SIGTERM (e.g., Docker, Kubernetes)
-process.on('SIGTERM', () => {
-  logger.info('SIGTERM received. Closing HTTP server gracefully...');
-  server.close(async () => {
-    logger.info('HTTP server closed.');
-    // Close database connection
-    const mongoose = require('mongoose');
-    try {
-      await mongoose.connection.close();
-      logger.info('MongoDB connection closed.');
-      process.exit(0);
-    } catch (err) {
-      logger.error('Error closing MongoDB connection:', err);
-      process.exit(1);
-    }
+  const server = app.listen(PORT, () => {
+    logger.info(`Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
   });
-});
 
-// Graceful shutdown on SIGINT (Ctrl+C)
-process.on('SIGINT', () => {
-  logger.info('SIGINT received. Closing HTTP server gracefully...');
-  server.close(async () => {
-    logger.info('HTTP server closed.');
-    const mongoose = require('mongoose');
-    try {
-      await mongoose.connection.close();
-      logger.info('MongoDB connection closed.');
-      process.exit(0);
-    } catch (err) {
-      logger.error('Error closing MongoDB connection:', err);
-      process.exit(1);
-    }
+  // Handle unhandled promise rejections
+  process.on('unhandledRejection', (err) => {
+    logger.error(`Unhandled Promise Rejection: ${err.message}`, { stack: err.stack });
+    server.close(() => process.exit(1));
   });
-});
+
+  // Handle uncaught exceptions
+  process.on('uncaughtException', (err) => {
+    logger.error(`Uncaught Exception: ${err.message}`, { stack: err.stack });
+    process.exit(1);
+  });
+
+  const gracefulShutdown = (signal) => {
+    logger.info(`${signal} received. Closing HTTP server gracefully...`);
+    server.close(async () => {
+      logger.info('HTTP server closed.');
+      const mongoose = require('mongoose');
+      try {
+        await mongoose.connection.close();
+        logger.info('MongoDB connection closed.');
+        process.exit(0);
+      } catch (err) {
+        logger.error('Error closing MongoDB connection:', err);
+        process.exit(1);
+      }
+    });
+  };
+
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+}
 
 module.exports = app;

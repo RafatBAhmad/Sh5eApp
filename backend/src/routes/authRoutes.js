@@ -9,20 +9,24 @@ const {
   getMe,
   logout,
   refreshToken,
-  revokeToken
+  revokeToken,
+  registerFcmToken
 } = require('../controllers/authController');
 const { protect } = require('../middlewares/auth');
 
-// OTP-specific rate limiter
+const isTest = process.env.NODE_ENV === 'test';
+
+// OTP-specific rate limiter (configurable via env vars)
 const otpLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5, // 5 requests per windowMs
+  windowMs: parseInt(process.env.OTP_RATE_LIMIT_WINDOW) || 15 * 60 * 1000,
+  max: parseInt(process.env.OTP_RATE_LIMIT_MAX) || 5,
   message: {
     success: false,
     message: 'تم تجاوز عدد المحاولات المسموحة، يرجى المحاولة لاحقاً'
   },
   standardHeaders: true,
   legacyHeaders: false,
+  skip: () => isTest
 });
 
 // Login-specific rate limiter
@@ -35,6 +39,7 @@ const loginLimiter = rateLimit({
   },
   standardHeaders: true,
   legacyHeaders: false,
+  skip: () => isTest
 });
 
 // Validation middleware
@@ -53,5 +58,6 @@ router.post('/refresh-token', refreshToken);
 router.get('/me', protect, getMe);
 router.post('/logout', protect, logout);
 router.post('/revoke-token', protect, revokeToken);
+router.post('/fcm-token', protect, registerFcmToken);
 
 module.exports = router;

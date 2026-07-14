@@ -49,41 +49,21 @@ exports.authorize = (...roles) => {
     if (!roles.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
-        message: `المستخدم بصلاحية ${req.user.role} غير مصرح له بالوصول إلى هذا المسار`
+        message: 'غير مصرح لك بتنفيذ هذه العملية'
       });
     }
     next();
   };
 };
 
-// Check if user belongs to the same institute
-exports.checkInstitute = async (req, res, next) => {
-  try {
-    if (req.user.role === 'super_admin') {
-      return next();
-    }
-
-    const instituteId = req.params.instituteId || req.body.institute;
-
-    if (!instituteId) {
-      return res.status(400).json({
-        success: false,
-        message: 'معرف الدار مطلوب'
-      });
-    }
-
-    if (!req.user.institute || req.user.institute.toString() !== instituteId.toString()) {
-      return res.status(403).json({
-        success: false,
-        message: 'غير مصرح لك بالوصول إلى بيانات هذه الدار'
-      });
-    }
-
-    next();
-  } catch (error) {
-    return res.status(500).json({
+// Require that the user belongs to an institute.
+// All institute-scoped resources (recitations, groups, ...) need this.
+exports.requireInstitute = (req, res, next) => {
+  if (!req.user.institute) {
+    return res.status(403).json({
       success: false,
-      message: 'حدث خطأ في التحقق من الصلاحيات'
+      message: 'يجب إنشاء دار أو الانضمام لدار أولاً'
     });
   }
+  next();
 };

@@ -1,11 +1,17 @@
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 
 const otpSchema = new mongoose.Schema({
   phoneNumber: {
     type: String,
     required: true
   },
-  otp: {
+  // OTP is stored as a salted SHA-256 hash — never in plain text
+  otpHash: {
+    type: String,
+    required: true
+  },
+  salt: {
     type: String,
     required: true
   },
@@ -29,6 +35,29 @@ const otpSchema = new mongoose.Schema({
 // Index for phone number and expiration
 otpSchema.index({ phoneNumber: 1 });
 otpSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 }); // Auto-delete expired OTPs
+
+const hashOTP = (otp, salt) => {
+  return crypto.createHash('sha256').update(`${salt}:${otp}`).digest('hex');
+};
+
+// Create an OTP record from a plain code
+otpSchema.statics.createForPhone = async function(phoneNumber, plainOtp) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return this.create({
+    phoneNumber,
+    salt,
+    otpHash: hashOTP(plainOtp, salt),
+    expiresAt: new Date(Date.now() + 10 * 60 * 1000)
+  });
+};
+
+// Constant-time comparison of a candidate code against the stored hash
+otpSchema.methods.verifyCode = function(candidateOtp) {
+  const candidateHash = hashOTP(String(candidateOtp), this.salt);
+  const a = Buffer.from(candidateHash, 'hex');
+  const b = Buffer.from(this.otpHash, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
 
 const OTP = mongoose.model('OTP', otpSchema);
 

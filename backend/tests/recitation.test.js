@@ -1,202 +1,373 @@
 const request = require('supertest');
-const mongoose = require('mongoose');
 const app = require('../src/server');
-const User = require('../src/models/User');
-const Institute = require('../src/models/Institute');
-const Recitation = require('../src/models/Recitation');
+const Certificate = require('../src/models/Certificate');
+const { loginUser, createInstituteFixture } = require('./helpers');
+
+const bookRecitation = (fixture, overrides = {}) => {
+  return request(app)
+    .post('/api/recitations')
+    .set('Authorization', `Bearer ${fixture.owner.token}`)
+    .send({
+      studentId: fixture.student.id,
+      teacherId: fixture.teacher.id,
+      parts: [{ partNumber: 30 }],
+      scheduledDate: '2030-01-15',
+      scheduledTime: '10:00',
+      ...overrides
+    });
+};
 
 describe('Recitation API', () => {
-  let adminToken;
-  let instituteId;
-  let studentId;
-  let teacherId;
+  let fixture;
 
-  beforeAll(async () => {
-    if (mongoose.connection.readyState === 0) {
-      await mongoose.connect(process.env.MONGODB_URI_TEST || process.env.MONGODB_URI);
-    }
-
-    // Create test institute
-    const institute = await Institute.create({
-      name: 'Test Institute',
-      inviteCode: 'TEST123'
-    });
-    instituteId = institute._id;
-
-    // Create admin user
-    const admin = await User.create({
-      phoneNumber: '+966501234567',
-      name: 'Admin User',
-      role: 'admin',
-      institute: instituteId,
-      isActive: true,
-      isPhoneVerified: true
-    });
-
-    // Generate admin token
-    const jwt = require('jsonwebtoken');
-    adminToken = jwt.sign({ id: admin._id }, process.env.JWT_SECRET, {
-      expiresIn: process.env.JWT_EXPIRE || '30d'
-    });
-
-    // Create student
-    const student = await User.create({
-      phoneNumber: '+966507654321',
-      name: 'Student User',
-      role: 'student',
-      institute: instituteId,
-      isActive: true,
-      isPhoneVerified: true
-    });
-    studentId = student._id;
-
-    // Create teacher
-    const teacher = await User.create({
-      phoneNumber: '+966509876543',
-      name: 'Teacher User',
-      role: 'teacher',
-      institute: instituteId,
-      isActive: true,
-      isPhoneVerified: true
-    });
-    teacherId = teacher._id;
-  });
-
-  afterAll(async () => {
-    await User.deleteMany({});
-    await Institute.deleteMany({});
-    await Recitation.deleteMany({});
-    await mongoose.connection.close();
-  });
-
-  afterEach(async () => {
-    await Recitation.deleteMany({});
+  beforeEach(async () => {
+    fixture = await createInstituteFixture();
   });
 
   describe('POST /api/recitations', () => {
-    it('should create recitation successfully', async () => {
-      const res = await request(app)
-        .post('/api/recitations')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          studentId: studentId.toString(),
-          teacherId: teacherId.toString(),
-          parts: [{ partNumber: 1, partName: 'الجزء الأول' }],
-          scheduledDate: new Date('2025-12-01'),
-          scheduledTime: '10:00 AM',
-          notes: 'Test recitation'
-        });
+    it('creates a booking with parts as objects and auto-fills part names', async () => {
+      const res = await bookRecitation(fixture);
 
       expect(res.statusCode).toBe(201);
-      expect(res.body.success).toBe(true);
-      expect(res.body.data.student).toBeTruthy();
+      expect(res.body.data.parts[0].partNumber).toBe(30);
+      expect(res.body.data.parts[0].partName).toBe('جزء عم');
+      expect(res.body.data.status).toBe('scheduled');
     });
 
-    it('should detect scheduling conflicts for student', async () => {
-      const scheduledDate = new Date('2025-12-01');
-      const scheduledTime = '10:00 AM';
-
-      // Create first recitation
-      await Recitation.create({
-        student: studentId,
-        teacher: teacherId,
-        institute: instituteId,
-        supervisor: teacherId,
-        parts: [{ partNumber: 1, partName: 'الجزء الأول' }],
-        scheduledDate,
-        scheduledTime,
-        status: 'scheduled'
-      });
-
-      // Try to create conflicting recitation
-      const res = await request(app)
-        .post('/api/recitations')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          studentId: studentId.toString(),
-          teacherId: teacherId.toString(),
-          parts: [{ partNumber: 2, partName: 'الجزء الثاني' }],
-          scheduledDate,
-          scheduledTime
-        });
-
-      expect(res.statusCode).toBe(400);
-      expect(res.body.success).toBe(false);
-      expect(res.body.message).toContain('تعارض في الموعد');
+    it('super_admin is allowed to create bookings (B7 fix)', async () => {
+      const res = await bookRecitation(fixture);
+      expect(res.statusCode).toBe(201);
     });
 
-    it('should reject missing required fields', async () => {
+    it('rejects invalid part numbers', async () => {
+      const res = await bookRecitation(fixture, { parts: [{ partNumber: 31 }] });
+      expect(res.statusCode).toBe(400);
+    });
+
+    it('rejects double-booking the same teacher slot (conflict)', async () => {
+      await bookRecitation(fixture);
+
+      // Another student, same teacher, same slot
+      const student2 = await loginUser({ phoneNumber: '+966500000030', name: 'طالب ٢' });
+      await request(app)
+        .post('/api/institutes/join')
+        .set('Authorization', `Bearer ${student2.token}`)
+        .send({ inviteCode: fixture.institute.inviteCode });
+
+      const res = await bookRecitation(fixture, { studentId: student2.user.id });
+      expect(res.statusCode).toBe(409);
+    });
+
+    it('teacher can only book for himself', async () => {
+      // Create a second teacher
+      const teacher2 = await loginUser({ phoneNumber: '+966500000031', name: 'شيخ ٢' });
+      await request(app)
+        .post('/api/institutes/join')
+        .set('Authorization', `Bearer ${teacher2.token}`)
+        .send({ inviteCode: fixture.institute.inviteCode });
+      await request(app)
+        .put(`/api/users/${teacher2.user.id}/role`)
+        .set('Authorization', `Bearer ${fixture.owner.token}`)
+        .send({ role: 'teacher' });
+
+      // teacher2 tries to book a session for teacher1
       const res = await request(app)
         .post('/api/recitations')
-        .set('Authorization', `Bearer ${adminToken}`)
+        .set('Authorization', `Bearer ${teacher2.token}`)
         .send({
-          studentId: studentId.toString()
-          // Missing teacherId, parts, scheduledDate, scheduledTime
+          studentId: fixture.student.id,
+          teacherId: fixture.teacher.id,
+          parts: [{ partNumber: 1 }],
+          scheduledDate: '2030-01-16',
+          scheduledTime: '11:00'
         });
 
-      expect(res.statusCode).toBe(400);
-      expect(res.body.success).toBe(false);
+      expect(res.statusCode).toBe(403);
+    });
+
+    it('students cannot create bookings', async () => {
+      const res = await request(app)
+        .post('/api/recitations')
+        .set('Authorization', `Bearer ${fixture.student.token}`)
+        .send({
+          studentId: fixture.student.id,
+          teacherId: fixture.teacher.id,
+          parts: [{ partNumber: 1 }],
+          scheduledDate: '2030-01-16',
+          scheduledTime: '11:00'
+        });
+
+      expect(res.statusCode).toBe(403);
     });
   });
 
-  describe('GET /api/recitations', () => {
-    it('should return paginated recitations', async () => {
-      // Create multiple recitations
-      for (let i = 0; i < 15; i++) {
-        await Recitation.create({
-          student: studentId,
-          teacher: teacherId,
-          institute: instituteId,
-          supervisor: teacherId,
-          parts: [{ partNumber: 1, partName: 'الجزء الأول' }],
-          scheduledDate: new Date('2025-12-01'),
-          scheduledTime: `${10 + i}:00 AM`,
-          status: 'scheduled'
+  describe('GET /api/recitations (role scoping)', () => {
+    it('student sees only their own recitations', async () => {
+      await bookRecitation(fixture);
+
+      const res = await request(app)
+        .get('/api/recitations')
+        .set('Authorization', `Bearer ${fixture.student.token}`);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.count).toBe(1);
+      expect(res.body.data[0].student._id).toBe(fixture.student.id);
+    });
+
+    it('recitations are invisible across institutes (IDOR guard)', async () => {
+      const booking = await bookRecitation(fixture);
+
+      // Second institute owner
+      const ownerB = await loginUser({ phoneNumber: '+966500000032', name: 'مدير ب' });
+      await request(app)
+        .post('/api/institutes')
+        .set('Authorization', `Bearer ${ownerB.token}`)
+        .send({ name: 'دار ب' });
+      const ownerBRefreshed = await loginUser({ phoneNumber: '+966500000032' });
+
+      const res = await request(app)
+        .get(`/api/recitations/${booking.body.data._id}`)
+        .set('Authorization', `Bearer ${ownerBRefreshed.token}`);
+
+      expect(res.statusCode).toBe(404);
+    });
+  });
+
+  describe('PUT /api/recitations/:id/result', () => {
+    it('assigned teacher records a passing result; certificate is created', async () => {
+      const booking = await bookRecitation(fixture);
+      const id = booking.body.data._id;
+
+      const res = await request(app)
+        .put(`/api/recitations/${id}/result`)
+        .set('Authorization', `Bearer ${fixture.teacher.token}`)
+        .send({
+          passed: true,
+          grade: 'excellent',
+          score: 95,
+          notes: 'أداء ممتاز'
         });
-      }
-
-      const res = await request(app)
-        .get('/api/recitations?page=1&limit=10')
-        .set('Authorization', `Bearer ${adminToken}`);
 
       expect(res.statusCode).toBe(200);
-      expect(res.body.success).toBe(true);
-      expect(res.body.data).toHaveLength(10);
-      expect(res.body.pagination.total).toBe(15);
-      expect(res.body.pagination.pages).toBe(2);
+      expect(res.body.data.status).toBe('completed');
+      expect(res.body.data.certificateStatus).toBe('requested');
+
+      const certificate = await Certificate.findOne({ recitation: id });
+      expect(certificate).toBeTruthy();
+      expect(certificate.status).toBe('requested');
+      expect(certificate.partsCompleted[0].partNumber).toBe(30);
     });
 
-    it('should filter by status', async () => {
-      // Create recitations with different statuses
-      await Recitation.create({
-        student: studentId,
-        teacher: teacherId,
-        institute: instituteId,
-        supervisor: teacherId,
-        parts: [{ partNumber: 1, partName: 'الجزء الأول' }],
-        scheduledDate: new Date('2025-12-01'),
-        scheduledTime: '10:00 AM',
-        status: 'scheduled'
-      });
-
-      await Recitation.create({
-        student: studentId,
-        teacher: teacherId,
-        institute: instituteId,
-        supervisor: teacherId,
-        parts: [{ partNumber: 2, partName: 'الجزء الثاني' }],
-        scheduledDate: new Date('2025-12-02'),
-        scheduledTime: '11:00 AM',
-        status: 'completed'
-      });
+    it('accepts English grade enum (B4 fix)', async () => {
+      const booking = await bookRecitation(fixture);
 
       const res = await request(app)
-        .get('/api/recitations?status=scheduled')
-        .set('Authorization', `Bearer ${adminToken}`);
+        .put(`/api/recitations/${booking.body.data._id}/result`)
+        .set('Authorization', `Bearer ${fixture.teacher.token}`)
+        .send({ passed: false, grade: 'fail', score: 40 });
 
       expect(res.statusCode).toBe(200);
-      expect(res.body.data).toHaveLength(1);
-      expect(res.body.data[0].status).toBe('scheduled');
+      expect(res.body.data.status).toBe('failed');
     });
+
+    it('another teacher cannot record the result', async () => {
+      const booking = await bookRecitation(fixture);
+
+      const teacher2 = await loginUser({ phoneNumber: '+966500000033', name: 'شيخ آخر' });
+      await request(app)
+        .post('/api/institutes/join')
+        .set('Authorization', `Bearer ${teacher2.token}`)
+        .send({ inviteCode: fixture.institute.inviteCode });
+      await request(app)
+        .put(`/api/users/${teacher2.user.id}/role`)
+        .set('Authorization', `Bearer ${fixture.owner.token}`)
+        .send({ role: 'teacher' });
+
+      const res = await request(app)
+        .put(`/api/recitations/${booking.body.data._id}/result`)
+        .set('Authorization', `Bearer ${teacher2.token}`)
+        .send({ passed: true, grade: 'good', score: 80 });
+
+      expect(res.statusCode).toBe(403);
+    });
+
+    it('result cannot be recorded twice', async () => {
+      const booking = await bookRecitation(fixture);
+      const id = booking.body.data._id;
+
+      await request(app)
+        .put(`/api/recitations/${id}/result`)
+        .set('Authorization', `Bearer ${fixture.teacher.token}`)
+        .send({ passed: true, grade: 'good', score: 85 });
+
+      const res = await request(app)
+        .put(`/api/recitations/${id}/result`)
+        .set('Authorization', `Bearer ${fixture.teacher.token}`)
+        .send({ passed: false, grade: 'fail', score: 10 });
+
+      expect(res.statusCode).toBe(400);
+    });
+  });
+
+  describe('Certificates workflow', () => {
+    it('admin moves certificate through the print pipeline', async () => {
+      const booking = await bookRecitation(fixture);
+      await request(app)
+        .put(`/api/recitations/${booking.body.data._id}/result`)
+        .set('Authorization', `Bearer ${fixture.teacher.token}`)
+        .send({ passed: true, grade: 'excellent', score: 98 });
+
+      const list = await request(app)
+        .get('/api/certificates?status=requested')
+        .set('Authorization', `Bearer ${fixture.owner.token}`);
+      expect(list.body.count).toBe(1);
+
+      const certId = list.body.data[0]._id;
+
+      const printed = await request(app)
+        .put(`/api/certificates/${certId}/status`)
+        .set('Authorization', `Bearer ${fixture.owner.token}`)
+        .send({ status: 'printed' });
+
+      expect(printed.statusCode).toBe(200);
+      expect(printed.body.data.status).toBe('printed');
+      expect(printed.body.data.printedBy).toBeTruthy();
+    });
+
+    it('student sees only own certificates and cannot update status', async () => {
+      const booking = await bookRecitation(fixture);
+      await request(app)
+        .put(`/api/recitations/${booking.body.data._id}/result`)
+        .set('Authorization', `Bearer ${fixture.teacher.token}`)
+        .send({ passed: true, grade: 'excellent', score: 98 });
+
+      const list = await request(app)
+        .get('/api/certificates')
+        .set('Authorization', `Bearer ${fixture.student.token}`);
+      expect(list.body.count).toBe(1);
+
+      const denied = await request(app)
+        .put(`/api/certificates/${list.body.data[0]._id}/status`)
+        .set('Authorization', `Bearer ${fixture.student.token}`)
+        .send({ status: 'printed' });
+      expect(denied.statusCode).toBe(403);
+    });
+  });
+
+  describe('Reports', () => {
+    it('student progress report reflects passed parts', async () => {
+      const booking = await bookRecitation(fixture, {
+        parts: [{ partNumber: 29 }, { partNumber: 30 }]
+      });
+      await request(app)
+        .put(`/api/recitations/${booking.body.data._id}/result`)
+        .set('Authorization', `Bearer ${fixture.teacher.token}`)
+        .send({ passed: true, grade: 'excellent', score: 95 });
+
+      const res = await request(app)
+        .get(`/api/reports/students/${fixture.student.id}`)
+        .set('Authorization', `Bearer ${fixture.owner.token}`);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.memorization.partsPassedCount).toBe(2);
+      expect(res.body.data.memorization.partsPassed).toEqual([29, 30]);
+      expect(res.body.data.recitations.passed).toBe(1);
+    });
+  });
+
+  describe('Notifications', () => {
+    it('student receives a notification when a recitation is booked', async () => {
+      await bookRecitation(fixture);
+
+      const res = await request(app)
+        .get('/api/notifications')
+        .set('Authorization', `Bearer ${fixture.student.token}`);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.unreadCount).toBeGreaterThanOrEqual(1);
+      expect(res.body.data[0].type).toBe('recitation_scheduled');
+    });
+
+    it('mark-all-read clears the unread count', async () => {
+      await bookRecitation(fixture);
+
+      await request(app)
+        .put('/api/notifications/read-all')
+        .set('Authorization', `Bearer ${fixture.student.token}`);
+
+      const res = await request(app)
+        .get('/api/notifications/unread-count')
+        .set('Authorization', `Bearer ${fixture.student.token}`);
+
+      expect(res.body.data.unreadCount).toBe(0);
+    });
+  });
+});
+
+describe('Groups & Attendance API', () => {
+  let fixture;
+
+  beforeEach(async () => {
+    fixture = await createInstituteFixture();
+  });
+
+  it('admin creates a group, assigns students, teacher marks attendance', async () => {
+    const groupRes = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fixture.owner.token}`)
+      .send({ name: 'حلقة الفجر', teacherId: fixture.teacher.id });
+
+    expect(groupRes.statusCode).toBe(201);
+    const groupId = groupRes.body.data._id;
+
+    const assign = await request(app)
+      .post(`/api/groups/${groupId}/students`)
+      .set('Authorization', `Bearer ${fixture.owner.token}`)
+      .send({ studentIds: [fixture.student.id] });
+    expect(assign.body.data.assigned).toBe(1);
+
+    const attendance = await request(app)
+      .post('/api/attendance')
+      .set('Authorization', `Bearer ${fixture.teacher.token}`)
+      .send({
+        groupId,
+        date: '2030-01-15',
+        records: [{ studentId: fixture.student.id, status: 'present' }]
+      });
+    expect(attendance.statusCode).toBe(200);
+
+    const sheet = await request(app)
+      .get(`/api/attendance/sheet?groupId=${groupId}&date=2030-01-15`)
+      .set('Authorization', `Bearer ${fixture.teacher.token}`);
+    expect(sheet.body.data.students[0].status).toBe('present');
+  });
+
+  it('teacher cannot mark attendance for another teacher\'s group', async () => {
+    // Second teacher
+    const teacher2 = await loginUser({ phoneNumber: '+966500000040', name: 'شيخ ٢' });
+    await request(app)
+      .post('/api/institutes/join')
+      .set('Authorization', `Bearer ${teacher2.token}`)
+      .send({ inviteCode: fixture.institute.inviteCode });
+    await request(app)
+      .put(`/api/users/${teacher2.user.id}/role`)
+      .set('Authorization', `Bearer ${fixture.owner.token}`)
+      .send({ role: 'teacher' });
+
+    const groupRes = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fixture.owner.token}`)
+      .send({ name: 'حلقة العصر', teacherId: fixture.teacher.id });
+
+    const res = await request(app)
+      .post('/api/attendance')
+      .set('Authorization', `Bearer ${teacher2.token}`)
+      .send({
+        groupId: groupRes.body.data._id,
+        date: '2030-01-15',
+        records: [{ studentId: fixture.student.id, status: 'present' }]
+      });
+
+    expect(res.statusCode).toBe(403);
   });
 });

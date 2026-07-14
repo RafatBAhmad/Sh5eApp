@@ -8,8 +8,6 @@ const logger = require('../utils/logger');
 
 /**
  * إنشاء Access Token (قصير المدى)
- * @param {string} id - معرف المستخدم
- * @returns {string} JWT Access Token
  */
 const generateAccessToken = (id) => {
   return jwt.sign({ id }, process.env.JWT_SECRET, {
@@ -19,20 +17,14 @@ const generateAccessToken = (id) => {
 
 /**
  * إنشاء Refresh Token (طويل المدى)
- * @param {string} userId - معرف المستخدم
- * @param {string} ipAddress - عنوان IP للمستخدم
- * @returns {Promise<Object>} - { token, expiresAt }
  */
 const generateRefreshToken = async (userId, ipAddress) => {
-  // إنشاء token عشوائي آمن
   const token = crypto.randomBytes(40).toString('hex');
 
-  // حساب تاريخ انتهاء الصلاحية
   const expiresAt = new Date();
   const expireDays = parseInt(process.env.JWT_REFRESH_EXPIRE?.replace('d', '')) || 7;
   expiresAt.setDate(expiresAt.getDate() + expireDays);
 
-  // حفظ الـ refresh token في قاعدة البيانات
   await RefreshToken.create({
     token,
     user: userId,
@@ -44,12 +36,22 @@ const generateRefreshToken = async (userId, ipAddress) => {
 };
 
 /**
- * إنشاء OTP عشوائي مكون من 6 أرقام
- * @returns {string} رمز OTP
+ * إنشاء OTP عشوائي آمن مكون من 6 أرقام
  */
 const generateOTP = () => {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return crypto.randomInt(100000, 1000000).toString();
 };
+
+const userPayload = (user) => ({
+  id: user._id,
+  name: user.name,
+  phoneNumber: user.phoneNumber,
+  role: user.role,
+  institute: user.institute,
+  group: user.group,
+  // يحتاج المستخدم لإنشاء دار أو الانضمام لدار قبل استخدام التطبيق
+  needsOnboarding: !user.institute
+});
 
 // @desc    Request OTP for login/register
 // @route   POST /api/auth/request-otp
@@ -58,25 +60,19 @@ exports.requestOTP = async (req, res) => {
   try {
     const { phoneNumber } = req.body;
 
-    // Generate OTP
     const otp = generateOTP();
 
     // Delete any existing OTPs for this phone number
     await OTP.deleteMany({ phoneNumber });
 
-    // Save new OTP
-    await OTP.create({
-      phoneNumber,
-      otp,
-      expiresAt: new Date(Date.now() + 10 * 60 * 1000) // 10 minutes
-    });
+    // Save new OTP (hashed — never stored in plain text)
+    await OTP.createForPhone(phoneNumber, otp);
 
     // Send SMS
     if (process.env.NODE_ENV === 'production') {
-      await sendSMS(phoneNumber, `رمز التحقق الخاص بك: ${otp}`);
+      await sendSMS(phoneNumber, `رمز التحقق لتطبيق شيخي: ${otp}`);
     } else {
-      // In development, log OTP without showing actual code in production logs
-      // For testing only - remove in production builds
+      // For local development only — the plain OTP is never logged in production
       console.log(`[DEV ONLY] OTP for ${phoneNumber}: ${otp}`);
     }
 
@@ -98,9 +94,11 @@ exports.requestOTP = async (req, res) => {
 // @desc    Verify OTP and login/register
 // @route   POST /api/auth/verify-otp
 // @access  Public
+// ملاحظة أمنية: الدور (role) لا يُقبل من العميل إطلاقاً.
+// كل مستخدم جديد يُسجَّل بدور student، وتُعيَّن الأدوار الأخرى من إدارة الدار.
 exports.verifyOTP = async (req, res) => {
   try {
-    const { phoneNumber, otp, name, role, instituteInviteCode } = req.body;
+    const { phoneNumber, otp, name, instituteInviteCode } = req.body;
 
     if (!otp) {
       return res.status(400).json({
@@ -109,8 +107,7 @@ exports.verifyOTP = async (req, res) => {
       });
     }
 
-    // Find OTP record (not necessarily with matching OTP)
-    let otpRecord = await OTP.findOne({
+    const otpRecord = await OTP.findOne({
       phoneNumber,
       verified: false,
       expiresAt: { $gt: new Date() }
@@ -131,9 +128,8 @@ exports.verifyOTP = async (req, res) => {
       });
     }
 
-    // Validate OTP
-    if (otpRecord.otp !== otp) {
-      // Increment attempts counter
+    // Validate OTP against the stored hash
+    if (!otpRecord.verifyCode(otp)) {
       otpRecord.attempts += 1;
       await otpRecord.save();
 
@@ -143,16 +139,17 @@ exports.verifyOTP = async (req, res) => {
       });
     }
 
-    // Mark OTP as verified
+    // Mark OTP as verified (single use)
     otpRecord.verified = true;
     await otpRecord.save();
 
     // Check if user exists
     let user = await User.findOne({ phoneNumber });
+    let isNewUser = false;
 
     if (!user) {
       // Register new user
-      if (!name) {
+      if (!name || !name.trim()) {
         return res.status(400).json({
           success: false,
           message: 'الاسم مطلوب للتسجيل'
@@ -161,10 +158,13 @@ exports.verifyOTP = async (req, res) => {
 
       let instituteId = null;
 
-      // If joining an institute via invite code
+      // Optionally join an institute via invite code during registration
       if (instituteInviteCode) {
         const Institute = require('../models/Institute');
-        const institute = await Institute.findOne({ inviteCode: instituteInviteCode });
+        const institute = await Institute.findOne({
+          inviteCode: instituteInviteCode.toUpperCase().trim(),
+          isActive: true
+        });
 
         if (!institute) {
           return res.status(400).json({
@@ -178,13 +178,14 @@ exports.verifyOTP = async (req, res) => {
 
       user = await User.create({
         phoneNumber,
-        name,
-        role: role || 'student',
+        name: name.trim(),
+        role: 'student',
         institute: instituteId,
-        isPhoneVerified: true
+        isPhoneVerified: true,
+        lastLogin: new Date()
       });
+      isNewUser = true;
     } else {
-      // Update verification status
       user.isPhoneVerified = true;
       user.lastLogin = new Date();
       await user.save();
@@ -203,13 +204,8 @@ exports.verifyOTP = async (req, res) => {
       data: {
         accessToken,
         refreshToken,
-        user: {
-          id: user._id,
-          name: user.name,
-          phoneNumber: user.phoneNumber,
-          role: user.role,
-          institute: user.institute
-        }
+        isNewUser,
+        user: userPayload(user)
       }
     });
   } catch (error) {
@@ -227,15 +223,24 @@ exports.verifyOTP = async (req, res) => {
 exports.getMe = async (req, res) => {
   try {
     const user = await User.findById(req.user.id)
-      .populate('institute', 'name logo')
+      .populate('institute', 'name logo inviteCode')
       .populate('group', 'name');
 
     res.status(200).json({
       success: true,
-      data: user
+      data: {
+        id: user._id,
+        name: user.name,
+        phoneNumber: user.phoneNumber,
+        role: user.role,
+        institute: user.institute,
+        group: user.group,
+        avatar: user.avatar,
+        needsOnboarding: !user.institute
+      }
     });
   } catch (error) {
-    console.error('Error in getMe:', error);
+    logger.error('Error in getMe:', { error: error.message });
     res.status(500).json({
       success: false,
       message: 'حدث خطأ في جلب بيانات المستخدم'
@@ -243,13 +248,9 @@ exports.getMe = async (req, res) => {
   }
 };
 
-/**
- * تحديث Access Token باستخدام Refresh Token
- *
- * @desc    Refresh access token
- * @route   POST /api/auth/refresh-token
- * @access  Public
- */
+// @desc    Refresh access token
+// @route   POST /api/auth/refresh-token
+// @access  Public
 exports.refreshToken = async (req, res) => {
   try {
     const { refreshToken } = req.body;
@@ -261,7 +262,6 @@ exports.refreshToken = async (req, res) => {
       });
     }
 
-    // البحث عن الـ refresh token في قاعدة البيانات
     const tokenDoc = await RefreshToken.findOne({ token: refreshToken });
 
     if (!tokenDoc) {
@@ -271,7 +271,6 @@ exports.refreshToken = async (req, res) => {
       });
     }
 
-    // التحقق من أن الـ token نشط (غير ملغي وغير منتهي)
     if (!tokenDoc.isActive()) {
       return res.status(401).json({
         success: false,
@@ -279,7 +278,6 @@ exports.refreshToken = async (req, res) => {
       });
     }
 
-    // التحقق من وجود المستخدم
     const user = await User.findById(tokenDoc.user);
 
     if (!user || !user.isActive) {
@@ -289,14 +287,12 @@ exports.refreshToken = async (req, res) => {
       });
     }
 
-    // إنشاء access token جديد
     const newAccessToken = generateAccessToken(user._id);
 
-    // Rotation: إنشاء refresh token جديد وإلغاء القديم (أفضل ممارسة أمنية)
+    // Rotation: إنشاء refresh token جديد وإلغاء القديم
     const ipAddress = req.ip || req.connection.remoteAddress;
     const { token: newRefreshToken } = await generateRefreshToken(user._id, ipAddress);
 
-    // إلغاء الـ refresh token القديم
     tokenDoc.revoked = true;
     tokenDoc.revokedAt = new Date();
     tokenDoc.revokedByIp = ipAddress;
@@ -322,18 +318,13 @@ exports.refreshToken = async (req, res) => {
   }
 };
 
-/**
- * تسجيل خروج المستخدم وإلغاء refresh token
- *
- * @desc    Logout user and revoke refresh token
- * @route   POST /api/auth/logout
- * @access  Private
- */
+// @desc    Logout user and revoke refresh token
+// @route   POST /api/auth/logout
+// @access  Private
 exports.logout = async (req, res) => {
   try {
-    const { refreshToken } = req.body;
+    const { refreshToken, fcmToken } = req.body;
 
-    // إلغاء الـ refresh token إذا تم إرساله
     if (refreshToken) {
       const tokenDoc = await RefreshToken.findOne({ token: refreshToken });
 
@@ -345,11 +336,10 @@ exports.logout = async (req, res) => {
       }
     }
 
-    // إلغاء جميع refresh tokens للمستخدم (اختياري - يمكن تعطيله إذا كنت تريد السماح بجلسات متعددة)
-    // await RefreshToken.updateMany(
-    //   { user: req.user.id, revoked: false },
-    //   { revoked: true, revokedAt: new Date() }
-    // );
+    // Remove this device's FCM token so it stops receiving pushes
+    if (fcmToken) {
+      await User.findByIdAndUpdate(req.user.id, { $pull: { fcmTokens: fcmToken } });
+    }
 
     logger.info(`User logged out: ${req.user.id}`);
 
@@ -358,7 +348,7 @@ exports.logout = async (req, res) => {
       message: 'تم تسجيل الخروج بنجاح'
     });
   } catch (error) {
-    logger.error('Error in logout:', error);
+    logger.error('Error in logout:', { error: error.message });
     res.status(500).json({
       success: false,
       message: 'حدث خطأ في تسجيل الخروج'
@@ -366,13 +356,9 @@ exports.logout = async (req, res) => {
   }
 };
 
-/**
- * إلغاء refresh token محدد
- *
- * @desc    Revoke a specific refresh token
- * @route   POST /api/auth/revoke-token
- * @access  Private
- */
+// @desc    Revoke a specific refresh token
+// @route   POST /api/auth/revoke-token
+// @access  Private
 exports.revokeToken = async (req, res) => {
   try {
     const { refreshToken } = req.body;
@@ -410,10 +396,41 @@ exports.revokeToken = async (req, res) => {
       message: 'تم إلغاء الجلسة بنجاح'
     });
   } catch (error) {
-    logger.error('Error in revokeToken:', error);
+    logger.error('Error in revokeToken:', { error: error.message });
     res.status(500).json({
       success: false,
       message: 'حدث خطأ في إلغاء الجلسة'
+    });
+  }
+};
+
+// @desc    Register/refresh this device's FCM token for push notifications
+// @route   POST /api/auth/fcm-token
+// @access  Private
+exports.registerFcmToken = async (req, res) => {
+  try {
+    const { fcmToken } = req.body;
+
+    if (!fcmToken) {
+      return res.status(400).json({
+        success: false,
+        message: 'FCM token مطلوب'
+      });
+    }
+
+    await User.findByIdAndUpdate(req.user.id, {
+      $addToSet: { fcmTokens: fcmToken }
+    });
+
+    res.status(200).json({
+      success: true,
+      message: 'تم تسجيل الجهاز للإشعارات'
+    });
+  } catch (error) {
+    logger.error('Error in registerFcmToken:', { error: error.message });
+    res.status(500).json({
+      success: false,
+      message: 'حدث خطأ في تسجيل الجهاز'
     });
   }
 };

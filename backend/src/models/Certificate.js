@@ -58,7 +58,6 @@ const certificateSchema = new mongoose.Schema({
 // Indexes
 certificateSchema.index({ student: 1 });
 certificateSchema.index({ institute: 1, status: 1 });
-certificateSchema.index({ certificateNumber: 1 });
 
 const Certificate = mongoose.model('Certificate', certificateSchema);
 

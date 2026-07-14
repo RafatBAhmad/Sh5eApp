@@ -1,127 +1,119 @@
 const Recitation = require('../models/Recitation');
 const User = require('../models/User');
-const Group = require('../models/Group');
-const Notification = require('../models/Notification');
 const Certificate = require('../models/Certificate');
-const moment = require('moment-timezone');
+const { notify } = require('../utils/notify');
+const { normalizeParts } = require('../utils/quran');
+const withTransaction = require('../utils/withTransaction');
+const logger = require('../utils/logger');
 
-// Default timezone for the application (Saudi Arabia)
-const DEFAULT_TIMEZONE = process.env.TIMEZONE || 'Asia/Riyadh';
+/**
+ * Normalize a scheduled date to UTC midnight of the calendar day.
+ * The time of day lives in `scheduledTime` (HH:MM, institute-local),
+ * so the date is a pure calendar date — no timezone double conversion.
+ */
+const normalizeScheduledDate = (dateInput) => {
+  const d = new Date(dateInput);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+};
+
+const formatDateArabic = (date) => {
+  return new Date(date).toLocaleDateString('ar-SA-u-ca-gregory', {
+    year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC'
+  });
+};
+
+// Load a recitation scoped to the caller's institute (IDOR-safe)
+const findScopedRecitation = (id, user) => {
+  return Recitation.findOne({ _id: id, institute: user.institute });
+};
 
 // @desc    Create recitation booking
 // @route   POST /api/recitations
-// @access  Private (Admin, Teacher)
+// @access  Private (super_admin, admin, teacher)
 exports.createRecitation = async (req, res) => {
   try {
     const { studentId, teacherId, parts, scheduledDate, scheduledTime, notes } = req.body;
 
-    // Validate required fields
-    if (!studentId || !teacherId || !parts || !scheduledDate || !scheduledTime) {
-      return res.status(400).json({
-        success: false,
-        message: 'جميع الحقول المطلوبة يجب تعبئتها'
-      });
-    }
+    const scheduledDateNormalized = normalizeScheduledDate(scheduledDate);
 
-    // Validate parts array
-    if (!Array.isArray(parts) || parts.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'يجب تحديد جزء واحد على الأقل'
-      });
-    }
+    // Students and teachers must belong to the caller's institute
+    const [student, teacher] = await Promise.all([
+      User.findOne({ _id: studentId, institute: req.user.institute, role: 'student', isActive: true }),
+      User.findOne({ _id: teacherId, institute: req.user.institute, role: 'teacher', isActive: true })
+    ]);
 
-    // Convert scheduledDate to proper timezone
-    const scheduledDateInTimezone = moment.tz(scheduledDate, DEFAULT_TIMEZONE).toDate();
-
-    // Get student details
-    const student = await User.findById(studentId);
-    if (!student || student.role !== 'student') {
+    if (!student) {
       return res.status(404).json({
         success: false,
-        message: 'الطالب غير موجود'
+        message: 'الطالب غير موجود في هذه الدار'
       });
     }
 
-    // Get teacher details
-    const teacher = await User.findById(teacherId);
-    if (!teacher || teacher.role !== 'teacher') {
+    if (!teacher) {
       return res.status(404).json({
         success: false,
-        message: 'الشيخ غير موجود'
+        message: 'الشيخ غير موجود في هذه الدار'
       });
     }
 
-    // Check for scheduling conflicts
-    const conflict = await Recitation.findOne({
-      $or: [
-        // Check if student already has a recitation scheduled at the same date/time
-        {
-          student: studentId,
-          status: { $in: ['scheduled', 'rescheduled'] },
-          scheduledDate: scheduledDateInTimezone,
-          scheduledTime: scheduledTime
-        },
-        // Check if teacher already has a recitation scheduled at the same date/time
-        {
-          teacher: teacherId,
-          status: { $in: ['scheduled', 'rescheduled'] },
-          scheduledDate: scheduledDateInTimezone,
-          scheduledTime: scheduledTime
-        }
-      ]
-    });
-
-    if (conflict) {
-      const conflictType = conflict.student.toString() === studentId.toString()
-        ? 'للطالب'
-        : 'للشيخ';
-      return res.status(400).json({
+    // A teacher can only book recitations for himself
+    if (req.user.role === 'teacher' && teacherId !== req.user._id.toString()) {
+      return res.status(403).json({
         success: false,
-        message: `يوجد تعارض في الموعد ${conflictType}، يرجى اختيار وقت آخر`
+        message: 'يمكنك حجز التسميع لنفسك فقط كشيخ'
       });
     }
 
-    // Create recitation
-    const recitation = await Recitation.create({
-      student: studentId,
-      institute: req.user.institute,
-      group: student.group,
-      teacher: teacherId,
-      supervisor: req.user._id,
-      parts,
-      scheduledDate: scheduledDateInTimezone,
-      scheduledTime,
-      notes,
-      status: 'scheduled'
-    });
+    let recitation;
+    try {
+      recitation = await Recitation.create({
+        student: studentId,
+        institute: req.user.institute,
+        group: student.group || null,
+        teacher: teacherId,
+        supervisor: req.user._id,
+        parts: normalizeParts(parts),
+        scheduledDate: scheduledDateNormalized,
+        scheduledTime,
+        notes,
+        status: 'scheduled'
+      });
+    } catch (error) {
+      // Unique partial index violation => concurrent/duplicate booking
+      if (error.code === 11000) {
+        return res.status(409).json({
+          success: false,
+          message: 'يوجد تعارض في الموعد للطالب أو الشيخ، يرجى اختيار وقت آخر'
+        });
+      }
+      throw error;
+    }
 
-    // Populate recitation details
     await recitation.populate([
       { path: 'student', select: 'name phoneNumber' },
       { path: 'teacher', select: 'name' },
       { path: 'supervisor', select: 'name' }
     ]);
 
-    // Send notification to student
-    await Notification.create({
+    // Notifications (student + parent if linked)
+    const dateStr = formatDateArabic(scheduledDateNormalized);
+    await notify({
       recipient: studentId,
       sender: req.user._id,
       type: 'recitation_scheduled',
       title: 'تم حجز موعد تسميع',
-      message: `تم تحديد موعد تسميع لك في ${new Date(scheduledDate).toLocaleDateString('ar')} مع الشيخ ${teacher.name}`,
-      data: { recitationId: recitation._id }
+      message: `تم تحديد موعد تسميع لك يوم ${dateStr} الساعة ${scheduledTime} مع الشيخ ${teacher.name}`,
+      data: { recitationId: recitation._id.toString() }
     });
 
-    // Send notification to parent if exists
     if (student.parentId) {
-      await Notification.create({
+      await notify({
         recipient: student.parentId,
         sender: req.user._id,
         type: 'recitation_scheduled',
         title: 'موعد تسميع لابنك/ابنتك',
-        message: `تم حجز موعد تسميع لـ ${student.name} في ${new Date(scheduledDate).toLocaleDateString('ar')} مع الشيخ ${teacher.name}`,
-        data: { recitationId: recitation._id, studentId: student._id }
+        message: `تم حجز موعد تسميع لـ ${student.name} يوم ${dateStr} مع الشيخ ${teacher.name}`,
+        data: { recitationId: recitation._id.toString(), studentId: student._id.toString() }
       });
     }
 
@@ -131,7 +123,7 @@ exports.createRecitation = async (req, res) => {
       data: recitation
     });
   } catch (error) {
-    console.error('Error in createRecitation:', error);
+    logger.error('Error in createRecitation:', { error: error.message, stack: error.stack });
     res.status(500).json({
       success: false,
       message: 'حدث خطأ في حجز موعد التسميع'
@@ -139,19 +131,30 @@ exports.createRecitation = async (req, res) => {
   }
 };
 
-// @desc    Get all recitations (with filters)
+// @desc    Get all recitations (with filters, scoped to institute & role)
 // @route   GET /api/recitations
 // @access  Private
 exports.getRecitations = async (req, res) => {
   try {
     const { status, studentId, teacherId, startDate, endDate, page, limit } = req.query;
 
-    let query = { institute: req.user.institute };
+    const query = { institute: req.user.institute };
 
-    // Apply filters
+    // Role-based scoping: students see their own, parents see their children's,
+    // teachers see their own sessions; admins see everything in the institute.
+    if (req.user.role === 'student') {
+      query.student = req.user._id;
+    } else if (req.user.role === 'parent') {
+      const children = await User.find({ parentId: req.user._id }).select('_id');
+      query.student = { $in: children.map((c) => c._id) };
+    } else if (req.user.role === 'teacher') {
+      query.teacher = req.user._id;
+    } else {
+      if (studentId) query.student = studentId;
+      if (teacherId) query.teacher = teacherId;
+    }
+
     if (status) query.status = status;
-    if (studentId) query.student = studentId;
-    if (teacherId) query.teacher = teacherId;
 
     if (startDate || endDate) {
       query.scheduledDate = {};
@@ -159,22 +162,21 @@ exports.getRecitations = async (req, res) => {
       if (endDate) query.scheduledDate.$lte = new Date(endDate);
     }
 
-    // Pagination
-    const pageNumber = parseInt(page) || 1;
-    const limitNumber = parseInt(limit) || 10;
+    const pageNumber = Math.max(parseInt(page) || 1, 1);
+    const limitNumber = Math.min(Math.max(parseInt(limit) || 20, 1), 100);
     const skip = (pageNumber - 1) * limitNumber;
 
-    // Get total count for pagination info
-    const total = await Recitation.countDocuments(query);
-
-    const recitations = await Recitation.find(query)
-      .populate('student', 'name phoneNumber')
-      .populate('teacher', 'name')
-      .populate('supervisor', 'name')
-      .sort({ scheduledDate: -1 })
-      .skip(skip)
-      .limit(limitNumber)
-      .lean(); // Use lean() for better performance on read-only queries
+    const [total, recitations] = await Promise.all([
+      Recitation.countDocuments(query),
+      Recitation.find(query)
+        .populate('student', 'name phoneNumber')
+        .populate('teacher', 'name')
+        .populate('supervisor', 'name')
+        .sort({ scheduledDate: -1, scheduledTime: -1 })
+        .skip(skip)
+        .limit(limitNumber)
+        .lean()
+    ]);
 
     res.status(200).json({
       success: true,
@@ -188,7 +190,7 @@ exports.getRecitations = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error('Error in getRecitations:', error);
+    logger.error('Error in getRecitations:', { error: error.message });
     res.status(500).json({
       success: false,
       message: 'حدث خطأ في جلب مواعيد التسميع'
@@ -196,12 +198,12 @@ exports.getRecitations = async (req, res) => {
   }
 };
 
-// @desc    Get single recitation
+// @desc    Get single recitation (scoped)
 // @route   GET /api/recitations/:id
 // @access  Private
 exports.getRecitation = async (req, res) => {
   try {
-    const recitation = await Recitation.findById(req.params.id)
+    const recitation = await findScopedRecitation(req.params.id, req.user)
       .populate('student', 'name phoneNumber avatar')
       .populate('teacher', 'name')
       .populate('supervisor', 'name')
@@ -214,12 +216,18 @@ exports.getRecitation = async (req, res) => {
       });
     }
 
+    // Students/parents may only view their own recitations
+    if (req.user.role === 'student' &&
+        recitation.student._id.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'غير مصرح لك بعرض هذا التسميع' });
+    }
+
     res.status(200).json({
       success: true,
       data: recitation
     });
   } catch (error) {
-    console.error('Error in getRecitation:', error);
+    logger.error('Error in getRecitation:', { error: error.message });
     res.status(500).json({
       success: false,
       message: 'حدث خطأ في جلب بيانات التسميع'
@@ -227,14 +235,15 @@ exports.getRecitation = async (req, res) => {
   }
 };
 
-// @desc    Update recitation result
+// @desc    Update recitation result (+ certificate on pass, atomically)
 // @route   PUT /api/recitations/:id/result
-// @access  Private (Admin, Teacher)
+// @access  Private (super_admin, admin, or the assigned teacher)
 exports.updateRecitationResult = async (req, res) => {
   try {
     const { passed, grade, score, notes, mistakes } = req.body;
 
-    const recitation = await Recitation.findById(req.params.id);
+    const recitation = await findScopedRecitation(req.params.id, req.user)
+      .populate('student', 'name phoneNumber parentId');
 
     if (!recitation) {
       return res.status(404).json({
@@ -243,89 +252,98 @@ exports.updateRecitationResult = async (req, res) => {
       });
     }
 
-    // Update result
-    recitation.result = {
-      passed,
-      grade,
-      score,
-      notes,
-      mistakes: mistakes || [],
-      completedAt: new Date()
-    };
+    // Only the assigned teacher (or an admin) may record the result
+    if (req.user.role === 'teacher' &&
+        recitation.teacher.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'يمكن للشيخ المكلف فقط تسجيل نتيجة هذا التسميع'
+      });
+    }
 
-    recitation.status = passed ? 'completed' : 'failed';
-    await recitation.save();
+    if (['completed', 'failed'].includes(recitation.status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'تم تسجيل نتيجة هذا التسميع مسبقاً'
+      });
+    }
 
-    // Populate for response
-    await recitation.populate([
-      { path: 'student', select: 'name phoneNumber parentId' },
-      { path: 'teacher', select: 'name' }
-    ]);
+    let certificateNumber = null;
 
-    // Send notification to student
-    await Notification.create({
+    await withTransaction(async (session) => {
+      recitation.result = {
+        passed,
+        grade,
+        score,
+        notes,
+        mistakes: mistakes || [],
+        completedAt: new Date()
+      };
+      recitation.status = passed ? 'completed' : 'failed';
+
+      if (passed) {
+        recitation.certificateRequested = true;
+        recitation.certificateRequestedAt = new Date();
+        recitation.certificateStatus = 'requested';
+
+        certificateNumber = `CERT-${Date.now()}-${recitation.student._id.toString().slice(-6)}`;
+
+        await Certificate.create([{
+          student: recitation.student._id,
+          institute: recitation.institute,
+          recitation: recitation._id,
+          certificateNumber,
+          partsCompleted: recitation.parts,
+          status: 'requested'
+        }], session ? { session } : {});
+      }
+
+      await recitation.save(session ? { session } : {});
+    });
+
+    // Notifications (best-effort, outside the transaction)
+    await notify({
       recipient: recitation.student._id,
       sender: req.user._id,
       type: 'result_published',
       title: passed ? 'نجحت في التسميع!' : 'نتيجة التسميع',
       message: passed
-        ? `مبارك! لقد نجحت في تسميع ${recitation.parts.length} جزء بتقدير: ${grade}`
-        : `للأسف لم تنجح في التسميع هذه المرة، يرجى المراجعة والمحاولة مرة أخرى`,
-      data: { recitationId: recitation._id }
+        ? `مبارك! لقد نجحت في تسميع ${recitation.parts.length} جزء`
+        : 'للأسف لم تنجح في التسميع هذه المرة، يرجى المراجعة والمحاولة مرة أخرى',
+      data: { recitationId: recitation._id.toString() }
     });
 
-    // If passed, request certificate
     if (passed) {
-      recitation.certificateRequested = true;
-      recitation.certificateRequestedAt = new Date();
-      recitation.certificateStatus = 'requested';
-      await recitation.save();
-
-      // Create certificate record
-      const certificateNumber = `CERT-${Date.now()}-${recitation.student._id.toString().slice(-6)}`;
-
-      await Certificate.create({
-        student: recitation.student._id,
-        institute: recitation.institute,
-        recitation: recitation._id,
-        certificateNumber,
-        partsCompleted: recitation.parts,
-        status: 'requested'
-      });
-
-      // Notify print department (users with admin role)
       const admins = await User.find({
         institute: recitation.institute,
-        role: { $in: ['admin', 'super_admin'] }
-      });
+        role: { $in: ['admin', 'super_admin'] },
+        isActive: true
+      }).select('_id');
 
-      for (const admin of admins) {
-        await Notification.create({
-          recipient: admin._id,
-          sender: req.user._id,
-          type: 'certificate_ready',
-          title: 'طلب طباعة شهادة جديد',
-          message: `الطالب ${recitation.student.name} نجح في تسميع ${recitation.parts.length} جزء ويحتاج شهادة`,
-          data: {
-            recitationId: recitation._id,
-            studentId: recitation.student._id,
-            certificateNumber
-          }
-        });
-      }
+      await notify({
+        recipient: admins.map((a) => a._id),
+        sender: req.user._id,
+        type: 'certificate_ready',
+        title: 'طلب طباعة شهادة جديد',
+        message: `الطالب ${recitation.student.name} نجح في تسميع ${recitation.parts.length} جزء ويحتاج شهادة`,
+        data: {
+          recitationId: recitation._id.toString(),
+          studentId: recitation.student._id.toString(),
+          certificateNumber
+        }
+      });
     }
 
-    // Send notification to parent
     if (recitation.student.parentId) {
-      await Notification.create({
+      await notify({
         recipient: recitation.student.parentId,
         sender: req.user._id,
         type: 'result_published',
         title: 'نتيجة تسميع ابنك/ابنتك',
         message: passed
-          ? `مبارك! ${recitation.student.name} نجح في التسميع بتقدير: ${grade}`
+          ? `مبارك! ${recitation.student.name} نجح في التسميع`
           : `${recitation.student.name} لم ينجح في التسميع هذه المرة`,
-        data: { recitationId: recitation._id, studentId: recitation.student._id }
+        data: { recitationId: recitation._id.toString(), studentId: recitation.student._id.toString() }
       });
     }
 
@@ -335,7 +353,7 @@ exports.updateRecitationResult = async (req, res) => {
       data: recitation
     });
   } catch (error) {
-    console.error('Error in updateRecitationResult:', error);
+    logger.error('Error in updateRecitationResult:', { error: error.message, stack: error.stack });
     res.status(500).json({
       success: false,
       message: 'حدث خطأ في تحديث نتيجة التسميع'
@@ -345,12 +363,12 @@ exports.updateRecitationResult = async (req, res) => {
 
 // @desc    Cancel or reschedule recitation
 // @route   PUT /api/recitations/:id
-// @access  Private (Admin, Teacher)
+// @access  Private (super_admin, admin, or the assigned teacher)
 exports.updateRecitation = async (req, res) => {
   try {
     const { scheduledDate, scheduledTime, status, notes } = req.body;
 
-    const recitation = await Recitation.findById(req.params.id);
+    const recitation = await findScopedRecitation(req.params.id, req.user);
 
     if (!recitation) {
       return res.status(404).json({
@@ -359,28 +377,58 @@ exports.updateRecitation = async (req, res) => {
       });
     }
 
-    if (scheduledDate) recitation.scheduledDate = scheduledDate;
+    if (req.user.role === 'teacher' &&
+        recitation.teacher.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'يمكن للشيخ المكلف فقط تعديل هذا التسميع'
+      });
+    }
+
+    if (['completed', 'failed'].includes(recitation.status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'لا يمكن تعديل تسميع مكتمل'
+      });
+    }
+
+    const isReschedule = !!(scheduledDate || scheduledTime);
+    if (scheduledDate) recitation.scheduledDate = normalizeScheduledDate(scheduledDate);
     if (scheduledTime) recitation.scheduledTime = scheduledTime;
-    if (status) recitation.status = status;
-    if (notes) recitation.notes = notes;
+    if (status && ['scheduled', 'cancelled', 'rescheduled'].includes(status)) {
+      recitation.status = status;
+    } else if (isReschedule) {
+      recitation.status = 'rescheduled';
+    }
+    if (notes !== undefined) recitation.notes = notes;
 
-    await recitation.save();
+    try {
+      await recitation.save();
+    } catch (error) {
+      if (error.code === 11000) {
+        return res.status(409).json({
+          success: false,
+          message: 'يوجد تعارض في الموعد الجديد، يرجى اختيار وقت آخر'
+        });
+      }
+      throw error;
+    }
 
-    // Populate for response
     await recitation.populate([
       { path: 'student', select: 'name phoneNumber' },
       { path: 'teacher', select: 'name' }
     ]);
 
-    // Send notification
-    if (status === 'rescheduled' || (scheduledDate || scheduledTime)) {
-      await Notification.create({
+    if (isReschedule || status === 'cancelled') {
+      await notify({
         recipient: recitation.student._id,
         sender: req.user._id,
         type: 'recitation_scheduled',
-        title: 'تم تعديل موعد التسميع',
-        message: `تم تعديل موعد التسميع الخاص بك`,
-        data: { recitationId: recitation._id }
+        title: status === 'cancelled' ? 'تم إلغاء موعد التسميع' : 'تم تعديل موعد التسميع',
+        message: status === 'cancelled'
+          ? 'تم إلغاء موعد التسميع الخاص بك'
+          : `تم تعديل موعد التسميع إلى ${formatDateArabic(recitation.scheduledDate)} الساعة ${recitation.scheduledTime}`,
+        data: { recitationId: recitation._id.toString() }
       });
     }
 
@@ -390,7 +438,7 @@ exports.updateRecitation = async (req, res) => {
       data: recitation
     });
   } catch (error) {
-    console.error('Error in updateRecitation:', error);
+    logger.error('Error in updateRecitation:', { error: error.message });
     res.status(500).json({
       success: false,
       message: 'حدث خطأ في تحديث موعد التسميع'
@@ -400,10 +448,10 @@ exports.updateRecitation = async (req, res) => {
 
 // @desc    Delete recitation
 // @route   DELETE /api/recitations/:id
-// @access  Private (Admin)
+// @access  Private (super_admin, admin)
 exports.deleteRecitation = async (req, res) => {
   try {
-    const recitation = await Recitation.findById(req.params.id);
+    const recitation = await findScopedRecitation(req.params.id, req.user);
 
     if (!recitation) {
       return res.status(404).json({
@@ -419,7 +467,7 @@ exports.deleteRecitation = async (req, res) => {
       message: 'تم حذف موعد التسميع بنجاح'
     });
   } catch (error) {
-    console.error('Error in deleteRecitation:', error);
+    logger.error('Error in deleteRecitation:', { error: error.message });
     res.status(500).json({
       success: false,
       message: 'حدث خطأ في حذف موعد التسميع'

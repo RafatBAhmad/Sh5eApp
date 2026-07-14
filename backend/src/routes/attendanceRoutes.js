@@ -1,0 +1,44 @@
+const express = require('express');
+const router = express.Router();
+const { body, query } = require('express-validator');
+const validate = require('../middlewares/validate');
+const {
+  markAttendance,
+  getAttendance,
+  getAttendanceSheet
+} = require('../controllers/attendanceController');
+const { protect, authorize, requireInstitute } = require('../middlewares/auth');
+
+router.use(protect, requireInstitute);
+
+router.get('/', getAttendance);
+
+router.get(
+  '/sheet',
+  authorize('super_admin', 'admin', 'teacher'),
+  [
+    query('groupId').isMongoId().withMessage('معرف الحلقة غير صحيح'),
+    query('date').optional().isISO8601().withMessage('تاريخ غير صحيح')
+  ],
+  validate,
+  getAttendanceSheet
+);
+
+router.post(
+  '/',
+  authorize('super_admin', 'admin', 'teacher'),
+  [
+    body('groupId').isMongoId().withMessage('معرف الحلقة غير صحيح'),
+    body('date').isISO8601().withMessage('تاريخ غير صحيح'),
+    body('records').isArray({ min: 1 }).withMessage('يجب تحديد سجل حضور واحد على الأقل'),
+    body('records.*.studentId').isMongoId().withMessage('معرف الطالب غير صحيح'),
+    body('records.*.status')
+      .isIn(['present', 'absent', 'late', 'excused'])
+      .withMessage('حالة الحضور غير صحيحة'),
+    body('records.*.notes').optional().trim().isLength({ max: 300 })
+  ],
+  validate,
+  markAttendance
+);
+
+module.exports = router;
