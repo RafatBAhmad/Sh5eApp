@@ -1,88 +1,120 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
 import 'providers/auth_provider.dart';
-import 'providers/recitation_provider.dart';
+import 'providers/certificate_provider.dart';
+import 'providers/group_provider.dart';
+import 'providers/member_provider.dart';
 import 'providers/notification_provider.dart';
-import 'screens/splash_screen.dart';
-import 'screens/auth/login_screen.dart';
-import 'screens/home/home_screen.dart';
-import 'utils/theme.dart';
+import 'providers/recitation_provider.dart';
+import 'providers/report_provider.dart';
+import 'router.dart';
+import 'services/push_notification_service.dart';
 import 'services/secure_storage_service.dart';
+import 'utils/theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // تهيئة Secure Storage Service للتخزين الآمن
+  // تحميل إعدادات البيئة (.env) — يتجاهل الخطأ إن لم يوجد الملف
+  try {
+    await dotenv.load(fileName: '.env');
+  } catch (_) {
+    dotenv.testLoad(fileInput: '');
+  }
+
+  // تهيئة التخزين الآمن
   SecureStorageService().init();
 
-  // Global error handler for Flutter framework errors
+  // تهيئة الإشعارات الفورية (تعمل فقط عند وجود إعداد Firebase)
+  await PushNotificationService().init();
+
+  // معالجات الأخطاء العامة
   FlutterError.onError = (FlutterErrorDetails details) {
     FlutterError.presentError(details);
-
-    // Log error to console in debug mode
     if (kDebugMode) {
-      print('Flutter Error: ${details.exception}');
-      print('Stack trace: ${details.stack}');
+      debugPrint('Flutter Error: ${details.exception}');
     }
-
-    // TODO: In production, send errors to crash reporting service (e.g., Sentry, Firebase Crashlytics)
-    // Example: Sentry.captureException(details.exception, stackTrace: details.stack);
+    // TODO: عند تفعيل Firebase أضف:
+    // FirebaseCrashlytics.instance.recordFlutterFatalError(details);
   };
 
-  // Global error handler for errors outside Flutter framework
   PlatformDispatcher.instance.onError = (error, stack) {
     if (kDebugMode) {
-      print('Platform Error: $error');
-      print('Stack trace: $stack');
+      debugPrint('Platform Error: $error');
     }
-
-    // TODO: In production, send errors to crash reporting service
-    // Example: Sentry.captureException(error, stackTrace: stack);
-
+    // TODO: FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
     return true;
   };
 
   runApp(const Sh5eApp());
 }
 
-class Sh5eApp extends StatelessWidget {
+class Sh5eApp extends StatefulWidget {
   const Sh5eApp({super.key});
+
+  @override
+  State<Sh5eApp> createState() => _Sh5eAppState();
+}
+
+class _Sh5eAppState extends State<Sh5eApp> {
+  late final AuthProvider _authProvider;
+  late final GoRouter _router;
+
+  @override
+  void initState() {
+    super.initState();
+    _authProvider = AuthProvider();
+    _router = createRouter(_authProvider);
+
+    // التحقق من الجلسة المحفوظة عند الإقلاع
+    _authProvider.checkAuth();
+
+    // الانتقال لشاشة الإشعارات عند الضغط على إشعار
+    PushNotificationService().onNotificationTap = (data) {
+      if (data['recitationId'] != null) {
+        _router.go('/recitations/${data['recitationId']}');
+      } else {
+        _router.go('/notifications');
+      }
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AuthProvider()),
+        ChangeNotifierProvider.value(value: _authProvider),
         ChangeNotifierProvider(create: (_) => RecitationProvider()),
         ChangeNotifierProvider(create: (_) => NotificationProvider()),
+        ChangeNotifierProvider(create: (_) => MemberProvider()),
+        ChangeNotifierProvider(create: (_) => GroupProvider()),
+        ChangeNotifierProvider(create: (_) => CertificateProvider()),
+        ChangeNotifierProvider(create: (_) => ReportProvider()),
       ],
-      child: MaterialApp(
+      child: MaterialApp.router(
         title: 'تطبيق شيخي',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
         darkTheme: AppTheme.darkTheme,
         themeMode: ThemeMode.light,
+        routerConfig: _router,
 
-        // RTL Support for Arabic
-        locale: const Locale('ar', 'SA'),
+        // دعم RTL والعربية
+        locale: const Locale('ar'),
         supportedLocales: const [
-          Locale('ar', 'SA'),
-          Locale('en', 'US'),
+          Locale('ar'),
+          Locale('en'),
         ],
         localizationsDelegates: const [
           GlobalMaterialLocalizations.delegate,
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
-
-        home: const SplashScreen(),
-
-        routes: {
-          '/login': (context) => const LoginScreen(),
-          '/home': (context) => const HomeScreen(),
-        },
       ),
     );
   }

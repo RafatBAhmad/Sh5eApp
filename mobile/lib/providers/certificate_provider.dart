@@ -1,0 +1,99 @@
+import 'package:flutter/material.dart';
+import '../services/api_service.dart';
+import '../models/certificate_model.dart';
+import '../utils/exceptions.dart';
+
+class CertificateProvider with ChangeNotifier {
+  final ApiService _apiService = ApiService();
+
+  final List<Certificate> _certificates = [];
+  bool _isLoading = false;
+  String? _error;
+  String? _statusFilter;
+
+  List<Certificate> get certificates => _certificates;
+  bool get isLoading => _isLoading;
+  String? get error => _error;
+  String? get statusFilter => _statusFilter;
+
+  Future<void> fetchCertificates({String? status}) async {
+    _isLoading = true;
+    _error = null;
+    _statusFilter = status;
+    notifyListeners();
+
+    try {
+      final response = await _apiService.get(
+        '/certificates',
+        requiresAuth: true,
+        queryParams: {
+          'limit': '50',
+          if (status != null) 'status': status,
+        },
+      );
+
+      if (response['success'] == true) {
+        final List<dynamic> data = response['data'];
+        _certificates
+          ..clear()
+          ..addAll(data.map((json) => Certificate.fromJson(json)));
+      }
+    } on AppException catch (e) {
+      _error = e.message;
+    } catch (e) {
+      _error = 'حدث خطأ في جلب الشهادات';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// جلب شهادة واحدة بتفاصيلها الكاملة (للطباعة)
+  Future<Certificate?> fetchCertificate(String id) async {
+    try {
+      final response =
+          await _apiService.get('/certificates/$id', requiresAuth: true);
+
+      if (response['success'] == true) {
+        return Certificate.fromJson(response['data']);
+      }
+      return null;
+    } catch (e) {
+      _error = 'حدث خطأ في جلب الشهادة';
+      notifyListeners();
+      return null;
+    }
+  }
+
+  /// تحديث حالة الشهادة (تدفق المطبعة)
+  Future<bool> updateStatus(String certificateId, String status) async {
+    _error = null;
+
+    try {
+      final response = await _apiService.put(
+        '/certificates/$certificateId/status',
+        {'status': status},
+        requiresAuth: true,
+      );
+
+      if (response['success'] == true) {
+        await fetchCertificates(status: _statusFilter);
+        return true;
+      }
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = 'حدث خطأ في تحديث حالة الشهادة';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  void clearError() {
+    _error = null;
+    notifyListeners();
+  }
+}

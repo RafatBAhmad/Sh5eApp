@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 class AppTheme {
   // Colors
@@ -9,22 +8,19 @@ class AppTheme {
   static const Color errorColor = Color(0xFFD32F2F);
   static const Color successColor = Color(0xFF388E3C);
 
+  static const String fontFamily = 'Cairo';
+
   static ThemeData lightTheme = ThemeData(
     useMaterial3: true,
+    fontFamily: fontFamily,
     primaryColor: primaryColor,
-    colorScheme: ColorScheme.light(
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: primaryColor,
       primary: primaryColor,
       secondary: secondaryColor,
       error: errorColor,
-      surface: Colors.white,
-      background: const Color(0xFFF5F5F5),
     ),
-
-    // Typography (Arabic-friendly)
-    textTheme: GoogleFonts.cairoTextTheme().apply(
-      bodyColor: const Color(0xFF212121),
-      displayColor: const Color(0xFF212121),
-    ),
+    scaffoldBackgroundColor: const Color(0xFFF5F5F5),
 
     // AppBar
     appBarTheme: const AppBarTheme(
@@ -36,6 +32,7 @@ class AppTheme {
         color: Colors.white,
         fontSize: 20,
         fontWeight: FontWeight.bold,
+        fontFamily: fontFamily,
       ),
     ),
 
@@ -44,15 +41,22 @@ class AppTheme {
       style: ElevatedButton.styleFrom(
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
         ),
         textStyle: const TextStyle(
           fontSize: 16,
           fontWeight: FontWeight.bold,
+          fontFamily: fontFamily,
         ),
       ),
+    ),
+
+    // FAB
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      backgroundColor: primaryColor,
+      foregroundColor: Colors.white,
     ),
 
     // Input Decoration
@@ -79,36 +83,48 @@ class AppTheme {
     ),
 
     // Card
-    cardTheme: CardTheme(
+    cardTheme: CardThemeData(
       elevation: 2,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
       ),
-      margin: const EdgeInsets.all(8),
+      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    ),
+
+    // Bottom navigation
+    bottomNavigationBarTheme: const BottomNavigationBarThemeData(
+      selectedItemColor: primaryColor,
+      unselectedItemColor: Colors.grey,
+      type: BottomNavigationBarType.fixed,
     ),
   );
 
   static ThemeData darkTheme = ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
+    fontFamily: fontFamily,
     primaryColor: primaryColor,
-    colorScheme: ColorScheme.dark(
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: primaryColor,
+      brightness: Brightness.dark,
       primary: primaryColor,
       secondary: secondaryColor,
       error: errorColor,
-      surface: const Color(0xFF1E1E1E),
-      background: const Color(0xFF121212),
     ),
-
-    textTheme: GoogleFonts.cairoTextTheme(ThemeData.dark().textTheme),
 
     appBarTheme: const AppBarTheme(
       backgroundColor: Color(0xFF1E1E1E),
       elevation: 0,
       centerTitle: true,
+      titleTextStyle: TextStyle(
+        color: Colors.white,
+        fontSize: 20,
+        fontWeight: FontWeight.bold,
+        fontFamily: fontFamily,
+      ),
     ),
 
-    cardTheme: CardTheme(
+    cardTheme: CardThemeData(
       elevation: 2,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),

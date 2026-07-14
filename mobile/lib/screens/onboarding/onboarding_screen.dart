@@ -1,0 +1,309 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../providers/auth_provider.dart';
+import '../../utils/theme.dart';
+import '../../widgets/common.dart';
+
+/// شاشة ما بعد التسجيل: إنشاء دار جديدة أو الانضمام لدار برمز دعوة
+class OnboardingScreen extends StatefulWidget {
+  const OnboardingScreen({super.key});
+
+  @override
+  State<OnboardingScreen> createState() => _OnboardingScreenState();
+}
+
+class _OnboardingScreenState extends State<OnboardingScreen> {
+  // null = شاشة الاختيار، create = إنشاء دار، join = انضمام
+  String? _mode;
+
+  final _createFormKey = GlobalKey<FormState>();
+  final _joinFormKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _descriptionController = TextEditingController();
+  final _inviteCodeController = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _descriptionController.dispose();
+    _inviteCodeController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _createInstitute() async {
+    if (!_createFormKey.currentState!.validate()) return;
+
+    final auth = Provider.of<AuthProvider>(context, listen: false);
+    final success = await auth.createInstitute(
+      name: _nameController.text.trim(),
+      description: _descriptionController.text.trim(),
+    );
+
+    if (!mounted) return;
+    if (success) {
+      showAppSnackBar(context, 'تم إنشاء الدار بنجاح، بارك الله فيك!');
+      // الـ router يوجّه تلقائياً للرئيسية
+    } else {
+      showAppSnackBar(context, auth.error ?? 'حدث خطأ', isError: true);
+    }
+  }
+
+  Future<void> _joinInstitute() async {
+    if (!_joinFormKey.currentState!.validate()) return;
+
+    final auth = Provider.of<AuthProvider>(context, listen: false);
+    final success =
+        await auth.joinInstitute(_inviteCodeController.text.trim());
+
+    if (!mounted) return;
+    if (success) {
+      showAppSnackBar(context, 'تم الانضمام للدار بنجاح!');
+    } else {
+      showAppSnackBar(context, auth.error ?? 'حدث خطأ', isError: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('إعداد الحساب'),
+        leading: _mode != null
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => setState(() => _mode = null),
+              )
+            : null,
+        actions: [
+          IconButton(
+            tooltip: 'تسجيل الخروج',
+            icon: const Icon(Icons.logout),
+            onPressed: () => auth.logout(),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: _mode == null
+              ? _buildChoice(auth)
+              : _mode == 'create'
+                  ? _buildCreateForm(auth)
+                  : _buildJoinForm(auth),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildChoice(AuthProvider auth) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 24),
+        Text(
+          'أهلاً ${auth.user?.name ?? ''} 👋',
+          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'لبدء استخدام التطبيق، أنشئ داراً جديدة أو انضم لدار قائمة',
+          style: Theme.of(context).textTheme.bodyLarge,
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 40),
+        _ChoiceCard(
+          icon: Icons.add_business_rounded,
+          title: 'إنشاء دار جديدة',
+          subtitle: 'أنا مدير دار وأريد إدارتها عبر التطبيق',
+          color: AppTheme.primaryColor,
+          onTap: () => setState(() => _mode = 'create'),
+        ),
+        const SizedBox(height: 16),
+        _ChoiceCard(
+          icon: Icons.group_add_rounded,
+          title: 'الانضمام لدار',
+          subtitle: 'لدي رمز دعوة من دار قائمة (طالب/شيخ/مشرف)',
+          color: AppTheme.accentColor,
+          onTap: () => setState(() => _mode = 'join'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCreateForm(AuthProvider auth) {
+    return Form(
+      key: _createFormKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 16),
+          const Icon(Icons.add_business_rounded,
+              size: 64, color: AppTheme.primaryColor),
+          const SizedBox(height: 24),
+          TextFormField(
+            controller: _nameController,
+            decoration: const InputDecoration(
+              labelText: 'اسم الدار',
+              hintText: 'مثال: دار النور لتحفيظ القرآن',
+              prefixIcon: Icon(Icons.mosque_outlined),
+            ),
+            validator: (value) {
+              if (value == null || value.trim().isEmpty) {
+                return 'اسم الدار مطلوب';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: _descriptionController,
+            decoration: const InputDecoration(
+              labelText: 'وصف الدار (اختياري)',
+              prefixIcon: Icon(Icons.description_outlined),
+            ),
+            maxLines: 3,
+          ),
+          const SizedBox(height: 24),
+          ElevatedButton(
+            onPressed: auth.isLoading ? null : _createInstitute,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: auth.isLoading
+                  ? const SizedBox(
+                      height: 24,
+                      width: 24,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        valueColor:
+                            AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    )
+                  : const Text('إنشاء الدار', style: TextStyle(fontSize: 16)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildJoinForm(AuthProvider auth) {
+    return Form(
+      key: _joinFormKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 16),
+          const Icon(Icons.group_add_rounded,
+              size: 64, color: AppTheme.accentColor),
+          const SizedBox(height: 24),
+          TextFormField(
+            controller: _inviteCodeController,
+            decoration: const InputDecoration(
+              labelText: 'رمز الدعوة',
+              hintText: 'مثال: A1B2C3D4',
+              prefixIcon: Icon(Icons.qr_code),
+            ),
+            textCapitalization: TextCapitalization.characters,
+            validator: (value) {
+              if (value == null || value.trim().isEmpty) {
+                return 'رمز الدعوة مطلوب';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'اطلب رمز الدعوة من إدارة الدار',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 24),
+          ElevatedButton(
+            onPressed: auth.isLoading ? null : _joinInstitute,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: auth.isLoading
+                  ? const SizedBox(
+                      height: 24,
+                      width: 24,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        valueColor:
+                            AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    )
+                  : const Text('انضمام', style: TextStyle(fontSize: 16)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChoiceCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _ChoiceCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, size: 36, color: color),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: TextStyle(color: Colors.grey[600], fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_left),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

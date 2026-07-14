@@ -1,66 +1,114 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../models/recitation_model.dart';
+import '../utils/exceptions.dart';
 
 class RecitationProvider with ChangeNotifier {
   final ApiService _apiService = ApiService();
 
-  List<Recitation> _recitations = [];
+  final List<Recitation> _recitations = [];
   bool _isLoading = false;
+  bool _isLoadingMore = false;
   String? _error;
+  int _page = 1;
+  int _totalPages = 1;
+  String? _statusFilter;
 
   List<Recitation> get recitations => _recitations;
   bool get isLoading => _isLoading;
+  bool get isLoadingMore => _isLoadingMore;
   String? get error => _error;
+  bool get hasMore => _page < _totalPages;
+  String? get statusFilter => _statusFilter;
 
-  // Get all recitations
-  Future<void> fetchRecitations({
-    String? status,
-    String? studentId,
-    String? teacherId,
-  }) async {
+  /// جلب التسميعات (الصفحة الأولى) مع فلترة اختيارية
+  Future<void> fetchRecitations({String? status, bool refresh = false}) async {
     _isLoading = true;
     _error = null;
+    if (refresh || status != _statusFilter) {
+      _recitations.clear();
+      _page = 1;
+    }
+    _statusFilter = status;
     notifyListeners();
 
     try {
-      final queryParams = <String, String>{};
-      if (status != null) queryParams['status'] = status;
-      if (studentId != null) queryParams['studentId'] = studentId;
-      if (teacherId != null) queryParams['teacherId'] = teacherId;
+      final queryParams = <String, String>{
+        'page': '1',
+        'limit': '20',
+        if (status != null) 'status': status,
+      };
 
       final response = await _apiService.get(
         '/recitations',
         requiresAuth: true,
-        queryParams: queryParams.isNotEmpty ? queryParams : null,
+        queryParams: queryParams,
       );
 
       if (response['success'] == true) {
         final List<dynamic> data = response['data'];
-        _recitations = data.map((json) => Recitation.fromJson(json)).toList();
+        _recitations
+          ..clear()
+          ..addAll(data.map((json) => Recitation.fromJson(json)));
+        _page = 1;
+        _totalPages = response['pagination']?['pages'] ?? 1;
       }
 
       _isLoading = false;
       notifyListeners();
+    } on AppException catch (e) {
+      _error = e.message;
+      _isLoading = false;
+      notifyListeners();
     } catch (e) {
-      _error = e.toString().replaceAll('Exception: ', '');
+      _error = 'حدث خطأ في جلب التسميعات';
       _isLoading = false;
       notifyListeners();
     }
   }
 
-  // Create recitation booking
+  /// تحميل الصفحة التالية
+  Future<void> loadMore() async {
+    if (_isLoadingMore || !hasMore) return;
+    _isLoadingMore = true;
+    notifyListeners();
+
+    try {
+      final response = await _apiService.get(
+        '/recitations',
+        requiresAuth: true,
+        queryParams: {
+          'page': '${_page + 1}',
+          'limit': '20',
+          if (_statusFilter != null) 'status': _statusFilter!,
+        },
+      );
+
+      if (response['success'] == true) {
+        final List<dynamic> data = response['data'];
+        _recitations.addAll(data.map((json) => Recitation.fromJson(json)));
+        _page += 1;
+        _totalPages = response['pagination']?['pages'] ?? _totalPages;
+      }
+    } catch (_) {
+      // تجاهل أخطاء تحميل المزيد
+    } finally {
+      _isLoadingMore = false;
+      notifyListeners();
+    }
+  }
+
+  /// حجز موعد تسميع
+  /// [partNumbers]: أرقام الأجزاء (1-30) — الخادم يملأ الأسماء تلقائياً
   Future<bool> createRecitation({
     required String studentId,
     required String teacherId,
-    required List<Map<String, dynamic>> parts,
+    required List<int> partNumbers,
     required DateTime scheduledDate,
     required String scheduledTime,
     String? notes,
   }) async {
-    _isLoading = true;
     _error = null;
-    notifyListeners();
 
     try {
       final response = await _apiService.post(
@@ -68,44 +116,41 @@ class RecitationProvider with ChangeNotifier {
         {
           'studentId': studentId,
           'teacherId': teacherId,
-          'parts': parts,
-          'scheduledDate': scheduledDate.toIso8601String(),
+          'parts': partNumbers.map((n) => {'partNumber': n}).toList(),
+          'scheduledDate':
+              scheduledDate.toIso8601String().substring(0, 10),
           'scheduledTime': scheduledTime,
-          if (notes != null) 'notes': notes,
+          if (notes != null && notes.isNotEmpty) 'notes': notes,
         },
         requiresAuth: true,
       );
 
-      _isLoading = false;
-      notifyListeners();
-
       if (response['success'] == true) {
-        // Refresh recitations list
-        await fetchRecitations();
+        await fetchRecitations(status: _statusFilter, refresh: true);
         return true;
       }
-
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
       return false;
     } catch (e) {
-      _error = e.toString().replaceAll('Exception: ', '');
-      _isLoading = false;
+      _error = 'حدث خطأ في حجز الموعد';
       notifyListeners();
       return false;
     }
   }
 
-  // Update recitation result
+  /// تسجيل نتيجة التسميع (التقدير بالإنجليزية: excellent, very_good, ...)
   Future<bool> updateRecitationResult({
     required String recitationId,
     required bool passed,
     required String grade,
-    double? score,
+    int? score,
     String? notes,
     List<Map<String, String>>? mistakes,
   }) async {
-    _isLoading = true;
     _error = null;
-    notifyListeners();
 
     try {
       final response = await _apiService.put(
@@ -114,31 +159,67 @@ class RecitationProvider with ChangeNotifier {
           'passed': passed,
           'grade': grade,
           if (score != null) 'score': score,
-          if (notes != null) 'notes': notes,
-          if (mistakes != null) 'mistakes': mistakes,
+          if (notes != null && notes.isNotEmpty) 'notes': notes,
+          if (mistakes != null && mistakes.isNotEmpty) 'mistakes': mistakes,
         },
         requiresAuth: true,
       );
 
-      _isLoading = false;
-      notifyListeners();
-
       if (response['success'] == true) {
-        // Refresh recitations list
-        await fetchRecitations();
+        await fetchRecitations(status: _statusFilter, refresh: true);
         return true;
       }
-
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
       return false;
     } catch (e) {
-      _error = e.toString().replaceAll('Exception: ', '');
-      _isLoading = false;
+      _error = 'حدث خطأ في تسجيل النتيجة';
       notifyListeners();
       return false;
     }
   }
 
-  // Clear error
+  /// إلغاء أو إعادة جدولة تسميع
+  Future<bool> updateRecitation({
+    required String recitationId,
+    DateTime? scheduledDate,
+    String? scheduledTime,
+    String? status,
+    String? notes,
+  }) async {
+    _error = null;
+
+    try {
+      final response = await _apiService.put(
+        '/recitations/$recitationId',
+        {
+          if (scheduledDate != null)
+            'scheduledDate': scheduledDate.toIso8601String().substring(0, 10),
+          if (scheduledTime != null) 'scheduledTime': scheduledTime,
+          if (status != null) 'status': status,
+          if (notes != null) 'notes': notes,
+        },
+        requiresAuth: true,
+      );
+
+      if (response['success'] == true) {
+        await fetchRecitations(status: _statusFilter, refresh: true);
+        return true;
+      }
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = 'حدث خطأ في تعديل الموعد';
+      notifyListeners();
+      return false;
+    }
+  }
+
   void clearError() {
     _error = null;
     notifyListeners();
