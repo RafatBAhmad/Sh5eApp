@@ -82,14 +82,17 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
                                   centerSpaceRadius: 55,
                                   sections: [
                                     PieChartSectionData(
-                                      value: progress.clamp(0.01, 100),
+                                      value: progress
+                                          .clamp(0.01, 100)
+                                          .toDouble(),
                                       color: AppTheme.primaryColor,
                                       radius: 20,
                                       showTitle: false,
                                     ),
                                     PieChartSectionData(
-                                      value:
-                                          (100 - progress).clamp(0.01, 100),
+                                      value: (100 - progress)
+                                          .clamp(0.01, 100)
+                                          .toDouble(),
                                       color: Colors.grey[200],
                                       radius: 20,
                                       showTitle: false,
