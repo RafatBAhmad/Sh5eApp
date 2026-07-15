@@ -1,0 +1,87 @@
+import 'package:flutter/material.dart';
+import '../services/api_service.dart';
+import '../utils/exceptions.dart';
+
+/// تقارير وإحصائيات الدار والطلاب
+class ReportProvider with ChangeNotifier {
+  final ApiService _apiService = ApiService();
+
+  Map<String, dynamic>? _instituteStats;
+  Map<String, dynamic>? _overview;
+  Map<String, dynamic>? _studentReport;
+  bool _isLoading = false;
+  String? _error;
+
+  Map<String, dynamic>? get instituteStats => _instituteStats;
+  Map<String, dynamic>? get overview => _overview;
+  Map<String, dynamic>? get studentReport => _studentReport;
+  bool get isLoading => _isLoading;
+  String? get error => _error;
+
+  /// إحصائيات الدار السريعة (لوحة المشرف)
+  Future<void> fetchInstituteStats() async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final response =
+          await _apiService.get('/institutes/me/stats', requiresAuth: true);
+
+      if (response['success'] == true) {
+        _instituteStats = response['data'];
+      }
+    } on AppException catch (e) {
+      _error = e.message;
+    } catch (e) {
+      _error = 'حدث خطأ في جلب الإحصائيات';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// تقرير الدار الشهري (رسوم بيانية)
+  Future<void> fetchOverview() async {
+    try {
+      final response =
+          await _apiService.get('/reports/overview', requiresAuth: true);
+
+      if (response['success'] == true) {
+        _overview = response['data'];
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  /// تقرير تقدم طالب
+  Future<void> fetchStudentReport(String studentId) async {
+    _isLoading = true;
+    _studentReport = null;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final response = await _apiService.get(
+        '/reports/students/$studentId',
+        requiresAuth: true,
+      );
+
+      if (response['success'] == true) {
+        _studentReport = response['data'];
+      }
+    } on AppException catch (e) {
+      _error = e.message;
+    } catch (e) {
+      _error = 'حدث خطأ في جلب التقرير';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  void clearError() {
+    _error = null;
+    notifyListeners();
+  }
+}

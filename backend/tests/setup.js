@@ -1,33 +1,33 @@
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
+// Test environment configuration (before the app is imported)
+process.env.NODE_ENV = 'test';
+process.env.JWT_SECRET = 'test-jwt-secret-for-unit-tests-only-0123456789abcdef';
+process.env.JWT_EXPIRE = '15m';
+process.env.JWT_REFRESH_EXPIRE = '7d';
+
 let mongoServer;
 
 // Setup before all tests
 beforeAll(async () => {
-  // Start in-memory MongoDB
   mongoServer = await MongoMemoryServer.create();
   const mongoUri = mongoServer.getUri();
-
-  // Connect to in-memory database
-  await mongoose.connect(mongoUri, {
-    useNewUrlParser: true,
-    useUnifiedTopology: true,
-  });
+  await mongoose.connect(mongoUri);
 });
 
 // Cleanup after each test
 afterEach(async () => {
   const collections = mongoose.connection.collections;
-
   for (const key in collections) {
-    const collection = collections[key];
-    await collection.deleteMany({});
+    await collections[key].deleteMany({});
   }
 });
 
 // Cleanup after all tests
 afterAll(async () => {
   await mongoose.disconnect();
-  await mongoServer.stop();
+  if (mongoServer) {
+    await mongoServer.stop();
+  }
 });

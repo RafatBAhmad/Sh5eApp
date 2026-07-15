@@ -1,0 +1,117 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import 'providers/auth_provider.dart';
+import 'screens/splash_screen.dart';
+import 'screens/auth/login_screen.dart';
+import 'screens/onboarding/onboarding_screen.dart';
+import 'screens/home/home_shell.dart';
+import 'screens/recitations/book_recitation_screen.dart';
+import 'screens/recitations/recitation_details_screen.dart';
+import 'screens/notifications/notifications_screen.dart';
+import 'screens/members/members_screen.dart';
+import 'screens/groups/group_details_screen.dart';
+import 'screens/groups/attendance_screen.dart';
+import 'screens/certificates/certificates_screen.dart';
+import 'screens/reports/student_report_screen.dart';
+
+/// إنشاء الـ router مع حراسة المسارات حسب حالة المصادقة والـ onboarding
+GoRouter createRouter(AuthProvider authProvider) {
+  return GoRouter(
+    initialLocation: '/splash',
+    refreshListenable: authProvider,
+    redirect: (context, state) {
+      final isAuth = authProvider.isAuthenticated;
+      final initialized = authProvider.initialized;
+      final needsOnboarding = authProvider.needsOnboarding;
+      final location = state.matchedLocation;
+
+      // ما زلنا نتحقق من الجلسة
+      if (!initialized) {
+        return location == '/splash' ? null : '/splash';
+      }
+
+      // غير مسجل دخول → صفحة الدخول
+      if (!isAuth) {
+        return location == '/login' ? null : '/login';
+      }
+
+      // مسجل لكن بلا دار → onboarding
+      if (needsOnboarding) {
+        return location == '/onboarding' ? null : '/onboarding';
+      }
+
+      // مسجل ومكتمل — امنع الرجوع لصفحات الدخول
+      if (location == '/splash' ||
+          location == '/login' ||
+          location == '/onboarding') {
+        return '/';
+      }
+
+      return null;
+    },
+    routes: [
+      GoRoute(
+        path: '/splash',
+        builder: (context, state) => const SplashScreen(),
+      ),
+      GoRoute(
+        path: '/login',
+        builder: (context, state) => const LoginScreen(),
+      ),
+      GoRoute(
+        path: '/onboarding',
+        builder: (context, state) => const OnboardingScreen(),
+      ),
+      GoRoute(
+        path: '/',
+        builder: (context, state) => const HomeShell(),
+      ),
+      GoRoute(
+        path: '/recitations/book',
+        builder: (context, state) => const BookRecitationScreen(),
+      ),
+      GoRoute(
+        path: '/recitations/:id',
+        builder: (context, state) => RecitationDetailsScreen(
+          recitationId: state.pathParameters['id']!,
+        ),
+      ),
+      GoRoute(
+        path: '/notifications',
+        builder: (context, state) => const NotificationsScreen(),
+      ),
+      GoRoute(
+        path: '/members',
+        builder: (context, state) => const MembersScreen(),
+      ),
+      GoRoute(
+        path: '/groups/:id',
+        builder: (context, state) => GroupDetailsScreen(
+          groupId: state.pathParameters['id']!,
+        ),
+      ),
+      GoRoute(
+        path: '/groups/:id/attendance',
+        builder: (context, state) => AttendanceScreen(
+          groupId: state.pathParameters['id']!,
+          groupName: state.uri.queryParameters['name'] ?? 'الحلقة',
+        ),
+      ),
+      GoRoute(
+        path: '/certificates',
+        builder: (context, state) => const CertificatesScreen(),
+      ),
+      GoRoute(
+        path: '/reports/student/:id',
+        builder: (context, state) => StudentReportScreen(
+          studentId: state.pathParameters['id']!,
+          studentName: state.uri.queryParameters['name'],
+        ),
+      ),
+    ],
+    errorBuilder: (context, state) => Scaffold(
+      body: Center(child: Text('الصفحة غير موجودة: ${state.uri}')),
+    ),
+  );
+}

@@ -1,0 +1,386 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import '../../models/user_model.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/member_provider.dart';
+import '../../utils/constants.dart';
+import '../../utils/theme.dart';
+import '../../widgets/common.dart';
+
+/// شاشة إدارة أعضاء الدار
+class MembersScreen extends StatefulWidget {
+  const MembersScreen({super.key});
+
+  @override
+  State<MembersScreen> createState() => _MembersScreenState();
+}
+
+class _MembersScreenState extends State<MembersScreen> {
+  String? _roleFilter;
+
+  static const _filters = [
+    (null, 'الكل'),
+    ('student', 'الطلاب'),
+    ('teacher', 'المشايخ'),
+    ('admin', 'المشرفون'),
+    ('parent', 'أولياء الأمور'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<MemberProvider>().fetchMembers();
+    });
+  }
+
+  Future<void> _showAddMemberSheet() async {
+    final result = await showModalBottomSheet<Map<String, String>>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => const _AddMemberSheet(),
+    );
+    if (result == null || !mounted) return;
+
+    final provider = context.read<MemberProvider>();
+    final success = await provider.addMember(
+      name: result['name']!,
+      phoneNumber: result['phoneNumber']!,
+      role: result['role']!,
+    );
+
+    if (!mounted) return;
+    if (success) {
+      showAppSnackBar(context, 'تمت إضافة العضو، يمكنه الدخول برقم هاتفه');
+    } else {
+      showAppSnackBar(context, provider.error ?? 'حدث خطأ', isError: true);
+    }
+  }
+
+  Future<void> _showMemberActions(User member) async {
+    final auth = context.read<AuthProvider>();
+    final isSuperAdmin = auth.user?.role == 'super_admin';
+
+    await showModalBottomSheet(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.person)),
+              title: Text(member.name),
+              subtitle: Text('${member.roleArabic} • ${member.phoneNumber}'),
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.bar_chart_outlined),
+              title: const Text('تقرير التقدم'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                context.push(
+                    '/reports/student/${member.id}?name=${Uri.encodeComponent(member.name)}');
+              },
+            ),
+            if (member.role != 'super_admin')
+              ListTile(
+                leading: const Icon(Icons.swap_horiz_outlined),
+                title: const Text('تغيير الدور'),
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  final roles = isSuperAdmin
+                      ? ['admin', 'teacher', 'student', 'parent']
+                      : ['teacher', 'student', 'parent'];
+                  final newRole = await showDialog<String>(
+                    context: context,
+                    builder: (context) => SimpleDialog(
+                      title: Text('تغيير دور ${member.name}'),
+                      children: roles
+                          .map((role) => SimpleDialogOption(
+                                onPressed: () =>
+                                    Navigator.pop(context, role),
+                                child: Text(AppConstants.roleName(role)),
+                              ))
+                          .toList(),
+                    ),
+                  );
+                  if (newRole == null || !mounted) return;
+                  final provider = context.read<MemberProvider>();
+                  final success =
+                      await provider.changeRole(member.id, newRole);
+                  if (!mounted) return;
+                  showAppSnackBar(
+                    context,
+                    success
+                        ? 'تم تغيير الدور'
+                        : provider.error ?? 'حدث خطأ',
+                    isError: !success,
+                  );
+                },
+              ),
+            if (member.role != 'super_admin')
+              ListTile(
+                leading:
+                    const Icon(Icons.person_remove_outlined, color: Colors.red),
+                title: const Text('إزالة من الدار',
+                    style: TextStyle(color: Colors.red)),
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  final confirmed = await showConfirmDialog(
+                    context,
+                    title: 'إزالة عضو',
+                    message: 'هل أنت متأكد من إزالة ${member.name} من الدار؟',
+                    confirmText: 'إزالة',
+                    isDestructive: true,
+                  );
+                  if (!confirmed || !mounted) return;
+                  final provider = context.read<MemberProvider>();
+                  final success = await provider.removeMember(member.id);
+                  if (!mounted) return;
+                  showAppSnackBar(
+                    context,
+                    success ? 'تمت الإزالة' : provider.error ?? 'حدث خطأ',
+                    isError: !success,
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('أعضاء الدار')),
+      body: Column(
+        children: [
+          SizedBox(
+            height: 56,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              children: _filters.map((filter) {
+                final selected = _roleFilter == filter.$1;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: FilterChip(
+                    label: Text(filter.$2),
+                    selected: selected,
+                    onSelected: (_) {
+                      setState(() => _roleFilter = filter.$1);
+                      context
+                          .read<MemberProvider>()
+                          .fetchMembers(role: filter.$1);
+                    },
+                    selectedColor: AppTheme.primaryColor.withOpacity(0.15),
+                    checkmarkColor: AppTheme.primaryColor,
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          Expanded(
+            child: Consumer<MemberProvider>(
+              builder: (context, provider, child) {
+                if (provider.isLoading && provider.members.isEmpty) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+
+                if (provider.members.isEmpty) {
+                  return EmptyState(
+                    icon: Icons.people_outline,
+                    message: 'لا يوجد أعضاء بعد\nأضف الأعضاء أو شارك رمز الدعوة',
+                    action: ElevatedButton.icon(
+                      onPressed: _showAddMemberSheet,
+                      icon: const Icon(Icons.person_add),
+                      label: const Text('إضافة عضو'),
+                    ),
+                  );
+                }
+
+                return RefreshIndicator(
+                  onRefresh: () => provider.fetchMembers(role: _roleFilter),
+                  child: ListView.builder(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.only(bottom: 88),
+                    itemCount: provider.members.length,
+                    itemBuilder: (context, index) {
+                      final member = provider.members[index];
+                      return Card(
+                        margin: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 4),
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor:
+                                AppTheme.primaryColor.withOpacity(0.1),
+                            child: Text(
+                              member.name.isNotEmpty
+                                  ? member.name.substring(0, 1)
+                                  : '؟',
+                              style: const TextStyle(
+                                  color: AppTheme.primaryColor),
+                            ),
+                          ),
+                          title: Text(member.name,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w600)),
+                          subtitle: Text(
+                            '${member.roleArabic}'
+                            '${member.groupName != null ? ' • ${member.groupName}' : ''}',
+                          ),
+                          trailing: const Icon(Icons.more_vert),
+                          onTap: () => _showMemberActions(member),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _showAddMemberSheet,
+        icon: const Icon(Icons.person_add),
+        label: const Text('إضافة عضو'),
+      ),
+    );
+  }
+}
+
+/// نموذج إضافة عضو جديد
+class _AddMemberSheet extends StatefulWidget {
+  const _AddMemberSheet();
+
+  @override
+  State<_AddMemberSheet> createState() => _AddMemberSheetState();
+}
+
+class _AddMemberSheetState extends State<_AddMemberSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameController = TextEditingController();
+  final _phoneController = TextEditingController();
+  String _countryCode = '+966';
+  String _role = 'student';
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _phoneController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'إضافة عضو جديد',
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _nameController,
+                decoration: const InputDecoration(
+                  labelText: 'الاسم',
+                  prefixIcon: Icon(Icons.person_outline),
+                ),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'الاسم مطلوب' : null,
+              ),
+              const SizedBox(height: 16),
+              Row(
+                textDirection: TextDirection.ltr,
+                children: [
+                  SizedBox(
+                    width: 100,
+                    child: DropdownButtonFormField<String>(
+                      value: _countryCode,
+                      items: ['+966', '+971', '+965', '+974', '+973', '+968', '+962', '+20', '+90', '+1']
+                          .map((code) => DropdownMenuItem(
+                                value: code,
+                                child: Text(code,
+                                    textDirection: TextDirection.ltr),
+                              ))
+                          .toList(),
+                      onChanged: (v) => setState(() => _countryCode = v!),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _phoneController,
+                      decoration: const InputDecoration(
+                        labelText: 'رقم الجوال',
+                        hintText: '5xxxxxxxx',
+                      ),
+                      keyboardType: TextInputType.phone,
+                      textDirection: TextDirection.ltr,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly
+                      ],
+                      validator: (v) => (v == null || v.trim().length < 7)
+                          ? 'رقم غير صحيح'
+                          : null,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                value: _role,
+                decoration: const InputDecoration(
+                  labelText: 'الدور',
+                  prefixIcon: Icon(Icons.badge_outlined),
+                ),
+                items: ['student', 'teacher', 'parent', 'admin']
+                    .map((role) => DropdownMenuItem(
+                          value: role,
+                          child: Text(AppConstants.roleName(role)),
+                        ))
+                    .toList(),
+                onChanged: (v) => setState(() => _role = v!),
+              ),
+              const SizedBox(height: 20),
+              ElevatedButton(
+                onPressed: () {
+                  if (!_formKey.currentState!.validate()) return;
+                  var number = _phoneController.text.trim();
+                  if (number.startsWith('0')) number = number.substring(1);
+                  Navigator.pop(context, {
+                    'name': _nameController.text.trim(),
+                    'phoneNumber': '$_countryCode$number',
+                    'role': _role,
+                  });
+                },
+                child: const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text('إضافة', style: TextStyle(fontSize: 16)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

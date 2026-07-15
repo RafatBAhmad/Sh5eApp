@@ -1,0 +1,74 @@
+const express = require('express');
+const router = express.Router();
+const { body, param } = require('express-validator');
+const validate = require('../middlewares/validate');
+const {
+  getGroups,
+  createGroup,
+  getGroup,
+  updateGroup,
+  assignStudents,
+  removeStudent,
+  deleteGroup
+} = require('../controllers/groupController');
+const { protect, authorize, requireInstitute } = require('../middlewares/auth');
+
+router.use(protect, requireInstitute);
+
+const groupValidation = [
+  body('name').trim().notEmpty().withMessage('اسم الحلقة مطلوب'),
+  body('teacherId').isMongoId().withMessage('معرف الشيخ غير صحيح'),
+  body('maxStudents').optional().isInt({ min: 1, max: 500 }),
+  body('schedule').optional().isArray(),
+  body('schedule.*.day')
+    .optional()
+    .isIn(['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'])
+];
+
+const mongoIdValidation = [
+  param('id').isMongoId().withMessage('معرف غير صحيح')
+];
+
+router
+  .route('/')
+  .get(getGroups)
+  .post(authorize('super_admin', 'admin'), groupValidation, validate, createGroup);
+
+router
+  .route('/:id')
+  .get(mongoIdValidation, validate, getGroup)
+  .put(
+    authorize('super_admin', 'admin'),
+    [
+      param('id').isMongoId(),
+      body('teacherId').optional().isMongoId()
+    ],
+    validate,
+    updateGroup
+  )
+  .delete(authorize('super_admin', 'admin'), mongoIdValidation, validate, deleteGroup);
+
+router.post(
+  '/:id/students',
+  authorize('super_admin', 'admin'),
+  [
+    ...mongoIdValidation,
+    body('studentIds').isArray({ min: 1 }).withMessage('يجب تحديد طالب واحد على الأقل'),
+    body('studentIds.*').isMongoId().withMessage('معرف الطالب غير صحيح')
+  ],
+  validate,
+  assignStudents
+);
+
+router.delete(
+  '/:id/students/:studentId',
+  authorize('super_admin', 'admin'),
+  [
+    param('id').isMongoId(),
+    param('studentId').isMongoId()
+  ],
+  validate,
+  removeStudent
+);
+
+module.exports = router;

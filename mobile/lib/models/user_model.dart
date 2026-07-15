@@ -1,11 +1,16 @@
+import '../utils/constants.dart';
+
 class User {
   final String id;
   final String name;
   final String phoneNumber;
   final String role;
-  final String? institute;
-  final String? group;
+  final String? instituteId;
+  final String? instituteName;
+  final String? groupId;
+  final String? groupName;
   final String? avatar;
+  final bool needsOnboarding;
   final bool isActive;
 
   User({
@@ -13,52 +18,48 @@ class User {
     required this.name,
     required this.phoneNumber,
     required this.role,
-    this.institute,
-    this.group,
+    this.instituteId,
+    this.instituteName,
+    this.groupId,
+    this.groupName,
     this.avatar,
+    this.needsOnboarding = false,
     this.isActive = true,
   });
 
   factory User.fromJson(Map<String, dynamic> json) {
+    // institute/group may arrive as a plain id string or a populated object
+    String? refId(dynamic value) {
+      if (value == null) return null;
+      if (value is Map) return (value['_id'] ?? value['id'])?.toString();
+      return value.toString();
+    }
+
+    String? refName(dynamic value) {
+      if (value is Map) return value['name']?.toString();
+      return null;
+    }
+
     return User(
-      id: json['id'] ?? json['_id'] ?? '',
+      id: (json['id'] ?? json['_id'] ?? '').toString(),
       name: json['name'] ?? '',
       phoneNumber: json['phoneNumber'] ?? '',
       role: json['role'] ?? 'student',
-      institute: json['institute']?.toString(),
-      group: json['group']?.toString(),
+      instituteId: refId(json['institute']),
+      instituteName: refName(json['institute']),
+      groupId: refId(json['group']),
+      groupName: refName(json['group']),
       avatar: json['avatar'],
+      needsOnboarding: json['needsOnboarding'] ?? json['institute'] == null,
       isActive: json['isActive'] ?? true,
     );
   }
 
-  Map<String, dynamic> toJson() {
-    return {
-      'id': id,
-      'name': name,
-      'phoneNumber': phoneNumber,
-      'role': role,
-      'institute': institute,
-      'group': group,
-      'avatar': avatar,
-      'isActive': isActive,
-    };
-  }
+  String get roleArabic => AppConstants.roleName(role);
 
-  String get roleArabic {
-    switch (role) {
-      case 'super_admin':
-        return 'مدير الدار';
-      case 'admin':
-        return 'مشرف';
-      case 'teacher':
-        return 'شيخ';
-      case 'student':
-        return 'طالب';
-      case 'parent':
-        return 'ولي أمر';
-      default:
-        return role;
-    }
-  }
+  bool get isAdmin => role == 'super_admin' || role == 'admin';
+  bool get isTeacher => role == 'teacher';
+  bool get isStudent => role == 'student';
+  bool get isParent => role == 'parent';
+  bool get canManage => isAdmin;
 }

@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- أثناء التطوير فقط: السماح بالاتصال غير المشفر بالخادم المحلي -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

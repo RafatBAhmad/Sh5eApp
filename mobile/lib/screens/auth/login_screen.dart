@@ -1,7 +1,14 @@
-import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../../providers/auth_provider.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../../providers/auth_provider.dart';
+import '../../utils/theme.dart';
+import '../../widgets/common.dart';
+
+/// شاشة الدخول: رقم الهاتف ← رمز تحقق SMS ← دخول/تسجيل
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -16,11 +23,18 @@ class _LoginScreenState extends State<LoginScreen> {
   final _nameController = TextEditingController();
   final _inviteCodeController = TextEditingController();
 
+  // رمز الدولة الافتراضي
+  String _countryCode = '+966';
   bool _otpSent = false;
-  bool _isNewUser = false;
+  bool _showNewUserFields = false;
+  int _resendCooldown = 0;
+  Timer? _resendTimer;
+
+  static const _countryCodes = ['+966', '+971', '+965', '+974', '+973', '+968', '+962', '+20', '+90', '+1'];
 
   @override
   void dispose() {
+    _resendTimer?.cancel();
     _phoneController.dispose();
     _otpController.dispose();
     _nameController.dispose();
@@ -28,23 +42,44 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  /// الرقم الكامل بصيغة E.164
+  String get _fullPhoneNumber {
+    var number = _phoneController.text.trim();
+    // إزالة الصفر في البداية إن وُجد (مثل 05xxxxxxxx)
+    if (number.startsWith('0')) {
+      number = number.substring(1);
+    }
+    return '$_countryCode$number';
+  }
+
+  void _startResendCooldown() {
+    _resendTimer?.cancel();
+    setState(() => _resendCooldown = 60);
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_resendCooldown <= 1) {
+        timer.cancel();
+      }
+      if (mounted) setState(() => _resendCooldown -= 1);
+    });
+  }
+
   Future<void> _requestOTP() async {
     if (!_formKey.currentState!.validate()) return;
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final success = await authProvider.requestOTP(_phoneController.text);
+    final success = await authProvider.requestOTP(_fullPhoneNumber);
 
-    if (success && mounted) {
-      setState(() {
-        _otpSent = true;
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم إرسال رمز التحقق')),
-      );
-    } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content: Text(authProvider.error ?? 'حدث خطأ في إرسال الرمز')),
+    if (!mounted) return;
+
+    if (success) {
+      setState(() => _otpSent = true);
+      _startResendCooldown();
+      showAppSnackBar(context, 'تم إرسال رمز التحقق إلى $_fullPhoneNumber');
+    } else {
+      showAppSnackBar(
+        context,
+        authProvider.error ?? 'حدث خطأ في إرسال الرمز',
+        isError: true,
       );
     }
   }
@@ -54,23 +89,29 @@ class _LoginScreenState extends State<LoginScreen> {
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final success = await authProvider.verifyOTP(
-      phoneNumber: _phoneController.text,
-      otp: _otpController.text,
-      name: _isNewUser ? _nameController.text : null,
-      instituteInviteCode:
-          _isNewUser && _inviteCodeController.text.isNotEmpty
-              ? _inviteCodeController.text
-              : null,
+      phoneNumber: _fullPhoneNumber,
+      otp: _otpController.text.trim(),
+      name: _nameController.text.trim().isNotEmpty
+          ? _nameController.text.trim()
+          : null,
+      instituteInviteCode: _inviteCodeController.text.trim().isNotEmpty
+          ? _inviteCodeController.text.trim()
+          : null,
     );
 
-    if (success && mounted) {
-      Navigator.pushReplacementNamed(context, '/home');
-    } else if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content: Text(authProvider.error ?? 'حدث خطأ في التحقق من الرمز')),
-      );
+    if (!mounted) return;
+
+    if (!success) {
+      final error = authProvider.error ?? 'حدث خطأ في التحقق من الرمز';
+      // مستخدم جديد يحتاج إدخال الاسم
+      if (error.contains('الاسم مطلوب')) {
+        setState(() => _showNewUserFields = true);
+        showAppSnackBar(context, 'مرحباً بك! أدخل اسمك لإكمال التسجيل');
+      } else {
+        showAppSnackBar(context, error, isError: true);
+      }
     }
+    // عند النجاح: الـ router يوجّه تلقائياً للرئيسية أو onboarding
   }
 
   @override
@@ -84,16 +125,19 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 48),
-                Icon(
-                  Icons.book,
+                const SizedBox(height: 40),
+                const Icon(
+                  Icons.menu_book_rounded,
                   size: 80,
-                  color: Theme.of(context).primaryColor,
+                  color: AppTheme.primaryColor,
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 16),
                 Text(
                   'تطبيق شيخي',
-                  style: Theme.of(context).textTheme.headlineMedium,
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.primaryColor,
+                      ),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 8),
@@ -102,68 +146,96 @@ class _LoginScreenState extends State<LoginScreen> {
                   style: Theme.of(context).textTheme.bodyLarge,
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 48),
+                const SizedBox(height: 40),
 
-                // Phone Number Field
-                TextFormField(
-                  controller: _phoneController,
-                  decoration: const InputDecoration(
-                    labelText: 'رقم الهاتف',
-                    prefixIcon: Icon(Icons.phone),
-                  ),
-                  keyboardType: TextInputType.phone,
-                  enabled: !_otpSent,
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'الرجاء إدخال رقم الهاتف';
-                    }
-                    return null;
-                  },
+                // رقم الهاتف مع رمز الدولة
+                Row(
+                  textDirection: TextDirection.ltr,
+                  children: [
+                    SizedBox(
+                      width: 110,
+                      child: DropdownButtonFormField<String>(
+                        value: _countryCode,
+                        items: _countryCodes
+                            .map((code) => DropdownMenuItem(
+                                  value: code,
+                                  child: Text(code,
+                                      textDirection: TextDirection.ltr),
+                                ))
+                            .toList(),
+                        onChanged: _otpSent
+                            ? null
+                            : (value) =>
+                                setState(() => _countryCode = value!),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _phoneController,
+                        decoration: const InputDecoration(
+                          labelText: 'رقم الجوال',
+                          hintText: '5xxxxxxxx',
+                          prefixIcon: Icon(Icons.phone_android),
+                        ),
+                        keyboardType: TextInputType.phone,
+                        textDirection: TextDirection.ltr,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        enabled: !_otpSent,
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return 'أدخل رقم الجوال';
+                          }
+                          if (value.trim().length < 7) {
+                            return 'رقم غير صحيح';
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 16),
 
-                // OTP Field (shown after OTP is sent)
+                // حقل رمز التحقق
                 if (_otpSent) ...[
                   TextFormField(
                     controller: _otpController,
                     decoration: const InputDecoration(
                       labelText: 'رمز التحقق',
-                      prefixIcon: Icon(Icons.security),
+                      hintText: '######',
+                      prefixIcon: Icon(Icons.sms_outlined),
+                      counterText: '',
                     ),
                     keyboardType: TextInputType.number,
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.center,
                     maxLength: 6,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    autofocus: true,
                     validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'الرجاء إدخال رمز التحقق';
+                      if (value == null || value.trim().length != 6) {
+                        return 'أدخل رمز التحقق المكوّن من 6 أرقام';
                       }
                       return null;
                     },
                   ),
                   const SizedBox(height: 16),
 
-                  // New User Checkbox
-                  CheckboxListTile(
-                    title: const Text('مستخدم جديد'),
-                    value: _isNewUser,
-                    onChanged: (value) {
-                      setState(() {
-                        _isNewUser = value ?? false;
-                      });
-                    },
-                  ),
-
-                  // Name Field (for new users)
-                  if (_isNewUser) ...[
-                    const SizedBox(height: 16),
+                  // حقول المستخدم الجديد
+                  if (_showNewUserFields) ...[
                     TextFormField(
                       controller: _nameController,
                       decoration: const InputDecoration(
-                        labelText: 'الاسم',
-                        prefixIcon: Icon(Icons.person),
+                        labelText: 'الاسم الكامل',
+                        prefixIcon: Icon(Icons.person_outline),
                       ),
                       validator: (value) {
-                        if (_isNewUser && (value == null || value.isEmpty)) {
-                          return 'الرجاء إدخال الاسم';
+                        if (_showNewUserFields &&
+                            (value == null || value.trim().isEmpty)) {
+                          return 'أدخل اسمك الكامل';
                         }
                         return null;
                       },
@@ -172,16 +244,20 @@ class _LoginScreenState extends State<LoginScreen> {
                     TextFormField(
                       controller: _inviteCodeController,
                       decoration: const InputDecoration(
-                        labelText: 'رمز الدعوة (اختياري)',
+                        labelText: 'رمز دعوة الدار (اختياري)',
+                        helperText:
+                            'إن كان لديك رمز دعوة من دار، أدخله للانضمام مباشرة',
                         prefixIcon: Icon(Icons.qr_code),
                       ),
+                      textCapitalization: TextCapitalization.characters,
                     ),
+                    const SizedBox(height: 16),
                   ],
                 ],
 
-                const SizedBox(height: 24),
+                const SizedBox(height: 8),
 
-                // Submit Button
+                // زر الإرسال/الدخول
                 Consumer<AuthProvider>(
                   builder: (context, auth, child) {
                     return ElevatedButton(
@@ -189,11 +265,16 @@ class _LoginScreenState extends State<LoginScreen> {
                           ? null
                           : (_otpSent ? _verifyOTP : _requestOTP),
                       child: Padding(
-                        padding: const EdgeInsets.all(16.0),
+                        padding: const EdgeInsets.all(12.0),
                         child: auth.isLoading
-                            ? const CircularProgressIndicator(
-                                valueColor:
-                                    AlwaysStoppedAnimation<Color>(Colors.white),
+                            ? const SizedBox(
+                                height: 24,
+                                width: 24,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                      Colors.white),
+                                ),
                               )
                             : Text(
                                 _otpSent ? 'تسجيل الدخول' : 'إرسال رمز التحقق',
@@ -204,17 +285,32 @@ class _LoginScreenState extends State<LoginScreen> {
                   },
                 ),
 
-                // Resend OTP Button
+                // إعادة إرسال / تغيير الرقم
                 if (_otpSent) ...[
-                  const SizedBox(height: 16),
-                  TextButton(
-                    onPressed: () {
-                      setState(() {
-                        _otpSent = false;
-                        _otpController.clear();
-                      });
-                    },
-                    child: const Text('إعادة إرسال رمز التحقق'),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      TextButton(
+                        onPressed: _resendCooldown > 0 ? null : _requestOTP,
+                        child: Text(
+                          _resendCooldown > 0
+                              ? 'إعادة الإرسال بعد $_resendCooldown ث'
+                              : 'إعادة إرسال الرمز',
+                        ),
+                      ),
+                      const Text(' | '),
+                      TextButton(
+                        onPressed: () {
+                          setState(() {
+                            _otpSent = false;
+                            _showNewUserFields = false;
+                            _otpController.clear();
+                          });
+                        },
+                        child: const Text('تغيير الرقم'),
+                      ),
+                    ],
                   ),
                 ],
               ],

@@ -22,24 +22,30 @@ const userSchema = new mongoose.Schema({
     enum: ['super_admin', 'admin', 'teacher', 'student', 'parent'],
     default: 'student'
   },
+  // Optional: a user can register first, then create or join an institute
   institute: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Institute',
-    required: function() {
-      return this.role !== 'super_admin';
-    }
+    default: null
   },
   group: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'Group'
+    ref: 'Group',
+    default: null
   },
   parentId: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'User'
+    ref: 'User',
+    default: null
   },
   avatar: {
     type: String,
     default: null
+  },
+  // FCM device tokens for push notifications (a user may have several devices)
+  fcmTokens: {
+    type: [String],
+    default: []
   },
   isActive: {
     type: Boolean,
@@ -61,18 +67,16 @@ const userSchema = new mongoose.Schema({
 });
 
 // Index for better query performance
-userSchema.index({ phoneNumber: 1 });
 userSchema.index({ institute: 1, role: 1 });
 userSchema.index({ group: 1 });
+userSchema.index({ parentId: 1 });
 
 // Hash password before saving (only if password is modified)
 userSchema.pre('save', async function(next) {
-  // Only hash the password if it has been modified (or is new)
   if (!this.isModified('password')) {
     return next();
   }
 
-  // Only hash if password exists
   if (this.password) {
     try {
       const salt = await bcrypt.genSalt(10);

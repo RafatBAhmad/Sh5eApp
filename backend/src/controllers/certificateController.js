@@ -1,0 +1,158 @@
+const Certificate = require('../models/Certificate');
+const Recitation = require('../models/Recitation');
+const { notify } = require('../utils/notify');
+const logger = require('../utils/logger');
+
+// Map certificate status to the recitation's certificateStatus enum
+const RECITATION_STATUS_MAP = {
+  requested: 'requested',
+  in_printing: 'printing',
+  printed: 'printed',
+  delivered: 'delivered'
+};
+
+// @desc    List certificates (print department view / student view)
+// @route   GET /api/certificates
+// @access  Private
+exports.getCertificates = async (req, res) => {
+  try {
+    const { status, studentId, page, limit } = req.query;
+
+    const query = { institute: req.user.institute };
+
+    // Students see their own certificates only
+    if (req.user.role === 'student') {
+      query.student = req.user._id;
+    } else if (req.user.role === 'parent') {
+      const User = require('../models/User');
+      const children = await User.find({ parentId: req.user._id }).select('_id');
+      query.student = { $in: children.map((c) => c._id) };
+    } else if (studentId) {
+      query.student = studentId;
+    }
+
+    if (status) query.status = status;
+
+    const pageNumber = Math.max(parseInt(page) || 1, 1);
+    const limitNumber = Math.min(Math.max(parseInt(limit) || 20, 1), 100);
+
+    const [total, certificates] = await Promise.all([
+      Certificate.countDocuments(query),
+      Certificate.find(query)
+        .populate('student', 'name phoneNumber')
+        .populate('printedBy', 'name')
+        .sort({ createdAt: -1 })
+        .skip((pageNumber - 1) * limitNumber)
+        .limit(limitNumber)
+        .lean()
+    ]);
+
+    res.status(200).json({
+      success: true,
+      count: certificates.length,
+      data: certificates,
+      pagination: {
+        page: pageNumber,
+        limit: limitNumber,
+        total,
+        pages: Math.ceil(total / limitNumber)
+      }
+    });
+  } catch (error) {
+    logger.error('Error in getCertificates:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب الشهادات' });
+  }
+};
+
+// @desc    Get single certificate (data used by the app to render/print the PDF)
+// @route   GET /api/certificates/:id
+// @access  Private
+exports.getCertificate = async (req, res) => {
+  try {
+    const certificate = await Certificate.findOne({
+      _id: req.params.id,
+      institute: req.user.institute
+    })
+      .populate('student', 'name phoneNumber')
+      .populate('institute', 'name logo')
+      .populate({
+        path: 'recitation',
+        select: 'result parts scheduledDate teacher',
+        populate: { path: 'teacher', select: 'name' }
+      });
+
+    if (!certificate) {
+      return res.status(404).json({ success: false, message: 'الشهادة غير موجودة' });
+    }
+
+    if (req.user.role === 'student' &&
+        certificate.student._id.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'غير مصرح لك بعرض هذه الشهادة' });
+    }
+
+    res.status(200).json({ success: true, data: certificate });
+  } catch (error) {
+    logger.error('Error in getCertificate:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب الشهادة' });
+  }
+};
+
+// @desc    Update certificate status (print department workflow)
+// @route   PUT /api/certificates/:id/status
+// @access  Private (super_admin, admin)
+exports.updateCertificateStatus = async (req, res) => {
+  try {
+    const { status, notes } = req.body;
+
+    const certificate = await Certificate.findOne({
+      _id: req.params.id,
+      institute: req.user.institute
+    }).populate('student', 'name');
+
+    if (!certificate) {
+      return res.status(404).json({ success: false, message: 'الشهادة غير موجودة' });
+    }
+
+    certificate.status = status;
+    if (notes !== undefined) certificate.notes = notes;
+
+    if (status === 'printed') {
+      certificate.printedBy = req.user._id;
+      certificate.printedAt = new Date();
+    }
+    if (status === 'delivered') {
+      certificate.deliveredAt = new Date();
+    }
+
+    await certificate.save();
+
+    // Keep the recitation's certificateStatus in sync
+    await Recitation.updateOne(
+      { _id: certificate.recitation },
+      { certificateStatus: RECITATION_STATUS_MAP[status] || 'requested' }
+    );
+
+    // Notify the student when the certificate is ready
+    if (status === 'printed' || status === 'delivered') {
+      await notify({
+        recipient: certificate.student._id,
+        sender: req.user._id,
+        type: 'certificate_ready',
+        title: status === 'printed' ? 'شهادتك جاهزة!' : 'تم تسليم شهادتك',
+        message: status === 'printed'
+          ? `تمت طباعة شهادتك رقم ${certificate.certificateNumber}، يمكنك استلامها من الإدارة`
+          : `تم تسليم شهادتك رقم ${certificate.certificateNumber}، مبارك!`,
+        data: { certificateId: certificate._id.toString() }
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'تم تحديث حالة الشهادة بنجاح',
+      data: certificate
+    });
+  } catch (error) {
+    logger.error('Error in updateCertificateStatus:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تحديث حالة الشهادة' });
+  }
+};

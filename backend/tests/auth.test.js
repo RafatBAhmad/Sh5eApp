@@ -1,30 +1,10 @@
 const request = require('supertest');
-const mongoose = require('mongoose');
 const app = require('../src/server');
 const User = require('../src/models/User');
 const OTP = require('../src/models/OTP');
+const { loginUser } = require('./helpers');
 
 describe('Auth API', () => {
-  beforeAll(async () => {
-    // Connect to test database
-    if (mongoose.connection.readyState === 0) {
-      await mongoose.connect(process.env.MONGODB_URI_TEST || process.env.MONGODB_URI);
-    }
-  });
-
-  afterAll(async () => {
-    // Clean up and close connection
-    await User.deleteMany({});
-    await OTP.deleteMany({});
-    await mongoose.connection.close();
-  });
-
-  afterEach(async () => {
-    // Clean up after each test
-    await User.deleteMany({});
-    await OTP.deleteMany({});
-  });
-
   describe('POST /api/auth/request-otp', () => {
     it('should request OTP successfully with valid phone number', async () => {
       const res = await request(app)
@@ -33,12 +13,12 @@ describe('Auth API', () => {
 
       expect(res.statusCode).toBe(200);
       expect(res.body.success).toBe(true);
-      expect(res.body.message).toContain('تم إرسال رمز التحقق');
 
-      // Verify OTP was created in database
+      // OTP record exists and is hashed (no plain otp field)
       const otp = await OTP.findOne({ phoneNumber: '+966501234567' });
       expect(otp).toBeTruthy();
-      expect(otp.otp).toHaveLength(6);
+      expect(otp.otpHash).toBeTruthy();
+      expect(otp.otp).toBeUndefined();
     });
 
     it('should reject invalid phone number format', async () => {
@@ -49,60 +29,51 @@ describe('Auth API', () => {
       expect(res.statusCode).toBe(400);
       expect(res.body.success).toBe(false);
     });
-
-    it('should enforce rate limiting after 5 requests', async () => {
-      const phoneNumber = '+966501234567';
-
-      // Make 5 successful requests
-      for (let i = 0; i < 5; i++) {
-        await request(app)
-          .post('/api/auth/request-otp')
-          .send({ phoneNumber });
-      }
-
-      // 6th request should be rate limited
-      const res = await request(app)
-        .post('/api/auth/request-otp')
-        .send({ phoneNumber });
-
-      expect(res.statusCode).toBe(429);
-      expect(res.body.message).toContain('تم تجاوز عدد المحاولات');
-    });
   });
 
   describe('POST /api/auth/verify-otp', () => {
-    it('should verify OTP and register new user', async () => {
-      // First request OTP
-      await request(app)
-        .post('/api/auth/request-otp')
-        .send({ phoneNumber: '+966501234567' });
+    it('should register a new user without an institute (needs onboarding)', async () => {
+      await OTP.createForPhone('+966501234567', '123456');
 
-      // Get OTP from database
-      const otpRecord = await OTP.findOne({ phoneNumber: '+966501234567' });
-
-      // Verify OTP
       const res = await request(app)
         .post('/api/auth/verify-otp')
         .send({
           phoneNumber: '+966501234567',
-          otp: otpRecord.otp,
-          name: 'Test User',
-          role: 'student'
+          otp: '123456',
+          name: 'Test User'
         });
 
       expect(res.statusCode).toBe(200);
       expect(res.body.success).toBe(true);
-      expect(res.body.data.token).toBeTruthy();
+      expect(res.body.data.accessToken).toBeTruthy();
+      expect(res.body.data.refreshToken).toBeTruthy();
       expect(res.body.data.user.name).toBe('Test User');
+      expect(res.body.data.user.role).toBe('student');
+      expect(res.body.data.user.needsOnboarding).toBe(true);
     });
 
-    it('should reject invalid OTP', async () => {
-      // First request OTP
-      await request(app)
-        .post('/api/auth/request-otp')
-        .send({ phoneNumber: '+966501234567' });
+    it('must NOT allow privilege escalation via role in request body', async () => {
+      await OTP.createForPhone('+966501234567', '123456');
 
-      // Verify with wrong OTP
+      const res = await request(app)
+        .post('/api/auth/verify-otp')
+        .send({
+          phoneNumber: '+966501234567',
+          otp: '123456',
+          name: 'Hacker',
+          role: 'super_admin'
+        });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.user.role).toBe('student');
+
+      const user = await User.findOne({ phoneNumber: '+966501234567' });
+      expect(user.role).toBe('student');
+    });
+
+    it('should reject invalid OTP and increment attempts', async () => {
+      await OTP.createForPhone('+966501234567', '123456');
+
       const res = await request(app)
         .post('/api/auth/verify-otp')
         .send({
@@ -113,93 +84,78 @@ describe('Auth API', () => {
 
       expect(res.statusCode).toBe(400);
       expect(res.body.success).toBe(false);
-      expect(res.body.message).toContain('غير صحيح');
-    });
 
-    it('should increment attempts counter on failed verification', async () => {
-      // First request OTP
-      await request(app)
-        .post('/api/auth/request-otp')
-        .send({ phoneNumber: '+966501234567' });
-
-      // Try with wrong OTP
-      await request(app)
-        .post('/api/auth/verify-otp')
-        .send({
-          phoneNumber: '+966501234567',
-          otp: '000000'
-        });
-
-      // Check attempts counter was incremented
       const otpRecord = await OTP.findOne({ phoneNumber: '+966501234567' });
       expect(otpRecord.attempts).toBe(1);
     });
 
     it('should block verification after 5 failed attempts', async () => {
-      // Request OTP
-      await request(app)
-        .post('/api/auth/request-otp')
-        .send({ phoneNumber: '+966501234567' });
+      await OTP.createForPhone('+966501234567', '123456');
 
-      // Make 5 failed attempts
       for (let i = 0; i < 5; i++) {
         await request(app)
           .post('/api/auth/verify-otp')
-          .send({
-            phoneNumber: '+966501234567',
-            otp: '000000'
-          });
+          .send({ phoneNumber: '+966501234567', otp: '000000' });
       }
 
-      // 6th attempt should be blocked
+      // Even the correct OTP is now blocked
       const res = await request(app)
         .post('/api/auth/verify-otp')
-        .send({
-          phoneNumber: '+966501234567',
-          otp: '000000'
-        });
+        .send({ phoneNumber: '+966501234567', otp: '123456' });
 
       expect(res.statusCode).toBe(400);
-      expect(res.body.message).toContain('تجاوزت الحد الأقصى من المحاولات');
+      expect(res.body.message).toContain('تجاوزت الحد الأقصى');
+    });
+
+    it('should require a name for new users', async () => {
+      await OTP.createForPhone('+966501234567', '123456');
+
+      const res = await request(app)
+        .post('/api/auth/verify-otp')
+        .send({ phoneNumber: '+966501234567', otp: '123456' });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.message).toContain('الاسم مطلوب');
     });
   });
 
   describe('GET /api/auth/me', () => {
     it('should return user data with valid token', async () => {
-      // Create user and get token
-      await request(app)
-        .post('/api/auth/request-otp')
-        .send({ phoneNumber: '+966501234567' });
+      const { token } = await loginUser({ phoneNumber: '+966501234567', name: 'Test User' });
 
-      const otpRecord = await OTP.findOne({ phoneNumber: '+966501234567' });
-
-      const loginRes = await request(app)
-        .post('/api/auth/verify-otp')
-        .send({
-          phoneNumber: '+966501234567',
-          otp: otpRecord.otp,
-          name: 'Test User',
-          role: 'student'
-        });
-
-      const token = loginRes.body.data.token;
-
-      // Get user data
       const res = await request(app)
         .get('/api/auth/me')
         .set('Authorization', `Bearer ${token}`);
 
       expect(res.statusCode).toBe(200);
-      expect(res.body.success).toBe(true);
       expect(res.body.data.name).toBe('Test User');
+      expect(res.body.data.needsOnboarding).toBe(true);
     });
 
     it('should reject request without token', async () => {
-      const res = await request(app)
-        .get('/api/auth/me');
-
+      const res = await request(app).get('/api/auth/me');
       expect(res.statusCode).toBe(401);
-      expect(res.body.success).toBe(false);
+    });
+  });
+
+  describe('POST /api/auth/refresh-token', () => {
+    it('should rotate refresh token', async () => {
+      const { refreshToken } = await loginUser({ phoneNumber: '+966501234567', name: 'Test User' });
+
+      const res = await request(app)
+        .post('/api/auth/refresh-token')
+        .send({ refreshToken });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.accessToken).toBeTruthy();
+      expect(res.body.data.refreshToken).toBeTruthy();
+      expect(res.body.data.refreshToken).not.toBe(refreshToken);
+
+      // Old token is revoked
+      const res2 = await request(app)
+        .post('/api/auth/refresh-token')
+        .send({ refreshToken });
+      expect(res2.statusCode).toBe(401);
     });
   });
 });

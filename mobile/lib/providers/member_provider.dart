@@ -1,0 +1,152 @@
+import 'package:flutter/material.dart';
+import '../services/api_service.dart';
+import '../models/user_model.dart';
+import '../utils/exceptions.dart';
+
+/// إدارة أعضاء الدار (طلاب، مشايخ، مشرفون)
+class MemberProvider with ChangeNotifier {
+  final ApiService _apiService = ApiService();
+
+  final List<User> _members = [];
+  bool _isLoading = false;
+  String? _error;
+  String? _roleFilter;
+
+  List<User> get members => _members;
+  bool get isLoading => _isLoading;
+  String? get error => _error;
+  String? get roleFilter => _roleFilter;
+
+  List<User> get students => _members.where((m) => m.role == 'student').toList();
+  List<User> get teachers => _members.where((m) => m.role == 'teacher').toList();
+
+  /// جلب أعضاء الدار (مع فلترة بالدور أو البحث)
+  Future<void> fetchMembers({String? role, String? search}) async {
+    _isLoading = true;
+    _error = null;
+    _roleFilter = role;
+    notifyListeners();
+
+    try {
+      final response = await _apiService.get(
+        '/users',
+        requiresAuth: true,
+        queryParams: {
+          'limit': '100',
+          if (role != null) 'role': role,
+          if (search != null && search.isNotEmpty) 'search': search,
+        },
+      );
+
+      if (response['success'] == true) {
+        final List<dynamic> data = response['data'];
+        _members
+          ..clear()
+          ..addAll(data.map((json) => User.fromJson(json)));
+      }
+    } on AppException catch (e) {
+      _error = e.message;
+    } catch (e) {
+      _error = 'حدث خطأ في جلب الأعضاء';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// إضافة عضو جديد برقم الهاتف
+  Future<bool> addMember({
+    required String name,
+    required String phoneNumber,
+    required String role,
+    String? groupId,
+  }) async {
+    _error = null;
+
+    try {
+      final response = await _apiService.post(
+        '/users',
+        {
+          'name': name,
+          'phoneNumber': phoneNumber,
+          'role': role,
+          if (groupId != null) 'groupId': groupId,
+        },
+        requiresAuth: true,
+      );
+
+      if (response['success'] == true) {
+        await fetchMembers(role: _roleFilter);
+        return true;
+      }
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = 'حدث خطأ في إضافة العضو';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// تغيير دور عضو
+  Future<bool> changeRole(String userId, String role) async {
+    _error = null;
+
+    try {
+      final response = await _apiService.put(
+        '/users/$userId/role',
+        {'role': role},
+        requiresAuth: true,
+      );
+
+      if (response['success'] == true) {
+        await fetchMembers(role: _roleFilter);
+        return true;
+      }
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = 'حدث خطأ في تغيير الدور';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// إزالة عضو من الدار
+  Future<bool> removeMember(String userId) async {
+    _error = null;
+
+    try {
+      final response = await _apiService.delete(
+        '/users/$userId',
+        requiresAuth: true,
+      );
+
+      if (response['success'] == true) {
+        _members.removeWhere((m) => m.id == userId);
+        notifyListeners();
+        return true;
+      }
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = 'حدث خطأ في إزالة العضو';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  void clearError() {
+    _error = null;
+    notifyListeners();
+  }
+}

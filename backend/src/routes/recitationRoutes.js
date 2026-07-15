@@ -10,12 +10,14 @@ const {
   updateRecitation,
   deleteRecitation
 } = require('../controllers/recitationController');
-const { protect, authorize } = require('../middlewares/auth');
+const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
-// All routes require authentication
-router.use(protect);
+// All routes require an authenticated institute member
+router.use(protect, requireInstitute);
 
 // Validation for creating recitation
+// parts is an array of { partNumber (1-30), partName? } — partName is
+// auto-filled from the canonical juz names when omitted.
 const createRecitationValidation = [
   body('studentId')
     .isMongoId()
@@ -26,9 +28,14 @@ const createRecitationValidation = [
   body('parts')
     .isArray({ min: 1 })
     .withMessage('يجب تحديد جزء واحد على الأقل'),
-  body('parts.*')
+  body('parts.*.partNumber')
     .isInt({ min: 1, max: 30 })
     .withMessage('رقم الجزء يجب أن يكون بين 1 و 30'),
+  body('parts.*.partName')
+    .optional()
+    .trim()
+    .isLength({ max: 100 })
+    .withMessage('اسم الجزء طويل جداً'),
   body('scheduledDate')
     .isISO8601()
     .withMessage('تاريخ غير صحيح'),
@@ -43,6 +50,7 @@ const createRecitationValidation = [
 ];
 
 // Validation for updating recitation result
+// Grades are stored in English (model enum); the app renders them in Arabic.
 const updateResultValidation = [
   param('id')
     .isMongoId()
@@ -52,7 +60,7 @@ const updateResultValidation = [
     .withMessage('حالة النجاح يجب أن تكون true أو false'),
   body('grade')
     .optional()
-    .isIn(['ممتاز', 'جيد جداً', 'جيد', 'مقبول', 'ضعيف'])
+    .isIn(['excellent', 'very_good', 'good', 'acceptable', 'fail'])
     .withMessage('التقدير غير صحيح'),
   body('score')
     .optional()
@@ -66,29 +74,64 @@ const updateResultValidation = [
   body('mistakes')
     .optional()
     .isArray()
-    .withMessage('الأخطاء يجب أن تكون مصفوفة')
+    .withMessage('الأخطاء يجب أن تكون مصفوفة'),
+  body('mistakes.*.type')
+    .optional()
+    .isIn(['tajweed', 'memorization', 'pronunciation'])
+    .withMessage('نوع الخطأ غير صحيح')
 ];
 
-// Validation for MongoDB ID params
+const updateRecitationValidation = [
+  param('id').isMongoId().withMessage('معرف التسميع غير صحيح'),
+  body('scheduledDate').optional().isISO8601().withMessage('تاريخ غير صحيح'),
+  body('scheduledTime')
+    .optional()
+    .matches(/^([01]\d|2[0-3]):([0-5]\d)$/)
+    .withMessage('وقت غير صحيح (استخدم صيغة HH:MM)'),
+  body('status')
+    .optional()
+    .isIn(['scheduled', 'cancelled', 'rescheduled'])
+    .withMessage('الحالة غير صحيحة'),
+  body('notes').optional().trim().isLength({ max: 500 })
+];
+
 const mongoIdValidation = [
-  param('id')
-    .isMongoId()
-    .withMessage('معرف غير صحيح')
+  param('id').isMongoId().withMessage('معرف غير صحيح')
 ];
 
 router
   .route('/')
   .get(getRecitations)
-  .post(authorize('admin', 'teacher'), createRecitationValidation, validate, createRecitation);
+  .post(
+    authorize('super_admin', 'admin', 'teacher'),
+    createRecitationValidation,
+    validate,
+    createRecitation
+  );
 
 router
   .route('/:id')
   .get(mongoIdValidation, validate, getRecitation)
-  .put(authorize('admin', 'teacher'), mongoIdValidation, validate, updateRecitation)
-  .delete(authorize('admin'), mongoIdValidation, validate, deleteRecitation);
+  .put(
+    authorize('super_admin', 'admin', 'teacher'),
+    updateRecitationValidation,
+    validate,
+    updateRecitation
+  )
+  .delete(
+    authorize('super_admin', 'admin'),
+    mongoIdValidation,
+    validate,
+    deleteRecitation
+  );
 
 router
   .route('/:id/result')
-  .put(authorize('admin', 'teacher'), updateResultValidation, validate, updateRecitationResult);
+  .put(
+    authorize('super_admin', 'admin', 'teacher'),
+    updateResultValidation,
+    validate,
+    updateRecitationResult
+  );
 
 module.exports = router;

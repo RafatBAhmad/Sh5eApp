@@ -1,0 +1,57 @@
+const express = require('express');
+const router = express.Router();
+const { body, param } = require('express-validator');
+const validate = require('../middlewares/validate');
+const {
+  getUsers,
+  createUser,
+  getUser,
+  updateUser,
+  updateUserRole,
+  deactivateUser
+} = require('../controllers/userController');
+const { protect, authorize, requireInstitute } = require('../middlewares/auth');
+
+router.use(protect, requireInstitute);
+
+const createUserValidation = [
+  body('name').trim().notEmpty().withMessage('الاسم مطلوب'),
+  body('phoneNumber')
+    .matches(/^\+[1-9]\d{1,14}$/)
+    .withMessage('رقم الهاتف يجب أن يكون بصيغة E.164 (مثال: +966501234567)'),
+  body('role')
+    .optional()
+    .isIn(['admin', 'teacher', 'student', 'parent'])
+    .withMessage('الدور غير صحيح'),
+  body('groupId').optional().isMongoId().withMessage('معرف الحلقة غير صحيح')
+];
+
+const mongoIdValidation = [
+  param('id').isMongoId().withMessage('معرف غير صحيح')
+];
+
+router
+  .route('/')
+  .get(authorize('super_admin', 'admin', 'teacher'), getUsers)
+  .post(authorize('super_admin', 'admin'), createUserValidation, validate, createUser);
+
+router
+  .route('/:id')
+  .get(authorize('super_admin', 'admin', 'teacher'), mongoIdValidation, validate, getUser)
+  .put(authorize('super_admin', 'admin'), mongoIdValidation, validate, updateUser)
+  .delete(authorize('super_admin', 'admin'), mongoIdValidation, validate, deactivateUser);
+
+router.put(
+  '/:id/role',
+  authorize('super_admin', 'admin'),
+  [
+    ...mongoIdValidation,
+    body('role')
+      .isIn(['admin', 'teacher', 'student', 'parent'])
+      .withMessage('الدور غير صحيح')
+  ],
+  validate,
+  updateUserRole
+);
+
+module.exports = router;

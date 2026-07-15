@@ -46,9 +46,6 @@ const instituteSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Index for invite code lookup
-instituteSchema.index({ inviteCode: 1 });
-
 const Institute = mongoose.model('Institute', instituteSchema);
 
 module.exports = Institute;

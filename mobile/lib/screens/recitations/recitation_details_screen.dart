@@ -1,0 +1,482 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart' as intl;
+import 'package:provider/provider.dart';
+
+import '../../models/recitation_model.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/recitation_provider.dart';
+import '../../services/api_service.dart';
+import '../../utils/constants.dart';
+import '../../utils/theme.dart';
+import '../../widgets/common.dart';
+
+/// تفاصيل تسميع + تسجيل النتيجة (للشيخ المكلف والمشرفين)
+class RecitationDetailsScreen extends StatefulWidget {
+  final String recitationId;
+
+  const RecitationDetailsScreen({super.key, required this.recitationId});
+
+  @override
+  State<RecitationDetailsScreen> createState() =>
+      _RecitationDetailsScreenState();
+}
+
+class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
+  Recitation? _recitation;
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      final response = await ApiService().get(
+        '/recitations/${widget.recitationId}',
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        _recitation = Recitation.fromJson(response['data']);
+      }
+    } catch (e) {
+      _error = e.toString();
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  bool get _canAct {
+    final user = context.read<AuthProvider>().user;
+    if (user == null || _recitation == null) return false;
+    final isActive = _recitation!.status == 'scheduled' ||
+        _recitation!.status == 'rescheduled';
+    if (!isActive) return false;
+    if (user.canManage) return true;
+    return user.isTeacher && _recitation!.teacherId == user.id;
+  }
+
+  Future<void> _cancel() async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'إلغاء الموعد',
+      message: 'هل أنت متأكد من إلغاء موعد التسميع؟',
+      confirmText: 'إلغاء الموعد',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    final provider = context.read<RecitationProvider>();
+    final success = await provider.updateRecitation(
+      recitationId: widget.recitationId,
+      status: 'cancelled',
+    );
+
+    if (!mounted) return;
+    if (success) {
+      showAppSnackBar(context, 'تم إلغاء الموعد');
+      context.pop();
+    } else {
+      showAppSnackBar(context, provider.error ?? 'حدث خطأ', isError: true);
+    }
+  }
+
+  Future<void> _reschedule() async {
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _recitation!.scheduledDate.isAfter(DateTime.now())
+          ? _recitation!.scheduledDate
+          : DateTime.now(),
+      firstDate: DateTime.now(),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (date == null || !mounted) return;
+
+    final time = await showTimePicker(
+      context: context,
+      initialTime: const TimeOfDay(hour: 10, minute: 0),
+    );
+    if (time == null || !mounted) return;
+
+    final timeStr =
+        '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+
+    final provider = context.read<RecitationProvider>();
+    final success = await provider.updateRecitation(
+      recitationId: widget.recitationId,
+      scheduledDate: date,
+      scheduledTime: timeStr,
+    );
+
+    if (!mounted) return;
+    if (success) {
+      showAppSnackBar(context, 'تم تعديل الموعد');
+      _load();
+    } else {
+      showAppSnackBar(context, provider.error ?? 'حدث خطأ', isError: true);
+    }
+  }
+
+  Future<void> _recordResult() async {
+    final result = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => const _ResultSheet(),
+    );
+    if (result == null || !mounted) return;
+
+    final provider = context.read<RecitationProvider>();
+    final success = await provider.updateRecitationResult(
+      recitationId: widget.recitationId,
+      passed: result['passed'],
+      grade: result['grade'],
+      score: result['score'],
+      notes: result['notes'],
+    );
+
+    if (!mounted) return;
+    if (success) {
+      showAppSnackBar(
+        context,
+        result['passed']
+            ? 'تم تسجيل النتيجة — وتم طلب الشهادة تلقائياً 🎉'
+            : 'تم تسجيل النتيجة',
+      );
+      _load();
+    } else {
+      showAppSnackBar(context, provider.error ?? 'حدث خطأ', isError: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('تفاصيل التسميع')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? ErrorRetry(message: _error!, onRetry: _load)
+              : _buildDetails(),
+      bottomNavigationBar: _canAct
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: ElevatedButton.icon(
+                        onPressed: _recordResult,
+                        icon: const Icon(Icons.grading),
+                        label: const Text('تسجيل النتيجة'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.outlined(
+                      tooltip: 'إعادة جدولة',
+                      onPressed: _reschedule,
+                      icon: const Icon(Icons.edit_calendar_outlined),
+                    ),
+                    IconButton.outlined(
+                      tooltip: 'إلغاء الموعد',
+                      onPressed: _cancel,
+                      icon: const Icon(Icons.cancel_outlined,
+                          color: Colors.red),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : null,
+    );
+  }
+
+  Widget _buildDetails() {
+    final r = _recitation!;
+    final dateStr = intl.DateFormat('yyyy/MM/dd').format(r.scheduledDate);
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  _InfoRow(
+                      icon: Icons.school_outlined,
+                      label: 'الطالب',
+                      value: r.studentName),
+                  _InfoRow(
+                      icon: Icons.person_outline,
+                      label: 'الشيخ',
+                      value: r.teacherName),
+                  _InfoRow(
+                      icon: Icons.calendar_today_outlined,
+                      label: 'التاريخ',
+                      value: '$dateStr — ${r.scheduledTime}'),
+                  _InfoRow(
+                    icon: Icons.flag_outlined,
+                    label: 'الحالة',
+                    value: AppConstants.recitationStatusName(r.status),
+                  ),
+                  if (r.notes != null && r.notes!.isNotEmpty)
+                    _InfoRow(
+                        icon: Icons.notes_outlined,
+                        label: 'ملاحظات',
+                        value: r.notes!),
+                ],
+              ),
+            ),
+          ),
+
+          // الأجزاء
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'الأجزاء (${r.parts.length})',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: r.parts
+                        .map((p) => Chip(
+                              label: Text(p.partName.isNotEmpty
+                                  ? p.partName
+                                  : 'الجزء ${p.partNumber}'),
+                              backgroundColor:
+                                  AppTheme.primaryColor.withOpacity(0.08),
+                              side: BorderSide.none,
+                            ))
+                        .toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // النتيجة
+          if (r.result != null && (r.status == 'completed' || r.status == 'failed'))
+            Card(
+              color: r.result!.passed ? Colors.green[50] : Colors.red[50],
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          r.result!.passed
+                              ? Icons.check_circle
+                              : Icons.cancel,
+                          color: r.result!.passed ? Colors.green : Colors.red,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          r.result!.passed ? 'ناجح' : 'راسب',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color:
+                                r.result!.passed ? Colors.green : Colors.red,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (r.result!.grade.isNotEmpty)
+                      Text('التقدير: ${r.result!.gradeArabic}'),
+                    if (r.result!.score != null)
+                      Text('الدرجة: ${r.result!.score!.toInt()} / 100'),
+                    if (r.result!.notes != null &&
+                        r.result!.notes!.isNotEmpty)
+                      Text('ملاحظات الشيخ: ${r.result!.notes}'),
+                    if (r.certificateStatus != null &&
+                        r.certificateStatus != 'not_requested') ...[
+                      const Divider(),
+                      Row(
+                        children: [
+                          const Icon(Icons.workspace_premium,
+                              color: AppTheme.secondaryColor, size: 20),
+                          const SizedBox(width: 8),
+                          Text(
+                              'الشهادة: ${AppConstants.certificateStatusName(r.certificateStatus == 'printing' ? 'in_printing' : r.certificateStatus!)}'),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+
+  const _InfoRow(
+      {required this.icon, required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: Colors.grey[600]),
+          const SizedBox(width: 12),
+          Text('$label: ', style: TextStyle(color: Colors.grey[700])),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// نموذج تسجيل النتيجة (bottom sheet)
+class _ResultSheet extends StatefulWidget {
+  const _ResultSheet();
+
+  @override
+  State<_ResultSheet> createState() => _ResultSheetState();
+}
+
+class _ResultSheetState extends State<_ResultSheet> {
+  bool _passed = true;
+  String _grade = 'excellent';
+  double _score = 90;
+  final _notesController = TextEditingController();
+
+  @override
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'تسجيل نتيجة التسميع',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+
+            // ناجح / راسب
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(
+                    value: true,
+                    label: Text('ناجح'),
+                    icon: Icon(Icons.check_circle_outline)),
+                ButtonSegment(
+                    value: false,
+                    label: Text('راسب'),
+                    icon: Icon(Icons.cancel_outlined)),
+              ],
+              selected: {_passed},
+              onSelectionChanged: (selection) {
+                setState(() {
+                  _passed = selection.first;
+                  if (!_passed) _grade = 'fail';
+                  if (_passed && _grade == 'fail') _grade = 'good';
+                });
+              },
+            ),
+            const SizedBox(height: 16),
+
+            // التقدير
+            DropdownButtonFormField<String>(
+              value: _grade,
+              decoration: const InputDecoration(labelText: 'التقدير'),
+              items: AppConstants.gradeNames.entries
+                  .map((e) => DropdownMenuItem(
+                        value: e.key,
+                        child: Text(e.value),
+                      ))
+                  .toList(),
+              onChanged: (value) => setState(() => _grade = value!),
+            ),
+            const SizedBox(height: 16),
+
+            // الدرجة
+            Text('الدرجة: ${_score.toInt()} / 100'),
+            Slider(
+              value: _score,
+              min: 0,
+              max: 100,
+              divisions: 100,
+              label: '${_score.toInt()}',
+              onChanged: (value) => setState(() => _score = value),
+            ),
+
+            TextFormField(
+              controller: _notesController,
+              decoration: const InputDecoration(
+                labelText: 'ملاحظات (اختياري)',
+              ),
+              maxLines: 2,
+              maxLength: 500,
+            ),
+            const SizedBox(height: 8),
+
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(context, {
+                  'passed': _passed,
+                  'grade': _grade,
+                  'score': _score.toInt(),
+                  'notes': _notesController.text.trim(),
+                });
+              },
+              child: const Padding(
+                padding: EdgeInsets.all(12),
+                child: Text('حفظ النتيجة', style: TextStyle(fontSize: 16)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
