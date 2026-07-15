@@ -25,8 +25,9 @@ if (!isTest) {
   validateJWTSecret();
   validateJWTRefreshSecret();
 
-  if (!process.env.TWILIO_ACCOUNT_SID || !process.env.TWILIO_AUTH_TOKEN) {
-    logger.warn('Twilio credentials not configured. SMS functionality will be disabled in production.');
+  const smsConfigured = process.env.SMS_HTTP_URL || process.env.TWILIO_ACCOUNT_SID;
+  if (!smsConfigured) {
+    logger.warn('No SMS provider configured (SMS_HTTP_URL or Twilio). OTP delivery will fail in production.');
   }
 
   // Connect to database (tests manage their own in-memory connection)
