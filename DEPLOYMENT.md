@@ -14,13 +14,18 @@
 
 ## 2. نشر الخادم (Backend API)
 
-### الخيار أ: Render / Railway (الأسهل)
+### الخيار أ: Railway (المُعتمد) 🚂
 
-1. اربط مستودع GitHub بالمنصة.
-2. حدد مجلد `backend` كجذر الخدمة.
-3. أمر البناء: `npm install` — أمر التشغيل: `npm start` (أو استخدم الـ Dockerfile الجاهز).
-4. أضف متغيرات البيئة (انظر الجدول أدناه).
-5. المنصتان توفران HTTPS ودومين تلقائياً — هذا هو الرابط الذي ستضعه في تطبيق Flutter.
+1. من [railway.app](https://railway.app) اختر **New Project → Deploy from GitHub repo** واربط `RafatBAhmad/Sh5eApp`.
+2. من إعدادات الخدمة → **Settings → Root Directory** ضع `backend` — سيكتشف Railway ملف الـ Dockerfile تلقائياً ويبني منه.
+3. من تبويب **Variables** أضف متغيرات البيئة (الجدول أدناه) — وأهمها `TRUST_PROXY=true` لأن Railway يعمل خلف proxy.
+4. من **Settings → Networking → Generate Domain** ولّد الدومين العام (مثل `sh5eapp-production.up.railway.app`) — HTTPS تلقائي.
+5. ضع الرابط في تطبيق Flutter: `API_URL=https://xxxx.up.railway.app/api` في `mobile/.env`.
+6. تحقق: افتح `https://xxxx.up.railway.app/health` — يجب أن يظهر `"database": {"status": "connected"}`.
+
+> 💡 يمكن أيضاً إضافة خدمة MongoDB من داخل Railway نفسه (New → Database → MongoDB)، لكن **Atlas أفضل** لأنه replica set يدعم الـ transactions ويوفر نسخاً احتياطياً.
+
+### الخيار ب: VPS مع Docker
 
 ### الخيار ب: VPS مع Docker
 
@@ -49,19 +54,35 @@ docker compose up --build
 | `JWT_SECRET` | ✅ | `node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"` |
 | `JWT_EXPIRE` | ✅ | `15m` |
 | `JWT_REFRESH_EXPIRE` | — | `7d` (افتراضي) |
-| `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` / `TWILIO_PHONE_NUMBER` | ✅ | لإرسال رسائل OTP |
-| `TRUST_PROXY` | ✅ | `true` (خلف Render/nginx) |
+| `SMS_PROVIDER` | ✅ | `http` (بوابة محلية مثل Tweet Tech) أو `twilio` |
+| `SMS_HTTP_URL` + بياناته | ✅ مع http | انظر قسم الرسائل أدناه |
+| `TRUST_PROXY` | ✅ | `true` (خلف Railway/nginx) |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | — | لتفعيل الإشعارات الفورية (JSON بسطر واحد) |
 | `SENTRY_DSN` | — | لمراقبة الأخطاء |
 | `FRONTEND_URL` | — | origins مسموحة للـ CORS (للوحة ويب مستقبلاً) |
 
-> ⚠️ **مهم:** في `production` لن يُطبع OTP في الـ logs أبداً — يُرسل SMS فقط. بدون Twilio صالح لن يستطيع أحد الدخول.
+> ⚠️ **مهم:** في `production` لن يُطبع OTP في الـ logs أبداً — يُرسل SMS فقط. بدون مزود رسائل صالح لن يستطيع أحد الدخول.
 
-## 3. خدمة الرسائل (SMS OTP)
+## 3. خدمة الرسائل (SMS OTP) — مهيّأة لبوابة محلية (Tweet Tech)
 
-- **Twilio**: أنشئ حساباً مدفوعاً، اشترِ رقماً، وضع بيانات الاعتماد في env vars.
-- **بديل إقليمي أوفر للسعودية/الخليج**: Unifonic أو Msegat — لاستخدام أحدها عدّل `backend/src/utils/sms.js` فقط (دالة واحدة).
-- كلفة تقديرية: كل تسجيل دخول = رسالة واحدة. راقب الاستهلاك وفعّل حدود الإنفاق في مزود الخدمة.
+المزود `http` عام ويعمل مع أي بوابة محلية دون تعديل كود. من توثيق Tweet Tech خذ رابط الإرسال وضعه في المتغيرات:
+
+```env
+SMS_PROVIDER=http
+# استبدل بالرابط الفعلي من توثيق Tweet Tech، مع إبقاء المتغيرات بين الأقواس:
+SMS_HTTP_URL=https://<رابط-البوابة>/sendsms?user={user}&pass={pass}&to={to}&message={message}&sender={sender}
+SMS_HTTP_USER=اسم_المستخدم
+SMS_HTTP_PASS=كلمة_السر
+SMS_HTTP_SENDER=اسم_المرسل_المعتمد
+SMS_HTTP_METHOD=GET            # أو POST مع قالب JSON في SMS_HTTP_BODY
+SMS_HTTP_SUCCESS_MATCH=        # نص يظهر في رد البوابة عند النجاح (اختياري لكن مُوصى به)
+SMS_HTTP_STRIP_PLUS=true       # معظم البوابات المحلية تريد الرقم بدون +
+```
+
+المتغيرات `{to}` و`{message}` تُستبدل وتُرمّز تلقائياً لكل رسالة. **اختبر أولاً** بطلب OTP لرقمك وتأكد من وصول الرسالة، وراقب رد البوابة في الـ logs.
+
+- **Twilio** يبقى بديلاً جاهزاً: `SMS_PROVIDER=twilio` مع بيانات اعتماده.
+- كل تسجيل دخول = رسالة واحدة — راقب الاستهلاك لدى المزود.
 
 ## 4. الإشعارات الفورية (Firebase)
 
