@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- خلفية شاشة الإقلاع: اللون الأخضر الأساسي للتطبيق -->
+<!-- خلفية شاشة الإقلاع -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="#2E7D32" />
+    <item android:drawable="@color/launch_background" />
 </layer-list>

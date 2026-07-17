@@ -12,11 +12,28 @@ const logger = require('./logger');
  * الاختيار تلقائي حسب الإعدادات المتوفرة إن لم يُحدد SMS_PROVIDER.
  */
 
+// إخفاء الأسرار (المفاتيح/كلمات السر) من أي نص قبل تضمينه في رسائل الأخطاء
+// حتى لا تتسرب إلى السجلات إن رددتها البوابة في ردود الخطأ
+const redactSecrets = (text) => {
+  const secrets = [
+    process.env.TWEETSMS_API_KEY,
+    process.env.SMS_HTTP_PASS,
+    process.env.SMS_HTTP_USER
+  ].filter(Boolean);
+  let result = String(text);
+  for (const secret of secrets) {
+    result = result.split(secret).join('***');
+  }
+  return result.slice(0, 200);
+};
+
 // ----- TweetSMS (المزود المحلي المعتمد) -----
 //
 // TWEETSMS_API_KEY : مفتاح API من لوحة TweetSMS
 // TWEETSMS_SENDER  : اسم المرسل المعتمد
 // TWEETSMS_API_URL : رابط الواجهة (افتراضي: https://tweetsms.ps/api.php)
+// TWEETSMS_METHOD  : GET (افتراضي) أو POST — استخدم POST إن دعمته البوابة
+//                    فهو لا يكشف المفتاح والرمز في روابط السجلات الوسيطة
 // TWEETSMS_SUCCESS_MATCH : نص يؤكد النجاح في الرد (اختياري)
 //
 // ملاحظة: أسماء المعاملات (comm/api_key/to/message/sender) هي النمط الشائع
@@ -37,20 +54,28 @@ const sendViaTweetSMS = async (phoneNumber, message) => {
     sender
   });
 
-  const response = await fetch(`${baseUrl}?${params.toString()}`);
+  const method = (process.env.TWEETSMS_METHOD || 'GET').toUpperCase();
+  const response = method === 'POST'
+    ? await fetch(baseUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: params.toString()
+      })
+    : await fetch(`${baseUrl}?${params.toString()}`);
+
   const text = await response.text();
 
   if (!response.ok) {
-    throw new Error(`TweetSMS returned HTTP ${response.status}: ${text.slice(0, 200)}`);
+    throw new Error(`TweetSMS returned HTTP ${response.status}: ${redactSecrets(text)}`);
   }
 
   const successMatch = process.env.TWEETSMS_SUCCESS_MATCH;
   if (successMatch && !text.includes(successMatch)) {
-    throw new Error(`TweetSMS response did not confirm success: ${text.slice(0, 200)}`);
+    throw new Error(`TweetSMS response did not confirm success: ${redactSecrets(text)}`);
   }
 
   logger.info(`SMS sent via TweetSMS to ${phoneNumber}`);
-  return { provider: 'tweetsms', response: text.slice(0, 200) };
+  return { provider: 'tweetsms', response: redactSecrets(text) };
 };
 
 // ----- مزود HTTP عام (البوابات المحلية مثل Tweet Tech) -----
@@ -112,16 +137,16 @@ const sendViaHttp = async (phoneNumber, message) => {
   const text = await response.text();
 
   if (!response.ok) {
-    throw new Error(`SMS gateway returned HTTP ${response.status}: ${text.slice(0, 200)}`);
+    throw new Error(`SMS gateway returned HTTP ${response.status}: ${redactSecrets(text)}`);
   }
 
   const successMatch = process.env.SMS_HTTP_SUCCESS_MATCH;
   if (successMatch && !text.includes(successMatch)) {
-    throw new Error(`SMS gateway response did not confirm success: ${text.slice(0, 200)}`);
+    throw new Error(`SMS gateway response did not confirm success: ${redactSecrets(text)}`);
   }
 
   logger.info(`SMS sent via HTTP gateway to ${phoneNumber}`);
-  return { provider: 'http', response: text.slice(0, 200) };
+  return { provider: 'http', response: redactSecrets(text) };
 };
 
 // ----- Twilio -----

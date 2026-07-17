@@ -88,6 +88,30 @@ describe('SMS providers', () => {
 
       await expect(sendSMS('+970599000000', 'test')).rejects.toThrow('TweetSMS is not configured');
     });
+
+    it('sends params as form body when TWEETSMS_METHOD=POST', async () => {
+      process.env.TWEETSMS_METHOD = 'POST';
+      mockFetch('1');
+
+      await sendSMS('+970599000000', 'test');
+
+      const call = fetchCalls[0];
+      expect(call.url).toBe('https://tweetsms.ps/api.php');
+      expect(call.options.method).toBe('POST');
+      const body = new URLSearchParams(call.options.body);
+      expect(body.get('api_key')).toBe('test-key-123');
+      expect(body.get('to')).toBe('970599000000');
+    });
+
+    it('redacts the api key from gateway error responses', async () => {
+      process.env.TWEETSMS_SUCCESS_MATCH = 'success';
+      mockFetch('error: bad key test-key-123 rejected');
+
+      await expect(sendSMS('+970599000000', 'test'))
+        .rejects.toThrow(/\*\*\*/);
+      await expect(sendSMS('+970599000000', 'test'))
+        .rejects.not.toThrow(/test-key-123/);
+    });
   });
 
   describe('Generic HTTP provider', () => {

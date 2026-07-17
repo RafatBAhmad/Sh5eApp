@@ -70,8 +70,11 @@ SMS_PROVIDER=tweetsms
 TWEETSMS_API_KEY=مفتاح_API_من_لوحة_TweetSMS
 TWEETSMS_SENDER=اسم_المرسل_المعتمد
 # TWEETSMS_API_URL=https://tweetsms.ps/api.php   ← عدّله إن كان رابط واجهتك مختلفاً
+# TWEETSMS_METHOD=POST   ← فعّله إن دعمته البوابة (انظر الملاحظة الأمنية)
 # TWEETSMS_SUCCESS_MATCH=1   ← نص يؤكد النجاح في رد البوابة (راجع توثيقهم)
 ```
+
+> 🔐 **ملاحظة أمنية:** الافتراضي `GET` يضع المفتاح ورمز التحقق ضمن رابط الطلب، وقد يُسجَّلان في سجلات وسيطة. إن كانت بوابة TweetSMS تدعم `POST` (بنفس المعاملات) فاضبط `TWEETSMS_METHOD=POST` — المفتاح يُخفى تلقائياً من رسائل أخطاء التطبيق في الحالتين.
 
 > ⚠️ أسماء المعاملات المستخدمة: `comm=sendsms&api_key&to&message&sender` — **قارنها بتوثيق TweetSMS لديك**؛
 > إن اختلفت، استخدم المزود العام `SMS_PROVIDER=http` مع قالب مخصص:
