@@ -3,13 +3,55 @@ const logger = require('./logger');
 /**
  * خدمة إرسال الرسائل النصية (OTP) — تدعم عدة مزودين عبر SMS_PROVIDER:
  *
- *  - "http"    : أي بوابة SMS محلية بواجهة HTTP بسيطة (مثل Tweet Tech)
+ *  - "tweetsms": بوابة TweetSMS المحلية (api_key + sender)
+ *  - "http"    : أي بوابة SMS محلية أخرى بواجهة HTTP بسيطة
  *                تُهيّأ بالكامل عبر متغيرات البيئة — انظر .env.example
  *  - "twilio"  : Twilio العالمي
  *  - "console" : للتطوير فقط — يطبع الرسالة في الطرفية
  *
- * الافتراضي: twilio إذا كانت بياناته موجودة، وإلا console.
+ * الاختيار تلقائي حسب الإعدادات المتوفرة إن لم يُحدد SMS_PROVIDER.
  */
+
+// ----- TweetSMS (المزود المحلي المعتمد) -----
+//
+// TWEETSMS_API_KEY : مفتاح API من لوحة TweetSMS
+// TWEETSMS_SENDER  : اسم المرسل المعتمد
+// TWEETSMS_API_URL : رابط الواجهة (افتراضي: https://tweetsms.ps/api.php)
+// TWEETSMS_SUCCESS_MATCH : نص يؤكد النجاح في الرد (اختياري)
+//
+// ملاحظة: أسماء المعاملات (comm/api_key/to/message/sender) هي النمط الشائع
+// لدى TweetSMS — إن اختلفت في توثيقك استخدم SMS_PROVIDER=http مع قالب مخصص.
+const sendViaTweetSMS = async (phoneNumber, message) => {
+  const apiKey = process.env.TWEETSMS_API_KEY;
+  const sender = process.env.TWEETSMS_SENDER;
+  if (!apiKey || !sender) {
+    throw new Error('TweetSMS is not configured (TWEETSMS_API_KEY / TWEETSMS_SENDER).');
+  }
+
+  const baseUrl = process.env.TWEETSMS_API_URL || 'https://tweetsms.ps/api.php';
+  const params = new URLSearchParams({
+    comm: 'sendsms',
+    api_key: apiKey,
+    to: phoneNumber.replace(/^\+/, ''),
+    message,
+    sender
+  });
+
+  const response = await fetch(`${baseUrl}?${params.toString()}`);
+  const text = await response.text();
+
+  if (!response.ok) {
+    throw new Error(`TweetSMS returned HTTP ${response.status}: ${text.slice(0, 200)}`);
+  }
+
+  const successMatch = process.env.TWEETSMS_SUCCESS_MATCH;
+  if (successMatch && !text.includes(successMatch)) {
+    throw new Error(`TweetSMS response did not confirm success: ${text.slice(0, 200)}`);
+  }
+
+  logger.info(`SMS sent via TweetSMS to ${phoneNumber}`);
+  return { provider: 'tweetsms', response: text.slice(0, 200) };
+};
 
 // ----- مزود HTTP عام (البوابات المحلية مثل Tweet Tech) -----
 //
@@ -29,27 +71,34 @@ const sendViaHttp = async (phoneNumber, message) => {
     throw new Error('SMS_HTTP_URL is not configured for the http SMS provider.');
   }
 
+  // قبول false/0/no بأي حالة أحرف لتعطيل إزالة +
+  const stripPlusSetting = String(process.env.SMS_HTTP_STRIP_PLUS || 'true').toLowerCase();
+  const stripPlus = !['false', '0', 'no'].includes(stripPlusSetting);
+
+  // encode: 'url' لقوالب الروابط، 'json' لقوالب أجسام POST (تهريب سليم للاقتباسات والأسطر)
   const fill = (template, encode) => {
     const vars = {
-      to: phoneNumber.replace(/^\+/, process.env.SMS_HTTP_STRIP_PLUS === 'false' ? '+' : ''),
+      to: stripPlus ? phoneNumber.replace(/^\+/, '') : phoneNumber,
       message,
       user: process.env.SMS_HTTP_USER || '',
       pass: process.env.SMS_HTTP_PASS || '',
       sender: process.env.SMS_HTTP_SENDER || ''
     };
     return template.replace(/\{(to|message|user|pass|sender)\}/g, (_, key) => {
-      return encode ? encodeURIComponent(vars[key]) : vars[key];
+      if (encode === 'url') return encodeURIComponent(vars[key]);
+      if (encode === 'json') return JSON.stringify(vars[key]).slice(1, -1);
+      return vars[key];
     });
   };
 
   const method = (process.env.SMS_HTTP_METHOD || 'GET').toUpperCase();
-  const url = fill(urlTemplate, true);
+  const url = fill(urlTemplate, 'url');
 
   const options = { method };
   if (method === 'POST') {
     options.headers = { 'Content-Type': 'application/json' };
     options.body = process.env.SMS_HTTP_BODY
-      ? fill(process.env.SMS_HTTP_BODY, false)
+      ? fill(process.env.SMS_HTTP_BODY, 'json')
       : JSON.stringify({
           to: phoneNumber,
           message,
@@ -108,11 +157,13 @@ const sendViaConsole = async (phoneNumber, message) => {
 
 const resolveProvider = () => {
   const configured = (process.env.SMS_PROVIDER || '').toLowerCase();
+  if (configured === 'tweetsms') return sendViaTweetSMS;
   if (configured === 'http') return sendViaHttp;
   if (configured === 'twilio') return sendViaTwilio;
   if (configured === 'console') return sendViaConsole;
 
   // اختيار تلقائي حسب الإعدادات المتوفرة
+  if (process.env.TWEETSMS_API_KEY) return sendViaTweetSMS;
   if (process.env.SMS_HTTP_URL) return sendViaHttp;
   if (process.env.TWILIO_ACCOUNT_SID) return sendViaTwilio;
   return sendViaConsole;

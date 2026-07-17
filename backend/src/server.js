@@ -25,9 +25,10 @@ if (!isTest) {
   validateJWTSecret();
   validateJWTRefreshSecret();
 
-  const smsConfigured = process.env.SMS_HTTP_URL || process.env.TWILIO_ACCOUNT_SID;
+  const smsConfigured = process.env.TWEETSMS_API_KEY ||
+    process.env.SMS_HTTP_URL || process.env.TWILIO_ACCOUNT_SID;
   if (!smsConfigured) {
-    logger.warn('No SMS provider configured (SMS_HTTP_URL or Twilio). OTP delivery will fail in production.');
+    logger.warn('No SMS provider configured (TweetSMS, SMS_HTTP_URL, or Twilio). OTP delivery will fail in production.');
   }
 
   // Connect to database (tests manage their own in-memory connection)
