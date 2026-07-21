@@ -67,7 +67,7 @@ base64 sh5e-upload-key.jks | tr -d '\n'   # على macOS
 |------|--------|
 | `PLAY_SERVICE_ACCOUNT_JSON` | محتوى ملف JSON كاملاً |
 
-> ⚠️ **أول رفعة لتطبيق جديد يجب أن تتم يدوياً مرة واحدة** من Play Console (لإنشاء القائمة وتسجيل معرف الحزمة `com.sh5e.app`). بعدها تعمل كل الرفعات تلقائياً عبر الـ workflow.
+> ⚠️ **أول رفعة لتطبيق جديد يجب أن تتم يدوياً مرة واحدة** من Play Console (لإنشاء القائمة وتسجيل معرف الحزمة `com.shi5i.app`). بعدها تعمل كل الرفعات تلقائياً عبر الـ workflow.
 
 ---
 
@@ -89,7 +89,7 @@ base64 -i dist-cert.p12 | tr -d '\n'
 
 ### ب. ملف التزويد (Provisioning Profile)
 
-أنشئ **App Store provisioning profile** لمعرف `com.sh5e.app`، نزّله (`.mobileprovision`)، ثم:
+أنشئ **App Store provisioning profile** لمعرف `com.shi5i.app`، نزّله (`.mobileprovision`)، ثم:
 ```bash
 base64 -i sh5e.mobileprovision | tr -d '\n'
 ```
@@ -114,8 +114,8 @@ base64 -i sh5e.mobileprovision | tr -d '\n'
 
 ```bash
 cd mobile
-flutter create --org com.sh5e --project-name sh5eapp --platforms ios .
-# في Xcode: افتح ios/Runner.xcworkspace واضبط Bundle Identifier = com.sh5e.app
+flutter create --org com.shi5i --project-name sh5eapp --platforms ios .
+# في Xcode: افتح ios/Runner.xcworkspace واضبط Bundle Identifier = com.shi5i.app
 # فعّل Push Notifications و Background Modes → Remote notifications (للإشعارات)
 git add ios && git commit -m "chore(ios): إضافة منصة iOS" && git push
 ```
@@ -129,7 +129,7 @@ git add ios && git commit -m "chore(ios): إضافة منصة iOS" && git push
 | `PROD_API_URL` | عنوان الـ API للإنتاج (يُكتب في `.env` أثناء البناء). مثال: `https://xxx.up.railway.app/api` |
 | `GOOGLE_SERVICES_JSON` | محتوى `google-services.json` لتفعيل إشعارات FCM على Android |
 
-> لتفعيل FCM فعلياً يجب أيضاً إزالة التعليق عن سطري `com.google.gms.google-services` في `mobile/android/settings.gradle` و`mobile/android/app/build.gradle`.
+> يُفعَّل Google Services plugin تلقائياً بمجرد وجود `google-services.json` في `mobile/android/app/` (سواء أضفته محلياً أو ولّده الـ workflow من سرّ `GOOGLE_SERVICES_JSON`) — لا حاجة لأي تعديل يدوي في ملفّات gradle.
 
 ---
 

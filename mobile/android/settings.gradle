@@ -20,6 +20,11 @@ plugins {
     id "dev.flutter.flutter-plugin-loader" version "1.0.0"
     id "com.android.application" version "8.11.1" apply false
     id "org.jetbrains.kotlin.android" version "2.2.20" apply false
+    // إضافة Google Services متاحة دائماً (apply false = بلا تطبيق ولا تكلفة).
+    // تُطبَّق تلقائياً في app/build.gradle فقط عند وجود google-services.json،
+    // فلا حاجة لأي تعديل يدوي، ولا يفشل البناء إن غاب الملف.
+    id "com.google.gms.google-services" version "4.4.2" apply false
+=======
     // لتفعيل إشعارات Firebase: أضف google-services.json في android/app
     // ثم أزل التعليق عن السطر التالي وعن السطر المقابل في app/build.gradle
      id "com.google.gms.google-services" version "4.4.2" apply false

@@ -53,9 +53,11 @@ dev_dependencies:
 
 # توليد أيقونات التطبيق من الشعار — ضع الشعار في assets/icons/app_icon.png
 # ثم: dart run flutter_launcher_icons (يعمل تلقائياً في CI إن وُجد الملف)
+# ملاحظة: ios=false لأن مجلد ios/ لا يُولَّد إلا على Mac (flutter create --platforms ios).
+# بعد توليد مجلد iOS على الـ Mac، غيّرها إلى ios: true لتوليد أيقونات iOS أيضاً.
 flutter_launcher_icons:
   android: true
-  ios: true
+  ios: false
   image_path: "assets/icons/app_icon.png"
   remove_alpha_ios: true
 

@@ -64,12 +64,12 @@ storeFile=/المسار/الكامل/إلى/sh5e-upload-key.jks
 
 ```bash
 cd mobile
-flutter create --org com.sh5e --project-name sh5eapp --platforms ios .
+flutter create --org com.shi5i --project-name sh5eapp --platforms ios .
 flutter pub get
 ```
 
 ثم في Xcode (`open ios/Runner.xcworkspace`):
-- **Bundle Identifier**: `com.sh5e.app`
+- **Bundle Identifier**: `com.shi5i.app`
 - **Display Name**: شيخي
 - من **General → Deployment Info**: فعّل **iPhone وiPad** معاً في Supported Destinations، ودعم كل الاتجاهات (Portrait + Landscape) — التطبيق متجاوب ويعمل على مختلف المقاسات.
 - من Signing & Capabilities: فعّل **Push Notifications** و**Background Modes → Remote notifications** (للإشعارات).

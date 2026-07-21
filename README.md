@@ -54,7 +54,7 @@ flutter run            # يتصل تلقائياً بـ localhost:5000 على ا
 # للإنتاج: عدّل API_URL في mobile/.env ثم flutter build appbundle --release
 ```
 
-> **iOS**: يولَّد مجلد ios على macOS بأمر `flutter create --org com.sh5e --project-name sh5eapp --platforms ios .` — التفاصيل في [STORE_LAUNCH.md](STORE_LAUNCH.md)
+> **iOS**: يولَّد مجلد ios على macOS بأمر `flutter create --org com.shi5i --project-name sh5eapp --platforms ios .` — التفاصيل في [STORE_LAUNCH.md](STORE_LAUNCH.md)
 
 ## 🔌 نظرة عامة على الـ API
 
