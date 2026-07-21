@@ -104,6 +104,44 @@ describe('Platform Admin API (لوحة المطوّر)', () => {
     expect(studentNotifications[0].title).toBe('تحديث جديد');
   });
 
+  it('broadcasts to a specific institute only', async () => {
+    const fixture = await createInstituteFixture();
+    // مستخدم خارج الدار — يجب ألا يصله شيء
+    const outsider = await loginUser({ phoneNumber: '+970590000060', name: 'خارجي' });
+
+    const res = await request(app)
+      .post('/api/admin/broadcast')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        title: 'لدار محددة',
+        message: 'رسالة لأعضاء الدار فقط',
+        target: 'institute',
+        instituteId: fixture.institute._id
+      });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.recipients).toBe(3); // مدير + شيخ + طالب
+
+    const outsiderNotifs = await Notification.countDocuments({
+      recipient: outsider.user.id, type: 'general'
+    });
+    expect(outsiderNotifs).toBe(0);
+  });
+
+  it('validation rejects bad phone format and invalid broadcast target', async () => {
+    const badPhone = await request(app)
+      .post('/api/admin/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ name: 'اسم', phoneNumber: '0599123456' }); // بلا رمز دولة
+    expect(badPhone.statusCode).toBe(400);
+
+    const badTarget = await request(app)
+      .post('/api/admin/broadcast')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ title: 'ع', message: 'ن', target: 'everyone' });
+    expect(badTarget.statusCode).toBe(400);
+  });
+
   it('broadcasts to a specific role only', async () => {
     const fixture = await createInstituteFixture();
 
@@ -158,6 +196,32 @@ describe('Platform Admin API (لوحة المطوّر)', () => {
 
       expect(res.statusCode).toBe(403);
       expect(res.body.code).toBe('SUBSCRIPTION_EXPIRED');
+    });
+
+    it('platform admin is exempt from the suspension block', async () => {
+      const fixture = await createInstituteFixture();
+
+      // المطوّر ينضم للدار ثم تُوقف الدار
+      await request(app)
+        .post('/api/institutes/join')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ inviteCode: fixture.institute.inviteCode });
+
+      await request(app)
+        .put(`/api/admin/institutes/${fixture.institute._id}/subscription`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ status: 'suspended' });
+
+      // العضو العادي محظور، والمطوّر مستثنى
+      const memberBlocked = await request(app)
+        .get('/api/recitations')
+        .set('Authorization', `Bearer ${fixture.student.token}`);
+      expect(memberBlocked.statusCode).toBe(403);
+
+      const adminAllowed = await request(app)
+        .get('/api/recitations')
+        .set('Authorization', `Bearer ${admin.token}`);
+      expect(adminAllowed.statusCode).toBe(200);
     });
 
     it('an expired paid subscription blocks activity; reactivation restores it', async () => {

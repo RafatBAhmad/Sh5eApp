@@ -109,14 +109,26 @@ exports.createUser = async (req, res) => {
       }
     }
 
-    const user = await User.create({
-      name: name.trim(),
-      phoneNumber,
-      role: role || 'student',
-      institute: instituteId || null,
-      isPhoneVerified: true,
-      createdBy: req.user._id
-    });
+    let user;
+    try {
+      user = await User.create({
+        name: name.trim(),
+        phoneNumber,
+        role: role || 'student',
+        institute: instituteId || null,
+        isPhoneVerified: true,
+        createdBy: req.user._id
+      });
+    } catch (error) {
+      // سباق طلبين متزامنين لنفس الرقم — الفهرس الفريد يحسمه
+      if (error.code === 11000) {
+        return res.status(400).json({
+          success: false,
+          message: 'هذا الرقم مسجل بالفعل'
+        });
+      }
+      throw error;
+    }
 
     logger.info(`Platform admin ${req.user.phoneNumber} created user ${phoneNumber}`);
 

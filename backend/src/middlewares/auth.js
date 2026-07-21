@@ -1,6 +1,8 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const Institute = require('../models/Institute');
 const { isPlatformAdmin } = require('../utils/platformAdmin');
+const logger = require('../utils/logger');
 
 // Protect routes - verify JWT token
 exports.protect = async (req, res, next) => {
@@ -69,7 +71,6 @@ exports.requireInstitute = async (req, res, next) => {
   }
 
   try {
-    const Institute = require('../models/Institute');
     const institute = await Institute.findById(req.user.institute)
       .select('subscription isActive');
 
@@ -81,7 +82,8 @@ exports.requireInstitute = async (req, res, next) => {
       });
     }
   } catch (error) {
-    // خطأ في فحص الاشتراك يجب ألا يمنع الخدمة
+    // خطأ في فحص الاشتراك لا يمنع الخدمة — لكن يجب أن يظهر في السجلات
+    logger.error('Subscription check failed in requireInstitute:', { error: error.message });
   }
 
   next();
