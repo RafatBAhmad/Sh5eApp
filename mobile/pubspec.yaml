@@ -49,6 +49,15 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.1
+
+# توليد أيقونات التطبيق من الشعار — ضع الشعار في assets/icons/app_icon.png
+# ثم: dart run flutter_launcher_icons (يعمل تلقائياً في CI إن وُجد الملف)
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icons/app_icon.png"
+  remove_alpha_ios: true
 
 flutter:
   uses-material-design: true

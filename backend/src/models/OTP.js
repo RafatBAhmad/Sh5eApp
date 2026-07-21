@@ -1,6 +1,9 @@
 const mongoose = require('mongoose');
 const crypto = require('crypto');
 
+// مدة صلاحية رمز التحقق بالدقائق — أُطيلت لأن رسائل SMS قد تتأخر بالوصول
+const OTP_EXPIRY_MINUTES = parseInt(process.env.OTP_EXPIRY_MINUTES) || 15;
+
 const otpSchema = new mongoose.Schema({
   phoneNumber: {
     type: String,
@@ -18,7 +21,7 @@ const otpSchema = new mongoose.Schema({
   expiresAt: {
     type: Date,
     required: true,
-    default: () => new Date(Date.now() + 10 * 60 * 1000) // 10 minutes
+    default: () => new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000)
   },
   verified: {
     type: Boolean,
@@ -47,7 +50,7 @@ otpSchema.statics.createForPhone = async function(phoneNumber, plainOtp) {
     phoneNumber,
     salt,
     otpHash: hashOTP(plainOtp, salt),
-    expiresAt: new Date(Date.now() + 10 * 60 * 1000)
+    expiresAt: new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000)
   });
 };
 

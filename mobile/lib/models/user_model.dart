@@ -11,6 +11,7 @@ class User {
   final String? groupName;
   final String? avatar;
   final bool needsOnboarding;
+  final bool isPlatformAdmin;
   final bool isActive;
 
   User({
@@ -24,6 +25,7 @@ class User {
     this.groupName,
     this.avatar,
     this.needsOnboarding = false,
+    this.isPlatformAdmin = false,
     this.isActive = true,
   });
 
@@ -51,6 +53,7 @@ class User {
       groupName: refName(json['group']),
       avatar: json['avatar'],
       needsOnboarding: json['needsOnboarding'] ?? json['institute'] == null,
+      isPlatformAdmin: json['isPlatformAdmin'] ?? false,
       isActive: json['isActive'] ?? true,
     );
   }

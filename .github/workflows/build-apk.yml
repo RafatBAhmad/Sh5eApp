@@ -47,6 +47,16 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      # توليد أيقونات التطبيق من الشعار إن وُجد (assets/icons/app_icon.png)
+      - name: Generate launcher icons
+        run: |
+          if [ -f assets/icons/app_icon.png ]; then
+            dart run flutter_launcher_icons
+            echo "✅ تم توليد الأيقونات من الشعار"
+          else
+            echo "ℹ️ لا يوجد شعار مخصص (assets/icons/app_icon.png) — تُستخدم الأيقونة الافتراضية"
+          fi
+
       # يوجّه التطبيق لخادمك حتى يعمل على جهاز حقيقي (لا محاكي)
       - name: Set API URL
         env:

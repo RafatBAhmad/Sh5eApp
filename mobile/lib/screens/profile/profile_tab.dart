@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
@@ -157,6 +158,20 @@ class _ProfileTabState extends State<ProfileTab> {
                   ],
                 ],
               ),
+            ),
+          ),
+
+        // لوحة المطوّر (لمطوّري المنصة فقط)
+        if (user.isPlatformAdmin)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.developer_mode,
+                  color: AppTheme.accentColor),
+              title: const Text('لوحة المطوّر',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: const Text('إحصائيات المنصة، الاشتراكات، الإشعارات العامة'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => context.push('/developer'),
             ),
           ),
 

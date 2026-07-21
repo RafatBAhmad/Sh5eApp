@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { isPlatformAdmin } = require('../utils/platformAdmin');
 
 // Protect routes - verify JWT token
 exports.protect = async (req, res, next) => {
@@ -58,11 +59,40 @@ exports.authorize = (...roles) => {
 
 // Require that the user belongs to an institute.
 // All institute-scoped resources (recitations, groups, ...) need this.
-exports.requireInstitute = (req, res, next) => {
+// كما يتحقق من أن اشتراك الدار ساري المفعول (لم يُوقف ولم ينتهِ).
+exports.requireInstitute = async (req, res, next) => {
   if (!req.user.institute) {
     return res.status(403).json({
       success: false,
       message: 'يجب إنشاء دار أو الانضمام لدار أولاً'
+    });
+  }
+
+  try {
+    const Institute = require('../models/Institute');
+    const institute = await Institute.findById(req.user.institute)
+      .select('subscription isActive');
+
+    if (institute && !institute.isSubscriptionActive() && !isPlatformAdmin(req.user)) {
+      return res.status(403).json({
+        success: false,
+        code: 'SUBSCRIPTION_EXPIRED',
+        message: 'انتهى اشتراك الدار أو تم إيقافه، يرجى التواصل مع إدارة التطبيق'
+      });
+    }
+  } catch (error) {
+    // خطأ في فحص الاشتراك يجب ألا يمنع الخدمة
+  }
+
+  next();
+};
+
+// Require platform admin (developer) — identified by PLATFORM_ADMIN_PHONES
+exports.requirePlatformAdmin = (req, res, next) => {
+  if (!isPlatformAdmin(req.user)) {
+    return res.status(403).json({
+      success: false,
+      message: 'هذه الصلاحية لمطوّر التطبيق فقط'
     });
   }
   next();

@@ -55,6 +55,8 @@ docker compose up --build
 | `SMS_PROVIDER` | ✅ | `http` (بوابة محلية مثل Tweet Tech) أو `twilio` |
 | `SMS_HTTP_URL` + بياناته | ✅ مع http | انظر قسم الرسائل أدناه |
 | `TRUST_PROXY` | ✅ | `true` (خلف Railway/nginx) |
+| `PLATFORM_ADMIN_PHONES` | — | أرقام مطوّري المنصة (E.164، مفصولة بفواصل) — يرون لوحة المطوّر في التطبيق |
+| `OTP_EXPIRY_MINUTES` | — | صلاحية رمز التحقق بالدقائق (افتراضي 15) |
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | — | لتفعيل الإشعارات الفورية (JSON بسطر واحد) |
 | `SENTRY_DSN` | — | لمراقبة الأخطاء |
 | `FRONTEND_URL` | — | origins مسموحة للـ CORS (للوحة ويب مستقبلاً) |

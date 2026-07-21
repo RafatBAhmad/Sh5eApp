@@ -1,0 +1,63 @@
+const express = require('express');
+const router = express.Router();
+const { body, param } = require('express-validator');
+const validate = require('../middlewares/validate');
+const {
+  getOverview,
+  getInstitutes,
+  createUser,
+  broadcast,
+  setSubscription
+} = require('../controllers/adminController');
+const { protect, requirePlatformAdmin } = require('../middlewares/auth');
+
+// كل المسارات لمطوّر المنصة فقط
+router.use(protect, requirePlatformAdmin);
+
+router.get('/overview', getOverview);
+router.get('/institutes', getInstitutes);
+
+router.post(
+  '/users',
+  [
+    body('name').trim().notEmpty().withMessage('الاسم مطلوب'),
+    body('phoneNumber')
+      .matches(/^\+[1-9]\d{1,14}$/)
+      .withMessage('رقم الهاتف يجب أن يكون بصيغة E.164 (مثال: +970599000000)'),
+    body('role')
+      .optional()
+      .isIn(['super_admin', 'admin', 'teacher', 'student', 'parent'])
+      .withMessage('الدور غير صحيح'),
+    body('instituteId').optional().isMongoId().withMessage('معرف الدار غير صحيح')
+  ],
+  validate,
+  createUser
+);
+
+router.post(
+  '/broadcast',
+  [
+    body('title').trim().notEmpty().isLength({ max: 100 }).withMessage('العنوان مطلوب (حتى 100 حرف)'),
+    body('message').trim().notEmpty().isLength({ max: 500 }).withMessage('نص الإشعار مطلوب (حتى 500 حرف)'),
+    body('target').isIn(['all', 'institute', 'role']).withMessage('الهدف غير صحيح'),
+    body('instituteId').optional().isMongoId(),
+    body('role').optional().isIn(['super_admin', 'admin', 'teacher', 'student', 'parent'])
+  ],
+  validate,
+  broadcast
+);
+
+router.put(
+  '/institutes/:id/subscription',
+  [
+    param('id').isMongoId().withMessage('معرف غير صحيح'),
+    body('plan').optional().isIn(['trial', 'free', 'paid']).withMessage('الخطة غير صحيحة'),
+    body('status').optional().isIn(['active', 'suspended']).withMessage('الحالة غير صحيحة'),
+    body('expiresAt').optional({ nullable: true }).isISO8601().withMessage('تاريخ غير صحيح'),
+    body('notes').optional().trim().isLength({ max: 500 })
+  ],
+  validate,
+  setSubscription
+);
+
+module.exports = router;
