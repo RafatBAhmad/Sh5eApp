@@ -28,15 +28,15 @@ const logsDir = path.join(__dirname, '../../logs');
 // Define transports
 const transports = [];
 
-// Console transport (always enabled)
+// Console transport (always enabled - Railway reads from here)
 transports.push(
   new winston.transports.Console({
-    format: consoleFormat
+    format: consoleFormat,
   })
 );
 
-// File transports (only in production)
-if (process.env.NODE_ENV === 'production') {
+// File transports (ONLY in development, disable on Railway/Production)
+if (process.env.NODE_ENV !== 'production') {
   // Error log file
   transports.push(
     new winston.transports.File({
@@ -44,7 +44,7 @@ if (process.env.NODE_ENV === 'production') {
       level: 'error',
       format: logFormat,
       maxsize: 5242880, // 5MB
-      maxFiles: 5
+      maxFiles: 5,
     })
   );
 
@@ -54,7 +54,7 @@ if (process.env.NODE_ENV === 'production') {
       filename: path.join(logsDir, 'combined.log'),
       format: logFormat,
       maxsize: 5242880, // 5MB
-      maxFiles: 5
+      maxFiles: 5,
     })
   );
 }
@@ -64,14 +64,6 @@ const logger = winston.createLogger({
   level: process.env.LOG_LEVEL || 'info',
   format: logFormat,
   transports,
-  exitOnError: false
 });
-
-// Create a stream object for Morgan HTTP logger
-logger.stream = {
-  write: (message) => {
-    logger.info(message.trim());
-  }
-};
 
 module.exports = logger;
