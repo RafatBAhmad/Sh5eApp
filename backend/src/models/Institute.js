@@ -42,7 +42,9 @@ const instituteSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
-  // اشتراك الدار — يديره مطوّر التطبيق من لوحة التحكم
+  // اشتراك الدار — يديره مطوّر التطبيق من لوحة التحكم.
+  // ملاحظة: مستقل عن isActive أعلاه عمداً — isActive حذف/أرشفة للدار نفسها،
+  // بينما subscription.status إيقاف تجاري مؤقت قابل للتجديد.
   subscription: {
     plan: {
       type: String,

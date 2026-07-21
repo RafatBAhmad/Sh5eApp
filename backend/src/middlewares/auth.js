@@ -72,9 +72,16 @@ exports.requireInstitute = async (req, res, next) => {
 
   try {
     const institute = await Institute.findById(req.user.institute)
-      .select('subscription isActive');
+      .select('subscription')
+      .lean();
 
-    if (institute && !institute.isSubscriptionActive() && !isPlatformAdmin(req.user)) {
+    const suspended = institute && (
+      institute.subscription?.status === 'suspended' ||
+      (institute.subscription?.expiresAt &&
+        new Date(institute.subscription.expiresAt) < new Date())
+    );
+
+    if (suspended && !isPlatformAdmin(req.user)) {
       return res.status(403).json({
         success: false,
         code: 'SUBSCRIPTION_EXPIRED',
@@ -82,8 +89,10 @@ exports.requireInstitute = async (req, res, next) => {
       });
     }
   } catch (error) {
-    // خطأ في فحص الاشتراك لا يمنع الخدمة — لكن يجب أن يظهر في السجلات
-    logger.error('Subscription check failed in requireInstitute:', { error: error.message });
+    // ⚠️ قرار متعمد (availability over strictness): عطل مؤقت في قاعدة
+    // البيانات أثناء فحص الاشتراك لا يقفل التطبيق على كل الدور —
+    // نسمح بالمرور ونسجل الخطأ. الإيقاف الفعلي يُفرض في الطلب التالي السليم.
+    logger.error('Subscription check failed in requireInstitute (failing open):', { error: error.message });
   }
 
   next();

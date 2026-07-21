@@ -63,11 +63,15 @@ exports.getOverview = async (req, res) => {
 // @route   GET /api/admin/institutes
 exports.getInstitutes = async (req, res) => {
   try {
-    const institutes = await Institute.find({})
-      .populate('owner', 'name phoneNumber')
-      .sort({ createdAt: -1 })
-      .limit(200)
-      .lean();
+    const LIMIT = 200;
+    const [total, institutes] = await Promise.all([
+      Institute.countDocuments({}),
+      Institute.find({})
+        .populate('owner', 'name phoneNumber')
+        .sort({ createdAt: -1 })
+        .limit(LIMIT)
+        .lean()
+    ]);
 
     // أعداد الأعضاء لكل دار بعملية تجميع واحدة
     const counts = await User.aggregate([
@@ -81,7 +85,13 @@ exports.getInstitutes = async (req, res) => {
       membersCount: countMap[inst._id.toString()] || 0
     }));
 
-    res.status(200).json({ success: true, count: data.length, data });
+    res.status(200).json({
+      success: true,
+      count: data.length,
+      total,
+      hasMore: total > data.length,
+      data
+    });
   } catch (error) {
     logger.error('Error in admin getInstitutes:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب الدور' });
