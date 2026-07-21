@@ -1,5 +1,24 @@
 import 'package:flutter/material.dart';
 
+/// يحدّ عرض المحتوى ويوسّطه على الشاشات الكبيرة (iPad، أجهزة لوحية، ويب)
+/// حتى لا تتمدد النماذج على كامل العرض. على الهاتف يبقى بعرض كامل.
+class ResponsiveCenter extends StatelessWidget {
+  final Widget child;
+  final double maxWidth;
+
+  const ResponsiveCenter({super.key, required this.child, this.maxWidth = 480});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: child,
+      ),
+    );
+  }
+}
+
 /// حالة فارغة (لا توجد بيانات)
 class EmptyState extends StatelessWidget {
   final IconData icon;

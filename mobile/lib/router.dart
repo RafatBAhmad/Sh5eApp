@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import 'providers/auth_provider.dart';
 import 'screens/splash_screen.dart';
+import 'screens/welcome/welcome_screen.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/onboarding/onboarding_screen.dart';
 import 'screens/home/home_shell.dart';
@@ -32,9 +33,10 @@ GoRouter createRouter(AuthProvider authProvider) {
         return location == '/splash' ? null : '/splash';
       }
 
-      // غير مسجل دخول → صفحة الدخول
+      // غير مسجل دخول → شاشة الترحيب (وضع الضيف)، والدخول متاح منها
       if (!isAuth) {
-        return location == '/login' ? null : '/login';
+        const guestRoutes = ['/welcome', '/login'];
+        return guestRoutes.contains(location) ? null : '/welcome';
       }
 
       // مسجل لكن بلا دار → onboarding
@@ -47,9 +49,9 @@ GoRouter createRouter(AuthProvider authProvider) {
         return location == '/onboarding' ? null : '/onboarding';
       }
 
-      // مسجل ومكتمل — امنع الرجوع لصفحات الدخول
+      // مسجل ومكتمل — امنع الرجوع لصفحات الدخول/الترحيب
       // (/onboarding تبقى متاحة: تُستخدم أيضاً للانضمام لدار إضافية)
-      if (location == '/splash' || location == '/login') {
+      if (location == '/splash' || location == '/login' || location == '/welcome') {
         return '/';
       }
 
@@ -61,8 +63,14 @@ GoRouter createRouter(AuthProvider authProvider) {
         builder: (context, state) => const SplashScreen(),
       ),
       GoRoute(
+        path: '/welcome',
+        builder: (context, state) => const WelcomeScreen(),
+      ),
+      GoRoute(
         path: '/login',
-        builder: (context, state) => const LoginScreen(),
+        builder: (context, state) => LoginScreen(
+          registerMode: state.uri.queryParameters['mode'] == 'register',
+        ),
       ),
       GoRoute(
         path: '/onboarding',
