@@ -6,6 +6,8 @@ const OTP = require('../src/models/OTP');
  * Register (or login) a user through the real OTP flow and return
  * { token, refreshToken, user }.
  */
+const TEST_PASSWORD = 'secret123';
+
 async function loginUser({ phoneNumber, name }) {
   await request(app).post('/api/auth/request-otp').send({ phoneNumber });
 
@@ -17,7 +19,7 @@ async function loginUser({ phoneNumber, name }) {
 
   const res = await request(app)
     .post('/api/auth/verify-otp')
-    .send({ phoneNumber, otp: '123456', name });
+    .send({ phoneNumber, otp: '123456', name, password: TEST_PASSWORD });
 
   if (!res.body.success) {
     throw new Error(`Test login failed: ${JSON.stringify(res.body)}`);
@@ -75,4 +77,4 @@ async function createInstituteFixture() {
   };
 }
 
-module.exports = { loginUser, createInstituteFixture, app };
+module.exports = { loginUser, createInstituteFixture, app, TEST_PASSWORD };

@@ -31,12 +31,11 @@ exports.markAttendance = async (req, res) => {
 
     const sessionDate = normalizeDate(date);
 
-    // Validate that all students belong to the institute
+    // Validate that all students are members of the institute
     const studentIds = records.map((r) => r.studentId);
     const validStudents = await User.find({
       _id: { $in: studentIds },
-      institute: req.user.institute,
-      role: 'student'
+      ...User.memberQuery(req.user.institute, 'student')
     }).select('_id');
     const validIds = new Set(validStudents.map((s) => s._id.toString()));
 
@@ -150,7 +149,10 @@ exports.getAttendanceSheet = async (req, res) => {
     const sessionDate = normalizeDate(date || new Date());
 
     const [students, existingRecords] = await Promise.all([
-      User.find({ group: groupId, role: 'student', isActive: true })
+      User.find({
+        memberships: { $elemMatch: { group: groupId, role: 'student' } },
+        isActive: true
+      })
         .select('name avatar')
         .sort({ name: 1 })
         .lean(),

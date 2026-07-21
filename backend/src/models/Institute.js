@@ -19,6 +19,11 @@ const instituteSchema = new mongoose.Schema({
     required: true,
     unique: true
   },
+  // رمز الدعوة صالح 24 ساعة من لحظة توليده — بعدها يجب توليد رمز جديد
+  inviteCodeExpiresAt: {
+    type: Date,
+    default: null // null = منتهي (الدور القديمة تحتاج توليد رمز جديد)
+  },
   owner: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -68,6 +73,11 @@ const instituteSchema = new mongoose.Schema({
 }, {
   timestamps: true
 });
+
+// هل رمز الدعوة ما زال صالحاً؟
+instituteSchema.methods.isInviteCodeValid = function() {
+  return !!(this.inviteCodeExpiresAt && this.inviteCodeExpiresAt > new Date());
+};
 
 // هل اشتراك الدار ساري المفعول؟
 instituteSchema.methods.isSubscriptionActive = function() {

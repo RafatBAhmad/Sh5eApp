@@ -5,11 +5,14 @@ import '../services/push_notification_service.dart';
 import '../models/user_model.dart';
 import '../utils/exceptions.dart';
 
+/// نتيجة الدخول بكلمة السر
+enum PasswordLoginResult { success, failed, needsPasswordSetup }
+
 /// Provider للمصادقة والتوثيق
 ///
 /// يدير:
-/// - تسجيل الدخول بالهاتف + OTP والخروج
-/// - حالة المستخدم الحالي وonboarding (إنشاء/انضمام دار)
+/// - الدخول بكلمة السر، والتسجيل/الاستعادة عبر OTP
+/// - حالة المستخدم الحالي والعضويات المتعددة وonboarding
 /// - تسجيل جهاز FCM بعد الدخول
 class AuthProvider with ChangeNotifier {
   final ApiService _apiService = ApiService();
@@ -56,11 +59,61 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
-  /// التحقق من OTP وتسجيل الدخول/التسجيل
+  /// الدخول الاعتيادي: رقم الجوال + كلمة السر
+  Future<PasswordLoginResult> loginWithPassword({
+    required String phoneNumber,
+    required String password,
+  }) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final response = await _apiService.post('/auth/login', {
+        'phoneNumber': phoneNumber,
+        'password': password,
+      });
+
+      if (response['success'] == true) {
+        await _apiService.saveTokens(
+          accessToken: response['data']['accessToken'],
+          refreshToken: response['data']['refreshToken'],
+          userId: response['data']['user']['id'],
+        );
+        _user = User.fromJson(response['data']['user']);
+        PushNotificationService().registerDeviceToken();
+        _setLoading(false);
+        return PasswordLoginResult.success;
+      }
+
+      _setLoading(false);
+      return PasswordLoginResult.failed;
+    } on UnauthorizedException catch (e) {
+      _setLoading(false);
+      // حساب بلا كلمة سر بعد — يدخل بالكود ويعيّنها
+      if (e.message.contains('رمز التحقق')) {
+        return PasswordLoginResult.needsPasswordSetup;
+      }
+      _error = e.message;
+      return PasswordLoginResult.failed;
+    } on AppException catch (e) {
+      _error = e.message;
+      _setLoading(false);
+      return PasswordLoginResult.failed;
+    } catch (e) {
+      _error = 'حدث خطأ في تسجيل الدخول';
+      _setLoading(false);
+      return PasswordLoginResult.failed;
+    }
+  }
+
+  /// التحقق من OTP: تسجيل حساب جديد (password) أو استعادة كلمة سر (newPassword)
   Future<bool> verifyOTP({
     required String phoneNumber,
     required String otp,
     String? name,
+    String? password,
+    String? newPassword,
     String? instituteInviteCode,
   }) async {
     _isLoading = true;
@@ -74,6 +127,10 @@ class AuthProvider with ChangeNotifier {
       };
 
       if (name != null && name.isNotEmpty) data['name'] = name;
+      if (password != null && password.isNotEmpty) data['password'] = password;
+      if (newPassword != null && newPassword.isNotEmpty) {
+        data['newPassword'] = newPassword;
+      }
       if (instituteInviteCode != null && instituteInviteCode.isNotEmpty) {
         data['instituteInviteCode'] = instituteInviteCode;
       }
@@ -147,6 +204,56 @@ class AuthProvider with ChangeNotifier {
     } catch (e) {
       _error = 'حدث خطأ في إنشاء الدار';
       _setLoading(false);
+      return false;
+    }
+  }
+
+  /// مغادرة الدار النشطة (المدير لا يستطيع)
+  Future<bool> leaveInstitute() async {
+    _error = null;
+    try {
+      final response = await _apiService.post(
+        '/institutes/leave',
+        {},
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        await getCurrentUser();
+        return true;
+      }
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = 'حدث خطأ في مغادرة الدار';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// تبديل الدار النشطة لعضوية أخرى
+  Future<bool> switchInstitute(String instituteId) async {
+    _error = null;
+    try {
+      final response = await _apiService.post(
+        '/institutes/switch',
+        {'instituteId': instituteId},
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        await getCurrentUser();
+        return true;
+      }
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = 'حدث خطأ في تبديل الدار';
+      notifyListeners();
       return false;
     }
   }

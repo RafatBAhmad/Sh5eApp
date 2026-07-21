@@ -13,9 +13,8 @@ exports.getStudentProgress = async (req, res) => {
 
     const student = await User.findOne({
       _id: studentId,
-      institute: req.user.institute,
-      role: 'student'
-    }).select('name group parentId').populate('group', 'name');
+      ...User.memberQuery(req.user.institute, 'student')
+    }).select('name memberships parentId').populate('memberships.group', 'name');
 
     if (!student) {
       return res.status(404).json({ success: false, message: 'الطالب غير موجود' });
@@ -69,7 +68,11 @@ exports.getStudentProgress = async (req, res) => {
     res.status(200).json({
       success: true,
       data: {
-        student: { id: student._id, name: student.name, group: student.group },
+        student: {
+          id: student._id,
+          name: student.name,
+          group: student.membershipFor(req.user.institute)?.group || null
+        },
         memorization: {
           partsPassed: [...passedParts].sort((a, b) => a - b),
           partsPassedCount: passedParts.size,

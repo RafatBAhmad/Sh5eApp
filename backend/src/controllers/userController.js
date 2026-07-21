@@ -8,26 +8,37 @@ const ASSIGNABLE_ROLES = {
   admin: ['teacher', 'student', 'parent']
 };
 
+// دور المستخدم وحلقته في دار معينة (من سجل العضويات)
+const membershipOf = (userDoc, instituteId) => {
+  const id = instituteId.toString();
+  return (userDoc.memberships || []).find(
+    (m) => m.institute.toString() === id
+  );
+};
+
 // @desc    List institute members (with role filter, search & pagination)
+//          العضوية عبر memberships — تشمل من داره النشطة دار أخرى
 // @route   GET /api/users
 // @access  Private (super_admin, admin, teacher)
 exports.getUsers = async (req, res) => {
   try {
     const { role, search, groupId, page, limit } = req.query;
 
-    const query = { institute: req.user.institute, isActive: true };
-    if (role) query.role = role;
-    if (groupId) query.group = groupId;
-    if (search) {
-      query.$or = [
-        { name: { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } },
-        { phoneNumber: { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') } }
-      ];
-    }
-
+    const instituteId = req.user.institute;
     // Teachers can only list students (to book recitations)
-    if (req.user.role === 'teacher') {
-      query.role = 'student';
+    const roleFilter = req.user.role === 'teacher' ? 'student' : role;
+
+    const elem = { institute: instituteId };
+    if (roleFilter) elem.role = roleFilter;
+    if (groupId) elem.group = groupId;
+
+    const query = { memberships: { $elemMatch: elem }, isActive: true };
+    if (search) {
+      const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query.$or = [
+        { name: { $regex: escaped, $options: 'i' } },
+        { phoneNumber: { $regex: escaped } }
+      ];
     }
 
     const pageNumber = Math.max(parseInt(page) || 1, 1);
@@ -36,18 +47,31 @@ exports.getUsers = async (req, res) => {
     const [total, users] = await Promise.all([
       User.countDocuments(query),
       User.find(query)
-        .select('name phoneNumber role group avatar createdAt')
-        .populate('group', 'name')
+        .select('name phoneNumber avatar memberships createdAt')
+        .populate('memberships.group', 'name')
         .sort({ name: 1 })
         .skip((pageNumber - 1) * limitNumber)
         .limit(limitNumber)
-        .lean()
     ]);
+
+    // الدور والحلقة من عضوية هذه الدار تحديداً (لا من الدار النشطة)
+    const data = users.map((u) => {
+      const m = membershipOf(u, instituteId);
+      return {
+        _id: u._id,
+        name: u.name,
+        phoneNumber: u.phoneNumber,
+        avatar: u.avatar,
+        role: m?.role || 'student',
+        group: m?.group || null,
+        createdAt: u.createdAt
+      };
+    });
 
     res.status(200).json({
       success: true,
-      count: users.length,
-      data: users,
+      count: data.length,
+      data,
       pagination: {
         page: pageNumber,
         limit: limitNumber,
@@ -65,8 +89,6 @@ exports.getUsers = async (req, res) => {
 };
 
 // @desc    Add a member to the institute directly (by phone number)
-//          If the phone is not registered yet, a placeholder account is
-//          created and activated on the user's first OTP login.
 // @route   POST /api/users
 // @access  Private (super_admin, admin)
 exports.createUser = async (req, res) => {
@@ -81,34 +103,39 @@ exports.createUser = async (req, res) => {
       });
     }
 
-    const existing = await User.findOne({ phoneNumber });
-    if (existing) {
-      if (existing.institute) {
-        return res.status(400).json({
-          success: false,
-          message: existing.institute.toString() === req.user.institute.toString()
-            ? 'هذا الرقم مسجل بالفعل في الدار'
-            : 'هذا الرقم مسجل في دار أخرى'
-        });
-      }
-      // Registered user without an institute: attach them
-      existing.institute = req.user.institute;
-      existing.role = targetRole;
-      if (groupId) existing.group = groupId;
-      await existing.save();
-
-      return res.status(200).json({
-        success: true,
-        message: 'تم إضافة العضو إلى الدار بنجاح',
-        data: existing
-      });
-    }
-
     if (groupId) {
       const group = await Group.findOne({ _id: groupId, institute: req.user.institute });
       if (!group) {
         return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
       }
+    }
+
+    const membership = {
+      institute: req.user.institute,
+      role: targetRole,
+      group: groupId || null
+    };
+
+    const existing = await User.findOne({ phoneNumber });
+    if (existing) {
+      if (membershipOf(existing, req.user.institute)) {
+        return res.status(400).json({
+          success: false,
+          message: 'هذا الرقم عضو في الدار بالفعل'
+        });
+      }
+      // مسجّل في المنصة — نضيفه عضواً في دارنا (تبقى داره النشطة كما هي)
+      existing.memberships.push(membership);
+      if (!existing.institute) {
+        existing.setActiveMembership(existing.memberships[existing.memberships.length - 1]);
+      }
+      await existing.save();
+
+      return res.status(200).json({
+        success: true,
+        message: 'تم إضافة العضو إلى الدار بنجاح',
+        data: { id: existing._id, name: existing.name, phoneNumber: existing.phoneNumber }
+      });
     }
 
     const user = await User.create({
@@ -117,15 +144,19 @@ exports.createUser = async (req, res) => {
       role: targetRole,
       institute: req.user.institute,
       group: groupId || null,
+      memberships: [membership],
       createdBy: req.user._id
     });
 
     res.status(201).json({
       success: true,
-      message: 'تم إضافة العضو بنجاح، سيتمكن من الدخول برقم هاتفه',
+      message: 'تم إضافة العضو بنجاح — يدخل أول مرة برمز التحقق ثم يعيّن كلمة سره',
       data: user
     });
   } catch (error) {
+    if (error.code === 11000) {
+      return res.status(400).json({ success: false, message: 'هذا الرقم مسجل بالفعل' });
+    }
     logger.error('Error in createUser:', { error: error.message });
     res.status(500).json({
       success: false,
@@ -139,16 +170,33 @@ exports.createUser = async (req, res) => {
 // @access  Private (super_admin, admin, teacher)
 exports.getUser = async (req, res) => {
   try {
-    const user = await User.findOne({ _id: req.params.id, institute: req.user.institute })
-      .select('name phoneNumber role group avatar parentId isActive createdAt')
-      .populate('group', 'name')
+    const user = await User.findOne({
+      _id: req.params.id,
+      ...User.memberQuery(req.user.institute)
+    })
+      .select('name phoneNumber avatar parentId isActive createdAt memberships')
+      .populate('memberships.group', 'name')
       .populate('parentId', 'name phoneNumber');
 
     if (!user) {
       return res.status(404).json({ success: false, message: 'المستخدم غير موجود' });
     }
 
-    res.status(200).json({ success: true, data: user });
+    const m = membershipOf(user, req.user.institute);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        _id: user._id,
+        name: user.name,
+        phoneNumber: user.phoneNumber,
+        avatar: user.avatar,
+        parentId: user.parentId,
+        role: m?.role || 'student',
+        group: m?.group || null,
+        createdAt: user.createdAt
+      }
+    });
   } catch (error) {
     logger.error('Error in getUser:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب بيانات المستخدم' });
@@ -162,10 +210,15 @@ exports.updateUser = async (req, res) => {
   try {
     const { name, groupId, parentId } = req.body;
 
-    const user = await User.findOne({ _id: req.params.id, institute: req.user.institute });
+    const user = await User.findOne({
+      _id: req.params.id,
+      ...User.memberQuery(req.user.institute)
+    });
     if (!user) {
       return res.status(404).json({ success: false, message: 'المستخدم غير موجود' });
     }
+
+    const membership = membershipOf(user, req.user.institute);
 
     if (name) user.name = name.trim();
 
@@ -175,9 +228,13 @@ exports.updateUser = async (req, res) => {
         if (!group) {
           return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
         }
-        user.group = groupId;
+        membership.group = groupId;
       } else {
-        user.group = null;
+        membership.group = null;
+      }
+      // مزامنة اللقطة النشطة إن كانت هذه الدار هي النشطة
+      if (user.institute?.toString() === req.user.institute.toString()) {
+        user.group = membership.group;
       }
     }
 
@@ -185,8 +242,7 @@ exports.updateUser = async (req, res) => {
       if (parentId) {
         const parent = await User.findOne({
           _id: parentId,
-          institute: req.user.institute,
-          role: 'parent'
+          ...User.memberQuery(req.user.institute, 'parent')
         });
         if (!parent) {
           return res.status(404).json({ success: false, message: 'ولي الأمر غير موجود' });
@@ -210,7 +266,7 @@ exports.updateUser = async (req, res) => {
   }
 };
 
-// @desc    Change a member's role
+// @desc    Change a member's role (داخل هذه الدار فقط)
 // @route   PUT /api/users/:id/role
 // @access  Private (super_admin assigns admin/teacher/student/parent; admin assigns teacher/student/parent)
 exports.updateUserRole = async (req, res) => {
@@ -224,25 +280,33 @@ exports.updateUserRole = async (req, res) => {
       });
     }
 
-    const user = await User.findOne({ _id: req.params.id, institute: req.user.institute });
+    const user = await User.findOne({
+      _id: req.params.id,
+      ...User.memberQuery(req.user.institute)
+    });
     if (!user) {
       return res.status(404).json({ success: false, message: 'المستخدم غير موجود' });
     }
 
-    if (user.role === 'super_admin') {
+    const membership = membershipOf(user, req.user.institute);
+
+    if (membership.role === 'super_admin') {
       return res.status(403).json({
         success: false,
         message: 'لا يمكن تغيير دور مدير الدار'
       });
     }
 
-    user.role = role;
+    membership.role = role;
+    if (user.institute?.toString() === req.user.institute.toString()) {
+      user.role = role;
+    }
     await user.save();
 
     res.status(200).json({
       success: true,
       message: 'تم تحديث الدور بنجاح',
-      data: { id: user._id, name: user.name, role: user.role }
+      data: { id: user._id, name: user.name, role }
     });
   } catch (error) {
     logger.error('Error in updateUserRole:', { error: error.message });
@@ -250,17 +314,23 @@ exports.updateUserRole = async (req, res) => {
   }
 };
 
-// @desc    Deactivate (soft-remove) a member from the institute
+// @desc    إزالة عضو من هذه الدار فقط — حسابه يبقى نشطاً ويستطيع
+//          إنشاء دار أو الانضمام لدار أخرى
 // @route   DELETE /api/users/:id
 // @access  Private (super_admin, admin)
 exports.deactivateUser = async (req, res) => {
   try {
-    const user = await User.findOne({ _id: req.params.id, institute: req.user.institute });
+    const user = await User.findOne({
+      _id: req.params.id,
+      ...User.memberQuery(req.user.institute)
+    });
     if (!user) {
       return res.status(404).json({ success: false, message: 'المستخدم غير موجود' });
     }
 
-    if (user.role === 'super_admin') {
+    const membership = membershipOf(user, req.user.institute);
+
+    if (membership.role === 'super_admin') {
       return res.status(403).json({
         success: false,
         message: 'لا يمكن إزالة مدير الدار'
@@ -270,16 +340,22 @@ exports.deactivateUser = async (req, res) => {
     if (user._id.toString() === req.user._id.toString()) {
       return res.status(400).json({
         success: false,
-        message: 'لا يمكنك إزالة نفسك'
+        message: 'لا يمكنك إزالة نفسك — استخدم مغادرة الدار'
       });
     }
 
-    user.isActive = false;
+    // فصل من هذه الدار فقط (لا تعطيل للحساب)
+    user.memberships = user.memberships.filter(
+      (m) => m.institute.toString() !== req.user.institute.toString()
+    );
+    if (user.institute?.toString() === req.user.institute.toString()) {
+      user.setActiveMembership(user.memberships[0] || null);
+    }
     await user.save();
 
     res.status(200).json({
       success: true,
-      message: 'تم إزالة العضو من الدار'
+      message: 'تم إزالة العضو من الدار — حسابه يبقى نشطاً خارجها'
     });
   } catch (error) {
     logger.error('Error in deactivateUser:', { error: error.message });

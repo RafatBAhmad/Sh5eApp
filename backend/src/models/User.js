@@ -22,7 +22,8 @@ const userSchema = new mongoose.Schema({
     enum: ['super_admin', 'admin', 'teacher', 'student', 'parent'],
     default: 'student'
   },
-  // Optional: a user can register first, then create or join an institute
+  // الدار النشطة حالياً (لقطة من العضوية النشطة) — المستخدم قد يكون
+  // عضواً في عدة دور عبر memberships ويبدّل بينها
   institute: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Institute',
@@ -33,6 +34,24 @@ const userSchema = new mongoose.Schema({
     ref: 'Group',
     default: null
   },
+  // كل عضويات المستخدم — دار واحدة أو أكثر، لكل عضوية دورها وحلقتها
+  memberships: [{
+    institute: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Institute',
+      required: true
+    },
+    role: {
+      type: String,
+      enum: ['super_admin', 'admin', 'teacher', 'student', 'parent'],
+      default: 'student'
+    },
+    group: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Group',
+      default: null
+    }
+  }],
   parentId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -68,6 +87,8 @@ const userSchema = new mongoose.Schema({
 
 // Index for better query performance
 userSchema.index({ institute: 1, role: 1 });
+userSchema.index({ 'memberships.institute': 1, 'memberships.role': 1 });
+userSchema.index({ 'memberships.group': 1 });
 userSchema.index({ group: 1 });
 userSchema.index({ parentId: 1 });
 
@@ -95,6 +116,27 @@ userSchema.methods.comparePassword = async function(candidatePassword) {
     return false;
   }
   return await bcrypt.compare(candidatePassword, this.password);
+};
+
+// العضوية في دار معينة (أو undefined إن لم يكن عضواً)
+userSchema.methods.membershipFor = function(instituteId) {
+  if (!instituteId) return undefined;
+  const id = instituteId.toString();
+  return this.memberships.find((m) => m.institute.toString() === id);
+};
+
+// تفعيل عضوية كدار نشطة (أو null لإفراغ الدار النشطة)
+userSchema.methods.setActiveMembership = function(membership) {
+  this.institute = membership ? membership.institute : null;
+  this.role = membership ? membership.role : 'student';
+  this.group = membership ? membership.group : null;
+};
+
+// شرط mongoose جاهز: "عضو في الدار X بدور Y" (يشمل غير النشطين فيها حالياً)
+userSchema.statics.memberQuery = function(instituteId, roles = null) {
+  const elem = { institute: instituteId };
+  if (roles) elem.role = Array.isArray(roles) ? { $in: roles } : roles;
+  return { memberships: { $elemMatch: elem }, isActive: true };
 };
 
 const User = mongoose.model('User', userSchema);

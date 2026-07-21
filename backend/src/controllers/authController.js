@@ -53,8 +53,17 @@ const userPayload = (user) => ({
   // يحتاج المستخدم لإنشاء دار أو الانضمام لدار قبل استخدام التطبيق
   needsOnboarding: !user.institute,
   // مطوّر المنصة — يرى لوحة تحكم المطوّر في التطبيق
-  isPlatformAdmin: isPlatformAdmin(user)
+  isPlatformAdmin: isPlatformAdmin(user),
+  // هل عيّن كلمة سر؟ (الحسابات المنشأة إدارياً تدخل أول مرة بالكود)
+  hasPassword: !!user.password
 });
+
+const issueTokens = async (req, user) => {
+  const accessToken = generateAccessToken(user._id);
+  const ipAddress = req.ip || req.connection.remoteAddress;
+  const { token: refreshToken } = await generateRefreshToken(user._id, ipAddress);
+  return { accessToken, refreshToken };
+};
 
 // @desc    Request OTP for login/register
 // @route   POST /api/auth/request-otp
@@ -94,14 +103,66 @@ exports.requestOTP = async (req, res) => {
   }
 };
 
-// @desc    Verify OTP and login/register
+// @desc    تسجيل الدخول بكلمة السر (المسار الاعتيادي)
+// @route   POST /api/auth/login
+// @access  Public
+exports.login = async (req, res) => {
+  try {
+    const { phoneNumber, password } = req.body;
+
+    const user = await User.findOne({ phoneNumber }).select('+password');
+
+    if (!user || !user.isActive) {
+      return res.status(401).json({
+        success: false,
+        message: 'رقم الجوال أو كلمة السر غير صحيحة'
+      });
+    }
+
+    if (!user.password) {
+      // حساب أُنشئ إدارياً أو قديم بلا كلمة سر — الدخول الأول بالكود
+      return res.status(403).json({
+        success: false,
+        code: 'NEEDS_PASSWORD_SETUP',
+        message: 'لا توجد كلمة سر لهذا الحساب — ادخل برمز التحقق وعيّن كلمة سرك'
+      });
+    }
+
+    if (!(await user.comparePassword(password))) {
+      return res.status(401).json({
+        success: false,
+        message: 'رقم الجوال أو كلمة السر غير صحيحة'
+      });
+    }
+
+    user.lastLogin = new Date();
+    await user.save();
+
+    const tokens = await issueTokens(req, user);
+    logger.info(`User logged in (password): ${user._id}`);
+
+    res.status(200).json({
+      success: true,
+      message: 'تم تسجيل الدخول بنجاح',
+      data: { ...tokens, isNewUser: false, user: userPayload(user) }
+    });
+  } catch (error) {
+    logger.error('Error in login:', { error: error.message, stack: error.stack });
+    res.status(500).json({
+      success: false,
+      message: 'حدث خطأ في تسجيل الدخول'
+    });
+  }
+};
+
+// @desc    Verify OTP: تسجيل حساب جديد، أو استعادة/تعيين كلمة السر
 // @route   POST /api/auth/verify-otp
 // @access  Public
 // ملاحظة أمنية: الدور (role) لا يُقبل من العميل إطلاقاً.
 // كل مستخدم جديد يُسجَّل بدور student، وتُعيَّن الأدوار الأخرى من إدارة الدار.
 exports.verifyOTP = async (req, res) => {
   try {
-    const { phoneNumber, otp, name, instituteInviteCode } = req.body;
+    const { phoneNumber, otp, name, password, newPassword, instituteInviteCode } = req.body;
 
     if (!otp) {
       return res.status(400).json({
@@ -147,15 +208,24 @@ exports.verifyOTP = async (req, res) => {
     await otpRecord.save();
 
     // Check if user exists
-    let user = await User.findOne({ phoneNumber });
+    let user = await User.findOne({ phoneNumber }).select('+password');
     let isNewUser = false;
 
     if (!user) {
-      // Register new user
+      // ----- تسجيل حساب جديد: يتطلب الاسم وكلمة سر -----
       if (!name || !name.trim()) {
         return res.status(400).json({
           success: false,
           message: 'الاسم مطلوب للتسجيل'
+        });
+      }
+
+      const chosenPassword = password || newPassword;
+      if (!chosenPassword || chosenPassword.length < 6) {
+        return res.status(400).json({
+          success: false,
+          code: 'PASSWORD_REQUIRED',
+          message: 'كلمة السر مطلوبة للتسجيل (6 أحرف على الأقل)'
         });
       }
 
@@ -169,10 +239,10 @@ exports.verifyOTP = async (req, res) => {
           isActive: true
         });
 
-        if (!institute) {
+        if (!institute || !institute.isInviteCodeValid()) {
           return res.status(400).json({
             success: false,
-            message: 'رمز الدعوة غير صحيح'
+            message: 'رمز الدعوة غير صحيح أو منتهي الصلاحية'
           });
         }
 
@@ -182,31 +252,41 @@ exports.verifyOTP = async (req, res) => {
       user = await User.create({
         phoneNumber,
         name: name.trim(),
+        password: chosenPassword,
         role: 'student',
         institute: instituteId,
+        memberships: instituteId
+          ? [{ institute: instituteId, role: 'student', group: null }]
+          : [],
         isPhoneVerified: true,
         lastLogin: new Date()
       });
       isNewUser = true;
     } else {
+      // ----- مستخدم موجود: استعادة/تعيين كلمة السر عبر الكود -----
+      if (newPassword) {
+        if (newPassword.length < 6) {
+          return res.status(400).json({
+            success: false,
+            message: 'كلمة السر يجب أن تكون 6 أحرف على الأقل'
+          });
+        }
+        user.password = newPassword; // تُجزّأ تلقائياً في pre-save
+      }
       user.isPhoneVerified = true;
       user.lastLogin = new Date();
       await user.save();
     }
 
-    // Generate tokens
-    const accessToken = generateAccessToken(user._id);
-    const ipAddress = req.ip || req.connection.remoteAddress;
-    const { token: refreshToken } = await generateRefreshToken(user._id, ipAddress);
+    const tokens = await issueTokens(req, user);
 
-    logger.info(`User logged in: ${user._id} (${user.phoneNumber})`);
+    logger.info(`User logged in (OTP): ${user._id} (${user.phoneNumber})`);
 
     res.status(200).json({
       success: true,
       message: 'تم تسجيل الدخول بنجاح',
       data: {
-        accessToken,
-        refreshToken,
+        ...tokens,
         isNewUser,
         user: userPayload(user)
       }
@@ -226,8 +306,10 @@ exports.verifyOTP = async (req, res) => {
 exports.getMe = async (req, res) => {
   try {
     const user = await User.findById(req.user.id)
+      .select('+password')
       .populate('institute', 'name logo inviteCode')
-      .populate('group', 'name');
+      .populate('group', 'name')
+      .populate('memberships.institute', 'name logo');
 
     res.status(200).json({
       success: true,
@@ -240,7 +322,13 @@ exports.getMe = async (req, res) => {
         group: user.group,
         avatar: user.avatar,
         needsOnboarding: !user.institute,
-        isPlatformAdmin: isPlatformAdmin(user)
+        isPlatformAdmin: isPlatformAdmin(user),
+        hasPassword: !!user.password,
+        memberships: user.memberships.map((m) => ({
+          instituteId: m.institute?._id || m.institute,
+          instituteName: m.institute?.name || '',
+          role: m.role
+        }))
       }
     });
   } catch (error) {
