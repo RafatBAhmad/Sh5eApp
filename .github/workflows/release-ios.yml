@@ -1,7 +1,7 @@
 name: Release iOS (App Store / TestFlight)
 
 # يُشغَّل عند دفع وسم إصدار (مثل v1.0.0) أو يدوياً.
-# يبني IPA موقّعاً ويرفعه إلى TestFlight.
+# يبني IPA موقّعاً — بعد فحوص الجودة — ويرفعه إلى TestFlight.
 #
 # ⚠️ متطلبات مسبقة (مرة واحدة):
 #   1. عضوية Apple Developer Program مفعّلة.
@@ -14,6 +14,10 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+concurrency:
+  group: release-ios-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-and-publish:
     name: Build & upload to TestFlight
@@ -24,6 +28,26 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      # ----- تحقق مبكر من وجود الأسرار المطلوبة -----
+      - name: Verify required secrets
+        env:
+          CERT_P12: ${{ secrets.IOS_DIST_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+          TEAM_ID: ${{ secrets.IOS_EXPORT_TEAM_ID }}
+          ISSUER: ${{ secrets.APPSTORE_ISSUER_ID }}
+          KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+        run: |
+          missing=0
+          for name in CERT_P12 CERT_PASSWORD PROFILE TEAM_ID ISSUER KEY_ID PRIVATE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::السر المطلوب مفقود ($name) — راجع RELEASE_SETUP.md"
+              missing=1
+            fi
+          done
+          exit $missing
 
       - uses: subosito/flutter-action@v2
         with:
@@ -40,6 +64,13 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      # ----- فحوص الجودة قبل أي رفع للمتجر -----
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test
+        run: flutter test
 
       # ----- (اختياري) عنوان الـ API للإنتاج -----
       - name: Write production .env (optional)
@@ -80,8 +111,18 @@ jobs:
           </plist>
           EOF
 
+      # اسم الإصدار يُشتق من الوسم عند التشغيل بوسم (v1.2.0 → 1.2.0)
+      - name: Compute build args
+        id: args
+        run: |
+          BUILD_NAME_ARG=""
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            BUILD_NAME_ARG="--build-name=${GITHUB_REF_NAME#v}"
+          fi
+          echo "build_name_arg=$BUILD_NAME_ARG" >> "$GITHUB_OUTPUT"
+
       - name: Build signed IPA
-        run: flutter build ipa --release --build-number=${{ github.run_number }} --export-options-plist=ios/ExportOptions.plist
+        run: flutter build ipa --release --build-number=${{ github.run_number }} ${{ steps.args.outputs.build_name_arg }} --export-options-plist=ios/ExportOptions.plist
 
       - name: Upload IPA as workflow artifact
         uses: actions/upload-artifact@v4
