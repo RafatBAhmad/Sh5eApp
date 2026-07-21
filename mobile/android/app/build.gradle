@@ -5,7 +5,7 @@ plugins {
     id "dev.flutter.flutter-gradle-plugin"
     // لتفعيل إشعارات Firebase: أضف google-services.json هنا في android/app
     // ثم أزل التعليق عن السطر التالي وعن السطر المقابل في settings.gradle
-    // id "com.google.gms.google-services"
+     id "com.google.gms.google-services"
 }
 
 // إعدادات التوقيع للإصدار (release):
