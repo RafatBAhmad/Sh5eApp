@@ -90,13 +90,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ],
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: _mode == null
-              ? _buildChoice(auth)
-              : _mode == 'create'
-                  ? _buildCreateForm(auth)
-                  : _buildJoinForm(auth),
+        child: ResponsiveCenter(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: _mode == null
+                ? _buildChoice(auth)
+                : _mode == 'create'
+                    ? _buildCreateForm(auth)
+                    : _buildJoinForm(auth),
+          ),
         ),
       ),
     );
