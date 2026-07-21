@@ -33,6 +33,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # ----- تحقق من صيغة الوسم: يجب vX.Y.Z أرقاماً فقط (App Store يرفض غيرها) -----
+      - name: Validate tag format
+        if: ${{ github.ref_type == 'tag' }}
+        run: |
+          if ! echo "${GITHUB_REF_NAME}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::صيغة الوسم غير صالحة (${GITHUB_REF_NAME}). استخدم vX.Y.Z أرقاماً فقط مثل v1.2.0"
+            exit 1
+          fi
+
       # ----- تحقق مبكر من وجود الأسرار المطلوبة -----
       - name: Verify required secrets
         env:
