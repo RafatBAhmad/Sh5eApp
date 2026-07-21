@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
+import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -24,13 +25,11 @@ class _LoginScreenState extends State<LoginScreen> {
   final _inviteCodeController = TextEditingController();
 
   // رمز الدولة الافتراضي
-  String _countryCode = '+970';
+  String _countryCode = AppConstants.defaultCountryCode;
   bool _otpSent = false;
   bool _showNewUserFields = false;
   int _resendCooldown = 0;
   Timer? _resendTimer;
-
-  static const _countryCodes = ['+970', '+972', '+966', '+971', '+965', '+974', '+973', '+968', '+962', '+20', '+90', '+1'];
 
   @override
   void dispose() {
@@ -156,7 +155,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       width: 110,
                       child: DropdownButtonFormField<String>(
                         value: _countryCode,
-                        items: _countryCodes
+                        items: AppConstants.countryCodes
                             .map((code) => DropdownMenuItem(
                                   value: code,
                                   child: Text(code,
