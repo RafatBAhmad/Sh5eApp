@@ -27,17 +27,31 @@ const redactSecrets = (text) => {
   return result.slice(0, 200);
 };
 
-// ----- TweetSMS (المزود المحلي المعتمد) -----
+// أكواد أخطاء TweetSMS الرسمية (من توثيق المزود)
+const TWEETSMS_ERRORS = {
+  '-2': 'رقم غير صالح أو دولة غير مدعومة',
+  '-100': 'معاملات ناقصة (المستخدم/الرمز/الرقم/الرسالة/المرسل)',
+  '-110': 'اسم المستخدم أو كلمة المرور/المفتاح غير صحيح',
+  '-113': 'الرصيد غير كافٍ',
+  '-115': 'اسم المرسل غير متاح',
+  '-116': 'اسم المرسل غير صحيح',
+  '-999': 'فشل الإرسال من مزود الرسائل',
+  // 'u' مذكور في توثيق TweetSMS كحالة تسليم غير معروفة؛ نادر في رد الإرسال
+  // لكن نُبقيه احتياطاً كي تظهر رسالة واضحة بدل النص الخام إن أعادته البوابة
+  u: 'حالة الرسالة غير معروفة'
+};
+
+// ----- TweetSMS (المزود المحلي المعتمد) — https://tweetsms.ps/api.php -----
 //
-// TWEETSMS_API_KEY : مفتاح API من لوحة TweetSMS
-// TWEETSMS_SENDER  : اسم المرسل المعتمد
+// TWEETSMS_API_KEY : مفتاح API من لوحة TweetSMS (أدوات المطورين)
+// TWEETSMS_SENDER  : اسم المرسل المعتمد (مثل TweetTEST)
 // TWEETSMS_API_URL : رابط الواجهة (افتراضي: https://tweetsms.ps/api.php)
 // TWEETSMS_METHOD  : GET (افتراضي) أو POST — استخدم POST إن دعمته البوابة
 //                    فهو لا يكشف المفتاح والرمز في روابط السجلات الوسيطة
-// TWEETSMS_SUCCESS_MATCH : نص يؤكد النجاح في الرد (اختياري)
 //
-// ملاحظة: أسماء المعاملات (comm/api_key/to/message/sender) هي النمط الشائع
-// لدى TweetSMS — إن اختلفت في توثيقك استخدم SMS_PROVIDER=http مع قالب مخصص.
+// صيغة الطلب: ?comm=sendsms&api_key=..&to=..&message=..&sender=..
+// صيغة الرد : "Result:SMS_ID:mobileNumber" — النجاح عندما Result === "1"
+//             (مثال نجاح: 1:20031:970599..  ومثال فشل: -113:null:970599..)
 const sendViaTweetSMS = async (phoneNumber, message) => {
   const apiKey = process.env.TWEETSMS_API_KEY;
   const sender = process.env.TWEETSMS_SENDER;
@@ -63,19 +77,25 @@ const sendViaTweetSMS = async (phoneNumber, message) => {
       })
     : await fetch(`${baseUrl}?${params.toString()}`);
 
-  const text = await response.text();
+  const text = (await response.text()).trim();
 
   if (!response.ok) {
     throw new Error(`TweetSMS returned HTTP ${response.status}: ${redactSecrets(text)}`);
   }
 
-  const successMatch = process.env.TWEETSMS_SUCCESS_MATCH;
-  if (successMatch && !text.includes(successMatch)) {
-    throw new Error(`TweetSMS response did not confirm success: ${redactSecrets(text)}`);
+  // تحليل كود النتيجة (أول حقل قبل ":" في أول سطر) — النجاح فقط عند "1"
+  const firstLine = text.split(/\r?\n/)[0];
+  const resultCode = firstLine.split(':')[0].trim();
+
+  if (resultCode !== '1') {
+    const reason = TWEETSMS_ERRORS[resultCode] || redactSecrets(text);
+    // redactSecrets على الكود أيضاً تحسّباً لرد غير قياسي يعكس المفتاح
+    throw new Error(`TweetSMS send failed (code ${redactSecrets(resultCode)}): ${reason}`);
   }
 
-  logger.info(`SMS sent via TweetSMS to ${phoneNumber}`);
-  return { provider: 'tweetsms', response: redactSecrets(text) };
+  const smsId = firstLine.split(':')[1] || 'n/a';
+  logger.info(`SMS sent via TweetSMS to ${phoneNumber} (id: ${smsId})`);
+  return { provider: 'tweetsms', smsId, response: redactSecrets(text) };
 };
 
 // ----- مزود HTTP عام (البوابات المحلية مثل Tweet Tech) -----
