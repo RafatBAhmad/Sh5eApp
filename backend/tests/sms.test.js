@@ -43,12 +43,14 @@ describe('SMS providers', () => {
       process.env.TWEETSMS_SENDER = 'TweetTEST';
     });
 
-    it('builds the request with api_key, sender and + stripped from the number', async () => {
-      mockFetch('1');
+    it('builds the request and treats result code 1 as success', async () => {
+      // صيغة رد النجاح الفعلية: Result:SMS_ID:mobileNumber
+      mockFetch('1:20031:970599000000');
 
       const result = await sendSMS('+970599000000', 'رمز التحقق: 123456');
 
       expect(result.provider).toBe('tweetsms');
+      expect(result.smsId).toBe('20031');
       expect(fetchCalls).toHaveLength(1);
 
       const url = new URL(fetchCalls[0].url);
@@ -62,18 +64,28 @@ describe('SMS providers', () => {
 
     it('honours a custom TWEETSMS_API_URL', async () => {
       process.env.TWEETSMS_API_URL = 'https://custom.gateway.example/send';
-      mockFetch('1');
+      mockFetch('1:20031:970599000000');
 
       await sendSMS('+970599000000', 'test');
 
       expect(fetchCalls[0].url.startsWith('https://custom.gateway.example/send?')).toBe(true);
     });
 
-    it('fails when the success match text is missing from the response', async () => {
-      process.env.TWEETSMS_SUCCESS_MATCH = 'success';
-      mockFetch('error: invalid key');
+    it('maps failure result codes to Arabic reasons (e.g. -113 insufficient balance)', async () => {
+      mockFetch('-113:null:970599000000');
 
-      await expect(sendSMS('+970599000000', 'test')).rejects.toThrow('did not confirm success');
+      await expect(sendSMS('+970599000000', 'test'))
+        .rejects.toThrow('code -113');
+      await expect(sendSMS('+970599000000', 'test'))
+        .rejects.toThrow('الرصيد غير كافٍ');
+    });
+
+    it('does NOT false-positive on a failed response that contains "1:" inside the SMS id', async () => {
+      // -999:20031:.. يحتوي "1:" داخل رقم الـ SMS_ID — يجب أن يبقى فشلاً
+      mockFetch('-999:20031:970599000000');
+
+      await expect(sendSMS('+970599000000', 'test'))
+        .rejects.toThrow('code -999');
     });
 
     it('fails on non-2xx HTTP status', async () => {
@@ -91,7 +103,7 @@ describe('SMS providers', () => {
 
     it('sends params as form body when TWEETSMS_METHOD=POST', async () => {
       process.env.TWEETSMS_METHOD = 'POST';
-      mockFetch('1');
+      mockFetch('1:20031:970599000000');
 
       await sendSMS('+970599000000', 'test');
 
@@ -103,9 +115,9 @@ describe('SMS providers', () => {
       expect(body.get('to')).toBe('970599000000');
     });
 
-    it('redacts the api key from gateway error responses', async () => {
-      process.env.TWEETSMS_SUCCESS_MATCH = 'success';
-      mockFetch('error: bad key test-key-123 rejected');
+    it('redacts the api key from unexpected error responses', async () => {
+      // رد غير قياسي يعكس المفتاح — يجب أن يُخفى في رسالة الخطأ
+      mockFetch('error bad key test-key-123 rejected');
 
       await expect(sendSMS('+970599000000', 'test'))
         .rejects.toThrow(/\*\*\*/);
