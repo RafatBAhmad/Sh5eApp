@@ -35,6 +35,39 @@ class _ProfileTabState extends State<ProfileTab> {
     } catch (_) {}
   }
 
+  /// توليد رمز دعوة جديد — يُبطل الرمز القديم فوراً
+  /// (مفيد بعد إزالة عضو كان يعرف الرمز)
+  Future<void> _regenerateInviteCode() async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'توليد رمز دعوة جديد',
+      message:
+          'سيُبطل الرمز الحالي فوراً ولن يستطيع أحد الانضمام به. من انضم سابقاً لا يتأثر. متابعة؟',
+      confirmText: 'توليد رمز جديد',
+    );
+    if (!confirmed || !mounted) return;
+
+    try {
+      final response = await ApiService().post(
+        '/institutes/me/regenerate-invite',
+        {},
+        requiresAuth: true,
+      );
+      if (!mounted) return;
+      if (response['success'] == true) {
+        showAppSnackBar(context, 'تم توليد رمز دعوة جديد');
+        _loadInstitute();
+      } else {
+        showAppSnackBar(context, response['message'] ?? 'حدث خطأ',
+            isError: true);
+      }
+    } catch (e) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذر توليد الرمز', isError: true);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -147,11 +180,18 @@ class _ProfileTabState extends State<ProfileTab> {
                             showAppSnackBar(context, 'تم نسخ رمز الدعوة');
                           },
                         ),
+                        if (user.role == 'super_admin')
+                          IconButton(
+                            tooltip: 'توليد رمز جديد (يُبطل الرمز الحالي)',
+                            icon: const Icon(Icons.refresh),
+                            onPressed: _regenerateInviteCode,
+                          ),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'شارك هذا الرمز مع الطلاب والمشايخ للانضمام للدار',
+                      'شارك هذا الرمز مع الطلاب والمشايخ للانضمام للدار'
+                      '${user.role == 'super_admin' ? '، وزر التحديث يولّد رمزاً جديداً ويُبطل القديم' : ''}',
                       style:
                           TextStyle(fontSize: 12, color: Colors.grey[600]),
                     ),
