@@ -96,6 +96,22 @@ xcrun altool --upload-app -f build/ios/ipa/sh5eapp.ipa --apiKey KEY_ID --apiIssu
 
 ---
 
+## النشر التلقائي عبر GitHub Actions ⚙️
+
+بدل البناء والرفع اليدوي، يحتوي المشروع على workflows جاهزة للنشر الآلي:
+- `.github/workflows/release-android.yml` → يبني AAB موقّعاً ويرفعه إلى Google Play
+- `.github/workflows/release-ios.yml` → يبني IPA ويرفعه إلى TestFlight
+
+**التفعيل:** اضبط الأسرار في إعدادات المستودع (الدليل الكامل في **[RELEASE_SETUP.md](RELEASE_SETUP.md)**)، ثم:
+```bash
+git tag v1.0.0 && git push origin v1.0.0
+```
+أو شغّل الـ workflow يدوياً من تبويب **Actions**. رقم البناء يتزايد تلقائياً مع كل تشغيل.
+
+> تبقى الخطوات التالية يدوية لمرة واحدة: إنشاء قائمة التطبيق في المتجر وأول رفعة على Play، وتوليد مجلد `ios/` على Mac.
+
+---
+
 ## ثالثاً: ملاحظات مشتركة
 
 - **رقم الإصدار**: حدّث `version: 1.0.0+1` في `pubspec.yaml` مع كل رفعة (`+N` هو versionCode).

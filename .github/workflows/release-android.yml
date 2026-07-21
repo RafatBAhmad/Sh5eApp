@@ -1,0 +1,166 @@
+name: Release Android (Google Play)
+
+# يُشغَّل عند دفع وسم إصدار (مثل v1.0.0) أو يدوياً من تبويب Actions.
+# يبني AAB موقّعاً ويرفعه إلى مسار محدد في Google Play — بعد فحوص الجودة.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      track:
+        description: 'مسار النشر في Google Play'
+        default: 'internal'
+        type: choice
+        options: [internal, alpha, beta, production]
+      user_fraction:
+        description: 'نسبة الطرح التدريجي للإنتاج (0.0 - 1.0)'
+        default: '0.2'
+        type: string
+
+# صلاحيات أدنى — الـ workflow يحتاج قراءة الكود فقط
+permissions:
+  contents: read
+
+# يمنع تداخل رفعتين متزامنتين لنفس المرجع (وسم/فرع)
+concurrency:
+  group: release-android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: Build & publish AAB
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # ----- تحقق من صيغة الوسم: يجب vX.Y.Z أرقاماً فقط (متجرا Play/App Store يرفضان غيرها) -----
+      - name: Validate tag format
+        if: ${{ github.ref_type == 'tag' }}
+        run: |
+          if ! echo "${GITHUB_REF_NAME}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::صيغة الوسم غير صالحة (${GITHUB_REF_NAME}). استخدم vX.Y.Z أرقاماً فقط مثل v1.2.0"
+            exit 1
+          fi
+
+      # ----- تحقق مبكر من وجود الأسرار المطلوبة (رسالة واضحة بدل خطأ Gradle غامض) -----
+      - name: Verify required secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          missing=0
+          for name in KEYSTORE_B64 STORE_PASSWORD KEY_PASSWORD KEY_ALIAS PLAY_JSON; do
+            if [ -z "${!name}" ]; then
+              echo "::error::السر المطلوب مفقود ($name) — راجع RELEASE_SETUP.md"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # ----- فحوص الجودة قبل أي رفع للمتجر -----
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test
+        run: flutter test
+
+      # ----- التوقيع: فك تشفير keystore وإنشاء key.properties من الأسرار -----
+      - name: Decode upload keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: echo "$KEYSTORE_B64" | base64 --decode > android/app/upload-keystore.jks
+
+      - name: Create key.properties
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          cat > android/key.properties <<EOF
+          storePassword=$STORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+
+      # ----- (اختياري) إشعارات Firebase: يُكتب google-services.json إن وُجد السر -----
+      - name: Write google-services.json (optional FCM)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        if: ${{ env.GOOGLE_SERVICES_JSON != '' }}
+        run: echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+
+      # ----- (اختياري) عنوان الـ API للإنتاج -----
+      - name: Write production .env (optional)
+        env:
+          API_URL: ${{ secrets.PROD_API_URL }}
+        if: ${{ env.API_URL != '' }}
+        run: echo "API_URL=$API_URL" > .env
+
+      # اسم الإصدار (versionName) يُشتق من الوسم عند التشغيل بوسم (v1.2.0 → 1.2.0)
+      - name: Compute build args
+        id: args
+        run: |
+          BUILD_NAME_ARG=""
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            BUILD_NAME_ARG="--build-name=${GITHUB_REF_NAME#v}"
+          fi
+          echo "build_name_arg=$BUILD_NAME_ARG" >> "$GITHUB_OUTPUT"
+
+      # رقم البناء (versionCode) يتزايد تلقائياً مع كل تشغيل — Play يتطلب قيمة أعلى دائماً
+      - name: Build signed App Bundle
+        run: flutter build appbundle --release --build-number=${{ github.run_number }} ${{ steps.args.outputs.build_name_arg }}
+
+      - name: Upload AAB as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-aab
+          path: mobile/build/app/outputs/bundle/release/app-release.aab
+          retention-days: 14
+
+      # ----- تحديد حالة الطرح: الإنتاج تدريجي (staged) لتقليل مخاطر رفعة معطوبة -----
+      - name: Determine rollout status
+        id: rollout
+        run: |
+          TRACK="${{ github.event.inputs.track || 'internal' }}"
+          if [ "$TRACK" = "production" ]; then
+            echo "status=inProgress" >> "$GITHUB_OUTPUT"
+            echo "user_fraction=${{ github.event.inputs.user_fraction || '0.2' }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=completed" >> "$GITHUB_OUTPUT"
+            echo "user_fraction=" >> "$GITHUB_OUTPUT"
+          fi
+
+      # ----- الرفع إلى Google Play -----
+      # ملاحظة: أول رفعة لتطبيق جديد يجب أن تتم يدوياً مرة واحدة من Play Console
+      # (لإنشاء القائمة). بعدها تعمل الرفعات التلقائية عبر هذا الـ workflow.
+      - name: Publish to Google Play
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.sh5e.app
+          releaseFiles: mobile/build/app/outputs/bundle/release/app-release.aab
+          track: ${{ github.event.inputs.track || 'internal' }}
+          status: ${{ steps.rollout.outputs.status }}
+          userFraction: ${{ steps.rollout.outputs.user_fraction }}

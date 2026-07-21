@@ -19,3 +19,12 @@ ios/.symlinks/
 ios/Flutter/Flutter.framework
 ios/Flutter/Flutter.podspec
 ios/Runner/GoogleService-Info.plist
+
+# 🔐 أسرار التوقيع — لا تُرفع أبداً (دفاع مكرر إضافةً لـ android/.gitignore)
+**/key.properties
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.mobileprovision
+**/google-services.json
+**/ExportOptions.plist

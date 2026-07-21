@@ -1,0 +1,164 @@
+name: Release iOS (App Store / TestFlight)
+
+# يُشغَّل عند دفع وسم إصدار (مثل v1.0.0) أو يدوياً.
+# يبني IPA موقّعاً — بعد فحوص الجودة — ويرفعه إلى TestFlight.
+#
+# ⚠️ متطلبات مسبقة (مرة واحدة):
+#   1. عضوية Apple Developer Program مفعّلة.
+#   2. مجلد ios/ مولّد ومُلتزم في المستودع (يُنشأ على macOS):
+#        cd mobile && flutter create --org com.sh5e --project-name sh5eapp --platforms ios .
+#      مع ضبط Bundle Identifier = com.sh5e.app في Xcode.
+#   3. الأسرار المذكورة في RELEASE_SETUP.md مضبوطة في إعدادات المستودع.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: Build & upload to TestFlight
+    runs-on: macos-14
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # ----- تحقق من صيغة الوسم: يجب vX.Y.Z أرقاماً فقط (App Store يرفض غيرها) -----
+      - name: Validate tag format
+        if: ${{ github.ref_type == 'tag' }}
+        run: |
+          if ! echo "${GITHUB_REF_NAME}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::صيغة الوسم غير صالحة (${GITHUB_REF_NAME}). استخدم vX.Y.Z أرقاماً فقط مثل v1.2.0"
+            exit 1
+          fi
+
+      # ----- تحقق مبكر من وجود الأسرار المطلوبة -----
+      - name: Verify required secrets
+        env:
+          CERT_P12: ${{ secrets.IOS_DIST_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+          TEAM_ID: ${{ secrets.IOS_EXPORT_TEAM_ID }}
+          ISSUER: ${{ secrets.APPSTORE_ISSUER_ID }}
+          KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+          PROFILE_NAME: ${{ secrets.IOS_PROVISIONING_PROFILE_NAME }}
+        run: |
+          missing=0
+          for name in CERT_P12 CERT_PASSWORD PROFILE TEAM_ID ISSUER KEY_ID PRIVATE_KEY PROFILE_NAME; do
+            if [ -z "${!name}" ]; then
+              echo "::error::السر المطلوب مفقود ($name) — راجع RELEASE_SETUP.md"
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Verify iOS project exists
+        run: |
+          if [ ! -d ios ]; then
+            echo "::error::مجلد mobile/ios غير موجود. أنشئه على جهاز Mac ثم التزمه:"
+            echo "::error::cd mobile && flutter create --org com.sh5e --project-name sh5eapp --platforms ios ."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # ----- فحوص الجودة قبل أي رفع للمتجر -----
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test
+        run: flutter test
+
+      # ----- (اختياري) عنوان الـ API للإنتاج -----
+      - name: Write production .env (optional)
+        env:
+          API_URL: ${{ secrets.PROD_API_URL }}
+        if: ${{ env.API_URL != '' }}
+        run: echo "API_URL=$API_URL" > .env
+
+      # ----- استيراد شهادة التوزيع وملف التزويد -----
+      - name: Import signing certificate
+        uses: apple-actions/import-codesign-certs@v3
+        with:
+          p12-file-base64: ${{ secrets.IOS_DIST_CERT_P12 }}
+          p12-password: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+
+      - name: Install provisioning profile
+        env:
+          PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+        run: |
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          echo "$PROFILE_B64" | base64 --decode > ~/Library/MobileDevice/Provisioning\ Profiles/sh5e.mobileprovision
+
+      - name: Create ExportOptions.plist
+        env:
+          TEAM_ID: ${{ secrets.IOS_EXPORT_TEAM_ID }}
+          PROFILE_NAME: ${{ secrets.IOS_PROVISIONING_PROFILE_NAME }}
+        run: |
+          # تهريب أي محارف XML خاصة (& < >) في القيم — اسم ملف التزويد نص حر
+          xml_escape() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+          TEAM_ID_ESC=$(xml_escape "$TEAM_ID")
+          PROFILE_NAME_ESC=$(xml_escape "$PROFILE_NAME")
+          cat > ios/ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store</string>
+            <key>teamID</key><string>$TEAM_ID_ESC</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>com.sh5e.app</key><string>$PROFILE_NAME_ESC</string>
+            </dict>
+            <key>uploadBitcode</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+
+      # اسم الإصدار يُشتق من الوسم عند التشغيل بوسم (v1.2.0 → 1.2.0)
+      - name: Compute build args
+        id: args
+        run: |
+          BUILD_NAME_ARG=""
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            BUILD_NAME_ARG="--build-name=${GITHUB_REF_NAME#v}"
+          fi
+          echo "build_name_arg=$BUILD_NAME_ARG" >> "$GITHUB_OUTPUT"
+
+      - name: Build signed IPA
+        run: flutter build ipa --release --build-number=${{ github.run_number }} ${{ steps.args.outputs.build_name_arg }} --export-options-plist=ios/ExportOptions.plist
+
+      - name: Upload IPA as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-ipa
+          path: mobile/build/ios/ipa/*.ipa
+          retention-days: 14
+
+      # ----- الرفع إلى TestFlight عبر App Store Connect API -----
+      - name: Upload to TestFlight
+        uses: apple-actions/upload-testflight-build@v3
+        with:
+          app-path: mobile/build/ios/ipa/*.ipa
+          issuer-id: ${{ secrets.APPSTORE_ISSUER_ID }}
+          api-key-id: ${{ secrets.APPSTORE_KEY_ID }}
+          api-private-key: ${{ secrets.APPSTORE_PRIVATE_KEY }}
