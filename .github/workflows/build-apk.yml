@@ -1,0 +1,81 @@
+name: Build APK (تجربة وتنزيل)
+
+# يبني ملف APK جاهزاً للتنزيل والتثبيت المباشر على أي هاتف أندرويد للتجربة.
+# يُشغَّل يدوياً من تبويب Actions → Build APK → Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'نوع البناء (debug أضمن للتجربة، release أقرب للإنتاج)'
+        default: 'debug'
+        type: choice
+        options: [debug, release]
+      api_url:
+        description: 'عنوان خادمك (مثل https://xxx.up.railway.app/api). اتركه فارغاً لاستخدام PROD_API_URL أو الافتراضي'
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Build installable APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # يوجّه التطبيق لخادمك حتى يعمل على جهاز حقيقي (لا محاكي)
+      - name: Set API URL
+        env:
+          INPUT_API_URL: ${{ github.event.inputs.api_url }}
+          SECRET_API_URL: ${{ secrets.PROD_API_URL }}
+        run: |
+          URL="$INPUT_API_URL"
+          [ -z "$URL" ] && URL="$SECRET_API_URL"
+          if [ -n "$URL" ]; then
+            echo "API_URL=$URL" > .env
+            echo "✅ سيتصل التطبيق بـ: $URL"
+          else
+            echo "::warning::لم يُحدَّد عنوان API — التطبيق لن يتصل بخادم حقيقي على جهاز فعلي. مرّر api_url عند التشغيل."
+          fi
+
+      - name: Build APK
+        run: flutter build apk --${{ github.event.inputs.build_type || 'debug' }} --build-number=${{ github.run_number }}
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sh5e-app-${{ github.event.inputs.build_type || 'debug' }}-${{ github.run_number }}
+          path: mobile/build/app/outputs/flutter-apk/app-${{ github.event.inputs.build_type || 'debug' }}.apk
+          retention-days: 14
+
+      - name: Summary
+        run: |
+          echo "### 📱 تم بناء APK بنجاح" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "نزّل الملف من قسم **Artifacts** أسفل صفحة هذا التشغيل، ثم:" >> "$GITHUB_STEP_SUMMARY"
+          echo "1. فك ضغط ملف الـ zip للحصول على ملف .apk" >> "$GITHUB_STEP_SUMMARY"
+          echo "2. انقله للهاتف وثبّته (فعّل: السماح بالتثبيت من مصادر غير معروفة)" >> "$GITHUB_STEP_SUMMARY"
