@@ -199,102 +199,102 @@ class _LoginScreenState extends State<LoginScreen> {
       body: SafeArea(
         child: ResponsiveCenter(
           child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SizedBox(height: 32),
-                // شعار التطبيق (يسقط للأيقونة الافتراضية إن لم يوجد الملف)
-                Image.asset(
-                  'assets/icons/app_icon.png',
-                  height: 110,
-                  errorBuilder: (context, error, stack) => const Icon(
-                    Icons.menu_book_rounded,
-                    size: 80,
-                    color: AppTheme.primaryColor,
+            padding: const EdgeInsets.all(24.0),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 32),
+                  // شعار التطبيق (يسقط للأيقونة الافتراضية إن لم يوجد الملف)
+                  Image.asset(
+                    'assets/icons/app_icon.png',
+                    height: 110,
+                    errorBuilder: (context, error, stack) => const Icon(
+                      Icons.menu_book_rounded,
+                      size: 80,
+                      color: AppTheme.primaryColor,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'تطبيق شيخي',
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.primaryColor,
-                      ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _mode == 'password'
-                      ? 'إدارة دور القرآن الكريم'
-                      : _otpPurpose == 'register'
-                          ? 'إنشاء حساب جديد'
-                          : 'استعادة كلمة السر',
-                  style: Theme.of(context).textTheme.bodyLarge,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 32),
-
-                // رقم الهاتف مع رمز الدولة (مشترك بين الوضعين)
-                Row(
-                  textDirection: TextDirection.ltr,
-                  children: [
-                    SizedBox(
-                      width: 110,
-                      child: DropdownButtonFormField<String>(
-                        value: _countryCode,
-                        items: AppConstants.countryCodes
-                            .map((code) => DropdownMenuItem(
-                                  value: code,
-                                  child: Text(code,
-                                      textDirection: TextDirection.ltr),
-                                ))
-                            .toList(),
-                        onChanged: _otpSent
-                            ? null
-                            : (value) =>
-                                setState(() => _countryCode = value!),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _phoneController,
-                        decoration: const InputDecoration(
-                          labelText: 'رقم الجوال',
-                          hintText: '59xxxxxxx',
-                          prefixIcon: Icon(Icons.phone_android),
+                  const SizedBox(height: 12),
+                  Text(
+                    'تطبيق شيخي',
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryColor,
                         ),
-                        keyboardType: TextInputType.phone,
-                        textDirection: TextDirection.ltr,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
-                        enabled: !_otpSent,
-                        validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return 'أدخل رقم الجوال';
-                          }
-                          if (value.trim().length < 7) {
-                            return 'رقم غير صحيح';
-                          }
-                          return null;
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _mode == 'password'
+                        ? 'إدارة دور القرآن الكريم'
+                        : _otpPurpose == 'register'
+                            ? 'إنشاء حساب جديد'
+                            : 'استعادة كلمة السر',
+                    style: Theme.of(context).textTheme.bodyLarge,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 32),
 
-                if (_mode == 'password')
-                  ..._buildPasswordMode(auth)
-                else
-                  ..._buildOtpMode(auth),
-              ],
+                  // رقم الهاتف مع رمز الدولة (مشترك بين الوضعين)
+                  Row(
+                    textDirection: TextDirection.ltr,
+                    children: [
+                      SizedBox(
+                        width: 110,
+                        child: DropdownButtonFormField<String>(
+                          value: _countryCode,
+                          items: AppConstants.countryCodes
+                              .map((code) => DropdownMenuItem(
+                                    value: code,
+                                    child: Text(code,
+                                        textDirection: TextDirection.ltr),
+                                  ))
+                              .toList(),
+                          onChanged: _otpSent
+                              ? null
+                              : (value) =>
+                                  setState(() => _countryCode = value!),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _phoneController,
+                          decoration: const InputDecoration(
+                            labelText: 'رقم الجوال',
+                            hintText: '59xxxxxxx',
+                            prefixIcon: Icon(Icons.phone_android),
+                          ),
+                          keyboardType: TextInputType.phone,
+                          textDirection: TextDirection.ltr,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          enabled: !_otpSent,
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return 'أدخل رقم الجوال';
+                            }
+                            if (value.trim().length < 7) {
+                              return 'رقم غير صحيح';
+                            }
+                            return null;
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+
+                  if (_mode == 'password')
+                    ..._buildPasswordMode(auth)
+                  else
+                    ..._buildOtpMode(auth),
+                ],
+              ),
             ),
-          ),
           ),
         ),
       ),
