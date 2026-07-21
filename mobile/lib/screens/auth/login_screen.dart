@@ -24,13 +24,13 @@ class _LoginScreenState extends State<LoginScreen> {
   final _inviteCodeController = TextEditingController();
 
   // رمز الدولة الافتراضي
-  String _countryCode = '+966';
+  String _countryCode = '+970';
   bool _otpSent = false;
   bool _showNewUserFields = false;
   int _resendCooldown = 0;
   Timer? _resendTimer;
 
-  static const _countryCodes = ['+966', '+971', '+965', '+974', '+973', '+968', '+962', '+20', '+90', '+1'];
+  static const _countryCodes = ['+970', '+972', '+966', '+971', '+965', '+974', '+973', '+968', '+962', '+20', '+90', '+1'];
 
   @override
   void dispose() {
