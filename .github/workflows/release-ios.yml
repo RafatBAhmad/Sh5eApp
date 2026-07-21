@@ -112,17 +112,21 @@ jobs:
           TEAM_ID: ${{ secrets.IOS_EXPORT_TEAM_ID }}
           PROFILE_NAME: ${{ secrets.IOS_PROVISIONING_PROFILE_NAME }}
         run: |
+          # تهريب أي محارف XML خاصة (& < >) في القيم — اسم ملف التزويد نص حر
+          xml_escape() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+          TEAM_ID_ESC=$(xml_escape "$TEAM_ID")
+          PROFILE_NAME_ESC=$(xml_escape "$PROFILE_NAME")
           cat > ios/ExportOptions.plist <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
           <dict>
             <key>method</key><string>app-store</string>
-            <key>teamID</key><string>$TEAM_ID</string>
+            <key>teamID</key><string>$TEAM_ID_ESC</string>
             <key>signingStyle</key><string>manual</string>
             <key>provisioningProfiles</key>
             <dict>
-              <key>com.sh5e.app</key><string>$PROFILE_NAME</string>
+              <key>com.sh5e.app</key><string>$PROFILE_NAME_ESC</string>
             </dict>
             <key>uploadBitcode</key><false/>
             <key>uploadSymbols</key><true/>
