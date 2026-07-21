@@ -129,7 +129,7 @@ git add ios && git commit -m "chore(ios): إضافة منصة iOS" && git push
 | `PROD_API_URL` | عنوان الـ API للإنتاج (يُكتب في `.env` أثناء البناء). مثال: `https://xxx.up.railway.app/api` |
 | `GOOGLE_SERVICES_JSON` | محتوى `google-services.json` لتفعيل إشعارات FCM على Android |
 
-> لتفعيل FCM فعلياً يجب أيضاً إزالة التعليق عن سطري `com.google.gms.google-services` في `mobile/android/settings.gradle` و`mobile/android/app/build.gradle`.
+> يُفعَّل Google Services plugin تلقائياً بمجرد وجود `google-services.json` في `mobile/android/app/` (سواء أضفته محلياً أو ولّده الـ workflow من سرّ `GOOGLE_SERVICES_JSON`) — لا حاجة لأي تعديل يدوي في ملفّات gradle.
 
 ---
 

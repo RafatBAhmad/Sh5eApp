@@ -3,9 +3,7 @@ plugins {
     id "kotlin-android"
     // يجب أن يأتي Flutter plugin بعد Android وKotlin
     id "dev.flutter.flutter-gradle-plugin"
-    // لتفعيل إشعارات Firebase: أضف google-services.json هنا في android/app
-    // ثم أزل التعليق عن السطر التالي وعن السطر المقابل في settings.gradle
-    // id "com.google.gms.google-services"
+    // إضافة Google Services تُطبَّق شرطياً في نهاية الملف (عند وجود google-services.json)
 }
 
 // إعدادات التوقيع للإصدار (release):
@@ -71,4 +69,14 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.5"
+}
+
+// تفعيل إشعارات Firebase تلقائياً: يُطبَّق Google Services plugin فقط
+// عند وجود google-services.json في android/app — بلا تعديل يدوي،
+// ولا يفشل البناء إن غاب الملف (يبقى FCM معطّلاً بأمان حتى تضيفه).
+if (file("google-services.json").exists()) {
+    apply plugin: "com.google.gms.google-services"
+    println "google-services.json موجود ✓ — تم تفعيل Firebase Cloud Messaging"
+} else {
+    println "google-services.json غير موجود — إشعارات Firebase معطّلة (اختياري)"
 }

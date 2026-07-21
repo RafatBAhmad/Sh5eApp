@@ -103,7 +103,7 @@ SMS_HTTP_STRIP_PLUS=true       # معظم البوابات المحلية تري
 
 1. أنشئ مشروعاً على [Firebase Console](https://console.firebase.google.com).
 2. **للخادم:** من Project Settings → Service accounts → Generate new private key، ثم ضع محتوى الملف في `FIREBASE_SERVICE_ACCOUNT_JSON`.
-3. **لتطبيق Android:** أضف تطبيق Android بمعرف `com.shi5i.app`، نزّل `google-services.json` إلى `mobile/android/app/`، ثم أزل التعليق عن سطر `com.google.gms.google-services` في `settings.gradle` و`app/build.gradle`.
+3. **لتطبيق Android:** أضف تطبيق Android بمعرف `com.shi5i.app`، ثم نزّل `google-services.json` إلى `mobile/android/app/` فقط — يُفعَّل Google Services plugin تلقائياً بمجرد وجود الملف (لا حاجة لتعديل أي gradle يدوياً).
 4. **لتطبيق iOS:** أضف تطبيق iOS، نزّل `GoogleService-Info.plist` إلى `ios/Runner/`.
 5. بدون هذه الخطوات يعمل التطبيق طبيعياً لكن **بدون** إشعارات push (الإشعارات داخل التطبيق تعمل دائماً).
 
