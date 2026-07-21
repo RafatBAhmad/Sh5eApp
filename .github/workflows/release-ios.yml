@@ -14,6 +14,9 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: release-ios-${{ github.ref }}
   cancel-in-progress: false
@@ -22,6 +25,7 @@ jobs:
   build-and-publish:
     name: Build & upload to TestFlight
     runs-on: macos-14
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: mobile
@@ -39,9 +43,10 @@ jobs:
           ISSUER: ${{ secrets.APPSTORE_ISSUER_ID }}
           KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
           PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
+          PROFILE_NAME: ${{ secrets.IOS_PROVISIONING_PROFILE_NAME }}
         run: |
           missing=0
-          for name in CERT_P12 CERT_PASSWORD PROFILE TEAM_ID ISSUER KEY_ID PRIVATE_KEY; do
+          for name in CERT_P12 CERT_PASSWORD PROFILE TEAM_ID ISSUER KEY_ID PRIVATE_KEY PROFILE_NAME; do
             if [ -z "${!name}" ]; then
               echo "::error::السر المطلوب مفقود ($name) — راجع RELEASE_SETUP.md"
               missing=1
@@ -96,6 +101,7 @@ jobs:
       - name: Create ExportOptions.plist
         env:
           TEAM_ID: ${{ secrets.IOS_EXPORT_TEAM_ID }}
+          PROFILE_NAME: ${{ secrets.IOS_PROVISIONING_PROFILE_NAME }}
         run: |
           cat > ios/ExportOptions.plist <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
@@ -105,6 +111,10 @@ jobs:
             <key>method</key><string>app-store</string>
             <key>teamID</key><string>$TEAM_ID</string>
             <key>signingStyle</key><string>manual</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>com.sh5e.app</key><string>$PROFILE_NAME</string>
+            </dict>
             <key>uploadBitcode</key><false/>
             <key>uploadSymbols</key><true/>
           </dict>

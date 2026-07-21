@@ -93,6 +93,7 @@ base64 -i sh5e.mobileprovision | tr -d '\n'
 | السر | القيمة |
 |------|--------|
 | `IOS_PROVISIONING_PROFILE` | base64 للملف |
+| `IOS_PROVISIONING_PROFILE_NAME` | **اسم** ملف التزويد كما يظهر في حساب Apple Developer (للتوقيع اليدوي) |
 | `IOS_EXPORT_TEAM_ID` | معرف الفريق (Team ID) من حساب Apple Developer |
 
 ### ج. مفتاح App Store Connect API (للرفع)
