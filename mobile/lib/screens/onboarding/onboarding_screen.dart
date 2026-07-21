@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
@@ -132,6 +133,17 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           color: AppTheme.accentColor,
           onTap: () => setState(() => _mode = 'join'),
         ),
+        // مطوّر المنصة يستطيع فتح لوحة المطوّر دون دار
+        if (auth.user?.isPlatformAdmin == true) ...[
+          const SizedBox(height: 16),
+          _ChoiceCard(
+            icon: Icons.developer_mode,
+            title: 'لوحة المطوّر',
+            subtitle: 'إدارة المنصة دون الانضمام لدار',
+            color: Colors.deepPurple,
+            onTap: () => context.push('/developer'),
+          ),
+        ],
       ],
     );
   }

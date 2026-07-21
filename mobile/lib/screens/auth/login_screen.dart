@@ -51,15 +51,24 @@ class _LoginScreenState extends State<LoginScreen> {
     return '$_countryCode$number';
   }
 
+  // عدّاد إعادة الإرسال: 3 دقائق (رسائل SMS قد تتأخر بالوصول)
+  static const _resendCooldownSeconds = 180;
+
   void _startResendCooldown() {
     _resendTimer?.cancel();
-    setState(() => _resendCooldown = 60);
+    setState(() => _resendCooldown = _resendCooldownSeconds);
     _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (_resendCooldown <= 1) {
         timer.cancel();
       }
       if (mounted) setState(() => _resendCooldown -= 1);
     });
+  }
+
+  String get _cooldownText {
+    final m = _resendCooldown ~/ 60;
+    final s = (_resendCooldown % 60).toString().padLeft(2, '0');
+    return '$m:$s';
   }
 
   Future<void> _requestOTP() async {
@@ -125,10 +134,15 @@ class _LoginScreenState extends State<LoginScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const SizedBox(height: 40),
-                const Icon(
-                  Icons.menu_book_rounded,
-                  size: 80,
-                  color: AppTheme.primaryColor,
+                // شعار التطبيق (يسقط للأيقونة الافتراضية إن لم يوجد الملف)
+                Image.asset(
+                  'assets/icons/app_icon.png',
+                  height: 110,
+                  errorBuilder: (context, error, stack) => const Icon(
+                    Icons.menu_book_rounded,
+                    size: 80,
+                    color: AppTheme.primaryColor,
+                  ),
                 ),
                 const SizedBox(height: 16),
                 Text(
@@ -294,7 +308,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         onPressed: _resendCooldown > 0 ? null : _requestOTP,
                         child: Text(
                           _resendCooldown > 0
-                              ? 'إعادة الإرسال بعد $_resendCooldown ث'
+                              ? 'إعادة الإرسال بعد $_cooldownText'
                               : 'إعادة إرسال الرمز',
                         ),
                       ),

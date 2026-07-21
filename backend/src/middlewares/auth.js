@@ -1,5 +1,8 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const Institute = require('../models/Institute');
+const { isPlatformAdmin } = require('../utils/platformAdmin');
+const logger = require('../utils/logger');
 
 // Protect routes - verify JWT token
 exports.protect = async (req, res, next) => {
@@ -58,11 +61,49 @@ exports.authorize = (...roles) => {
 
 // Require that the user belongs to an institute.
 // All institute-scoped resources (recitations, groups, ...) need this.
-exports.requireInstitute = (req, res, next) => {
+// كما يتحقق من أن اشتراك الدار ساري المفعول (لم يُوقف ولم ينتهِ).
+exports.requireInstitute = async (req, res, next) => {
   if (!req.user.institute) {
     return res.status(403).json({
       success: false,
       message: 'يجب إنشاء دار أو الانضمام لدار أولاً'
+    });
+  }
+
+  try {
+    const institute = await Institute.findById(req.user.institute)
+      .select('subscription')
+      .lean();
+
+    const suspended = institute && (
+      institute.subscription?.status === 'suspended' ||
+      (institute.subscription?.expiresAt &&
+        new Date(institute.subscription.expiresAt) < new Date())
+    );
+
+    if (suspended && !isPlatformAdmin(req.user)) {
+      return res.status(403).json({
+        success: false,
+        code: 'SUBSCRIPTION_EXPIRED',
+        message: 'انتهى اشتراك الدار أو تم إيقافه، يرجى التواصل مع إدارة التطبيق'
+      });
+    }
+  } catch (error) {
+    // ⚠️ قرار متعمد (availability over strictness): عطل مؤقت في قاعدة
+    // البيانات أثناء فحص الاشتراك لا يقفل التطبيق على كل الدور —
+    // نسمح بالمرور ونسجل الخطأ. الإيقاف الفعلي يُفرض في الطلب التالي السليم.
+    logger.error('Subscription check failed in requireInstitute (failing open):', { error: error.message });
+  }
+
+  next();
+};
+
+// Require platform admin (developer) — identified by PLATFORM_ADMIN_PHONES
+exports.requirePlatformAdmin = (req, res, next) => {
+  if (!isPlatformAdmin(req.user)) {
+    return res.status(403).json({
+      success: false,
+      message: 'هذه الصلاحية لمطوّر التطبيق فقط'
     });
   }
   next();

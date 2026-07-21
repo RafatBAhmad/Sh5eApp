@@ -117,6 +117,7 @@ app.use('/api/notifications', require('./routes/notificationRoutes'));
 app.use('/api/certificates', require('./routes/certificateRoutes'));
 app.use('/api/attendance', require('./routes/attendanceRoutes'));
 app.use('/api/reports', require('./routes/reportRoutes'));
+app.use('/api/admin', require('./routes/adminRoutes'));
 
 // Health check route
 app.get('/health', async (req, res) => {

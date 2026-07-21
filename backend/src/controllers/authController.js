@@ -4,6 +4,7 @@ const User = require('../models/User');
 const OTP = require('../models/OTP');
 const RefreshToken = require('../models/RefreshToken');
 const { sendSMS } = require('../utils/sms');
+const { isPlatformAdmin } = require('../utils/platformAdmin');
 const logger = require('../utils/logger');
 
 /**
@@ -50,7 +51,9 @@ const userPayload = (user) => ({
   institute: user.institute,
   group: user.group,
   // يحتاج المستخدم لإنشاء دار أو الانضمام لدار قبل استخدام التطبيق
-  needsOnboarding: !user.institute
+  needsOnboarding: !user.institute,
+  // مطوّر المنصة — يرى لوحة تحكم المطوّر في التطبيق
+  isPlatformAdmin: isPlatformAdmin(user)
 });
 
 // @desc    Request OTP for login/register
@@ -236,7 +239,8 @@ exports.getMe = async (req, res) => {
         institute: user.institute,
         group: user.group,
         avatar: user.avatar,
-        needsOnboarding: !user.institute
+        needsOnboarding: !user.institute,
+        isPlatformAdmin: isPlatformAdmin(user)
       }
     });
   } catch (error) {

@@ -6,6 +6,7 @@ process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test-jwt-secret-for-unit-tests-only-0123456789abcdef';
 process.env.JWT_EXPIRE = '15m';
 process.env.JWT_REFRESH_EXPIRE = '7d';
+process.env.PLATFORM_ADMIN_PHONES = '+970590000001';
 
 let mongoServer;
 

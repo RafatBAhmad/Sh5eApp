@@ -85,6 +85,13 @@ jobs:
       - name: Test
         run: flutter test
 
+      # توليد أيقونات التطبيق من الشعار إن وُجد
+      - name: Generate launcher icons
+        run: |
+          if [ -f assets/icons/app_icon.png ]; then
+            dart run flutter_launcher_icons
+          fi
+
       # ----- التوقيع: فك تشفير keystore وإنشاء key.properties من الأسرار -----
       - name: Decode upload keystore
         env:

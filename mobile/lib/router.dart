@@ -13,6 +13,7 @@ import 'screens/members/members_screen.dart';
 import 'screens/groups/group_details_screen.dart';
 import 'screens/groups/attendance_screen.dart';
 import 'screens/certificates/certificates_screen.dart';
+import 'screens/developer/developer_screen.dart';
 import 'screens/reports/student_report_screen.dart';
 
 /// إنشاء الـ router مع حراسة المسارات حسب حالة المصادقة والـ onboarding
@@ -37,7 +38,12 @@ GoRouter createRouter(AuthProvider authProvider) {
       }
 
       // مسجل لكن بلا دار → onboarding
+      // (مطوّر المنصة يستطيع فتح لوحة المطوّر حتى بدون دار)
       if (needsOnboarding) {
+        final isDevRoute = location == '/developer';
+        if (isDevRoute && authProvider.user?.isPlatformAdmin == true) {
+          return null;
+        }
         return location == '/onboarding' ? null : '/onboarding';
       }
 
@@ -101,6 +107,10 @@ GoRouter createRouter(AuthProvider authProvider) {
       GoRoute(
         path: '/certificates',
         builder: (context, state) => const CertificatesScreen(),
+      ),
+      GoRoute(
+        path: '/developer',
+        builder: (context, state) => const DeveloperScreen(),
       ),
       GoRoute(
         path: '/reports/student/:id',
