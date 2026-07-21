@@ -27,8 +27,6 @@
 
 ### الخيار ب: VPS مع Docker
 
-### الخيار ب: VPS مع Docker
-
 ```bash
 # على الخادم
 git clone https://github.com/RafatBAhmad/Sh5eApp.git
@@ -63,23 +61,37 @@ docker compose up --build
 
 > ⚠️ **مهم:** في `production` لن يُطبع OTP في الـ logs أبداً — يُرسل SMS فقط. بدون مزود رسائل صالح لن يستطيع أحد الدخول.
 
-## 3. خدمة الرسائل (SMS OTP) — مهيّأة لبوابة محلية (Tweet Tech)
+## 3. خدمة الرسائل (SMS OTP) — TweetSMS
 
-المزود `http` عام ويعمل مع أي بوابة محلية دون تعديل كود. من توثيق Tweet Tech خذ رابط الإرسال وضعه في المتغيرات:
+المزود المعتمد هو **TweetSMS** — نفس الإعداد المستخدم في مشروعك الآخر:
+
+```env
+SMS_PROVIDER=tweetsms
+TWEETSMS_API_KEY=مفتاح_API_من_لوحة_TweetSMS
+TWEETSMS_SENDER=اسم_المرسل_المعتمد
+# TWEETSMS_API_URL=https://tweetsms.ps/api.php   ← عدّله إن كان رابط واجهتك مختلفاً
+# TWEETSMS_METHOD=POST   ← فعّله إن دعمته البوابة (انظر الملاحظة الأمنية)
+# TWEETSMS_SUCCESS_MATCH=1   ← نص يؤكد النجاح في رد البوابة (راجع توثيقهم)
+```
+
+> 🔐 **ملاحظة أمنية:** الافتراضي `GET` يضع المفتاح ورمز التحقق ضمن رابط الطلب، وقد يُسجَّلان في سجلات وسيطة. إن كانت بوابة TweetSMS تدعم `POST` (بنفس المعاملات) فاضبط `TWEETSMS_METHOD=POST` — المفتاح يُخفى تلقائياً من رسائل أخطاء التطبيق في الحالتين.
+
+> ⚠️ أسماء المعاملات المستخدمة: `comm=sendsms&api_key&to&message&sender` — **قارنها بتوثيق TweetSMS لديك**؛
+> إن اختلفت، استخدم المزود العام `SMS_PROVIDER=http` مع قالب مخصص:
 
 ```env
 SMS_PROVIDER=http
-# استبدل بالرابط الفعلي من توثيق Tweet Tech، مع إبقاء المتغيرات بين الأقواس:
-SMS_HTTP_URL=https://<رابط-البوابة>/sendsms?user={user}&pass={pass}&to={to}&message={message}&sender={sender}
-SMS_HTTP_USER=اسم_المستخدم
-SMS_HTTP_PASS=كلمة_السر
-SMS_HTTP_SENDER=اسم_المرسل_المعتمد
+SMS_HTTP_URL=https://<رابط-البوابة>/sendsms?api_key={pass}&to={to}&message={message}&sender={sender}
+SMS_HTTP_PASS=المفتاح
+SMS_HTTP_SENDER=اسم_المرسل
 SMS_HTTP_METHOD=GET            # أو POST مع قالب JSON في SMS_HTTP_BODY
-SMS_HTTP_SUCCESS_MATCH=        # نص يظهر في رد البوابة عند النجاح (اختياري لكن مُوصى به)
+SMS_HTTP_SUCCESS_MATCH=        # نص يظهر في رد البوابة عند النجاح
 SMS_HTTP_STRIP_PLUS=true       # معظم البوابات المحلية تريد الرقم بدون +
 ```
 
 المتغيرات `{to}` و`{message}` تُستبدل وتُرمّز تلقائياً لكل رسالة. **اختبر أولاً** بطلب OTP لرقمك وتأكد من وصول الرسالة، وراقب رد البوابة في الـ logs.
+
+> 🔐 **ملاحظة أمنية:** مع `GET` تظهر بيانات الاعتماد ضمن رابط الطلب وقد تُسجَّل في سجلات وسيطة — إن كانت بوابتك تدعم `POST` فاستخدمه (`SMS_HTTP_METHOD=POST`) فهو أكثر أماناً.
 
 - **Twilio** يبقى بديلاً جاهزاً: `SMS_PROVIDER=twilio` مع بيانات اعتماده.
 - كل تسجيل دخول = رسالة واحدة — راقب الاستهلاك لدى المزود.
