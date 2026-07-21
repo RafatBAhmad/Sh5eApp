@@ -25,21 +25,15 @@ class ApiService {
   final List<Completer<String>> _refreshQueue = [];
 
   /// Base URL للـ API
-  static String get baseUrl {
+static String get baseUrl {
     // First check if API_URL is set in environment (dotenv)
     final envApiUrl = dotenv.env['API_URL'];
     if (envApiUrl != null && envApiUrl.isNotEmpty) {
       return envApiUrl;
     }
 
-    // Fallback to platform-specific defaults for development
-    if (Platform.isAndroid) {
-      return 'http://10.0.2.2:5000/api'; // Android emulator
-    } else if (Platform.isIOS) {
-      return 'http://localhost:5000/api'; // iOS simulator
-    } else {
-      return 'http://localhost:5000/api'; // Default fallback
-    }
+    // Default fallback
+    return 'https://sh5eapp-production.up.railway.app/api';
   }
 
   /// الحصول على Access Token
