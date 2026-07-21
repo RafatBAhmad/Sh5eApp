@@ -3,6 +3,13 @@
 class AppConstants {
   AppConstants._();
 
+  // ----- رموز الدول (فلسطين أولاً — الجمهور الأساسي) -----
+  // +970 و+972 كلاهما مستخدم لأرقام الجوال الفلسطينية (شبكتان).
+  static const List<String> countryCodes = [
+    '+970', '+972', '+966', '+971', '+965', '+974', '+973', '+968', '+962', '+20', '+90', '+1'
+  ];
+  static const String defaultCountryCode = '+970';
+
   // ----- الأدوار -----
   static const Map<String, String> roleNames = {
     'super_admin': 'مدير الدار',

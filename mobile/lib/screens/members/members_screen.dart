@@ -266,7 +266,7 @@ class _AddMemberSheetState extends State<_AddMemberSheet> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
-  String _countryCode = '+966';
+  String _countryCode = AppConstants.defaultCountryCode;
   String _role = 'student';
 
   @override
@@ -315,7 +315,7 @@ class _AddMemberSheetState extends State<_AddMemberSheet> {
                     width: 100,
                     child: DropdownButtonFormField<String>(
                       value: _countryCode,
-                      items: ['+966', '+971', '+965', '+974', '+973', '+968', '+962', '+20', '+90', '+1']
+                      items: AppConstants.countryCodes
                           .map((code) => DropdownMenuItem(
                                 value: code,
                                 child: Text(code,
