@@ -4,6 +4,10 @@ plugins {
     // يجب أن يأتي Flutter plugin بعد Android وKotlin
     id "dev.flutter.flutter-gradle-plugin"
     // إضافة Google Services تُطبَّق شرطياً في نهاية الملف (عند وجود google-services.json)
+=======
+    // لتفعيل إشعارات Firebase: أضف google-services.json هنا في android/app
+    // ثم أزل التعليق عن السطر التالي وعن السطر المقابل في settings.gradle
+     id "com.google.gms.google-services"
 }
 
 // إعدادات التوقيع للإصدار (release):
