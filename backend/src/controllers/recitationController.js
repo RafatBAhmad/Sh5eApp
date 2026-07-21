@@ -36,10 +36,10 @@ exports.createRecitation = async (req, res) => {
 
     const scheduledDateNormalized = normalizeScheduledDate(scheduledDate);
 
-    // Students and teachers must belong to the caller's institute
+    // Students and teachers must be members of the caller's institute
     const [student, teacher] = await Promise.all([
-      User.findOne({ _id: studentId, institute: req.user.institute, role: 'student', isActive: true }),
-      User.findOne({ _id: teacherId, institute: req.user.institute, role: 'teacher', isActive: true })
+      User.findOne({ _id: studentId, ...User.memberQuery(req.user.institute, 'student') }),
+      User.findOne({ _id: teacherId, ...User.memberQuery(req.user.institute, 'teacher') })
     ]);
 
     if (!student) {
@@ -69,7 +69,7 @@ exports.createRecitation = async (req, res) => {
       recitation = await Recitation.create({
         student: studentId,
         institute: req.user.institute,
-        group: student.group || null,
+        group: student.membershipFor(req.user.institute)?.group || null,
         teacher: teacherId,
         supervisor: req.user._id,
         parts: normalizeParts(parts),
@@ -314,11 +314,9 @@ exports.updateRecitationResult = async (req, res) => {
     });
 
     if (passed) {
-      const admins = await User.find({
-        institute: recitation.institute,
-        role: { $in: ['admin', 'super_admin'] },
-        isActive: true
-      }).select('_id');
+      const admins = await User.find(
+        User.memberQuery(recitation.institute, ['admin', 'super_admin'])
+      ).select('_id');
 
       await notify({
         recipient: admins.map((a) => a._id),

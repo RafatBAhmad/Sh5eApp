@@ -8,9 +8,22 @@ const generateInviteCode = () => {
   return crypto.randomBytes(4).toString('hex').toUpperCase();
 };
 
+// صلاحية رمز الدعوة: 24 ساعة من التوليد
+const INVITE_VALIDITY_HOURS = parseInt(process.env.INVITE_VALIDITY_HOURS) || 24;
+const inviteExpiry = () =>
+  new Date(Date.now() + INVITE_VALIDITY_HOURS * 60 * 60 * 1000);
+
+const newUniqueInviteCode = async () => {
+  let code = generateInviteCode();
+  while (await Institute.findOne({ inviteCode: code })) {
+    code = generateInviteCode();
+  }
+  return code;
+};
+
 // @desc    Create new institute (the creator becomes its super_admin)
 // @route   POST /api/institutes
-// @access  Private (only users without an institute)
+// @access  Private — يمكن إنشاء دار حتى لمن هو عضو في دور أخرى
 exports.createInstitute = async (req, res) => {
   try {
     const { name, description, logo } = req.body;
@@ -22,32 +35,29 @@ exports.createInstitute = async (req, res) => {
       });
     }
 
-    if (req.user.institute) {
+    // لا يمكن إدارة أكثر من دار واحدة كمدير (super_admin) بنفس الحساب
+    const user = await User.findById(req.user._id);
+    if (user.memberships.some((m) => m.role === 'super_admin')) {
       return res.status(400).json({
         success: false,
-        message: 'أنت منضم لدار بالفعل، لا يمكنك إنشاء دار جديدة بنفس الحساب'
+        message: 'أنت مدير دار بالفعل — لا يمكن إدارة أكثر من دار بنفس الحساب'
       });
-    }
-
-    // Generate unique invite code
-    let inviteCode = generateInviteCode();
-    while (await Institute.findOne({ inviteCode })) {
-      inviteCode = generateInviteCode();
     }
 
     const institute = await Institute.create({
       name: name.trim(),
       description,
       logo,
-      inviteCode,
+      inviteCode: await newUniqueInviteCode(),
+      inviteCodeExpiresAt: inviteExpiry(),
       owner: req.user._id
     });
 
-    // The creator becomes the super_admin of this institute
-    await User.findByIdAndUpdate(req.user._id, {
-      role: 'super_admin',
-      institute: institute._id
-    });
+    // إضافة عضوية المدير وتفعيلها كدار نشطة
+    const membership = { institute: institute._id, role: 'super_admin', group: null };
+    user.memberships.push(membership);
+    user.setActiveMembership(user.memberships[user.memberships.length - 1]);
+    await user.save();
 
     res.status(201).json({
       success: true,
@@ -63,9 +73,9 @@ exports.createInstitute = async (req, res) => {
   }
 };
 
-// @desc    Join an institute using an invite code (for already-registered users)
+// @desc    Join an institute using a (non-expired) invite code
 // @route   POST /api/institutes/join
-// @access  Private (only users without an institute)
+// @access  Private — يمكن الانضمام لأكثر من دار
 exports.joinInstitute = async (req, res) => {
   try {
     const { inviteCode } = req.body;
@@ -74,13 +84,6 @@ exports.joinInstitute = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: 'رمز الدعوة مطلوب'
-      });
-    }
-
-    if (req.user.institute) {
-      return res.status(400).json({
-        success: false,
-        message: 'أنت منضم لدار بالفعل'
       });
     }
 
@@ -96,6 +99,13 @@ exports.joinInstitute = async (req, res) => {
       });
     }
 
+    if (!institute.isInviteCodeValid()) {
+      return res.status(400).json({
+        success: false,
+        message: 'انتهت صلاحية رمز الدعوة — اطلب من إدارة الدار رمزاً جديداً'
+      });
+    }
+
     if (!institute.settings.allowStudentRegistration) {
       return res.status(403).json({
         success: false,
@@ -103,10 +113,22 @@ exports.joinInstitute = async (req, res) => {
       });
     }
 
-    await User.findByIdAndUpdate(req.user._id, {
-      institute: institute._id,
-      role: 'student'
-    });
+    const user = await User.findById(req.user._id);
+
+    if (user.membershipFor(institute._id)) {
+      // عضو بالفعل — فقط اجعلها الدار النشطة
+      user.setActiveMembership(user.membershipFor(institute._id));
+      await user.save();
+      return res.status(200).json({
+        success: true,
+        message: `أنت عضو في ${institute.name} بالفعل — تم تفعيلها`,
+        data: { id: institute._id, name: institute.name, logo: institute.logo }
+      });
+    }
+
+    user.memberships.push({ institute: institute._id, role: 'student', group: null });
+    user.setActiveMembership(user.memberships[user.memberships.length - 1]);
+    await user.save();
 
     res.status(200).json({
       success: true,
@@ -122,7 +144,83 @@ exports.joinInstitute = async (req, res) => {
   }
 };
 
-// @desc    Get my institute
+// @desc    Leave the currently active institute (self-exit)
+// @route   POST /api/institutes/leave
+// @access  Private (institute members) — super_admin لا يغادر داره
+exports.leaveInstitute = async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id);
+    const current = user.membershipFor(user.institute);
+
+    if (!current) {
+      return res.status(400).json({
+        success: false,
+        message: 'أنت لست عضواً في دار حالياً'
+      });
+    }
+
+    if (current.role === 'super_admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'مدير الدار لا يمكنه مغادرتها — تواصل مع إدارة التطبيق لنقل الإدارة'
+      });
+    }
+
+    user.memberships = user.memberships.filter(
+      (m) => m.institute.toString() !== user.institute.toString()
+    );
+    user.setActiveMembership(user.memberships[0] || null);
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'تمت مغادرة الدار',
+      data: { activeInstitute: user.institute }
+    });
+  } catch (error) {
+    logger.error('Error in leaveInstitute:', { error: error.message });
+    res.status(500).json({
+      success: false,
+      message: 'حدث خطأ في مغادرة الدار'
+    });
+  }
+};
+
+// @desc    Switch the active institute to another membership
+// @route   POST /api/institutes/switch
+// @access  Private
+exports.switchInstitute = async (req, res) => {
+  try {
+    const { instituteId } = req.body;
+
+    const user = await User.findById(req.user._id);
+    const membership = user.membershipFor(instituteId);
+
+    if (!membership) {
+      return res.status(404).json({
+        success: false,
+        message: 'أنت لست عضواً في هذه الدار'
+      });
+    }
+
+    user.setActiveMembership(membership);
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'تم تبديل الدار النشطة',
+      data: { activeInstitute: user.institute, role: user.role }
+    });
+  } catch (error) {
+    logger.error('Error in switchInstitute:', { error: error.message });
+    res.status(500).json({
+      success: false,
+      message: 'حدث خطأ في تبديل الدار'
+    });
+  }
+};
+
+// @desc    Get my (active) institute
 // @route   GET /api/institutes/me
 // @access  Private (institute members)
 exports.getMyInstitute = async (req, res) => {
@@ -139,7 +237,10 @@ exports.getMyInstitute = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      data: institute
+      data: {
+        ...institute.toObject(),
+        inviteCodeValid: institute.isInviteCodeValid()
+      }
     });
   } catch (error) {
     logger.error('Error in getMyInstitute:', { error: error.message });
@@ -158,18 +259,18 @@ exports.getInstituteByInviteCode = async (req, res) => {
     const institute = await Institute.findOne({
       inviteCode: req.params.code.toUpperCase().trim(),
       isActive: true
-    }).select('name description logo');
+    }).select('name description logo inviteCodeExpiresAt');
 
-    if (!institute) {
+    if (!institute || !institute.isInviteCodeValid()) {
       return res.status(404).json({
         success: false,
-        message: 'رمز الدعوة غير صحيح'
+        message: 'رمز الدعوة غير صحيح أو منتهي الصلاحية'
       });
     }
 
     res.status(200).json({
       success: true,
-      data: institute
+      data: { name: institute.name, description: institute.description, logo: institute.logo }
     });
   } catch (error) {
     logger.error('Error in getInstituteByInviteCode:', { error: error.message });
@@ -217,26 +318,27 @@ exports.updateMyInstitute = async (req, res) => {
   }
 };
 
-// @desc    Regenerate the institute invite code
+// @desc    Regenerate the invite code (valid for 24h)
 // @route   POST /api/institutes/me/regenerate-invite
-// @access  Private (super_admin)
+// @access  Private (super_admin, admin)
 exports.regenerateInviteCode = async (req, res) => {
   try {
-    let inviteCode = generateInviteCode();
-    while (await Institute.findOne({ inviteCode })) {
-      inviteCode = generateInviteCode();
-    }
-
     const institute = await Institute.findByIdAndUpdate(
       req.user.institute,
-      { inviteCode },
+      {
+        inviteCode: await newUniqueInviteCode(),
+        inviteCodeExpiresAt: inviteExpiry()
+      },
       { new: true }
     );
 
     res.status(200).json({
       success: true,
-      message: 'تم توليد رمز دعوة جديد',
-      data: { inviteCode: institute.inviteCode }
+      message: `تم توليد رمز دعوة جديد — صالح لمدة ${INVITE_VALIDITY_HOURS} ساعة`,
+      data: {
+        inviteCode: institute.inviteCode,
+        inviteCodeExpiresAt: institute.inviteCodeExpiresAt
+      }
     });
   } catch (error) {
     logger.error('Error in regenerateInviteCode:', { error: error.message });
@@ -272,8 +374,8 @@ exports.getInstituteStats = async (req, res) => {
       totalAttendanceRecords,
       presentRecords
     ] = await Promise.all([
-      User.countDocuments({ institute: instituteId, role: 'student', isActive: true }),
-      User.countDocuments({ institute: instituteId, role: 'teacher', isActive: true }),
+      User.countDocuments(User.memberQuery(instituteId, 'student')),
+      User.countDocuments(User.memberQuery(instituteId, 'teacher')),
       Group.countDocuments({ institute: instituteId, isActive: true }),
       Recitation.countDocuments({ institute: instituteId, status: 'completed' }),
       Recitation.countDocuments({ institute: instituteId, status: { $in: ['scheduled', 'rescheduled'] } }),

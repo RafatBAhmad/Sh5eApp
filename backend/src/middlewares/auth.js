@@ -37,6 +37,16 @@ exports.protect = async (req, res, next) => {
       });
     }
 
+    // ترحيل تلقائي للحسابات القديمة: دار نشطة بلا سجل عضويات
+    if (req.user.institute && req.user.memberships.length === 0) {
+      req.user.memberships.push({
+        institute: req.user.institute,
+        role: req.user.role,
+        group: req.user.group
+      });
+      await req.user.save();
+    }
+
     next();
   } catch (error) {
     return res.status(401).json({

@@ -35,14 +35,19 @@ class _ProfileTabState extends State<ProfileTab> {
     } catch (_) {}
   }
 
-  /// توليد رمز دعوة جديد — يُبطل الرمز القديم فوراً
-  /// (مفيد بعد إزالة عضو كان يعرف الرمز)
+  String _formatExpiry(dynamic iso) {
+    final dt = DateTime.tryParse(iso ?? '')?.toLocal();
+    if (dt == null) return '';
+    return '${dt.month}/${dt.day} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  }
+
+  /// توليد رمز دعوة جديد صالح 24 ساعة — يُبطل الرمز القديم فوراً
   Future<void> _regenerateInviteCode() async {
     final confirmed = await showConfirmDialog(
       context,
       title: 'توليد رمز دعوة جديد',
       message:
-          'سيُبطل الرمز الحالي فوراً ولن يستطيع أحد الانضمام به. من انضم سابقاً لا يتأثر. متابعة؟',
+          'سيُبطل الرمز الحالي فوراً، والرمز الجديد صالح 24 ساعة. من انضم سابقاً لا يتأثر. متابعة؟',
       confirmText: 'توليد رمز جديد',
     );
     if (!confirmed || !mounted) return;
@@ -139,13 +144,30 @@ class _ProfileTabState extends State<ProfileTab> {
                     Text('${_institute!['description']}'),
                   ],
 
-                  // رمز الدعوة (للمشرفين)
+                  // رمز الدعوة (للمشرفين) — صالح 24 ساعة من توليده
                   if (user.canManage &&
                       _institute!['inviteCode'] != null) ...[
                     const Divider(height: 24),
-                    Text('رمز الدعوة',
-                        style: TextStyle(
-                            fontSize: 12, color: Colors.grey[600])),
+                    Row(
+                      children: [
+                        Text('رمز الدعوة',
+                            style: TextStyle(
+                                fontSize: 12, color: Colors.grey[600])),
+                        const SizedBox(width: 8),
+                        if (_institute!['inviteCodeValid'] == true)
+                          Text(
+                            'صالح حتى ${_formatExpiry(_institute!['inviteCodeExpiresAt'])}',
+                            style: const TextStyle(
+                                fontSize: 11, color: Colors.green),
+                          )
+                        else
+                          const Text(
+                            'منتهي الصلاحية — ولّد رمزاً جديداً',
+                            style:
+                                TextStyle(fontSize: 11, color: Colors.red),
+                          ),
+                      ],
+                    ),
                     const SizedBox(height: 4),
                     Row(
                       children: [
@@ -180,24 +202,118 @@ class _ProfileTabState extends State<ProfileTab> {
                             showAppSnackBar(context, 'تم نسخ رمز الدعوة');
                           },
                         ),
-                        if (user.role == 'super_admin')
-                          IconButton(
-                            tooltip: 'توليد رمز جديد (يُبطل الرمز الحالي)',
-                            icon: const Icon(Icons.refresh),
-                            onPressed: _regenerateInviteCode,
-                          ),
+                        IconButton(
+                          tooltip: 'توليد رمز جديد صالح 24 ساعة',
+                          icon: const Icon(Icons.refresh),
+                          onPressed: _regenerateInviteCode,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'شارك هذا الرمز مع الطلاب والمشايخ للانضمام للدار'
-                      '${user.role == 'super_admin' ? '، وزر التحديث يولّد رمزاً جديداً ويُبطل القديم' : ''}',
+                      'الرمز صالح 24 ساعة من توليده — شاركه مع من تريد ضمّه، وزر التحديث يولّد رمزاً جديداً ويُبطل القديم',
                       style:
                           TextStyle(fontSize: 12, color: Colors.grey[600]),
                     ),
                   ],
                 ],
               ),
+            ),
+          ),
+
+        // دوري (عضويات متعددة — التبديل بين الدور)
+        if (user.memberships.length > 1)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Text('دوري',
+                        style: TextStyle(
+                            fontSize: 13, color: Colors.grey[600])),
+                  ),
+                  ...user.memberships.map((m) {
+                    final isActive = m.instituteId == user.instituteId;
+                    return ListTile(
+                      dense: true,
+                      leading: Icon(
+                        isActive
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_off,
+                        color: isActive ? AppTheme.primaryColor : Colors.grey,
+                      ),
+                      title: Text(m.instituteName,
+                          style: TextStyle(
+                              fontWeight: isActive
+                                  ? FontWeight.bold
+                                  : FontWeight.normal)),
+                      subtitle: Text(m.roleArabic,
+                          style: const TextStyle(fontSize: 12)),
+                      onTap: isActive
+                          ? null
+                          : () async {
+                              final auth = context.read<AuthProvider>();
+                              final ok = await auth
+                                  .switchInstitute(m.instituteId);
+                              if (!context.mounted) return;
+                              if (ok) {
+                                showAppSnackBar(context,
+                                    'تم التبديل إلى ${m.instituteName}');
+                                _loadInstitute();
+                              } else {
+                                showAppSnackBar(
+                                    context, auth.error ?? 'حدث خطأ',
+                                    isError: true);
+                              }
+                            },
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+
+        // الانضمام لدار أخرى أو إنشاء دار
+        Card(
+          child: ListTile(
+            leading:
+                const Icon(Icons.add_business_outlined, color: AppTheme.primaryColor),
+            title: const Text('الانضمام لدار أخرى / إنشاء دار'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => context.push('/onboarding'),
+          ),
+        ),
+
+        // مغادرة الدار (لغير مدير الدار)
+        if (user.role != 'super_admin' && user.instituteId != null)
+          Card(
+            child: ListTile(
+              leading:
+                  const Icon(Icons.exit_to_app, color: Colors.orange),
+              title: const Text('مغادرة الدار الحالية'),
+              onTap: () async {
+                final confirmed = await showConfirmDialog(
+                  context,
+                  title: 'مغادرة الدار',
+                  message:
+                      'ستخرج من هذه الدار وتفقد الوصول لبياناتها. حسابك يبقى ويمكنك الانضمام لأي دار أو إنشاء دارك. متابعة؟',
+                  confirmText: 'مغادرة',
+                  isDestructive: true,
+                );
+                if (!confirmed || !context.mounted) return;
+                final auth = context.read<AuthProvider>();
+                final ok = await auth.leaveInstitute();
+                if (!context.mounted) return;
+                if (ok) {
+                  showAppSnackBar(context, 'تمت مغادرة الدار');
+                } else {
+                  showAppSnackBar(context, auth.error ?? 'حدث خطأ',
+                      isError: true);
+                }
+              },
             ),
           ),
 

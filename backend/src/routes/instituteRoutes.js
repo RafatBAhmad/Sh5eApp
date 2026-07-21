@@ -5,6 +5,8 @@ const validate = require('../middlewares/validate');
 const {
   createInstitute,
   joinInstitute,
+  leaveInstitute,
+  switchInstitute,
   getMyInstitute,
   getInstituteByInviteCode,
   updateMyInstitute,
@@ -34,9 +36,17 @@ router.post(
   joinInstitute
 );
 
+router.post('/leave', requireInstitute, leaveInstitute);
+router.post(
+  '/switch',
+  [body('instituteId').isMongoId().withMessage('معرف الدار غير صحيح')],
+  validate,
+  switchInstitute
+);
+
 router.get('/me', requireInstitute, getMyInstitute);
 router.put('/me', requireInstitute, authorize('super_admin', 'admin'), updateMyInstitute);
-router.post('/me/regenerate-invite', requireInstitute, authorize('super_admin'), regenerateInviteCode);
+router.post('/me/regenerate-invite', requireInstitute, authorize('super_admin', 'admin'), regenerateInviteCode);
 router.get('/me/stats', requireInstitute, authorize('super_admin', 'admin'), getInstituteStats);
 
 module.exports = router;

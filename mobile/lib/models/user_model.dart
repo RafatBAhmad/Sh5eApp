@@ -1,5 +1,28 @@
 import '../utils/constants.dart';
 
+/// عضوية المستخدم في دار (قد يكون عضواً في أكثر من دار)
+class Membership {
+  final String instituteId;
+  final String instituteName;
+  final String role;
+
+  Membership({
+    required this.instituteId,
+    required this.instituteName,
+    required this.role,
+  });
+
+  factory Membership.fromJson(Map<String, dynamic> json) {
+    return Membership(
+      instituteId: (json['instituteId'] ?? '').toString(),
+      instituteName: json['instituteName'] ?? '',
+      role: json['role'] ?? 'student',
+    );
+  }
+
+  String get roleArabic => AppConstants.roleName(role);
+}
+
 class User {
   final String id;
   final String name;
@@ -12,6 +35,8 @@ class User {
   final String? avatar;
   final bool needsOnboarding;
   final bool isPlatformAdmin;
+  final bool hasPassword;
+  final List<Membership> memberships;
   final bool isActive;
 
   User({
@@ -26,6 +51,8 @@ class User {
     this.avatar,
     this.needsOnboarding = false,
     this.isPlatformAdmin = false,
+    this.hasPassword = true,
+    this.memberships = const [],
     this.isActive = true,
   });
 
@@ -54,6 +81,11 @@ class User {
       avatar: json['avatar'],
       needsOnboarding: json['needsOnboarding'] ?? json['institute'] == null,
       isPlatformAdmin: json['isPlatformAdmin'] ?? false,
+      hasPassword: json['hasPassword'] ?? true,
+      memberships: (json['memberships'] as List?)
+              ?.map((m) => Membership.fromJson(m))
+              .toList() ??
+          [],
       isActive: json['isActive'] ?? true,
     );
   }

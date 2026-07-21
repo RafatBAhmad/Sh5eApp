@@ -48,9 +48,8 @@ GoRouter createRouter(AuthProvider authProvider) {
       }
 
       // مسجل ومكتمل — امنع الرجوع لصفحات الدخول
-      if (location == '/splash' ||
-          location == '/login' ||
-          location == '/onboarding') {
+      // (/onboarding تبقى متاحة: تُستخدم أيضاً للانضمام لدار إضافية)
+      if (location == '/splash' || location == '/login') {
         return '/';
       }
 

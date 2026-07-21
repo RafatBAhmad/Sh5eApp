@@ -6,6 +6,7 @@ const validate = require('../middlewares/validate');
 const {
   requestOTP,
   verifyOTP,
+  login,
   getMe,
   logout,
   refreshToken,
@@ -52,6 +53,16 @@ const validatePhoneNumber = [
 // Public routes
 router.post('/request-otp', otpLimiter, validatePhoneNumber, validate, requestOTP);
 router.post('/verify-otp', loginLimiter, validatePhoneNumber, validate, verifyOTP);
+router.post(
+  '/login',
+  loginLimiter,
+  [
+    ...validatePhoneNumber,
+    body('password').notEmpty().withMessage('كلمة السر مطلوبة')
+  ],
+  validate,
+  login
+);
 router.post('/refresh-token', refreshToken);
 
 // Protected routes

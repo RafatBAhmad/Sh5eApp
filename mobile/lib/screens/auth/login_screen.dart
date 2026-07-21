@@ -9,7 +9,9 @@ import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
-/// شاشة الدخول: رقم الهاتف ← رمز تحقق SMS ← دخول/تسجيل
+/// شاشة الدخول:
+///  - الوضع الاعتيادي: رقم الجوال + كلمة السر
+///  - رمز التحقق SMS: للتسجيل الجديد أو استعادة كلمة السر فقط
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -20,23 +22,36 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _phoneController = TextEditingController();
+  final _passwordController = TextEditingController();
   final _otpController = TextEditingController();
   final _nameController = TextEditingController();
+  final _newPasswordController = TextEditingController();
   final _inviteCodeController = TextEditingController();
 
-  // رمز الدولة الافتراضي
   String _countryCode = AppConstants.defaultCountryCode;
+
+  /// password = دخول اعتيادي | otp = تسجيل جديد / استعادة كلمة سر
+  String _mode = 'password';
+
+  /// register = حساب جديد | reset = استعادة/تعيين كلمة سر
+  String _otpPurpose = 'register';
   bool _otpSent = false;
-  bool _showNewUserFields = false;
+  bool _obscurePassword = true;
+
   int _resendCooldown = 0;
   Timer? _resendTimer;
+
+  // عدّاد إعادة الإرسال: 3 دقائق (رسائل SMS قد تتأخر بالوصول)
+  static const _resendCooldownSeconds = 180;
 
   @override
   void dispose() {
     _resendTimer?.cancel();
     _phoneController.dispose();
+    _passwordController.dispose();
     _otpController.dispose();
     _nameController.dispose();
+    _newPasswordController.dispose();
     _inviteCodeController.dispose();
     super.dispose();
   }
@@ -44,15 +59,11 @@ class _LoginScreenState extends State<LoginScreen> {
   /// الرقم الكامل بصيغة E.164
   String get _fullPhoneNumber {
     var number = _phoneController.text.trim();
-    // إزالة الصفر في البداية إن وُجد (مثل 05xxxxxxxx)
     if (number.startsWith('0')) {
       number = number.substring(1);
     }
     return '$_countryCode$number';
   }
-
-  // عدّاد إعادة الإرسال: 3 دقائق (رسائل SMS قد تتأخر بالوصول)
-  static const _resendCooldownSeconds = 180;
 
   void _startResendCooldown() {
     _resendTimer?.cancel();
@@ -71,11 +82,47 @@ class _LoginScreenState extends State<LoginScreen> {
     return '$m:$s';
   }
 
-  Future<void> _requestOTP() async {
+  void _enterOtpMode(String purpose) {
+    setState(() {
+      _mode = 'otp';
+      _otpPurpose = purpose;
+      _otpSent = false;
+      _otpController.clear();
+    });
+  }
+
+  // ---------- الدخول بكلمة السر ----------
+  Future<void> _loginWithPassword() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final success = await authProvider.requestOTP(_fullPhoneNumber);
+    final auth = context.read<AuthProvider>();
+    final result = await auth.loginWithPassword(
+      phoneNumber: _fullPhoneNumber,
+      password: _passwordController.text,
+    );
+
+    if (!mounted) return;
+
+    if (result == PasswordLoginResult.needsPasswordSetup) {
+      _enterOtpMode('reset');
+      showAppSnackBar(context,
+          'لا توجد كلمة سر لهذا الحساب بعد — ادخل بالكود وعيّن كلمة سرك');
+    } else if (result == PasswordLoginResult.failed) {
+      showAppSnackBar(context, auth.error ?? 'بيانات الدخول غير صحيحة',
+          isError: true);
+    }
+    // النجاح: الـ router يوجّه تلقائياً
+  }
+
+  // ---------- مسار الكود ----------
+  Future<void> _requestOTP() async {
+    if (_phoneController.text.trim().length < 7) {
+      showAppSnackBar(context, 'أدخل رقم الجوال أولاً', isError: true);
+      return;
+    }
+
+    final auth = context.read<AuthProvider>();
+    final success = await auth.requestOTP(_fullPhoneNumber);
 
     if (!mounted) return;
 
@@ -84,46 +131,47 @@ class _LoginScreenState extends State<LoginScreen> {
       _startResendCooldown();
       showAppSnackBar(context, 'تم إرسال رمز التحقق إلى $_fullPhoneNumber');
     } else {
-      showAppSnackBar(
-        context,
-        authProvider.error ?? 'حدث خطأ في إرسال الرمز',
-        isError: true,
-      );
+      showAppSnackBar(context, auth.error ?? 'حدث خطأ في إرسال الرمز',
+          isError: true);
     }
   }
 
-  Future<void> _verifyOTP() async {
+  Future<void> _submitOtp() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final success = await authProvider.verifyOTP(
+    final auth = context.read<AuthProvider>();
+    final isRegister = _otpPurpose == 'register';
+
+    final success = await auth.verifyOTP(
       phoneNumber: _fullPhoneNumber,
       otp: _otpController.text.trim(),
-      name: _nameController.text.trim().isNotEmpty
-          ? _nameController.text.trim()
-          : null,
-      instituteInviteCode: _inviteCodeController.text.trim().isNotEmpty
-          ? _inviteCodeController.text.trim()
-          : null,
+      name: isRegister ? _nameController.text.trim() : null,
+      password: isRegister ? _newPasswordController.text : null,
+      newPassword: isRegister ? null : _newPasswordController.text,
+      instituteInviteCode:
+          isRegister && _inviteCodeController.text.trim().isNotEmpty
+              ? _inviteCodeController.text.trim()
+              : null,
     );
 
     if (!mounted) return;
 
     if (!success) {
-      final error = authProvider.error ?? 'حدث خطأ في التحقق من الرمز';
-      // مستخدم جديد يحتاج إدخال الاسم
+      final error = auth.error ?? 'حدث خطأ في التحقق من الرمز';
       if (error.contains('الاسم مطلوب')) {
-        setState(() => _showNewUserFields = true);
-        showAppSnackBar(context, 'مرحباً بك! أدخل اسمك لإكمال التسجيل');
+        // الرقم غير مسجل — حوّله لمسار التسجيل
+        setState(() => _otpPurpose = 'register');
+        showAppSnackBar(context, 'هذا الرقم غير مسجل — أكمل بيانات التسجيل');
       } else {
         showAppSnackBar(context, error, isError: true);
       }
     }
-    // عند النجاح: الـ router يوجّه تلقائياً للرئيسية أو onboarding
   }
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+
     return Scaffold(
       body: SafeArea(
         child: SingleChildScrollView(
@@ -133,7 +181,7 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 40),
+                const SizedBox(height: 32),
                 // شعار التطبيق (يسقط للأيقونة الافتراضية إن لم يوجد الملف)
                 Image.asset(
                   'assets/icons/app_icon.png',
@@ -144,7 +192,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     color: AppTheme.primaryColor,
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 Text(
                   'تطبيق شيخي',
                   style: Theme.of(context).textTheme.headlineMedium?.copyWith(
@@ -153,15 +201,19 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 4),
                 Text(
-                  'إدارة دور القرآن الكريم',
+                  _mode == 'password'
+                      ? 'إدارة دور القرآن الكريم'
+                      : _otpPurpose == 'register'
+                          ? 'إنشاء حساب جديد'
+                          : 'استعادة كلمة السر',
                   style: Theme.of(context).textTheme.bodyLarge,
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 40),
+                const SizedBox(height: 32),
 
-                // رقم الهاتف مع رمز الدولة
+                // رقم الهاتف مع رمز الدولة (مشترك بين الوضعين)
                 Row(
                   textDirection: TextDirection.ltr,
                   children: [
@@ -188,7 +240,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         controller: _phoneController,
                         decoration: const InputDecoration(
                           labelText: 'رقم الجوال',
-                          hintText: '5xxxxxxxx',
+                          hintText: '59xxxxxxx',
                           prefixIcon: Icon(Icons.phone_android),
                         ),
                         keyboardType: TextInputType.phone,
@@ -212,125 +264,221 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                // حقل رمز التحقق
-                if (_otpSent) ...[
-                  TextFormField(
-                    controller: _otpController,
-                    decoration: const InputDecoration(
-                      labelText: 'رمز التحقق',
-                      hintText: '######',
-                      prefixIcon: Icon(Icons.sms_outlined),
-                      counterText: '',
-                    ),
-                    keyboardType: TextInputType.number,
-                    textDirection: TextDirection.ltr,
-                    textAlign: TextAlign.center,
-                    maxLength: 6,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    autofocus: true,
-                    validator: (value) {
-                      if (value == null || value.trim().length != 6) {
-                        return 'أدخل رمز التحقق المكوّن من 6 أرقام';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 16),
-
-                  // حقول المستخدم الجديد
-                  if (_showNewUserFields) ...[
-                    TextFormField(
-                      controller: _nameController,
-                      decoration: const InputDecoration(
-                        labelText: 'الاسم الكامل',
-                        prefixIcon: Icon(Icons.person_outline),
-                      ),
-                      validator: (value) {
-                        if (_showNewUserFields &&
-                            (value == null || value.trim().isEmpty)) {
-                          return 'أدخل اسمك الكامل';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _inviteCodeController,
-                      decoration: const InputDecoration(
-                        labelText: 'رمز دعوة الدار (اختياري)',
-                        helperText:
-                            'إن كان لديك رمز دعوة من دار، أدخله للانضمام مباشرة',
-                        prefixIcon: Icon(Icons.qr_code),
-                      ),
-                      textCapitalization: TextCapitalization.characters,
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                ],
-
-                const SizedBox(height: 8),
-
-                // زر الإرسال/الدخول
-                Consumer<AuthProvider>(
-                  builder: (context, auth, child) {
-                    return ElevatedButton(
-                      onPressed: auth.isLoading
-                          ? null
-                          : (_otpSent ? _verifyOTP : _requestOTP),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12.0),
-                        child: auth.isLoading
-                            ? const SizedBox(
-                                height: 24,
-                                width: 24,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                      Colors.white),
-                                ),
-                              )
-                            : Text(
-                                _otpSent ? 'تسجيل الدخول' : 'إرسال رمز التحقق',
-                                style: const TextStyle(fontSize: 16),
-                              ),
-                      ),
-                    );
-                  },
-                ),
-
-                // إعادة إرسال / تغيير الرقم
-                if (_otpSent) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      TextButton(
-                        onPressed: _resendCooldown > 0 ? null : _requestOTP,
-                        child: Text(
-                          _resendCooldown > 0
-                              ? 'إعادة الإرسال بعد $_cooldownText'
-                              : 'إعادة إرسال الرمز',
-                        ),
-                      ),
-                      const Text(' | '),
-                      TextButton(
-                        onPressed: () {
-                          setState(() {
-                            _otpSent = false;
-                            _showNewUserFields = false;
-                            _otpController.clear();
-                          });
-                        },
-                        child: const Text('تغيير الرقم'),
-                      ),
-                    ],
-                  ),
-                ],
+                if (_mode == 'password')
+                  ..._buildPasswordMode(auth)
+                else
+                  ..._buildOtpMode(auth),
               ],
             ),
           ),
         ),
       ),
     );
+  }
+
+  // ---------- واجهة الدخول بكلمة السر ----------
+  List<Widget> _buildPasswordMode(AuthProvider auth) {
+    return [
+      TextFormField(
+        controller: _passwordController,
+        decoration: InputDecoration(
+          labelText: 'كلمة السر',
+          prefixIcon: const Icon(Icons.lock_outline),
+          suffixIcon: IconButton(
+            icon: Icon(
+                _obscurePassword ? Icons.visibility_off : Icons.visibility),
+            onPressed: () =>
+                setState(() => _obscurePassword = !_obscurePassword),
+          ),
+        ),
+        obscureText: _obscurePassword,
+        validator: (value) =>
+            (value == null || value.isEmpty) ? 'أدخل كلمة السر' : null,
+      ),
+      const SizedBox(height: 24),
+      ElevatedButton(
+        onPressed: auth.isLoading ? null : _loginWithPassword,
+        child: Padding(
+          padding: const EdgeInsets.all(12.0),
+          child: auth.isLoading
+              ? const SizedBox(
+                  height: 24,
+                  width: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                  ),
+                )
+              : const Text('تسجيل الدخول', style: TextStyle(fontSize: 16)),
+        ),
+      ),
+      const SizedBox(height: 16),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          TextButton(
+            onPressed: () => _enterOtpMode('register'),
+            child: const Text('حساب جديد'),
+          ),
+          const Text('|'),
+          TextButton(
+            onPressed: () => _enterOtpMode('reset'),
+            child: const Text('نسيت كلمة السر؟'),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  // ---------- واجهة مسار الكود (تسجيل / استعادة) ----------
+  List<Widget> _buildOtpMode(AuthProvider auth) {
+    final isRegister = _otpPurpose == 'register';
+
+    return [
+      if (!_otpSent) ...[
+        Text(
+          isRegister
+              ? 'سنرسل رمز تحقق لرقمك لإنشاء الحساب'
+              : 'سنرسل رمز تحقق لرقمك لتعيين كلمة سر جديدة',
+          style: TextStyle(color: Colors.grey[600], fontSize: 13),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 16),
+        ElevatedButton(
+          onPressed: auth.isLoading ? null : _requestOTP,
+          child: Padding(
+            padding: const EdgeInsets.all(12.0),
+            child: auth.isLoading
+                ? const SizedBox(
+                    height: 24,
+                    width: 24,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  )
+                : const Text('إرسال رمز التحقق',
+                    style: TextStyle(fontSize: 16)),
+          ),
+        ),
+      ] else ...[
+        TextFormField(
+          controller: _otpController,
+          decoration: const InputDecoration(
+            labelText: 'رمز التحقق',
+            hintText: '######',
+            prefixIcon: Icon(Icons.sms_outlined),
+            counterText: '',
+          ),
+          keyboardType: TextInputType.number,
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.center,
+          maxLength: 6,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          autofocus: true,
+          validator: (value) {
+            if (value == null || value.trim().length != 6) {
+              return 'أدخل رمز التحقق المكوّن من 6 أرقام';
+            }
+            return null;
+          },
+        ),
+        const SizedBox(height: 16),
+        if (isRegister) ...[
+          TextFormField(
+            controller: _nameController,
+            decoration: const InputDecoration(
+              labelText: 'الاسم الكامل',
+              prefixIcon: Icon(Icons.person_outline),
+            ),
+            validator: (value) {
+              if (_otpPurpose == 'register' &&
+                  (value == null || value.trim().isEmpty)) {
+                return 'أدخل اسمك الكامل';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 16),
+        ],
+        TextFormField(
+          controller: _newPasswordController,
+          decoration: InputDecoration(
+            labelText: isRegister ? 'كلمة السر' : 'كلمة السر الجديدة',
+            helperText: '6 أحرف على الأقل',
+            prefixIcon: const Icon(Icons.lock_outline),
+            suffixIcon: IconButton(
+              icon: Icon(
+                  _obscurePassword ? Icons.visibility_off : Icons.visibility),
+              onPressed: () =>
+                  setState(() => _obscurePassword = !_obscurePassword),
+            ),
+          ),
+          obscureText: _obscurePassword,
+          validator: (value) {
+            if (value == null || value.length < 6) {
+              return 'كلمة السر 6 أحرف على الأقل';
+            }
+            return null;
+          },
+        ),
+        if (isRegister) ...[
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: _inviteCodeController,
+            decoration: const InputDecoration(
+              labelText: 'رمز دعوة الدار (اختياري)',
+              helperText: 'إن كان لديك رمز دعوة من دار، أدخله للانضمام مباشرة',
+              prefixIcon: Icon(Icons.qr_code),
+            ),
+            textCapitalization: TextCapitalization.characters,
+          ),
+        ],
+        const SizedBox(height: 20),
+        ElevatedButton(
+          onPressed: auth.isLoading ? null : _submitOtp,
+          child: Padding(
+            padding: const EdgeInsets.all(12.0),
+            child: auth.isLoading
+                ? const SizedBox(
+                    height: 24,
+                    width: 24,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  )
+                : Text(
+                    isRegister ? 'إنشاء الحساب' : 'تعيين كلمة السر والدخول',
+                    style: const TextStyle(fontSize: 16),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            TextButton(
+              onPressed: _resendCooldown > 0 ? null : _requestOTP,
+              child: Text(
+                _resendCooldown > 0
+                    ? 'إعادة الإرسال بعد $_cooldownText'
+                    : 'إعادة إرسال الرمز',
+              ),
+            ),
+          ],
+        ),
+      ],
+      const SizedBox(height: 8),
+      TextButton.icon(
+        onPressed: () => setState(() {
+          _mode = 'password';
+          _otpSent = false;
+          _otpController.clear();
+        }),
+        icon: const Icon(Icons.arrow_forward, size: 18),
+        label: const Text('العودة لتسجيل الدخول'),
+      ),
+    ];
   }
 }

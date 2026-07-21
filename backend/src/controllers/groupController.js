@@ -12,10 +12,18 @@ exports.getGroups = async (req, res) => {
       .sort({ name: 1 })
       .lean();
 
-    // Attach student counts in one query
+    // Attach student counts in one query (عبر سجل العضويات)
     const counts = await User.aggregate([
-      { $match: { institute: req.user.institute, role: 'student', isActive: true, group: { $ne: null } } },
-      { $group: { _id: '$group', count: { $sum: 1 } } }
+      { $match: { isActive: true, 'memberships.institute': req.user.institute } },
+      { $unwind: '$memberships' },
+      {
+        $match: {
+          'memberships.institute': req.user.institute,
+          'memberships.role': 'student',
+          'memberships.group': { $ne: null }
+        }
+      },
+      { $group: { _id: '$memberships.group', count: { $sum: 1 } } }
     ]);
     const countMap = Object.fromEntries(counts.map((c) => [c._id.toString(), c.count]));
 
@@ -40,9 +48,7 @@ exports.createGroup = async (req, res) => {
 
     const teacher = await User.findOne({
       _id: teacherId,
-      institute: req.user.institute,
-      role: 'teacher',
-      isActive: true
+      ...User.memberQuery(req.user.institute, 'teacher')
     });
     if (!teacher) {
       return res.status(404).json({ success: false, message: 'الشيخ غير موجود في هذه الدار' });
@@ -84,8 +90,7 @@ exports.getGroup = async (req, res) => {
     }
 
     const students = await User.find({
-      group: group._id,
-      role: 'student',
+      memberships: { $elemMatch: { group: group._id, role: 'student' } },
       isActive: true
     }).select('name phoneNumber avatar').sort({ name: 1 }).lean();
 
@@ -114,9 +119,7 @@ exports.updateGroup = async (req, res) => {
     if (teacherId) {
       const teacher = await User.findOne({
         _id: teacherId,
-        institute: req.user.institute,
-        role: 'teacher',
-        isActive: true
+        ...User.memberQuery(req.user.institute, 'teacher')
       });
       if (!teacher) {
         return res.status(404).json({ success: false, message: 'الشيخ غير موجود في هذه الدار' });
@@ -157,7 +160,8 @@ exports.assignStudents = async (req, res) => {
     }
 
     const currentCount = await User.countDocuments({
-      group: group._id, role: 'student', isActive: true
+      memberships: { $elemMatch: { group: group._id, role: 'student' } },
+      isActive: true
     });
     if (currentCount + studentIds.length > group.maxStudents) {
       return res.status(400).json({
@@ -166,14 +170,18 @@ exports.assignStudents = async (req, res) => {
       });
     }
 
+    // الحلقة تُخزَّن داخل عضوية هذه الدار تحديداً + مزامنة اللقطة النشطة
     const result = await User.updateMany(
       {
         _id: { $in: studentIds },
-        institute: req.user.institute,
-        role: 'student',
-        isActive: true
+        ...User.memberQuery(req.user.institute, 'student')
       },
-      { group: group._id }
+      { $set: { 'memberships.$[m].group': group._id } },
+      { arrayFilters: [{ 'm.institute': req.user.institute }] }
+    );
+    await User.updateMany(
+      { _id: { $in: studentIds }, institute: req.user.institute },
+      { $set: { group: group._id } }
     );
 
     res.status(200).json({
@@ -195,10 +203,16 @@ exports.removeStudent = async (req, res) => {
     const result = await User.updateOne(
       {
         _id: req.params.studentId,
-        institute: req.user.institute,
-        group: req.params.id
+        memberships: {
+          $elemMatch: { institute: req.user.institute, group: req.params.id }
+        }
       },
-      { group: null }
+      { $set: { 'memberships.$[m].group': null } },
+      { arrayFilters: [{ 'm.institute': req.user.institute }] }
+    );
+    await User.updateOne(
+      { _id: req.params.studentId, institute: req.user.institute, group: req.params.id },
+      { $set: { group: null } }
     );
 
     if (result.matchedCount === 0) {
@@ -228,8 +242,13 @@ exports.deleteGroup = async (req, res) => {
     group.isActive = false;
     await group.save();
 
-    // Detach students from the deactivated group
-    await User.updateMany({ group: group._id }, { group: null });
+    // Detach students from the deactivated group (العضويات + اللقطة النشطة)
+    await User.updateMany(
+      { 'memberships.group': group._id },
+      { $set: { 'memberships.$[m].group': null } },
+      { arrayFilters: [{ 'm.group': group._id }] }
+    );
+    await User.updateMany({ group: group._id }, { $set: { group: null } });
 
     res.status(200).json({
       success: true,

@@ -40,7 +40,8 @@ describe('Auth API', () => {
         .send({
           phoneNumber: '+966501234567',
           otp: '123456',
-          name: 'Test User'
+          name: 'Test User',
+          password: 'secret123'
         });
 
       expect(res.statusCode).toBe(200);
@@ -50,6 +51,18 @@ describe('Auth API', () => {
       expect(res.body.data.user.name).toBe('Test User');
       expect(res.body.data.user.role).toBe('student');
       expect(res.body.data.user.needsOnboarding).toBe(true);
+      expect(res.body.data.user.hasPassword).toBe(true);
+    });
+
+    it('registration requires a password (min 6 chars)', async () => {
+      await OTP.createForPhone('+966501234567', '123456');
+
+      const res = await request(app)
+        .post('/api/auth/verify-otp')
+        .send({ phoneNumber: '+966501234567', otp: '123456', name: 'بلا كلمة سر' });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.code).toBe('PASSWORD_REQUIRED');
     });
 
     it('must NOT allow privilege escalation via role in request body', async () => {
@@ -61,6 +74,7 @@ describe('Auth API', () => {
           phoneNumber: '+966501234567',
           otp: '123456',
           name: 'Hacker',
+          password: 'secret123',
           role: 'super_admin'
         });
 

@@ -30,8 +30,8 @@ exports.getOverview = async (req, res) => {
     ] = await Promise.all([
       Institute.countDocuments({ isActive: true }),
       User.countDocuments({ isActive: true }),
-      User.countDocuments({ role: 'student', isActive: true }),
-      User.countDocuments({ role: 'teacher', isActive: true }),
+      User.countDocuments({ 'memberships.role': 'student', isActive: true }),
+      User.countDocuments({ 'memberships.role': 'teacher', isActive: true }),
       User.countDocuments({ createdAt: { $gte: sevenDaysAgo } }),
       Recitation.countDocuments({ status: 'completed' }),
       Recitation.countDocuments({ status: { $in: ['scheduled', 'rescheduled'] } }),
@@ -73,10 +73,11 @@ exports.getInstitutes = async (req, res) => {
         .lean()
     ]);
 
-    // أعداد الأعضاء لكل دار بعملية تجميع واحدة
+    // أعداد الأعضاء لكل دار بعملية تجميع واحدة (عبر سجل العضويات)
     const counts = await User.aggregate([
-      { $match: { institute: { $ne: null }, isActive: true } },
-      { $group: { _id: '$institute', count: { $sum: 1 } } }
+      { $match: { isActive: true, 'memberships.0': { $exists: true } } },
+      { $unwind: '$memberships' },
+      { $group: { _id: '$memberships.institute', count: { $sum: 1 } } }
     ]);
     const countMap = Object.fromEntries(counts.map((c) => [c._id.toString(), c.count]));
 
@@ -126,6 +127,9 @@ exports.createUser = async (req, res) => {
         phoneNumber,
         role: role || 'student',
         institute: instituteId || null,
+        memberships: instituteId
+          ? [{ institute: instituteId, role: role || 'student', group: null }]
+          : [],
         isPhoneVerified: true,
         createdBy: req.user._id
       });
@@ -170,12 +174,12 @@ exports.broadcast = async (req, res) => {
       if (!instituteId) {
         return res.status(400).json({ success: false, message: 'حدد الدار المستهدفة' });
       }
-      query.institute = instituteId;
+      query['memberships.institute'] = instituteId;
     } else if (target === 'role') {
       if (!role) {
         return res.status(400).json({ success: false, message: 'حدد الدور المستهدف' });
       }
-      query.role = role;
+      query['memberships.role'] = role;
     }
     // target === 'all' → بدون فلترة إضافية
 
