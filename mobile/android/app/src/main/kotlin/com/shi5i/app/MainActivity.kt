@@ -1,4 +1,4 @@
-package com.sh5e.app
+package com.shi5i.app
 
 import io.flutter.embedding.android.FlutterActivity
 

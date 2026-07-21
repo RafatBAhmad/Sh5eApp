@@ -114,7 +114,7 @@
 7. حذف `REDME.md` والتبعيات غير المستخدمة (M9, M13)، ودمج rate limiters المكررة (M10).
 
 #### Mobile
-8. **إنشاء مشروع Flutter كامل:** `flutter create` لتوليد `android/` و`ios/` بمعرّف حزمة نهائي (مثل `com.sh5e.app`)، ونقل `lib/` و`pubspec.yaml` إليه.
+8. **إنشاء مشروع Flutter كامل:** `flutter create` لتوليد `android/` و`ios/` بمعرّف حزمة نهائي (مثل `com.shi5i.app`)، ونقل `lib/` و`pubspec.yaml` إليه.
 9. إضافة `flutter_localizations` إلى pubspec، إنشاء مجلدات `assets/` وتنزيل خطوط Cairo، واستدعاء `dotenv.load()` في `main()`.
 10. التحقق: `flutter analyze` + `flutter build apk --debug` ينجحان.
 

@@ -40,7 +40,7 @@
    cd mobile && flutter build appbundle --release
    # الملف: build/app/outputs/bundle/release/app-release.aab
    ```
-   > هذه الرفعة الأولى ضرورية لتسجيل معرّف الحزمة `com.sh5e.app`. بعدها كل الرفعات تصير تلقائية بوسم `git tag v1.0.0 && git push origin v1.0.0`.
+   > هذه الرفعة الأولى ضرورية لتسجيل معرّف الحزمة `com.shi5i.app`. بعدها كل الرفعات تصير تلقائية بوسم `git tag v1.0.0 && git push origin v1.0.0`.
 6. **املأ صفحة المتجر** بالنصوص واللقطات أدناه.
 7. **أكمل قسم App content:** سياسة الخصوصية، تصريح جمع البيانات (أرقام هواتف وأسماء)، الفئة العمرية، إعلان الإعلانات (لا يوجد).
 8. **اختبار مغلق:** Google تشترط للحسابات الشخصية الجديدة فترة اختبار مغلق (**14 يوماً، 12 مختبِراً على الأقل**) قبل السماح بالإنتاج. ابدأها فوراً بدار حقيقية.
@@ -56,12 +56,12 @@
 2. **ولّد مجلد iOS على الـ Mac** (مرّة واحدة، ثم التزمه في git):
    ```bash
    cd mobile
-   flutter create --org com.sh5e --project-name sh5eapp --platforms ios .
+   flutter create --org com.shi5i --project-name sh5eapp --platforms ios .
    flutter pub get
    open ios/Runner.xcworkspace
    ```
 3. **في Xcode:**
-   - **Bundle Identifier** = `com.sh5e.app`، **Display Name** = شيخي.
+   - **Bundle Identifier** = `com.shi5i.app`، **Display Name** = شيخي.
    - **General → Deployment Info:** فعّل **iPhone وiPad** معاً، ودعم كل الاتجاهات.
    - **Signing & Capabilities:** فعّل **Push Notifications** و**Background Modes → Remote notifications**.
    - أضف `GoogleService-Info.plist` (من Firebase) إلى Runner إن استخدمت الإشعارات.

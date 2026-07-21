@@ -6,8 +6,8 @@ name: Release iOS (App Store / TestFlight)
 # ⚠️ متطلبات مسبقة (مرة واحدة):
 #   1. عضوية Apple Developer Program مفعّلة.
 #   2. مجلد ios/ مولّد ومُلتزم في المستودع (يُنشأ على macOS):
-#        cd mobile && flutter create --org com.sh5e --project-name sh5eapp --platforms ios .
-#      مع ضبط Bundle Identifier = com.sh5e.app في Xcode.
+#        cd mobile && flutter create --org com.shi5i --project-name sh5eapp --platforms ios .
+#      مع ضبط Bundle Identifier = com.shi5i.app في Xcode.
 #   3. الأسرار المذكورة في RELEASE_SETUP.md مضبوطة في إعدادات المستودع.
 on:
   push:
@@ -72,7 +72,7 @@ jobs:
         run: |
           if [ ! -d ios ]; then
             echo "::error::مجلد mobile/ios غير موجود. أنشئه على جهاز Mac ثم التزمه:"
-            echo "::error::cd mobile && flutter create --org com.sh5e --project-name sh5eapp --platforms ios ."
+            echo "::error::cd mobile && flutter create --org com.shi5i --project-name sh5eapp --platforms ios ."
             exit 1
           fi
 
@@ -126,7 +126,7 @@ jobs:
             <key>signingStyle</key><string>manual</string>
             <key>provisioningProfiles</key>
             <dict>
-              <key>com.sh5e.app</key><string>$PROFILE_NAME_ESC</string>
+              <key>com.shi5i.app</key><string>$PROFILE_NAME_ESC</string>
             </dict>
             <key>uploadBitcode</key><false/>
             <key>uploadSymbols</key><true/>
