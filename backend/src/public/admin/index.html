@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>شيخي — لوحة تحكم المطوّر</title>
+  <style>
+    :root {
+      --green: #2E7D32; --green-dark: #1B5E20; --gold: #FFB300;
+      --bg: #f4f6f4; --card: #fff; --text: #212121; --muted: #757575;
+      --red: #d32f2f; --radius: 14px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; }
+    .hidden { display: none !important; }
+
+    /* ---- شاشة الدخول ---- */
+    #login-view { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 16px; }
+    .login-card { background: var(--card); border-radius: var(--radius); padding: 36px 32px; width: 100%; max-width: 420px; box-shadow: 0 8px 30px rgba(0,0,0,.08); text-align: center; }
+    .login-card h1 { color: var(--green); font-size: 26px; margin-bottom: 4px; }
+    .login-card p.sub { color: var(--muted); margin-bottom: 24px; font-size: 14px; }
+    .field { text-align: right; margin-bottom: 14px; }
+    .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+    input, select, textarea {
+      width: 100%; padding: 12px 14px; border: 1.5px solid #ddd; border-radius: 10px;
+      font-size: 15px; background: #fafafa; transition: border-color .15s;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--green); background: #fff; }
+    .phone-row { display: flex; gap: 8px; direction: ltr; }
+    .phone-row select { width: 110px; }
+    button.primary {
+      width: 100%; padding: 13px; border: 0; border-radius: 10px; background: var(--green);
+      color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; transition: background .15s;
+    }
+    button.primary:hover { background: var(--green-dark); }
+    button.primary:disabled { background: #9e9e9e; cursor: wait; }
+    .error-msg { color: var(--red); font-size: 14px; margin-top: 12px; min-height: 20px; }
+
+    /* ---- اللوحة ---- */
+    #panel-view { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }
+    header.topbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
+    header.topbar h1 { color: var(--green); font-size: 22px; }
+    header.topbar .user { color: var(--muted); font-size: 14px; }
+    header.topbar button { background: none; border: 1.5px solid var(--red); color: var(--red); padding: 7px 16px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+    nav.tabs { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
+    nav.tabs button {
+      padding: 10px 18px; border: 0; border-radius: 10px; background: #e6ebe6; color: var(--text);
+      font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    nav.tabs button.active { background: var(--green); color: #fff; }
+    .card { background: var(--card); border-radius: var(--radius); padding: 22px; box-shadow: 0 2px 10px rgba(0,0,0,.05); margin-bottom: 16px; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+    .stat { background: var(--card); border-radius: var(--radius); padding: 18px; text-align: center; box-shadow: 0 2px 10px rgba(0,0,0,.05); }
+    .stat .num { font-size: 30px; font-weight: 800; color: var(--green); }
+    .stat .lbl { font-size: 13px; color: var(--muted); margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 10px 8px; text-align: right; border-bottom: 1px solid #eee; vertical-align: middle; }
+    th { color: var(--muted); font-weight: 600; font-size: 13px; }
+    td select, td input[type=date] { padding: 7px 8px; font-size: 13px; width: auto; }
+    .chip { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 700; }
+    .chip.trial { background: #fff3e0; color: #e65100; }
+    .chip.free { background: #e3f2fd; color: #1565c0; }
+    .chip.paid { background: #e8f5e9; color: var(--green); }
+    .chip.suspended { background: #ffebee; color: var(--red); }
+    td button.save { background: var(--green); color: #fff; border: 0; padding: 7px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+    td label.sus { font-size: 12px; color: var(--red); white-space: nowrap; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .form-grid .full { grid-column: 1 / -1; }
+    @media (max-width: 640px) { .form-grid { grid-template-columns: 1fr; } }
+    .toast {
+      position: fixed; bottom: 24px; right: 50%; transform: translateX(50%);
+      background: var(--green-dark); color: #fff; padding: 12px 24px; border-radius: 10px;
+      font-size: 14px; box-shadow: 0 4px 20px rgba(0,0,0,.25); z-index: 99; transition: opacity .3s;
+    }
+    .toast.err { background: var(--red); }
+    h2.section { font-size: 17px; margin-bottom: 14px; color: var(--green-dark); }
+    .note { font-size: 13px; color: var(--muted); margin-top: 10px; }
+    .table-wrap { overflow-x: auto; }
+  </style>
+</head>
+<body>
+
+  <!-- شاشة الدخول -->
+  <div id="login-view">
+    <div class="login-card">
+      <h1>🕌 شيخي</h1>
+      <p class="sub">لوحة تحكم المطوّر — الدخول لمطوّري المنصة فقط</p>
+
+      <div id="login-step-phone">
+        <div class="field">
+          <label>رقم الجوال</label>
+          <div class="phone-row">
+            <select id="country-code">
+              <option>+970</option><option>+972</option><option>+966</option>
+              <option>+971</option><option>+962</option><option>+20</option>
+            </select>
+            <input type="tel" id="phone" placeholder="59xxxxxxx" dir="ltr">
+          </div>
+        </div>
+        <button class="primary" id="btn-send-otp">إرسال رمز التحقق</button>
+      </div>
+
+      <div id="login-step-otp" class="hidden">
+        <div class="field">
+          <label>رمز التحقق (وصلك عبر SMS)</label>
+          <input type="text" id="otp" placeholder="######" dir="ltr" maxlength="6" style="text-align:center;letter-spacing:6px;font-size:20px">
+        </div>
+        <button class="primary" id="btn-verify-otp">دخول</button>
+      </div>
+
+      <div class="error-msg" id="login-error"></div>
+    </div>
+  </div>
+
+  <!-- اللوحة -->
+  <div id="panel-view" class="hidden">
+    <header class="topbar">
+      <h1>لوحة تحكم المطوّر</h1>
+      <div>
+        <span class="user" id="user-name"></span>
+        <button id="btn-logout">خروج</button>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button data-tab="overview" class="active">📊 نظرة عامة</button>
+      <button data-tab="institutes">🕌 الدور والاشتراكات</button>
+      <button data-tab="create">👤 إنشاء حساب</button>
+      <button data-tab="broadcast">📢 إشعار عام</button>
+    </nav>
+
+    <!-- نظرة عامة -->
+    <section id="tab-overview">
+      <div class="stats-grid" id="stats-grid"></div>
+    </section>
+
+    <!-- الدور -->
+    <section id="tab-institutes" class="hidden">
+      <div class="card table-wrap">
+        <h2 class="section">الدور المسجلة</h2>
+        <table>
+          <thead><tr>
+            <th>الدار</th><th>المدير</th><th>الأعضاء</th><th>الخطة</th>
+            <th>الحالة</th><th>ينتهي في</th><th></th>
+          </tr></thead>
+          <tbody id="institutes-body"></tbody>
+        </table>
+        <p class="note">الدار الموقوفة أو منتهية الاشتراك يتجمّد كل نشاطها حتى التجديد.</p>
+      </div>
+    </section>
+
+    <!-- إنشاء حساب -->
+    <section id="tab-create" class="hidden">
+      <div class="card">
+        <h2 class="section">إنشاء حساب مباشرة (بدون رمز تحقق)</h2>
+        <div class="form-grid">
+          <div class="field"><label>الاسم</label><input id="cu-name"></div>
+          <div class="field"><label>رقم الجوال (بصيغة دولية)</label><input id="cu-phone" dir="ltr" placeholder="+97059xxxxxxx"></div>
+          <div class="field"><label>الدور</label>
+            <select id="cu-role">
+              <option value="student">طالب</option><option value="teacher">شيخ</option>
+              <option value="admin">مشرف</option><option value="parent">ولي أمر</option>
+              <option value="super_admin">مدير دار</option>
+            </select>
+          </div>
+          <div class="field"><label>الدار (اختياري)</label><select id="cu-institute"><option value="">بدون دار</option></select></div>
+          <div class="full"><button class="primary" id="btn-create-user">إنشاء الحساب</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- إشعار عام -->
+    <section id="tab-broadcast" class="hidden">
+      <div class="card">
+        <h2 class="section">إرسال إشعار عام</h2>
+        <div class="form-grid">
+          <div class="field"><label>الهدف</label>
+            <select id="bc-target">
+              <option value="all">👥 جميع المستخدمين</option>
+              <option value="institute">🕌 دار محددة</option>
+              <option value="role">🎓 دور محدد</option>
+            </select>
+          </div>
+          <div class="field hidden" id="bc-institute-wrap"><label>الدار</label><select id="bc-institute"></select></div>
+          <div class="field hidden" id="bc-role-wrap"><label>الدور</label>
+            <select id="bc-role">
+              <option value="student">الطلاب</option><option value="teacher">المشايخ</option>
+              <option value="admin">المشرفون</option><option value="super_admin">مدراء الدور</option>
+              <option value="parent">أولياء الأمور</option>
+            </select>
+          </div>
+          <div class="field full"><label>عنوان الإشعار</label><input id="bc-title" maxlength="100"></div>
+          <div class="field full"><label>نص الإشعار</label><textarea id="bc-message" rows="4" maxlength="500"></textarea></div>
+          <div class="full"><button class="primary" id="btn-broadcast">📢 إرسال</button></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -17,6 +17,13 @@ describe('Platform Admin API (لوحة المطوّر)', () => {
     expect(admin.user.isPlatformAdmin).toBe(true);
   });
 
+  it('serves the web admin panel at /admin', async () => {
+    const res = await request(app).get('/admin/');
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.text).toContain('لوحة تحكم المطوّر');
+  });
+
   it('non-admin users are rejected from admin routes', async () => {
     const regular = await loginUser({ phoneNumber: '+970590000099', name: 'مستخدم عادي' });
 

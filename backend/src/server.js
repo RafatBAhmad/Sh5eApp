@@ -119,6 +119,11 @@ app.use('/api/attendance', require('./routes/attendanceRoutes'));
 app.use('/api/reports', require('./routes/reportRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
 
+// لوحة تحكم المطوّر (ويب) — صفحة ثابتة تستخدم /api/admin بنفس الأصل.
+// الوصول الفعلي محمي بالدخول: تعمل فقط لأرقام PLATFORM_ADMIN_PHONES.
+const path = require('path');
+app.use('/admin', express.static(path.join(__dirname, 'public/admin')));
+
 // Health check route
 app.get('/health', async (req, res) => {
   const mongoose = require('mongoose');
