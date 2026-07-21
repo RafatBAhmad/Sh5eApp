@@ -1,0 +1,136 @@
+# دليل النشر التلقائي عبر GitHub Actions — المتاجر
+
+<div dir="rtl">
+
+هذا الدليل يشرح كيفية تجهيز الأسرار (Secrets) في GitHub لتفعيل النشر التلقائي للتطبيق على **Google Play** و**App Store** عبر الـ workflows الجاهزة:
+
+- `.github/workflows/release-android.yml` → يبني ويرفع على Google Play
+- `.github/workflows/release-ios.yml` → يبني ويرفع على TestFlight
+
+## كيف يُطلق النشر؟
+
+**بوسم إصدار** (الطريقة الموصى بها):
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+أو **يدوياً** من تبويب **Actions** في GitHub → اختر الـ workflow → **Run workflow** (يتيح اختيار مسار Play).
+
+> رقم البناء (versionCode / build number) يتزايد تلقائياً مع كل تشغيل عبر `github.run_number`، فلا حاجة لتعديل يدوي.
+
+---
+
+## أين تُضاف الأسرار؟
+
+GitHub → المستودع → **Settings → Secrets and variables → Actions → New repository secret**
+
+---
+
+## 1️⃣ أسرار Android (Google Play)
+
+### أ. مفتاح التوقيع (Upload Keystore)
+
+أنشئه مرة واحدة على جهازك (احفظه في مكان آمن جداً — فقدانه يمنع التحديثات لاحقاً):
+```bash
+keytool -genkey -v -keystore sh5e-upload-key.jks \
+  -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+```
+ثم حوّله إلى base64 لوضعه في السر:
+```bash
+base64 -w0 sh5e-upload-key.jks   # على Linux
+base64 sh5e-upload-key.jks | tr -d '\n'   # على macOS
+```
+
+| السر | القيمة |
+|------|--------|
+| `ANDROID_KEYSTORE_BASE64` | ناتج الأمر أعلاه (base64 للـ .jks) |
+| `ANDROID_KEYSTORE_PASSWORD` | كلمة سر المخزن |
+| `ANDROID_KEY_PASSWORD` | كلمة سر المفتاح |
+| `ANDROID_KEY_ALIAS` | `upload` |
+
+### ب. حساب خدمة Google Play (للرفع الآلي)
+
+1. في [Google Play Console](https://play.google.com/console) → **Setup → API access**.
+2. أنشئ/اربط مشروع Google Cloud، ثم أنشئ **Service Account** ومنحه دور **Release Manager**.
+3. نزّل مفتاح JSON للحساب.
+
+| السر | القيمة |
+|------|--------|
+| `PLAY_SERVICE_ACCOUNT_JSON` | محتوى ملف JSON كاملاً |
+
+> ⚠️ **أول رفعة لتطبيق جديد يجب أن تتم يدوياً مرة واحدة** من Play Console (لإنشاء القائمة وتسجيل معرف الحزمة `com.sh5e.app`). بعدها تعمل كل الرفعات تلقائياً عبر الـ workflow.
+
+---
+
+## 2️⃣ أسرار iOS (App Store / TestFlight)
+
+> يتطلب عضوية **Apple Developer Program** ($99/سنة) ومجلد `mobile/ios` مولّداً ومُلتزماً (يُنشأ على Mac — انظر أسفل).
+
+### أ. شهادة التوزيع (Distribution Certificate)
+
+من Xcode أو حساب Apple Developer أنشئ **Apple Distribution certificate**، صدّرها كـ `.p12`، ثم:
+```bash
+base64 -i dist-cert.p12 | tr -d '\n'
+```
+
+| السر | القيمة |
+|------|--------|
+| `IOS_DIST_CERT_P12` | base64 لملف .p12 |
+| `IOS_DIST_CERT_PASSWORD` | كلمة سر تصدير الـ .p12 |
+
+### ب. ملف التزويد (Provisioning Profile)
+
+أنشئ **App Store provisioning profile** لمعرف `com.sh5e.app`، نزّله (`.mobileprovision`)، ثم:
+```bash
+base64 -i sh5e.mobileprovision | tr -d '\n'
+```
+
+| السر | القيمة |
+|------|--------|
+| `IOS_PROVISIONING_PROFILE` | base64 للملف |
+| `IOS_EXPORT_TEAM_ID` | معرف الفريق (Team ID) من حساب Apple Developer |
+
+### ج. مفتاح App Store Connect API (للرفع)
+
+في [App Store Connect](https://appstoreconnect.apple.com) → **Users and Access → Integrations → App Store Connect API** → أنشئ مفتاحاً بدور **App Manager**، نزّل ملف `.p8`.
+
+| السر | القيمة |
+|------|--------|
+| `APPSTORE_ISSUER_ID` | Issuer ID (أعلى الصفحة) |
+| `APPSTORE_KEY_ID` | Key ID للمفتاح |
+| `APPSTORE_PRIVATE_KEY` | محتوى ملف `.p8` كاملاً |
+
+### توليد مجلد iOS (مرة واحدة، على جهاز Mac)
+
+```bash
+cd mobile
+flutter create --org com.sh5e --project-name sh5eapp --platforms ios .
+# في Xcode: افتح ios/Runner.xcworkspace واضبط Bundle Identifier = com.sh5e.app
+# فعّل Push Notifications و Background Modes → Remote notifications (للإشعارات)
+git add ios && git commit -m "chore(ios): إضافة منصة iOS" && git push
+```
+
+---
+
+## 3️⃣ أسرار مشتركة (اختيارية)
+
+| السر | الغرض |
+|------|-------|
+| `PROD_API_URL` | عنوان الـ API للإنتاج (يُكتب في `.env` أثناء البناء). مثال: `https://xxx.up.railway.app/api` |
+| `GOOGLE_SERVICES_JSON` | محتوى `google-services.json` لتفعيل إشعارات FCM على Android |
+
+> لتفعيل FCM فعلياً يجب أيضاً إزالة التعليق عن سطري `com.google.gms.google-services` في `mobile/android/settings.gradle` و`mobile/android/app/build.gradle`.
+
+---
+
+## ملخص التحقق قبل أول إصدار
+
+- [ ] كل أسرار Android الأربعة + `PLAY_SERVICE_ACCOUNT_JSON` مضبوطة
+- [ ] تم رفع أول AAB يدوياً على Play Console مرة واحدة
+- [ ] (لـ iOS) مجلد `mobile/ios` مُلتزم + كل أسرار iOS مضبوطة
+- [ ] `PROD_API_URL` يشير لخادم Railway العامل
+- [ ] دفع وسم `v1.0.0` أو تشغيل الـ workflow يدوياً
+
+بعدها كل `git tag vX.Y.Z && git push origin vX.Y.Z` يبني وينشر تلقائياً على المتجرين. 🚀
+
+</div>

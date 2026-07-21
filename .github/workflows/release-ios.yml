@@ -1,0 +1,100 @@
+name: Release iOS (App Store / TestFlight)
+
+# يُشغَّل عند دفع وسم إصدار (مثل v1.0.0) أو يدوياً.
+# يبني IPA موقّعاً ويرفعه إلى TestFlight.
+#
+# ⚠️ متطلبات مسبقة (مرة واحدة):
+#   1. عضوية Apple Developer Program مفعّلة.
+#   2. مجلد ios/ مولّد ومُلتزم في المستودع (يُنشأ على macOS):
+#        cd mobile && flutter create --org com.sh5e --project-name sh5eapp --platforms ios .
+#      مع ضبط Bundle Identifier = com.sh5e.app في Xcode.
+#   3. الأسرار المذكورة في RELEASE_SETUP.md مضبوطة في إعدادات المستودع.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build-and-publish:
+    name: Build & upload to TestFlight
+    runs-on: macos-14
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Verify iOS project exists
+        run: |
+          if [ ! -d ios ]; then
+            echo "::error::مجلد mobile/ios غير موجود. أنشئه على جهاز Mac ثم التزمه:"
+            echo "::error::cd mobile && flutter create --org com.sh5e --project-name sh5eapp --platforms ios ."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # ----- (اختياري) عنوان الـ API للإنتاج -----
+      - name: Write production .env (optional)
+        env:
+          API_URL: ${{ secrets.PROD_API_URL }}
+        if: ${{ env.API_URL != '' }}
+        run: echo "API_URL=$API_URL" > .env
+
+      # ----- استيراد شهادة التوزيع وملف التزويد -----
+      - name: Import signing certificate
+        uses: apple-actions/import-codesign-certs@v3
+        with:
+          p12-file-base64: ${{ secrets.IOS_DIST_CERT_P12 }}
+          p12-password: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+
+      - name: Install provisioning profile
+        env:
+          PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+        run: |
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          echo "$PROFILE_B64" | base64 --decode > ~/Library/MobileDevice/Provisioning\ Profiles/sh5e.mobileprovision
+
+      - name: Create ExportOptions.plist
+        env:
+          TEAM_ID: ${{ secrets.IOS_EXPORT_TEAM_ID }}
+        run: |
+          cat > ios/ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>uploadBitcode</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+
+      - name: Build signed IPA
+        run: flutter build ipa --release --build-number=${{ github.run_number }} --export-options-plist=ios/ExportOptions.plist
+
+      - name: Upload IPA as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-ipa
+          path: mobile/build/ios/ipa/*.ipa
+          retention-days: 14
+
+      # ----- الرفع إلى TestFlight عبر App Store Connect API -----
+      - name: Upload to TestFlight
+        uses: apple-actions/upload-testflight-build@v3
+        with:
+          app-path: mobile/build/ios/ipa/*.ipa
+          issuer-id: ${{ secrets.APPSTORE_ISSUER_ID }}
+          api-key-id: ${{ secrets.APPSTORE_KEY_ID }}
+          api-private-key: ${{ secrets.APPSTORE_PRIVATE_KEY }}
