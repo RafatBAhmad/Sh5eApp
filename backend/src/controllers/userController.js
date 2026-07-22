@@ -29,7 +29,11 @@ exports.getUsers = async (req, res) => {
     const roleFilter = req.user.role === 'teacher' ? 'student' : role;
 
     const elem = { institute: instituteId };
-    if (roleFilter) elem.role = roleFilter;
+    if (roleFilter) {
+      // يدعم قيمة واحدة أو عدة أدوار مفصولة بفواصل (مثل: teacher,admin,super_admin)
+      const roles = String(roleFilter).split(',').map((r) => r.trim()).filter(Boolean);
+      elem.role = roles.length > 1 ? { $in: roles } : roles[0];
+    }
     if (groupId) elem.group = groupId;
 
     const query = { memberships: { $elemMatch: elem }, isActive: true };

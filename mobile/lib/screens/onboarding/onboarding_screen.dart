@@ -45,8 +45,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (success) {
       showAppSnackBar(context, 'تم إنشاء الدار بنجاح، بارك الله فيك!');
       // إن فُتحت الشاشة من داخل التطبيق (دار إضافية) نعود للخلف،
-      // وإلا فالـ router يوجّه تلقائياً للرئيسية
-      if (context.canPop()) context.pop();
+      // وإلا ننتقل للرئيسية صراحةً (الـ router لا يبدّل /onboarding تلقائياً)
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/');
+      }
     } else {
       showAppSnackBar(context, auth.error ?? 'حدث خطأ', isError: true);
     }
@@ -62,7 +66,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (!mounted) return;
     if (success) {
       showAppSnackBar(context, 'تم الانضمام للدار بنجاح!');
-      if (context.canPop()) context.pop();
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/');
+      }
     } else {
       showAppSnackBar(context, auth.error ?? 'حدث خطأ', isError: true);
     }

@@ -307,9 +307,19 @@ exports.getMe = async (req, res) => {
   try {
     const user = await User.findById(req.user.id)
       .select('+password')
-      .populate('institute', 'name logo inviteCode')
+      .populate('institute', 'name logo inviteCode inviteCodeExpiresAt')
       .populate('group', 'name')
       .populate('memberships.institute', 'name logo');
+
+    // رمز الدعوة يُكشف فقط للمشرف/مدير الدار — لا يُسرَّب لبقية الأعضاء
+    let institute = user.institute;
+    const canManage = ['super_admin', 'admin'].includes(user.role);
+    if (institute && !canManage && institute.toObject) {
+      const obj = institute.toObject();
+      delete obj.inviteCode;
+      delete obj.inviteCodeExpiresAt;
+      institute = obj;
+    }
 
     res.status(200).json({
       success: true,
@@ -318,7 +328,7 @@ exports.getMe = async (req, res) => {
         name: user.name,
         phoneNumber: user.phoneNumber,
         role: user.role,
-        institute: user.institute,
+        institute,
         group: user.group,
         avatar: user.avatar,
         needsOnboarding: !user.institute,

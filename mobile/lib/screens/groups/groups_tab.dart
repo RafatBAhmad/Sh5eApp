@@ -26,12 +26,12 @@ class _GroupsTabState extends State<GroupsTab> {
   }
 
   Future<void> _showCreateGroupSheet() async {
-    // جلب المشايخ أولاً
+    // جلب المشايخ أولاً (المعلّمون + المشرفون + مدير الدار يمكن أن يكونوا شيوخاً)
     final memberProvider = context.read<MemberProvider>();
-    await memberProvider.fetchMembers(role: 'teacher');
+    await memberProvider.fetchMembers(role: 'teacher,admin,super_admin');
     if (!mounted) return;
 
-    final teachers = memberProvider.teachers;
+    final teachers = memberProvider.sheikhCandidates;
     if (teachers.isEmpty) {
       showAppSnackBar(
         context,
