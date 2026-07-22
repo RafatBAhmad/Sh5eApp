@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const User = require('../models/User');
 const OTP = require('../models/OTP');
 const RefreshToken = require('../models/RefreshToken');
+const Press = require('../models/Press');
 const { sendSMS } = require('../utils/sms');
 const { isPlatformAdmin } = require('../utils/platformAdmin');
 const logger = require('../utils/logger');
@@ -321,6 +322,9 @@ exports.getMe = async (req, res) => {
       institute = obj;
     }
 
+    // هل يملك المستخدم مطبعة؟ (يظهر له مدخل لوحة المطبعة)
+    const ownsPress = !!(await Press.exists({ owner: user._id }));
+
     res.status(200).json({
       success: true,
       data: {
@@ -333,6 +337,7 @@ exports.getMe = async (req, res) => {
         avatar: user.avatar,
         needsOnboarding: !user.institute,
         isPlatformAdmin: isPlatformAdmin(user),
+        ownsPress,
         hasPassword: !!user.password,
         memberships: user.memberships.map((m) => ({
           instituteId: m.institute?._id || m.institute,
