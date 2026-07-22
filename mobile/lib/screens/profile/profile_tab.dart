@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../services/api_service.dart';
+import '../../utils/image_helper.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -33,6 +34,38 @@ class _ProfileTabState extends State<ProfileTab> {
         setState(() => _institute = response['data']);
       }
     } catch (_) {}
+  }
+
+  bool _uploadingAvatar = false;
+  bool _uploadingLogo = false;
+
+  /// اختيار وتحديث الصورة الشخصية للمستخدم
+  Future<void> _changeAvatar() async {
+    final dataUri = await ImageHelper.pickAsDataUri();
+    if (dataUri == null || !mounted) return;
+    setState(() => _uploadingAvatar = true);
+    final auth = context.read<AuthProvider>();
+    final ok = await auth.updateProfile(avatar: dataUri);
+    if (!mounted) return;
+    setState(() => _uploadingAvatar = false);
+    showAppSnackBar(context, ok ? 'تم تحديث الصورة' : (auth.error ?? 'تعذّر التحديث'),
+        isError: !ok);
+  }
+
+  /// اختيار وتحديث شعار الدار (للمشرف/المدير)
+  Future<void> _changeInstituteLogo() async {
+    final dataUri = await ImageHelper.pickAsDataUri();
+    if (dataUri == null || !mounted) return;
+    setState(() => _uploadingLogo = true);
+    final auth = context.read<AuthProvider>();
+    final ok = await auth.updateInstituteLogo(dataUri);
+    if (!mounted) return;
+    setState(() => _uploadingLogo = false);
+    if (ok) {
+      setState(() => _institute?['logo'] = dataUri);
+    }
+    showAppSnackBar(context, ok ? 'تم تحديث شعار الدار' : (auth.error ?? 'تعذّر التحديث'),
+        isError: !ok);
   }
 
   String _formatExpiry(dynamic iso) {
@@ -87,13 +120,34 @@ class _ProfileTabState extends State<ProfileTab> {
             padding: const EdgeInsets.all(20),
             child: Column(
               children: [
-                CircleAvatar(
-                  radius: 40,
-                  backgroundColor: AppTheme.primaryColor,
-                  child: Text(
-                    user.name.isNotEmpty ? user.name.substring(0, 1) : 'ش',
-                    style:
-                        const TextStyle(fontSize: 32, color: Colors.white),
+                GestureDetector(
+                  onTap: _uploadingAvatar ? null : _changeAvatar,
+                  child: Stack(
+                    alignment: Alignment.bottomLeft,
+                    children: [
+                      AppAvatar(
+                        name: user.name,
+                        imageData: user.avatar,
+                        radius: 40,
+                      ),
+                      Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryColor,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                        child: _uploadingAvatar
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Icon(Icons.camera_alt,
+                                size: 14, color: Colors.white),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -126,9 +180,43 @@ class _ProfileTabState extends State<ProfileTab> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.mosque_outlined,
-                          color: AppTheme.primaryColor),
-                      const SizedBox(width: 8),
+                      // شعار الدار — قابل للتغيير من المشرف/المدير
+                      GestureDetector(
+                        onTap: (user.canManage && !_uploadingLogo)
+                            ? _changeInstituteLogo
+                            : null,
+                        child: Stack(
+                          alignment: Alignment.bottomLeft,
+                          children: [
+                            AppAvatar(
+                              name: _institute!['name'] ?? 'الدار',
+                              imageData: _institute!['logo'],
+                              radius: 22,
+                            ),
+                            if (user.canManage)
+                              Container(
+                                padding: const EdgeInsets.all(3),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.primaryColor,
+                                  shape: BoxShape.circle,
+                                  border:
+                                      Border.all(color: Colors.white, width: 1.5),
+                                ),
+                                child: _uploadingLogo
+                                    ? const SizedBox(
+                                        width: 10,
+                                        height: 10,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white),
+                                      )
+                                    : const Icon(Icons.camera_alt,
+                                        size: 10, color: Colors.white),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           _institute!['name'] ?? '',
@@ -316,6 +404,35 @@ class _ProfileTabState extends State<ProfileTab> {
               },
             ),
           ),
+
+        // مطبعة الدار (لمدير/مشرف الدار) — ربط الشهادات بمطبعة
+        if (user.canManage)
+          Card(
+            child: ListTile(
+              leading:
+                  const Icon(Icons.print_outlined, color: AppTheme.primaryColor),
+              title: const Text('مطبعة الدار',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              subtitle:
+                  const Text('اربط دارك بمطبعة لإرسال الشهادات للطباعة'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => context.push('/dar-press'),
+            ),
+          ),
+
+        // لوحة المطبعة (لمن يملك مطبعة) أو إنشاء مطبعة
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.print_rounded, color: Colors.brown),
+            title: Text(user.ownsPress ? 'لوحة المطبعة' : 'إنشاء مطبعة',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text(user.ownsPress
+                ? 'إدارة الدور المرتبطة وطلبات الطباعة'
+                : 'أنشئ مطبعة لاستقبال شهادات الدور وطباعتها'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => context.push('/press'),
+          ),
+        ),
 
         // لوحة المطوّر (لمطوّري المنصة فقط)
         if (user.isPlatformAdmin)

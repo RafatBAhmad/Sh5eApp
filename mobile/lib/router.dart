@@ -15,6 +15,8 @@ import 'screens/groups/group_details_screen.dart';
 import 'screens/groups/attendance_screen.dart';
 import 'screens/certificates/certificates_screen.dart';
 import 'screens/developer/developer_screen.dart';
+import 'screens/press/press_screen.dart';
+import 'screens/press/dar_press_screen.dart';
 import 'screens/reports/student_report_screen.dart';
 
 /// إنشاء الـ router مع حراسة المسارات حسب حالة المصادقة والـ onboarding
@@ -118,6 +120,14 @@ GoRouter createRouter(AuthProvider authProvider) {
       GoRoute(
         path: '/developer',
         builder: (context, state) => const DeveloperScreen(),
+      ),
+      GoRoute(
+        path: '/press',
+        builder: (context, state) => const PressScreen(),
+      ),
+      GoRoute(
+        path: '/dar-press',
+        builder: (context, state) => const DarPressScreen(),
       ),
       GoRoute(
         path: '/reports/student/:id',

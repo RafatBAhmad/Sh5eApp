@@ -20,6 +20,12 @@ class MemberProvider with ChangeNotifier {
   List<User> get students => _members.where((m) => m.role == 'student').toList();
   List<User> get teachers => _members.where((m) => m.role == 'teacher').toList();
 
+  /// المرشّحون لتولّي حلقة كشيخ: المعلّمون + المشرفون + مدير الدار
+  List<User> get sheikhCandidates => _members
+      .where((m) =>
+          m.role == 'teacher' || m.role == 'admin' || m.role == 'super_admin')
+      .toList();
+
   /// جلب أعضاء الدار (مع فلترة بالدور أو البحث)
   Future<void> fetchMembers({String? role, String? search}) async {
     _isLoading = true;

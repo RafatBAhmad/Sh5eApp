@@ -47,6 +47,17 @@ const instituteSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  // المطبعة المرتبطة بهذه الدار (لطباعة الشهادات) — null إن لم ترتبط بمطبعة.
+  // أي طرف (الدار أو المطبعة) يستطيع فك الارتباط وقتما شاء.
+  press: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Press',
+    default: null
+  },
+  pressLinkedAt: {
+    type: Date,
+    default: null
+  },
   // اشتراك الدار — يديره مطوّر التطبيق من لوحة التحكم.
   // ملاحظة: مستقل عن isActive أعلاه عمداً — isActive حذف/أرشفة للدار نفسها،
   // بينما subscription.status إيقاف تجاري مؤقت قابل للتجديد.

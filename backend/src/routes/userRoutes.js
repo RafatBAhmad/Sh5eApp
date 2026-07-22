@@ -8,7 +8,8 @@ const {
   getUser,
   updateUser,
   updateUserRole,
-  deactivateUser
+  deactivateUser,
+  updateMe
 } = require('../controllers/userController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
@@ -29,6 +30,9 @@ const createUserValidation = [
 const mongoIdValidation = [
   param('id').isMongoId().withMessage('معرف غير صحيح')
 ];
+
+// تحديث الملف الشخصي للمستخدم الحالي (متاح لكل الأدوار) — قبل '/:id'
+router.put('/me', updateMe);
 
 router
   .route('/')

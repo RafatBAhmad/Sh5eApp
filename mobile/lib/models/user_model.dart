@@ -30,11 +30,13 @@ class User {
   final String role;
   final String? instituteId;
   final String? instituteName;
+  final String? instituteLogo;
   final String? groupId;
   final String? groupName;
   final String? avatar;
   final bool needsOnboarding;
   final bool isPlatformAdmin;
+  final bool ownsPress;
   final bool hasPassword;
   final List<Membership> memberships;
   final bool isActive;
@@ -46,11 +48,13 @@ class User {
     required this.role,
     this.instituteId,
     this.instituteName,
+    this.instituteLogo,
     this.groupId,
     this.groupName,
     this.avatar,
     this.needsOnboarding = false,
     this.isPlatformAdmin = false,
+    this.ownsPress = false,
     this.hasPassword = true,
     this.memberships = const [],
     this.isActive = true,
@@ -69,6 +73,11 @@ class User {
       return null;
     }
 
+    String? refLogo(dynamic value) {
+      if (value is Map) return value['logo']?.toString();
+      return null;
+    }
+
     return User(
       id: (json['id'] ?? json['_id'] ?? '').toString(),
       name: json['name'] ?? '',
@@ -76,11 +85,13 @@ class User {
       role: json['role'] ?? 'student',
       instituteId: refId(json['institute']),
       instituteName: refName(json['institute']),
+      instituteLogo: refLogo(json['institute']),
       groupId: refId(json['group']),
       groupName: refName(json['group']),
       avatar: json['avatar'],
       needsOnboarding: json['needsOnboarding'] ?? json['institute'] == null,
       isPlatformAdmin: json['isPlatformAdmin'] ?? false,
+      ownsPress: json['ownsPress'] ?? false,
       hasPassword: json['hasPassword'] ?? true,
       memberships: (json['memberships'] as List?)
               ?.map((m) => Membership.fromJson(m))

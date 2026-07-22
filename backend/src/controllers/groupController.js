@@ -46,9 +46,10 @@ exports.createGroup = async (req, res) => {
   try {
     const { name, description, teacherId, schedule, maxStudents } = req.body;
 
+    // الشيخ قد يكون معلّماً، أو مشرفاً/مدير الدار (لهما أيضاً تولّي حلقة)
     const teacher = await User.findOne({
       _id: teacherId,
-      ...User.memberQuery(req.user.institute, 'teacher')
+      ...User.memberQuery(req.user.institute, ['teacher', 'admin', 'super_admin'])
     });
     if (!teacher) {
       return res.status(404).json({ success: false, message: 'الشيخ غير موجود في هذه الدار' });
@@ -119,7 +120,7 @@ exports.updateGroup = async (req, res) => {
     if (teacherId) {
       const teacher = await User.findOne({
         _id: teacherId,
-        ...User.memberQuery(req.user.institute, 'teacher')
+        ...User.memberQuery(req.user.institute, ['teacher', 'admin', 'super_admin'])
       });
       if (!teacher) {
         return res.status(404).json({ success: false, message: 'الشيخ غير موجود في هذه الدار' });

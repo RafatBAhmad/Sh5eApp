@@ -313,6 +313,59 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
+  /// تحديث الملف الشخصي (الاسم و/أو الصورة الشخصية كـ Data URI)
+  Future<bool> updateProfile({String? name, String? avatar}) async {
+    _error = null;
+    try {
+      final response = await _apiService.put(
+        '/users/me',
+        {
+          if (name != null) 'name': name,
+          if (avatar != null) 'avatar': avatar,
+        },
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        await getCurrentUser();
+        return true;
+      }
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = 'حدث خطأ في تحديث الملف الشخصي';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// تحديث شعار الدار النشطة (للمشرف/المدير) — logo كـ Data URI
+  Future<bool> updateInstituteLogo(String logo) async {
+    _error = null;
+    try {
+      final response = await _apiService.put(
+        '/institutes/me',
+        {'logo': logo},
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        await getCurrentUser();
+        return true;
+      }
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = 'حدث خطأ في تحديث شعار الدار';
+      notifyListeners();
+      return false;
+    }
+  }
+
   /// تسجيل الخروج
   Future<void> logout() async {
     try {

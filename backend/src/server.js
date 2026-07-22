@@ -118,6 +118,7 @@ app.use('/api/certificates', require('./routes/certificateRoutes'));
 app.use('/api/attendance', require('./routes/attendanceRoutes'));
 app.use('/api/reports', require('./routes/reportRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
+app.use('/api/press', require('./routes/pressRoutes'));
 
 // لوحة تحكم المطوّر (ويب) — صفحة ثابتة تستخدم /api/admin بنفس الأصل.
 // الوصول الفعلي محمي بالدخول: تعمل فقط لأرقام PLATFORM_ADMIN_PHONES.
