@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../utils/image_helper.dart';
+
 /// يحدّ عرض المحتوى ويوسّطه على الشاشات الكبيرة (iPad، أجهزة لوحية، ويب)
 /// حتى لا تتمدد النماذج على كامل العرض. على الهاتف يبقى بعرض كامل.
 class ResponsiveCenter extends StatelessWidget {
@@ -181,4 +183,41 @@ Future<bool> showConfirmDialog(
     ),
   );
   return result ?? false;
+}
+
+/// صورة رمزية دائرية تعرض صورة base64 (Data URI) إن وُجدت،
+/// وإلا الأحرف الأولى من الاسم فوق خلفية ملوّنة.
+class AppAvatar extends StatelessWidget {
+  final String? imageData; // Data URI (base64) أو null
+  final String name;
+  final double radius;
+
+  const AppAvatar({
+    super.key,
+    required this.name,
+    this.imageData,
+    this.radius = 22,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = ImageHelper.decode(imageData);
+    if (bytes != null) {
+      return CircleAvatar(radius: radius, backgroundImage: MemoryImage(bytes));
+    }
+    final trimmed = name.trim();
+    final initials = trimmed.isNotEmpty ? trimmed.substring(0, 1) : '؟';
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: Theme.of(context).colorScheme.primary.withOpacity(0.15),
+      child: Text(
+        initials,
+        style: TextStyle(
+          fontSize: radius * 0.8,
+          fontWeight: FontWeight.bold,
+          color: Theme.of(context).colorScheme.primary,
+        ),
+      ),
+    );
+  }
 }

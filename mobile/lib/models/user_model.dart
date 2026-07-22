@@ -30,6 +30,7 @@ class User {
   final String role;
   final String? instituteId;
   final String? instituteName;
+  final String? instituteLogo;
   final String? groupId;
   final String? groupName;
   final String? avatar;
@@ -46,6 +47,7 @@ class User {
     required this.role,
     this.instituteId,
     this.instituteName,
+    this.instituteLogo,
     this.groupId,
     this.groupName,
     this.avatar,
@@ -69,6 +71,11 @@ class User {
       return null;
     }
 
+    String? refLogo(dynamic value) {
+      if (value is Map) return value['logo']?.toString();
+      return null;
+    }
+
     return User(
       id: (json['id'] ?? json['_id'] ?? '').toString(),
       name: json['name'] ?? '',
@@ -76,6 +83,7 @@ class User {
       role: json['role'] ?? 'student',
       instituteId: refId(json['institute']),
       instituteName: refName(json['institute']),
+      instituteLogo: refLogo(json['institute']),
       groupId: refId(json['group']),
       groupName: refName(json['group']),
       avatar: json['avatar'],

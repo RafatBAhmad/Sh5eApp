@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../providers/notification_provider.dart';
+import '../../widgets/common.dart';
 import 'dashboard_tab.dart';
 import '../recitations/recitations_tab.dart';
 import '../admin/manage_tab.dart';
@@ -70,7 +71,24 @@ class _HomeShellState extends State<HomeShell> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('تطبيق شيخي'),
+        title: Row(
+          children: [
+            if (user.instituteName != null) ...[
+              AppAvatar(
+                name: user.instituteName!,
+                imageData: user.instituteLogo,
+                radius: 16,
+              ),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              child: Text(
+                user.instituteName ?? 'تطبيق شيخي',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
         actions: [
           Consumer<NotificationProvider>(
             builder: (context, notifications, child) {

@@ -16,6 +16,47 @@ const membershipOf = (userDoc, instituteId) => {
   );
 };
 
+// حد أقصى لطول الصورة (base64) لتفادي تجاوز حد جسم الطلب (1mb)
+const MAX_IMAGE_LEN = 800 * 1024;
+
+// @desc    تحديث بيانات المستخدم الحالي (الاسم + الصورة الشخصية)
+// @route   PUT /api/users/me
+// @access  Private
+exports.updateMe = async (req, res) => {
+  try {
+    const { name, avatar } = req.body;
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'المستخدم غير موجود' });
+    }
+
+    if (name !== undefined) {
+      if (!name.trim()) {
+        return res.status(400).json({ success: false, message: 'الاسم مطلوب' });
+      }
+      user.name = name.trim();
+    }
+
+    if (avatar !== undefined) {
+      if (avatar !== null && String(avatar).length > MAX_IMAGE_LEN) {
+        return res.status(400).json({ success: false, message: 'حجم الصورة كبير جداً' });
+      }
+      user.avatar = avatar; // null لحذف الصورة
+    }
+
+    await user.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'تم تحديث الملف الشخصي',
+      data: { id: user._id, name: user.name, avatar: user.avatar }
+    });
+  } catch (error) {
+    logger.error('Error in updateMe:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تحديث الملف الشخصي' });
+  }
+};
+
 // @desc    List institute members (with role filter, search & pagination)
 //          العضوية عبر memberships — تشمل من داره النشطة دار أخرى
 // @route   GET /api/users

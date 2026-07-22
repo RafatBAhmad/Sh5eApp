@@ -45,6 +45,9 @@ dependencies:
   # Charts
   fl_chart: ^0.68.0
 
+  # Image picking (avatars & dar logo) — يضغط الصورة عند الالتقاط
+  image_picker: ^1.1.2
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
