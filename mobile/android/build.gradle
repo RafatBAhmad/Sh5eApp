@@ -1,3 +1,18 @@
+// إضافة Google Services (لإشعارات FCM) تُوضع على الـ classpath تلقائياً
+// فقط عند وجود google-services.json — ثم تُطبَّق شرطياً في app/build.gradle.
+// بهذا لا يفشل البناء إن غاب الملف، ولا نلمس settings.gradle إطلاقاً.
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        if (file("app/google-services.json").exists()) {
+            classpath "com.google.gms:google-services:4.4.2"
+        }
+    }
+}
+
 allprojects {
     repositories {
         google()
