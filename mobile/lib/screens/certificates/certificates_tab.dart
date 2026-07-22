@@ -5,6 +5,7 @@ import 'package:intl/intl.dart' as intl;
 import '../../models/certificate_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/certificate_provider.dart';
+import '../../providers/press_provider.dart';
 import '../../services/certificate_pdf_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
@@ -35,6 +36,17 @@ class _CertificatesTabState extends State<CertificatesTab> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<CertificateProvider>().fetchCertificates();
     });
+  }
+
+  Future<void> _sendToPress(Certificate certificate) async {
+    final press = context.read<PressProvider>();
+    final ok = await press.sendCertificate(certificate.id);
+    if (!mounted) return;
+    showAppSnackBar(
+      context,
+      ok ? 'تم إرسال الشهادة للمطبعة' : (press.error ?? 'تعذّر الإرسال'),
+      isError: !ok,
+    );
   }
 
   Future<void> _showCertificateActions(Certificate certificate) async {
@@ -73,6 +85,16 @@ class _CertificatesTabState extends State<CertificatesTab> {
             ),
             if (canManage) ...[
               const Divider(),
+              ListTile(
+                leading: const Icon(Icons.local_shipping_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('إرسال للمطبعة'),
+                subtitle: const Text('لطباعة الشهادة لدى المطبعة المرتبطة'),
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  await _sendToPress(certificate);
+                },
+              ),
               ..._nextStatuses(certificate.status).map(
                 (next) => ListTile(
                   leading: const Icon(Icons.arrow_circle_left_outlined),

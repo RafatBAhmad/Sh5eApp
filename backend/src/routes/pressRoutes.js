@@ -24,7 +24,7 @@ router.post('/me/regenerate-link', regeneratePressLink);
 router.get('/me/dars', getLinkedDars);
 router.delete('/me/dars/:instituteId', unlinkDarFromPress);
 router.get('/me/orders', getPressOrders);
-router.patch('/me/orders/:orderId', updateOrderStatus);
+router.put('/me/orders/:orderId', updateOrderStatus);
 
 // ---------- جانب الدار (مدير/مشرف الدار) ----------
 const darGuard = [requireInstitute, authorize('super_admin', 'admin')];

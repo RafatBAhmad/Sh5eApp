@@ -405,6 +405,35 @@ class _ProfileTabState extends State<ProfileTab> {
             ),
           ),
 
+        // مطبعة الدار (لمدير/مشرف الدار) — ربط الشهادات بمطبعة
+        if (user.canManage)
+          Card(
+            child: ListTile(
+              leading:
+                  const Icon(Icons.print_outlined, color: AppTheme.primaryColor),
+              title: const Text('مطبعة الدار',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              subtitle:
+                  const Text('اربط دارك بمطبعة لإرسال الشهادات للطباعة'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => context.push('/dar-press'),
+            ),
+          ),
+
+        // لوحة المطبعة (لمن يملك مطبعة) أو إنشاء مطبعة
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.print_rounded, color: Colors.brown),
+            title: Text(user.ownsPress ? 'لوحة المطبعة' : 'إنشاء مطبعة',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text(user.ownsPress
+                ? 'إدارة الدور المرتبطة وطلبات الطباعة'
+                : 'أنشئ مطبعة لاستقبال شهادات الدور وطباعتها'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => context.push('/press'),
+          ),
+        ),
+
         // لوحة المطوّر (لمطوّري المنصة فقط)
         if (user.isPlatformAdmin)
           Card(

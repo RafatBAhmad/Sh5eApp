@@ -11,6 +11,7 @@ import 'providers/developer_provider.dart';
 import 'providers/group_provider.dart';
 import 'providers/member_provider.dart';
 import 'providers/notification_provider.dart';
+import 'providers/press_provider.dart';
 import 'providers/recitation_provider.dart';
 import 'providers/report_provider.dart';
 import 'router.dart';
@@ -97,6 +98,7 @@ class _Sh5eAppState extends State<Sh5eApp> {
         ChangeNotifierProvider(create: (_) => CertificateProvider()),
         ChangeNotifierProvider(create: (_) => ReportProvider()),
         ChangeNotifierProvider(create: (_) => DeveloperProvider()),
+        ChangeNotifierProvider(create: (_) => PressProvider()),
       ],
       child: MaterialApp.router(
         title: 'تطبيق شيخي',
