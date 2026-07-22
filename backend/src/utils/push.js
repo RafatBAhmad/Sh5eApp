@@ -62,7 +62,11 @@ exports.sendPush = async ({ tokens, title, body, data = {} }) => {
       data: Object.fromEntries(
         Object.entries(data).map(([k, v]) => [k, String(v)])
       ),
-      android: { priority: 'high' },
+      android: {
+        priority: 'high',
+        // يوجّه إشعارات الخلفية/الدرج لقناة عالية الأهمية (تطابق قناة التطبيق)
+        notification: { channelId: 'sh5e_default', sound: 'default' }
+      },
       apns: { payload: { aps: { sound: 'default' } } }
     };
 
