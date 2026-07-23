@@ -98,6 +98,106 @@ class _ProfileTabState extends State<ProfileTab> {
         isError: !ok);
   }
 
+  /// بطاقة اشتراك الدار: الخطة، الرسوم الشهرية، الحالة، وتاريخ التجديد
+  Widget _buildSubscriptionCard() {
+    final sub = (_institute?['subscription'] as Map?) ?? {};
+    final plan = sub['plan'] ?? 'trial';
+    final fee = (sub['monthlyFee'] ?? 0);
+    final suspended = sub['status'] == 'suspended';
+    final expiry = sub['expiresAt'];
+    final expiryDt = DateTime.tryParse('${expiry ?? ''}')?.toLocal();
+    final planName =
+        {'paid': 'مدفوع', 'free': 'مجاني', 'trial': 'تجريبي'}[plan] ?? plan;
+    final isPaid = (fee is num && fee > 0) || plan == 'paid';
+
+    // تنبيه قرب انتهاء الاشتراك (خلال 7 أيام)
+    final daysLeft = expiryDt == null
+        ? null
+        : expiryDt.difference(DateTime.now()).inDays;
+    final expiringSoon = daysLeft != null && daysLeft >= 0 && daysLeft <= 7;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  suspended ? Icons.block : Icons.card_membership_outlined,
+                  color: suspended ? Colors.red : AppTheme.primaryColor,
+                ),
+                const SizedBox(width: 8),
+                const Text('اشتراك الدار',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                const Spacer(),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: (isPaid ? Colors.green : AppTheme.accentColor)
+                        .withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(planName,
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: isPaid ? Colors.green : AppTheme.accentColor)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (isPaid)
+              Text('الرسوم الشهرية: $fee',
+                  style: const TextStyle(fontSize: 14))
+            else
+              const Text('هذه الدار مجانية — لا رسوم',
+                  style: TextStyle(fontSize: 14, color: Colors.green)),
+            if (expiryDt != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                'تاريخ التجديد: ${expiryDt.year}/${expiryDt.month}/${expiryDt.day}',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: expiringSoon ? Colors.orange[800] : Colors.grey[700],
+                  fontWeight:
+                      expiringSoon ? FontWeight.bold : FontWeight.normal,
+                ),
+              ),
+            ],
+            if (suspended) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.red.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  'الاشتراك موقوف — تواصل مع إدارة التطبيق لإعادة التفعيل',
+                  style: TextStyle(fontSize: 12, color: Colors.red),
+                ),
+              ),
+            ] else if (expiringSoon) ...[
+              const SizedBox(height: 8),
+              Text(
+                daysLeft == 0
+                    ? 'ينتهي الاشتراك اليوم — جدّد لتفادي الإيقاف'
+                    : 'يتبقّى $daysLeft يوم على انتهاء الاشتراك',
+                style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.orange[800],
+                    fontWeight: FontWeight.bold),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   String _formatExpiry(dynamic iso) {
     final dt = DateTime.tryParse(iso ?? '')?.toLocal();
     if (dt == null) return '';
@@ -460,6 +560,9 @@ class _ProfileTabState extends State<ProfileTab> {
               },
             ),
           ),
+
+        // بطاقة الاشتراك والرسوم (لمدير/مشرف الدار)
+        if (user.canManage && _institute != null) _buildSubscriptionCard(),
 
         // مطبعة الدار (لمدير/مشرف الدار) — ربط الشهادات بمطبعة
         if (user.canManage)
