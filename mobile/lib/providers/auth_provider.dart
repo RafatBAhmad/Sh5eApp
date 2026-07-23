@@ -33,6 +33,7 @@ class AuthProvider with ChangeNotifier {
   String? get error => _error;
   bool get isAuthenticated => _user != null;
   bool get needsOnboarding => _user?.needsOnboarding ?? false;
+  bool get institutePending => _user?.institutePending ?? false;
   List<dynamic> get profiles => _profiles;
   String? get activeProfileId => _activeProfileId;
 

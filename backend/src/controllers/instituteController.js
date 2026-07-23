@@ -2,6 +2,8 @@ const crypto = require('crypto');
 const Institute = require('../models/Institute');
 const User = require('../models/User');
 const logger = require('../utils/logger');
+const { notify } = require('../utils/notify');
+const { findPlatformAdminIds } = require('../utils/platformAdmin');
 
 // Generate unique invite code
 const generateInviteCode = () => {
@@ -50,19 +52,38 @@ exports.createInstitute = async (req, res) => {
       logo,
       inviteCode: await newUniqueInviteCode(),
       inviteCodeExpiresAt: inviteExpiry(),
-      owner: req.user._id
+      owner: req.user._id,
+      approvalStatus: 'pending',      // بانتظار موافقة إدارة التطبيق
+      requestedBy: req.user._id
     });
 
-    // إضافة عضوية المدير وتفعيلها كدار نشطة
+    // إضافة عضوية المدير وتفعيلها كدار نشطة (لكنها معطّلة حتى الموافقة)
     const membership = { institute: institute._id, role: 'super_admin', group: null };
     user.memberships.push(membership);
     user.setActiveMembership(user.memberships[user.memberships.length - 1]);
     await user.save();
 
+    // إشعار مديري المنصة بطلب إنشاء دار جديد
+    try {
+      const adminIds = await findPlatformAdminIds();
+      if (adminIds.length > 0) {
+        await notify({
+          recipient: adminIds,
+          sender: req.user._id,
+          type: 'general',
+          title: 'طلب إنشاء دار جديد',
+          message: `${req.user.name} يطلب إنشاء دار «${institute.name}» — بانتظار موافقتك`,
+          data: { instituteId: institute._id.toString(), kind: 'institute_request' }
+        });
+      }
+    } catch (e) {
+      logger.error('Failed to notify admins of institute request:', { error: e.message });
+    }
+
     res.status(201).json({
       success: true,
-      message: 'تم إنشاء الدار بنجاح',
-      data: institute
+      message: 'تم إرسال طلب إنشاء الدار — بانتظار موافقة إدارة التطبيق',
+      data: { ...institute.toObject(), pendingApproval: true }
     });
   } catch (error) {
     logger.error('Error in createInstitute:', { error: error.message });

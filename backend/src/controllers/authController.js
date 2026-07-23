@@ -308,7 +308,7 @@ exports.getMe = async (req, res) => {
   try {
     const user = await User.findById(req.user.id)
       .select('+password')
-      .populate('institute', 'name logo inviteCode inviteCodeExpiresAt')
+      .populate('institute', 'name logo inviteCode inviteCodeExpiresAt approvalStatus')
       .populate('group', 'name')
       .populate('memberships.institute', 'name logo');
 
@@ -336,6 +336,10 @@ exports.getMe = async (req, res) => {
         group: user.group,
         avatar: user.avatar,
         needsOnboarding: !user.institute,
+        // الدار النشطة بانتظار موافقة الإدارة أو مرفوضة (لعرض شاشة انتظار)
+        institutePending: !!(institute && institute.approvalStatus &&
+          institute.approvalStatus !== 'approved'),
+        instituteApprovalStatus: institute ? (institute.approvalStatus || 'approved') : null,
         isPlatformAdmin: isPlatformAdmin(user),
         ownsPress,
         isSubProfile: !!user.accountOwner,

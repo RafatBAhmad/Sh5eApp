@@ -215,7 +215,7 @@ exports.broadcast = async (req, res) => {
 // @route   PUT /api/admin/institutes/:id/subscription
 exports.setSubscription = async (req, res) => {
   try {
-    const { plan, status, expiresAt, notes } = req.body;
+    const { plan, status, expiresAt, notes, monthlyFee } = req.body;
 
     const institute = await Institute.findById(req.params.id);
     if (!institute) {
@@ -228,8 +228,26 @@ exports.setSubscription = async (req, res) => {
       institute.subscription.expiresAt = expiresAt ? new Date(expiresAt) : null;
     }
     if (notes !== undefined) institute.subscription.notes = notes;
+    if (monthlyFee !== undefined) {
+      institute.subscription.monthlyFee = Math.max(0, Number(monthlyFee) || 0);
+    }
 
     await institute.save();
+
+    // إشعار مدير الدار بتغيّر الرسوم/الاشتراك
+    if (institute.owner) {
+      const feeText = institute.subscription.monthlyFee > 0
+        ? `رسوم شهرية ${institute.subscription.monthlyFee}`
+        : 'مجانية';
+      notify({
+        recipient: institute.owner,
+        sender: req.user._id,
+        type: 'general',
+        title: 'تحديث اشتراك الدار',
+        message: `تم تحديث اشتراك دار «${institute.name}»: ${feeText}`,
+        data: { instituteId: institute._id.toString() }
+      }).catch(() => {});
+    }
 
     logger.info(`Platform admin updated subscription for institute ${institute._id}: ` +
       `${institute.subscription.plan}/${institute.subscription.status}`);
@@ -246,5 +264,112 @@ exports.setSubscription = async (req, res) => {
   } catch (error) {
     logger.error('Error in admin setSubscription:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في تحديث الاشتراك' });
+  }
+};
+
+// @desc    قائمة طلبات إنشاء الدور المعلّقة
+// @route   GET /api/admin/institutes/pending
+// @access  Platform Admin
+exports.getPendingInstitutes = async (req, res) => {
+  try {
+    const pending = await Institute.find({ approvalStatus: 'pending' })
+      .populate('requestedBy', 'name phoneNumber')
+      .sort({ createdAt: -1 })
+      .limit(100);
+
+    res.status(200).json({
+      success: true,
+      data: pending.map((i) => ({
+        id: i._id,
+        name: i.name,
+        description: i.description,
+        createdAt: i.createdAt,
+        requestedBy: i.requestedBy
+          ? { name: i.requestedBy.name, phoneNumber: i.requestedBy.phoneNumber }
+          : null
+      }))
+    });
+  } catch (error) {
+    logger.error('Error in getPendingInstitutes:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب الطلبات' });
+  }
+};
+
+// @desc    الموافقة على إنشاء دار
+// @route   POST /api/admin/institutes/:id/approve
+// @access  Platform Admin
+exports.approveInstitute = async (req, res) => {
+  try {
+    const institute = await Institute.findById(req.params.id);
+    if (!institute) {
+      return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
+    }
+    institute.approvalStatus = 'approved';
+    institute.isActive = true;
+    await institute.save();
+
+    if (institute.requestedBy) {
+      notify({
+        recipient: institute.requestedBy,
+        sender: req.user._id,
+        type: 'general',
+        title: 'تمت الموافقة على دارك',
+        message: `تمت الموافقة على دار «${institute.name}» — يمكنك البدء بإدارتها الآن`,
+        data: { instituteId: institute._id.toString() }
+      }).catch(() => {});
+    }
+
+    res.status(200).json({ success: true, message: 'تمت الموافقة على الدار' });
+  } catch (error) {
+    logger.error('Error in approveInstitute:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في الموافقة' });
+  }
+};
+
+// @desc    رفض إنشاء دار (يفصل المُنشئ فيعود لشاشة الإعداد)
+// @route   POST /api/admin/institutes/:id/reject
+// @access  Platform Admin
+exports.rejectInstitute = async (req, res) => {
+  try {
+    const { reason } = req.body;
+    const institute = await Institute.findById(req.params.id);
+    if (!institute) {
+      return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
+    }
+    institute.approvalStatus = 'rejected';
+    institute.isActive = false;
+    if (reason) institute.rejectionReason = reason;
+    await institute.save();
+
+    // فصل المُنشئ عن الدار المرفوضة كي يعود لشاشة الإعداد
+    if (institute.requestedBy) {
+      const creator = await User.findById(institute.requestedBy);
+      if (creator) {
+        creator.memberships = creator.memberships.filter(
+          (m) => m.institute.toString() !== institute._id.toString()
+        );
+        if (creator.institute &&
+            creator.institute.toString() === institute._id.toString()) {
+          const next = creator.memberships[0] || null;
+          creator.setActiveMembership(next);
+        }
+        await creator.save();
+      }
+      notify({
+        recipient: institute.requestedBy,
+        sender: req.user._id,
+        type: 'general',
+        title: 'رُفض طلب إنشاء الدار',
+        message: reason
+          ? `رُفض طلب دار «${institute.name}»: ${reason}`
+          : `رُفض طلب إنشاء دار «${institute.name}»`,
+        data: { instituteId: institute._id.toString() }
+      }).catch(() => {});
+    }
+
+    res.status(200).json({ success: true, message: 'تم رفض الطلب' });
+  } catch (error) {
+    logger.error('Error in rejectInstitute:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في الرفض' });
   }
 };

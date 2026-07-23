@@ -30,7 +30,7 @@ class _DeveloperScreenState extends State<DeveloperScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('لوحة المطوّر'),
@@ -40,6 +40,7 @@ class _DeveloperScreenState extends State<DeveloperScreen> {
             indicatorColor: AppTheme.secondaryColor,
             tabs: [
               Tab(text: 'نظرة عامة', icon: Icon(Icons.dashboard_outlined, size: 20)),
+              Tab(text: 'الطلبات', icon: Icon(Icons.approval_outlined, size: 20)),
               Tab(text: 'الدور والاشتراكات', icon: Icon(Icons.mosque_outlined, size: 20)),
               Tab(text: 'إنشاء حساب', icon: Icon(Icons.person_add_outlined, size: 20)),
               Tab(text: 'إشعار عام', icon: Icon(Icons.campaign_outlined, size: 20)),
@@ -49,6 +50,7 @@ class _DeveloperScreenState extends State<DeveloperScreen> {
         body: const TabBarView(
           children: [
             _OverviewTab(),
+            _PendingTab(),
             _InstitutesTab(),
             _CreateAccountTab(),
             _BroadcastTab(),
@@ -212,6 +214,8 @@ class _InstitutesTab extends StatelessWidget {
         ? DateTime.tryParse(sub['expiresAt'])
         : null;
     bool expiryChanged = false;
+    final feeController =
+        TextEditingController(text: '${sub['monthlyFee'] ?? 0}');
 
     final confirmed = await showModalBottomSheet<bool>(
       context: context,
@@ -242,6 +246,17 @@ class _InstitutesTab extends StatelessWidget {
                   ],
                   selected: {plan},
                   onSelectionChanged: (s) => setSheetState(() => plan = s.first),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: feeController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'الرسوم الشهرية',
+                    hintText: '0 = مجانية',
+                    prefixIcon: Icon(Icons.payments_outlined),
+                    helperText: 'المبلغ الذي يدفعه مدير الدار شهرياً (0 لجعلها مجانية)',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 SwitchListTile(
@@ -313,6 +328,7 @@ class _InstitutesTab extends StatelessWidget {
       status: suspended ? 'suspended' : 'active',
       expiresAt: expiryChanged ? expiresAt : null,
       clearExpiry: expiryChanged && expiresAt == null,
+      monthlyFee: num.tryParse(feeController.text.trim()) ?? 0,
     );
 
     if (!context.mounted) return;
@@ -650,5 +666,134 @@ class _BroadcastTabState extends State<_BroadcastTab> {
         ),
       ),
     );
+  }
+}
+
+// ---------- طلبات إنشاء الدور (موافقة/رفض) ----------
+class _PendingTab extends StatefulWidget {
+  const _PendingTab();
+
+  @override
+  State<_PendingTab> createState() => _PendingTabState();
+}
+
+class _PendingTabState extends State<_PendingTab> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => context.read<DeveloperProvider>().fetchPending());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = context.watch<DeveloperProvider>();
+    final pending = provider.pending;
+
+    return RefreshIndicator(
+      onRefresh: () => context.read<DeveloperProvider>().fetchPending(),
+      child: pending.isEmpty
+          ? ListView(
+              children: const [
+                SizedBox(height: 120),
+                Icon(Icons.inbox_outlined, size: 64, color: Colors.grey),
+                SizedBox(height: 12),
+                Center(child: Text('لا توجد طلبات إنشاء دور')),
+              ],
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: pending.length,
+              itemBuilder: (context, i) {
+                final r = pending[i];
+                final by = (r['requestedBy'] as Map?) ?? {};
+                return Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(r['name'] ?? '',
+                            style: const TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 4),
+                        Text(
+                          'الطالب: ${by['name'] ?? '—'} • ${by['phoneNumber'] ?? ''}',
+                          style: TextStyle(
+                              fontSize: 12, color: Colors.grey[600]),
+                          textDirection: TextDirection.rtl,
+                        ),
+                        if ((r['description'] ?? '').toString().isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(r['description'],
+                              style: const TextStyle(fontSize: 13)),
+                        ],
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            TextButton.icon(
+                              style: TextButton.styleFrom(
+                                  foregroundColor: Colors.red),
+                              icon: const Icon(Icons.close),
+                              label: const Text('رفض'),
+                              onPressed: () => _reject(r['id']),
+                            ),
+                            const SizedBox(width: 8),
+                            ElevatedButton.icon(
+                              icon: const Icon(Icons.check),
+                              label: const Text('موافقة'),
+                              onPressed: () => _approve(r['id']),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+
+  Future<void> _approve(String id) async {
+    final err = await context.read<DeveloperProvider>().approveInstitute(id);
+    if (mounted) {
+      showAppSnackBar(context, err ?? 'تمت الموافقة على الدار',
+          isError: err != null);
+    }
+  }
+
+  Future<void> _reject(String id) async {
+    final controller = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('رفض الطلب'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            labelText: 'سبب الرفض (اختياري)',
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('رفض'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final err = await context
+        .read<DeveloperProvider>()
+        .rejectInstitute(id, reason: controller.text.trim());
+    if (mounted) {
+      showAppSnackBar(context, err ?? 'تم رفض الطلب', isError: err != null);
+    }
   }
 }

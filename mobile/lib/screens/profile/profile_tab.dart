@@ -39,6 +39,36 @@ class _ProfileTabState extends State<ProfileTab> {
   bool _uploadingAvatar = false;
   bool _uploadingLogo = false;
 
+  /// تعديل اسم الملف الحالي بسهولة من الإعدادات
+  Future<void> _renameSelf() async {
+    final auth = context.read<AuthProvider>();
+    final controller = TextEditingController(text: auth.user?.name ?? '');
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تعديل الاسم'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'الاسم'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty || !mounted) return;
+    final ok = await auth.updateProfile(name: name);
+    if (!mounted) return;
+    showAppSnackBar(context, ok ? 'تم تحديث الاسم' : (auth.error ?? 'حدث خطأ'),
+        isError: !ok);
+  }
+
   /// اختيار وتحديث الصورة الشخصية للمستخدم
   Future<void> _changeAvatar() async {
     final dataUri = await ImageHelper.pickAsDataUri();
@@ -151,11 +181,23 @@ class _ProfileTabState extends State<ProfileTab> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Text(
-                  user.name,
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        user.name,
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
                       ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      tooltip: 'تعديل الاسم',
+                      onPressed: _renameSelf,
+                    ),
+                  ],
                 ),
                 Text(user.roleArabic,
                     style: TextStyle(color: Colors.grey[600])),

@@ -38,6 +38,7 @@ class User {
   final bool isPlatformAdmin;
   final bool ownsPress;
   final bool isSubProfile;
+  final bool institutePending;
   final bool hasPassword;
   final List<Membership> memberships;
   final bool isActive;
@@ -57,6 +58,7 @@ class User {
     this.isPlatformAdmin = false,
     this.ownsPress = false,
     this.isSubProfile = false,
+    this.institutePending = false,
     this.hasPassword = true,
     this.memberships = const [],
     this.isActive = true,
@@ -95,6 +97,7 @@ class User {
       isPlatformAdmin: json['isPlatformAdmin'] ?? false,
       ownsPress: json['ownsPress'] ?? false,
       isSubProfile: json['isSubProfile'] ?? false,
+      institutePending: json['institutePending'] ?? false,
       hasPassword: json['hasPassword'] ?? true,
       memberships: (json['memberships'] as List?)
               ?.map((m) => Membership.fromJson(m))

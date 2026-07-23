@@ -6,6 +6,7 @@ import 'screens/splash_screen.dart';
 import 'screens/welcome/welcome_screen.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/onboarding/onboarding_screen.dart';
+import 'screens/onboarding/pending_approval_screen.dart';
 import 'screens/home/home_shell.dart';
 import 'screens/recitations/book_recitation_screen.dart';
 import 'screens/recitations/recitation_details_screen.dart';
@@ -29,6 +30,7 @@ GoRouter createRouter(AuthProvider authProvider) {
       final isAuth = authProvider.isAuthenticated;
       final initialized = authProvider.initialized;
       final needsOnboarding = authProvider.needsOnboarding;
+      final institutePending = authProvider.institutePending;
       final location = state.matchedLocation;
 
       // ما زلنا نتحقق من الجلسة
@@ -40,6 +42,12 @@ GoRouter createRouter(AuthProvider authProvider) {
       if (!isAuth) {
         const guestRoutes = ['/welcome', '/login'];
         return guestRoutes.contains(location) ? null : '/welcome';
+      }
+
+      // دار المستخدم بانتظار موافقة الإدارة → شاشة الانتظار
+      // (مطوّر المنصة مستثنى — يدير كل شيء)
+      if (institutePending && authProvider.user?.isPlatformAdmin != true) {
+        return location == '/pending' ? null : '/pending';
       }
 
       // مسجل لكن بلا دار → onboarding
@@ -78,6 +86,10 @@ GoRouter createRouter(AuthProvider authProvider) {
       GoRoute(
         path: '/onboarding',
         builder: (context, state) => const OnboardingScreen(),
+      ),
+      GoRoute(
+        path: '/pending',
+        builder: (context, state) => const PendingApprovalScreen(),
       ),
       GoRoute(
         path: '/',

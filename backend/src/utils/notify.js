@@ -35,22 +35,38 @@ exports.notify = async ({ recipient, sender, type, title, message, data = {}, se
   // and must never throw into the caller.
   setImmediate(async () => {
     try {
-      // إشعارات الملفات الفرعية تصل لجهاز مالك الحساب — نجمع رموز أجهزة الملّاك
+      // نجلب اسم كل مستلم ومالك حسابه — إشعارات الملفات الفرعية تصل لجهاز المالك،
+      // ونَسِم عنوان الإشعار باسم الملف كي يميّزه صاحب الهاتف (لأي ملف هو).
       const users = await User.find({ _id: { $in: recipients } })
-        .select('fcmTokens accountOwner');
+        .select('name accountOwner');
       const ownerIds = [
         ...new Set(users.map((u) => (u.accountOwner || u._id).toString()))
       ];
       const owners = await User.find({ _id: { $in: ownerIds } }).select('fcmTokens');
-      const tokens = owners.flatMap((o) => o.fcmTokens || []);
-      if (tokens.length === 0) return;
+      const tokenByOwner = Object.fromEntries(
+        owners.map((o) => [o._id.toString(), o.fcmTokens || []])
+      );
 
-      const { invalidTokens } = await sendPush({ tokens, title, body: message, data });
+      const allInvalid = [];
+      for (const u of users) {
+        const ownerId = (u.accountOwner || u._id).toString();
+        const tokens = tokenByOwner[ownerId] || [];
+        if (tokens.length === 0) continue;
+        // وسم باسم الملف فقط إن كان ملفاً فرعياً (وسم المالك بنفسه لا لزوم له)
+        const tagged = u.accountOwner ? `${u.name} • ${title}` : title;
+        const { invalidTokens } = await sendPush({
+          tokens,
+          title: tagged,
+          body: message,
+          data: { ...data, profileId: u._id.toString(), profileName: u.name }
+        });
+        allInvalid.push(...invalidTokens);
+      }
 
-      if (invalidTokens.length > 0) {
+      if (allInvalid.length > 0) {
         await User.updateMany(
-          { fcmTokens: { $in: invalidTokens } },
-          { $pull: { fcmTokens: { $in: invalidTokens } } }
+          { fcmTokens: { $in: allInvalid } },
+          { $pull: { fcmTokens: { $in: allInvalid } } }
         );
       }
     } catch (error) {

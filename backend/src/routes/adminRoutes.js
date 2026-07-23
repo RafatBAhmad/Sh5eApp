@@ -7,7 +7,10 @@ const {
   getInstitutes,
   createUser,
   broadcast,
-  setSubscription
+  setSubscription,
+  getPendingInstitutes,
+  approveInstitute,
+  rejectInstitute
 } = require('../controllers/adminController');
 const { protect, requirePlatformAdmin } = require('../middlewares/auth');
 
@@ -54,10 +57,19 @@ router.put(
     body('plan').optional().isIn(['trial', 'free', 'paid']).withMessage('الخطة غير صحيحة'),
     body('status').optional().isIn(['active', 'suspended']).withMessage('الحالة غير صحيحة'),
     body('expiresAt').optional({ nullable: true }).isISO8601().withMessage('تاريخ غير صحيح'),
-    body('notes').optional().trim().isLength({ max: 500 })
+    body('notes').optional().trim().isLength({ max: 500 }),
+    body('monthlyFee').optional().isFloat({ min: 0 }).withMessage('الرسوم غير صحيحة')
   ],
   validate,
   setSubscription
 );
+
+// طلبات إنشاء الدور (موافقة/رفض)
+router.get('/institutes/pending', getPendingInstitutes);
+router.post('/institutes/:id/approve',
+  [param('id').isMongoId()], validate, approveInstitute);
+router.post('/institutes/:id/reject',
+  [param('id').isMongoId(), body('reason').optional().trim().isLength({ max: 300 })],
+  validate, rejectInstitute);
 
 module.exports = router;

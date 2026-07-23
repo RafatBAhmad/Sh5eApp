@@ -96,8 +96,23 @@ exports.requireInstitute = async (req, res, next) => {
 
   try {
     const institute = await Institute.findById(req.user.institute)
-      .select('subscription')
+      .select('subscription approvalStatus')
       .lean();
+
+    // الدار بانتظار الموافقة أو مرفوضة → لا تُستخدم (إلا لمدير المنصة).
+    // الدور القديمة بلا قيمة تُعامَل كمقبولة.
+    if (institute && institute.approvalStatus &&
+        institute.approvalStatus !== 'approved' &&
+        !isPlatformAdmin(req.user)) {
+      return res.status(403).json({
+        success: false,
+        code: institute.approvalStatus === 'rejected'
+          ? 'INSTITUTE_REJECTED' : 'INSTITUTE_PENDING',
+        message: institute.approvalStatus === 'rejected'
+          ? 'رُفض طلب إنشاء دارك من إدارة التطبيق'
+          : 'دارك بانتظار موافقة إدارة التطبيق'
+      });
+    }
 
     const suspended = institute && (
       institute.subscription?.status === 'suspended' ||
