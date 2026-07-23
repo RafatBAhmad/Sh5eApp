@@ -95,7 +95,8 @@ class _DashboardTabState extends State<DashboardTab> {
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
-                              color: Colors.white.withOpacity(0.6), width: 2),
+                              color: Colors.white.withValues(alpha: 0.6),
+                              width: 2),
                         ),
                         child: AppAvatar(
                           name: user.instituteName ?? 'الدار',
