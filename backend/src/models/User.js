@@ -2,16 +2,24 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
 const userSchema = new mongoose.Schema({
+  // رقم الهاتف للمالك فقط — الملفات الفرعية تحت حساب واحد لا تملك رقماً
+  // (الفهرس المتفرّق sparse يسمح بغياب الرقم لعدة ملفات)
   phoneNumber: {
     type: String,
-    required: true,
-    unique: true,
-    trim: true
+    trim: true,
+    default: undefined
   },
   name: {
     type: String,
     required: true,
     trim: true
+  },
+  // مالك الحساب: null = هذا حساب رئيسي (له رقم وكلمة سر)؛
+  // غير null = ملف فرعي يدخل عبر جلسة المالك (بلا رقم/كلمة سر خاصة)
+  accountOwner: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
   },
   password: {
     type: String,
@@ -91,6 +99,9 @@ userSchema.index({ 'memberships.institute': 1, 'memberships.role': 1 });
 userSchema.index({ 'memberships.group': 1 });
 userSchema.index({ group: 1 });
 userSchema.index({ parentId: 1 });
+userSchema.index({ accountOwner: 1 });
+// رقم الهاتف فريد لكنه متفرّق (الملفات الفرعية بلا رقم)
+userSchema.index({ phoneNumber: 1 }, { unique: true, sparse: true });
 
 // Hash password before saving (only if password is modified)
 userSchema.pre('save', async function(next) {
@@ -116,6 +127,11 @@ userSchema.methods.comparePassword = async function(candidatePassword) {
     return false;
   }
   return await bcrypt.compare(candidatePassword, this.password);
+};
+
+// معرّف مالك الحساب (نفسه إن كان حساباً رئيسياً) — تُوجَّه إشعاراته لجهاز المالك
+userSchema.methods.ownerId = function() {
+  return this.accountOwner || this._id;
 };
 
 // العضوية في دار معينة (أو undefined إن لم يكن عضواً)

@@ -338,6 +338,7 @@ exports.getMe = async (req, res) => {
         needsOnboarding: !user.institute,
         isPlatformAdmin: isPlatformAdmin(user),
         ownsPress,
+        isSubProfile: !!user.accountOwner,
         hasPassword: !!user.password,
         memberships: user.memberships.map((m) => ({
           instituteId: m.institute?._id || m.institute,
@@ -443,9 +444,10 @@ exports.logout = async (req, res) => {
       }
     }
 
-    // Remove this device's FCM token so it stops receiving pushes
+    // Remove this device's FCM token (stored on the account owner)
     if (fcmToken) {
-      await User.findByIdAndUpdate(req.user.id, { $pull: { fcmTokens: fcmToken } });
+      const ownerId = req.account ? req.account._id : req.user._id;
+      await User.findByIdAndUpdate(ownerId, { $pull: { fcmTokens: fcmToken } });
     }
 
     logger.info(`User logged out: ${req.user.id}`);
@@ -525,7 +527,9 @@ exports.registerFcmToken = async (req, res) => {
       });
     }
 
-    await User.findByIdAndUpdate(req.user.id, {
+    // الجهاز يخصّ مالك الحساب — إشعارات كل الملفات تصل لهاتفه
+    const ownerId = req.account ? req.account._id : req.user._id;
+    await User.findByIdAndUpdate(ownerId, {
       $addToSet: { fcmTokens: fcmToken }
     });
 
@@ -539,5 +543,103 @@ exports.registerFcmToken = async (req, res) => {
       success: false,
       message: 'حدث خطأ في تسجيل الجهاز'
     });
+  }
+};
+
+// معرّف مالك الحساب من الطلب (سواء كان الملف النشط المالك أو ملفاً فرعياً)
+const accountOwnerId = (req) => (req.account ? req.account._id : req.user._id);
+
+const MAX_PROFILES = parseInt(process.env.MAX_PROFILES) || 8;
+
+// @desc    قائمة ملفات الحساب (المالك + الملفات الفرعية)
+// @route   GET /api/auth/profiles
+// @access  Private
+exports.getProfiles = async (req, res) => {
+  try {
+    const ownerId = accountOwnerId(req);
+    const profiles = await User.find({
+      $or: [{ _id: ownerId }, { accountOwner: ownerId }],
+      isActive: true
+    })
+      .select('name avatar role institute accountOwner')
+      .populate('institute', 'name')
+      .sort({ accountOwner: 1, createdAt: 1 });
+
+    res.status(200).json({
+      success: true,
+      data: profiles.map((p) => ({
+        id: p._id,
+        name: p.name,
+        avatar: p.avatar,
+        role: p.role,
+        isOwner: !p.accountOwner,
+        instituteName: p.institute?.name || null,
+        needsOnboarding: !p.institute
+      }))
+    });
+  } catch (error) {
+    logger.error('Error in getProfiles:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب الملفات' });
+  }
+};
+
+// @desc    إنشاء ملف فرعي جديد تحت الحساب (بلا رقم/كلمة سر)
+// @route   POST /api/auth/profiles
+// @access  Private
+exports.createProfile = async (req, res) => {
+  try {
+    const { name } = req.body;
+    if (!name || !name.trim()) {
+      return res.status(400).json({ success: false, message: 'اسم الملف مطلوب' });
+    }
+    const ownerId = accountOwnerId(req);
+    const count = await User.countDocuments({ accountOwner: ownerId });
+    if (count >= MAX_PROFILES) {
+      return res.status(400).json({
+        success: false,
+        message: `الحد الأقصى ${MAX_PROFILES} ملفات لكل حساب`
+      });
+    }
+    const profile = await User.create({
+      name: name.trim(),
+      accountOwner: ownerId,
+      role: 'student',
+      isPhoneVerified: true
+    });
+    res.status(201).json({
+      success: true,
+      message: 'تم إنشاء الملف',
+      data: { id: profile._id, name: profile.name }
+    });
+  } catch (error) {
+    logger.error('Error in createProfile:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في إنشاء الملف' });
+  }
+};
+
+// @desc    حذف ملف فرعي (لا يمكن حذف المالك)
+// @route   DELETE /api/auth/profiles/:id
+// @access  Private
+exports.deleteProfile = async (req, res) => {
+  try {
+    const ownerId = accountOwnerId(req).toString();
+    const profile = await User.findById(req.params.id);
+    if (!profile || !profile.accountOwner ||
+        profile.accountOwner.toString() !== ownerId) {
+      return res.status(404).json({ success: false, message: 'الملف غير موجود' });
+    }
+    // منع حذف ملف يملك داراً (كي لا تبقى دار بلا مالك)
+    const ownsDar = profile.memberships.some((m) => m.role === 'super_admin');
+    if (ownsDar) {
+      return res.status(400).json({
+        success: false,
+        message: 'هذا الملف مدير دار — انقل الإدارة أو احذف الدار أولاً'
+      });
+    }
+    await User.findByIdAndDelete(profile._id);
+    res.status(200).json({ success: true, message: 'تم حذف الملف' });
+  } catch (error) {
+    logger.error('Error in deleteProfile:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في حذف الملف' });
   }
 };

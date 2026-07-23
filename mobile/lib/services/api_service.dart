@@ -76,6 +76,11 @@ static String get baseUrl {
       if (token != null && token.isNotEmpty) {
         headers['Authorization'] = 'Bearer $token';
       }
+      // الملف النشط: تُنفَّذ العمليات باسمه (المالك إن لم يُحدَّد)
+      final profileId = await _secureStorage.getActiveProfile();
+      if (profileId != null && profileId.isNotEmpty) {
+        headers['X-Active-Profile'] = profileId;
+      }
     }
 
     return headers;

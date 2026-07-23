@@ -15,6 +15,24 @@ const connectDB = async () => {
     logger.info(`MongoDB Connected: ${conn.connection.host}`);
     logger.info(`Database: ${conn.connection.name}`);
 
+    // ترحيل: اجعل فهرس رقم الهاتف متفرّقاً (sparse) لأن الملفات الفرعية
+    // (تحت حساب واحد) لا تملك رقم هاتف خاصاً بها.
+    try {
+      const coll = conn.connection.db.collection('users');
+      const indexes = await coll.indexes();
+      const phoneIdx = indexes.find((i) => i.name === 'phoneNumber_1');
+      if (phoneIdx && !phoneIdx.sparse) {
+        await coll.dropIndex('phoneNumber_1');
+        logger.info('Dropped non-sparse phoneNumber index (recreating as sparse)');
+      }
+      await coll.createIndex(
+        { phoneNumber: 1 },
+        { unique: true, sparse: true, name: 'phoneNumber_1' }
+      );
+    } catch (e) {
+      logger.warn(`phoneNumber index migration skipped: ${e.message}`);
+    }
+
     // Connection event handlers
     mongoose.connection.on('error', (err) => {
       logger.error('MongoDB connection error:', err);
