@@ -1,6 +1,7 @@
 const request = require('supertest');
 const app = require('../src/server');
 const OTP = require('../src/models/OTP');
+const Institute = require('../src/models/Institute');
 
 /**
  * Register (or login) a user through the real OTP flow and return
@@ -46,6 +47,13 @@ async function createInstituteFixture() {
     .send({ name: 'دار الاختبار', description: 'دار للاختبارات' });
 
   const institute = instituteRes.body.data;
+
+  // الدور الجديدة تبدأ بحالة "pending" (تحتاج موافقة مدير المنصة)، و
+  // requireInstitute يحجب أي عملية داخلها. نعتمدها هنا لتعكس داراً مُفعّلة
+  // كي تختبر بقية المسارات وظائف الدار لا بوابة الموافقة.
+  await Institute.findByIdAndUpdate(institute._id || institute.id, {
+    approvalStatus: 'approved'
+  });
 
   // Re-login to refresh role/institute in the returned user payload
   const ownerRefreshed = await loginUser({ phoneNumber: '+966500000001' });
