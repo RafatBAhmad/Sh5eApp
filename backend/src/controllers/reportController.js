@@ -1,8 +1,10 @@
 const mongoose = require('mongoose');
 const Recitation = require('../models/Recitation');
 const Attendance = require('../models/Attendance');
+const Behavior = require('../models/Behavior');
 const User = require('../models/User');
 const logger = require('../utils/logger');
+const { scopedStudentIds, canViewStudent } = require('../utils/studentScope');
 
 // @desc    Student progress report: parts passed, scores, attendance
 // @route   GET /api/reports/students/:id
@@ -20,18 +22,15 @@ exports.getStudentProgress = async (req, res) => {
       return res.status(404).json({ success: false, message: 'الطالب غير موجود' });
     }
 
-    // Access control: students see themselves; parents see their children
-    if (req.user.role === 'student' && studentId !== req.user._id.toString()) {
-      return res.status(403).json({ success: false, message: 'غير مصرح لك بعرض هذا التقرير' });
-    }
-    if (req.user.role === 'parent' &&
-        (!student.parentId || student.parentId.toString() !== req.user._id.toString())) {
+    // رؤية حسب الدور: المدير/المشرف كل الطلاب، الشيخ طلابه،
+    // الطالب نفسه، ولي الأمر أبناءه
+    if (!(await canViewStudent(req, studentId))) {
       return res.status(403).json({ success: false, message: 'غير مصرح لك بعرض هذا التقرير' });
     }
 
     const studentObjectId = new mongoose.Types.ObjectId(studentId);
 
-    const [recitations, attendanceAgg] = await Promise.all([
+    const [recitations, attendanceAgg, behaviorRecords] = await Promise.all([
       Recitation.find({ student: studentId, status: { $in: ['completed', 'failed'] } })
         .select('parts status result scheduledDate')
         .sort({ scheduledDate: 1 })
@@ -39,7 +38,11 @@ exports.getStudentProgress = async (req, res) => {
       Attendance.aggregate([
         { $match: { student: studentObjectId } },
         { $group: { _id: '$status', count: { $sum: 1 } } }
-      ])
+      ]),
+      Behavior.find({ student: studentId, institute: req.user.institute })
+        .select('category points date')
+        .sort({ date: 1 })
+        .lean()
     ]);
 
     // Unique parts the student has passed
@@ -64,6 +67,24 @@ exports.getStudentProgress = async (req, res) => {
 
     const attendance = Object.fromEntries(attendanceAgg.map((a) => [a._id, a.count]));
     const totalSessions = Object.values(attendance).reduce((a, b) => a + b, 0);
+
+    // ملخص السلوك
+    const behaviorPoints = behaviorRecords.reduce((s, b) => s + b.points, 0);
+    const behaviorPositive = behaviorRecords.filter((b) => b.points > 0).length;
+    const behaviorNegative = behaviorRecords.filter((b) => b.points < 0).length;
+
+    // منحنى التقدم: عدد الأجزاء التراكمي عبر الزمن (لرسم بياني)
+    const cumulativeParts = new Set();
+    const curve = recitations
+      .filter((r) => r.status === 'completed')
+      .map((r) => {
+        r.parts.forEach((p) => cumulativeParts.add(p.partNumber));
+        return {
+          date: r.scheduledDate,
+          partsCumulative: cumulativeParts.size,
+          score: r.result?.score ?? null
+        };
+      });
 
     res.status(200).json({
       success: true,
@@ -94,6 +115,13 @@ exports.getStudentProgress = async (req, res) => {
             ? Number((((attendance.present || 0) / totalSessions) * 100).toFixed(1))
             : null
         },
+        behavior: {
+          points: behaviorPoints,
+          positive: behaviorPositive,
+          negative: behaviorNegative,
+          count: behaviorRecords.length
+        },
+        curve,
         history: recitations.map((r) => ({
           date: r.scheduledDate,
           parts: r.parts.map((p) => p.partNumber),
@@ -106,6 +134,150 @@ exports.getStudentProgress = async (req, res) => {
   } catch (error) {
     logger.error('Error in getStudentProgress:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب تقرير الطالب' });
+  }
+};
+
+// @desc    إحصائيات شاملة لفترة: أفضل الطلاب (حفظ/حضور/سلوك) + ملخص
+//          مع رؤية حسب الدور (المدير/المشرف: الكل، الشيخ: طلابه،
+//          الطالب: نفسه، ولي الأمر: أبناؤه)
+// @route   GET /api/reports/stats?from=&to=
+// @access  Private (all roles — scoped)
+exports.getStats = async (req, res) => {
+  try {
+    const instituteId = req.user.institute;
+
+    // نطاق التاريخ (افتراضي: آخر 30 يوماً)
+    const to = req.query.to ? new Date(req.query.to) : new Date();
+    const from = req.query.from
+      ? new Date(req.query.from)
+      : new Date(to.getTime() - 30 * 24 * 60 * 60 * 1000);
+    to.setHours(23, 59, 59, 999);
+
+    // الطلاب الذين يحق للمستخدم رؤيتهم
+    const scope = await scopedStudentIds(req);
+    // مطابقة الطلاب: كل الدار أو مجموعة محددة
+    const studentMatch = scope.all
+      ? {}
+      : { student: { $in: (scope.ids || []).map((id) => new mongoose.Types.ObjectId(id.toString())) } };
+
+    // لا طلاب في نطاق المستخدم
+    if (!scope.all && (scope.ids || []).length === 0) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          period: { from, to },
+          scope: scope.all ? 'all' : 'scoped',
+          summary: { students: 0, recitations: 0, passRate: null, attendanceRate: null },
+          topMemorization: [],
+          topAttendance: [],
+          topBehavior: []
+        }
+      });
+    }
+
+    const dateMatch = { scheduledDate: { $gte: from, $lte: to } };
+    const attDateMatch = { date: { $gte: from, $lte: to } };
+    const behDateMatch = { date: { $gte: from, $lte: to } };
+
+    // أفضل الطلاب في الحفظ: عدد الأجزاء المُجازة في الفترة
+    const topMemorizationAgg = await Recitation.aggregate([
+      { $match: { institute: instituteId, status: 'completed', ...dateMatch, ...studentMatch } },
+      { $unwind: '$parts' },
+      { $group: { _id: '$student', parts: { $addToSet: '$parts.partNumber' } } },
+      { $project: { partsCount: { $size: '$parts' } } },
+      { $sort: { partsCount: -1 } },
+      { $limit: 10 },
+      { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'u' } },
+      { $unwind: '$u' },
+      { $project: { name: '$u.name', avatar: '$u.avatar', partsCount: 1 } }
+    ]);
+
+    // أفضل الطلاب في الحضور: نسبة الحضور في الفترة (بحد أدنى 3 جلسات)
+    const attAgg = await Attendance.aggregate([
+      { $match: { institute: instituteId, ...attDateMatch, ...studentMatch } },
+      {
+        $group: {
+          _id: '$student',
+          total: { $sum: 1 },
+          present: { $sum: { $cond: [{ $eq: ['$status', 'present'] }, 1, 0] } }
+        }
+      },
+      { $match: { total: { $gte: 3 } } },
+      { $project: { total: 1, present: 1, rate: { $multiply: [{ $divide: ['$present', '$total'] }, 100] } } },
+      { $sort: { rate: -1, present: -1 } },
+      { $limit: 10 },
+      { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'u' } },
+      { $unwind: '$u' },
+      { $project: { name: '$u.name', avatar: '$u.avatar', total: 1, present: 1, rate: { $round: ['$rate', 1] } } }
+    ]);
+
+    // أفضل الطلاب في السلوك: مجموع النقاط في الفترة
+    const behAgg = await Behavior.aggregate([
+      { $match: { institute: instituteId, ...behDateMatch, ...studentMatch } },
+      { $group: { _id: '$student', points: { $sum: '$points' } } },
+      { $sort: { points: -1 } },
+      { $limit: 10 },
+      { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'u' } },
+      { $unwind: '$u' },
+      { $project: { name: '$u.name', avatar: '$u.avatar', points: 1 } }
+    ]);
+
+    // ملخص عام للفترة
+    const [recSummary] = await Recitation.aggregate([
+      { $match: { institute: instituteId, status: { $in: ['completed', 'failed'] }, ...dateMatch, ...studentMatch } },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          passed: { $sum: { $cond: [{ $eq: ['$status', 'completed'] }, 1, 0] } }
+        }
+      }
+    ]);
+
+    const [attSummary] = await Attendance.aggregate([
+      { $match: { institute: instituteId, ...attDateMatch, ...studentMatch } },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          present: { $sum: { $cond: [{ $eq: ['$status', 'present'] }, 1, 0] } }
+        }
+      }
+    ]);
+
+    const studentsCount = scope.all
+      ? await User.countDocuments(User.memberQuery(instituteId, 'student'))
+      : (scope.ids || []).length;
+
+    res.status(200).json({
+      success: true,
+      data: {
+        period: { from, to },
+        scope: scope.all ? 'all' : 'scoped',
+        summary: {
+          students: studentsCount,
+          recitations: recSummary?.total || 0,
+          passRate: recSummary?.total
+            ? Number(((recSummary.passed / recSummary.total) * 100).toFixed(1))
+            : null,
+          attendanceRate: attSummary?.total
+            ? Number(((attSummary.present / attSummary.total) * 100).toFixed(1))
+            : null
+        },
+        topMemorization: topMemorizationAgg.map((s) => ({
+          id: s._id, name: s.name, avatar: s.avatar || null, partsCount: s.partsCount
+        })),
+        topAttendance: attAgg.map((s) => ({
+          id: s._id, name: s.name, avatar: s.avatar || null, rate: s.rate, present: s.present, total: s.total
+        })),
+        topBehavior: behAgg.map((s) => ({
+          id: s._id, name: s.name, avatar: s.avatar || null, points: s.points
+        }))
+      }
+    });
+  } catch (error) {
+    logger.error('Error in getStats:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب الإحصائيات' });
   }
 };
 

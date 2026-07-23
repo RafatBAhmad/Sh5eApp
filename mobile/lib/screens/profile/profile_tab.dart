@@ -69,6 +69,58 @@ class _ProfileTabState extends State<ProfileTab> {
         isError: !ok);
   }
 
+  /// ربط/تعديل رقم واتساب ليظهر بجانب الاسم للتواصل السريع
+  Future<void> _editWhatsApp() async {
+    final auth = context.read<AuthProvider>();
+    final controller =
+        TextEditingController(text: auth.user?.whatsapp ?? '');
+    final number = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ربط واتساب'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'أدخل رقم واتساب بصيغة دولية بدون + أو أصفار (مثال: 966501234567). سيظهر بجانب اسمك لتواصل الأعضاء معك.',
+              style: TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              keyboardType: TextInputType.phone,
+              textDirection: TextDirection.ltr,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(
+                labelText: 'رقم واتساب',
+                hintText: '966501234567',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    if (number == null || !mounted) return;
+    final ok = await auth.updateProfile(whatsapp: number);
+    if (!mounted) return;
+    showAppSnackBar(
+        context,
+        ok
+            ? (number.isEmpty ? 'تم إلغاء ربط واتساب' : 'تم ربط واتساب')
+            : (auth.error ?? 'حدث خطأ'),
+        isError: !ok);
+  }
+
   /// اختيار وتحديث الصورة الشخصية للمستخدم
   Future<void> _changeAvatar() async {
     final dataUri = await ImageHelper.pickAsDataUri();
@@ -309,6 +361,26 @@ class _ProfileTabState extends State<ProfileTab> {
                 ),
               ],
             ),
+          ),
+        ),
+
+        // ربط واتساب — يظهر بجانب الاسم لتواصل الأعضاء
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.chat, color: Color(0xFF25D366)),
+            title: const Text('ربط واتساب',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text(
+              (user.whatsapp != null && user.whatsapp!.isNotEmpty)
+                  ? user.whatsapp!
+                  : 'اربط رقمك ليتواصل معك الأعضاء عبر واتساب',
+              textDirection:
+                  (user.whatsapp != null && user.whatsapp!.isNotEmpty)
+                      ? TextDirection.ltr
+                      : TextDirection.rtl,
+            ),
+            trailing: const Icon(Icons.edit_outlined, size: 18),
+            onTap: _editWhatsApp,
           ),
         ),
 

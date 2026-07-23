@@ -59,14 +59,10 @@ class _DashboardTabState extends State<DashboardTab> {
                 padding: const EdgeInsets.all(16),
                 child: Row(
                   children: [
-                    CircleAvatar(
+                    AppAvatar(
+                      name: user.name,
+                      imageData: user.avatar,
                       radius: 28,
-                      backgroundColor: Colors.white.withOpacity(0.2),
-                      child: Text(
-                        user.name.isNotEmpty ? user.name.substring(0, 1) : 'ش',
-                        style: const TextStyle(
-                            fontSize: 24, color: Colors.white),
-                      ),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -91,8 +87,47 @@ class _DashboardTabState extends State<DashboardTab> {
                         ],
                       ),
                     ),
+                    // شعار الدار الرسمي بجانب الترحيب
+                    if (user.instituteLogo != null &&
+                        user.instituteLogo!.isNotEmpty) ...[
+                      const SizedBox(width: 12),
+                      Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.6),
+                              width: 2),
+                        ),
+                        child: AppAvatar(
+                          name: user.instituteName ?? 'الدار',
+                          imageData: user.instituteLogo,
+                          radius: 24,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // مدخل الإحصائيات الشاملة (متاح لكل الأدوار — النتائج محصورة حسب الدور)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.leaderboard_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('الإحصائيات والأوائل',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(
+                  user.isStudent
+                      ? 'تابع ترتيبك في الحفظ والحضور والسلوك'
+                      : user.isParent
+                          ? 'تابع أداء أبنائك'
+                          : 'أفضل الطلاب في الحفظ والحضور والسلوك',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => context.push('/statistics'),
               ),
             ),
             const SizedBox(height: 12),

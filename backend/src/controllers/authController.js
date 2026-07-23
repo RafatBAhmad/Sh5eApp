@@ -335,6 +335,7 @@ exports.getMe = async (req, res) => {
         institute,
         group: user.group,
         avatar: user.avatar,
+        whatsapp: user.whatsapp,
         needsOnboarding: !user.institute,
         // الدار النشطة بانتظار موافقة الإدارة أو مرفوضة (لعرض شاشة انتظار)
         institutePending: !!(institute && institute.approvalStatus &&
