@@ -20,6 +20,7 @@ import 'screens/press/press_screen.dart';
 import 'screens/press/dar_press_screen.dart';
 import 'screens/profile/profiles_screen.dart';
 import 'screens/reports/student_report_screen.dart';
+import 'screens/reports/statistics_screen.dart';
 
 /// إنشاء الـ router مع حراسة المسارات حسب حالة المصادقة والـ onboarding
 GoRouter createRouter(AuthProvider authProvider) {
@@ -152,6 +153,10 @@ GoRouter createRouter(AuthProvider authProvider) {
           studentId: state.pathParameters['id']!,
           studentName: state.uri.queryParameters['name'],
         ),
+      ),
+      GoRoute(
+        path: '/statistics',
+        builder: (context, state) => const StatisticsScreen(),
       ),
     ],
     errorBuilder: (context, state) => Scaffold(

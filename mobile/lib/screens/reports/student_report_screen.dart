@@ -54,6 +54,8 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
           final memorization = report['memorization'] ?? {};
           final recitations = report['recitations'] ?? {};
           final attendance = report['attendance'] ?? {};
+          final behavior = report['behavior'] ?? {};
+          final curve = List<Map<String, dynamic>>.from(report['curve'] ?? []);
           final partsPassed =
               List<int>.from(memorization['partsPassed'] ?? []);
           final progress =
@@ -200,6 +202,116 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
                             const SizedBox(height: 8),
                             Text('نسبة الحضور: ${attendance['rate']}%'),
                           ],
+                        ],
+                      ),
+                    ),
+                  ),
+
+                // السلوك
+                if ((behavior['count'] ?? 0) > 0)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('السلوك',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: [
+                              _AttendanceStat(
+                                  label: 'مجموع النقاط',
+                                  value: behavior['points'] ?? 0,
+                                  color: (behavior['points'] ?? 0) >= 0
+                                      ? Colors.green
+                                      : Colors.red),
+                              _AttendanceStat(
+                                  label: 'إيجابي',
+                                  value: behavior['positive'] ?? 0,
+                                  color: Colors.green),
+                              _AttendanceStat(
+                                  label: 'ملاحظات',
+                                  value: behavior['negative'] ?? 0,
+                                  color: Colors.orange),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                // منحنى التقدم في الحفظ عبر الزمن
+                if (curve.length >= 2)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('منحنى التقدم في الحفظ',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            height: 180,
+                            child: LineChart(
+                              LineChartData(
+                                minY: 0,
+                                gridData: const FlGridData(show: true),
+                                titlesData: FlTitlesData(
+                                  topTitles: const AxisTitles(
+                                      sideTitles:
+                                          SideTitles(showTitles: false)),
+                                  rightTitles: const AxisTitles(
+                                      sideTitles:
+                                          SideTitles(showTitles: false)),
+                                  bottomTitles: const AxisTitles(
+                                      sideTitles:
+                                          SideTitles(showTitles: false)),
+                                  leftTitles: AxisTitles(
+                                    sideTitles: SideTitles(
+                                      showTitles: true,
+                                      reservedSize: 28,
+                                      interval: 5,
+                                      getTitlesWidget: (v, _) => Text(
+                                        '${v.toInt()}',
+                                        style: const TextStyle(fontSize: 10),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                borderData: FlBorderData(show: false),
+                                lineBarsData: [
+                                  LineChartBarData(
+                                    isCurved: true,
+                                    color: AppTheme.primaryColor,
+                                    barWidth: 3,
+                                    dotData: const FlDotData(show: true),
+                                    belowBarData: BarAreaData(
+                                      show: true,
+                                      color: AppTheme.primaryColor
+                                          .withValues(alpha: 0.1),
+                                    ),
+                                    spots: [
+                                      for (var i = 0; i < curve.length; i++)
+                                        FlSpot(
+                                          i.toDouble(),
+                                          (curve[i]['partsCumulative'] ?? 0)
+                                              .toDouble(),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'الأجزاء المُتقنة تراكمياً عبر ${curve.length} تسميعاً',
+                            style: TextStyle(
+                                fontSize: 12, color: Colors.grey[600]),
+                          ),
                         ],
                       ),
                     ),

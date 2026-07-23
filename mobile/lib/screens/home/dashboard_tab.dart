@@ -110,6 +110,27 @@ class _DashboardTabState extends State<DashboardTab> {
             ),
             const SizedBox(height: 12),
 
+            // مدخل الإحصائيات الشاملة (متاح لكل الأدوار — النتائج محصورة حسب الدور)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.leaderboard_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('الإحصائيات والأوائل',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(
+                  user.isStudent
+                      ? 'تابع ترتيبك في الحفظ والحضور والسلوك'
+                      : user.isParent
+                          ? 'تابع أداء أبنائك'
+                          : 'أفضل الطلاب في الحفظ والحضور والسلوك',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => context.push('/statistics'),
+              ),
+            ),
+            const SizedBox(height: 12),
+
             // إحصائيات المشرف
             if (user.canManage) _buildAdminStats(),
 

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/member_provider.dart';
+import '../../providers/report_provider.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../utils/whatsapp.dart';
@@ -65,6 +66,8 @@ class _MembersScreenState extends State<MembersScreen> {
     final auth = context.read<AuthProvider>();
     final isSuperAdmin = auth.user?.role == 'super_admin';
     final canManage = isSuperAdmin || auth.user?.role == 'admin';
+    // الشيخ والمشرف والمدير يسجّلون السلوك
+    final canRecordBehavior = canManage || auth.user?.role == 'teacher';
 
     await showModalBottomSheet(
       context: context,
@@ -121,6 +124,17 @@ class _MembersScreenState extends State<MembersScreen> {
                         : provider.error ?? 'حدث خطأ',
                     isError: !success,
                   );
+                },
+              ),
+            // تسجيل ملاحظة سلوك للطالب (الشيخ/المشرف/المدير)
+            if (member.role == 'student' && canRecordBehavior)
+              ListTile(
+                leading: const Icon(Icons.emoji_events_outlined,
+                    color: Colors.amber),
+                title: const Text('تسجيل سلوك'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _recordBehavior(member);
                 },
               ),
             // تعيين ولي أمر للطالب (المشرف والمدير فقط)
@@ -187,6 +201,75 @@ class _MembersScreenState extends State<MembersScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  /// تسجيل ملاحظة سلوك لطالب: تصنيف + ملاحظة اختيارية
+  Future<void> _recordBehavior(User student) async {
+    final noteController = TextEditingController();
+    String category = 'excellent';
+
+    const categories = [
+      ('excellent', 'سلوك ممتاز', Icons.star, Colors.green),
+      ('good', 'سلوك جيد', Icons.thumb_up_alt_outlined, Colors.teal),
+      ('warning', 'تنبيه', Icons.warning_amber_outlined, Colors.orange),
+      ('violation', 'مخالفة', Icons.report_gmailerrorred_outlined, Colors.red),
+    ];
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text('تسجيل سلوك لـ ${student.name}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ...categories.map((c) => RadioListTile<String>(
+                      contentPadding: EdgeInsets.zero,
+                      value: c.$1,
+                      groupValue: category,
+                      onChanged: (v) => setLocal(() => category = v!),
+                      secondary: Icon(c.$3, color: c.$4),
+                      title: Text(c.$2),
+                    )),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: noteController,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'ملاحظة (اختياري)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('تسجيل')),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+    final provider = context.read<ReportProvider>();
+    final ok = await provider.addBehavior(
+      studentId: student.id,
+      category: category,
+      note: noteController.text.trim(),
+    );
+    if (!mounted) return;
+    showAppSnackBar(
+      context,
+      ok ? 'تم تسجيل الملاحظة' : (provider.error ?? 'حدث خطأ'),
+      isError: !ok,
     );
   }
 
