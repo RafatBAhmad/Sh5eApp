@@ -47,6 +47,23 @@ const instituteSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  // موافقة إدارة التطبيق على إنشاء الدار:
+  // pending = بانتظار الموافقة، approved = مقبولة، rejected = مرفوضة.
+  // (الدور القديمة بلا قيمة تُعامَل كمقبولة تلقائياً)
+  approvalStatus: {
+    type: String,
+    enum: ['pending', 'approved', 'rejected'],
+    default: 'pending'
+  },
+  requestedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
+  rejectionReason: {
+    type: String,
+    trim: true
+  },
   // المطبعة المرتبطة بهذه الدار (لطباعة الشهادات) — null إن لم ترتبط بمطبعة.
   // أي طرف (الدار أو المطبعة) يستطيع فك الارتباط وقتما شاء.
   press: {
@@ -66,6 +83,12 @@ const instituteSchema = new mongoose.Schema({
       type: String,
       enum: ['trial', 'free', 'paid'],
       default: 'trial'
+    },
+    // الرسوم الشهرية المفروضة على الدار (0 = مجانية)
+    monthlyFee: {
+      type: Number,
+      default: 0,
+      min: 0
     },
     status: {
       type: String,

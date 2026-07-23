@@ -43,7 +43,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
     if (!mounted) return;
     if (success) {
-      showAppSnackBar(context, 'تم إنشاء الدار بنجاح، بارك الله فيك!');
+      showAppSnackBar(context,
+          'تم إرسال طلب إنشاء الدار — بانتظار موافقة إدارة التطبيق');
       // إن فُتحت الشاشة من داخل التطبيق (دار إضافية) نعود للخلف،
       // وإلا ننتقل للرئيسية صراحةً (الـ router لا يبدّل /onboarding تلقائياً)
       if (context.canPop()) {

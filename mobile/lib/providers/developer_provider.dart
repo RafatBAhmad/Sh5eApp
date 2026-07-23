@@ -117,6 +117,7 @@ class DeveloperProvider with ChangeNotifier {
     DateTime? expiresAt,
     bool clearExpiry = false,
     String? notes,
+    num? monthlyFee,
   }) async {
     try {
       final response = await _apiService.put(
@@ -129,6 +130,7 @@ class DeveloperProvider with ChangeNotifier {
           else if (clearExpiry)
             'expiresAt': null,
           if (notes != null) 'notes': notes,
+          if (monthlyFee != null) 'monthlyFee': monthlyFee,
         },
         requiresAuth: true,
       );
@@ -141,6 +143,57 @@ class DeveloperProvider with ChangeNotifier {
       return e.message;
     } catch (e) {
       return 'حدث خطأ في تحديث الاشتراك';
+    }
+  }
+
+  // ===== طلبات إنشاء الدور (موافقة/رفض) =====
+  List<dynamic> _pending = [];
+  List<dynamic> get pending => _pending;
+
+  Future<void> fetchPending() async {
+    try {
+      final response = await _apiService.get(
+          '/admin/institutes/pending', requiresAuth: true);
+      if (response['success'] == true) {
+        _pending = response['data'] ?? [];
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<String?> approveInstitute(String id) async {
+    try {
+      final response = await _apiService.post(
+          '/admin/institutes/$id/approve', {}, requiresAuth: true);
+      if (response['success'] == true) {
+        await fetchPending();
+        await fetchInstitutes();
+        return null;
+      }
+      return response['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في الموافقة';
+    }
+  }
+
+  Future<String?> rejectInstitute(String id, {String? reason}) async {
+    try {
+      final response = await _apiService.post(
+        '/admin/institutes/$id/reject',
+        {if (reason != null && reason.isNotEmpty) 'reason': reason},
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        await fetchPending();
+        return null;
+      }
+      return response['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في الرفض';
     }
   }
 }
