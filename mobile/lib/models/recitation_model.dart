@@ -5,6 +5,7 @@ class Recitation {
   final String teacherId;
   final String teacherName;
   final List<Part> parts;
+  final List<Passage> passages;
   final DateTime scheduledDate;
   final String scheduledTime;
   final String status;
@@ -19,6 +20,7 @@ class Recitation {
     required this.teacherId,
     required this.teacherName,
     required this.parts,
+    this.passages = const [],
     required this.scheduledDate,
     required this.scheduledTime,
     required this.status,
@@ -36,6 +38,10 @@ class Recitation {
       teacherName: json['teacher']?['name'] ?? 'شيخ',
       parts: (json['parts'] as List?)
               ?.map((p) => Part.fromJson(p))
+              .toList() ??
+          [],
+      passages: (json['passages'] as List?)
+              ?.map((p) => Passage.fromJson(p))
               .toList() ??
           [],
       scheduledDate: DateTime.parse(json['scheduledDate']),
@@ -62,6 +68,37 @@ class Recitation {
       default:
         return status;
     }
+  }
+
+  /// وصف محتوى التسميع (أجزاء أو مقاطع سورة/آيات)
+  String get contentLabel {
+    if (passages.isNotEmpty) {
+      return passages.map((p) => p.label).join('، ');
+    }
+    if (parts.isNotEmpty) {
+      return 'الأجزاء: ${parts.map((p) => p.partNumber).join('، ')}';
+    }
+    return '';
+  }
+}
+
+class Passage {
+  final String surah;
+  final int? fromAyah;
+  final int? toAyah;
+
+  Passage({required this.surah, this.fromAyah, this.toAyah});
+
+  factory Passage.fromJson(Map<String, dynamic> json) => Passage(
+        surah: json['surah'] ?? '',
+        fromAyah: json['fromAyah'],
+        toAyah: json['toAyah'],
+      );
+
+  String get label {
+    if (fromAyah == null) return surah;
+    final to = toAyah != null ? '-$toAyah' : '';
+    return '$surah ($fromAyah$to)';
   }
 }
 

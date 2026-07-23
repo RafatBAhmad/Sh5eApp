@@ -26,7 +26,7 @@ const recitationSchema = new mongoose.Schema({
     ref: 'User',
     required: true
   },
-  // Parts (Ajzaa) to be recited - can be one or more
+  // الأجزاء (للتسميع بالجزء) — اختياري
   parts: [{
     partNumber: {
       type: Number,
@@ -38,6 +38,12 @@ const recitationSchema = new mongoose.Schema({
       type: String,
       required: true
     }
+  }],
+  // مقاطع محددة: سورة من آية إلى آية (تسميع أقل/أكثر من جزء) — اختياري
+  passages: [{
+    surah: { type: String, required: true, trim: true }, // اسم السورة
+    fromAyah: { type: Number, min: 1 },
+    toAyah: { type: Number, min: 1 }
   }],
   scheduledDate: {
     type: Date,

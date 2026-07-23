@@ -173,7 +173,6 @@ class _RecitationCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final dateStr =
         intl.DateFormat('yyyy/MM/dd').format(recitation.scheduledDate);
-    final partsStr = recitation.parts.map((p) => p.partNumber).join('، ');
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -191,7 +190,7 @@ class _RecitationCard extends StatelessWidget {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('الأجزاء: $partsStr'),
+            Text(recitation.contentLabel),
             Text(
                 '$dateStr • ${recitation.scheduledTime} • الشيخ ${recitation.teacherName}'),
           ],

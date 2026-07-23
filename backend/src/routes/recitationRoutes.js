@@ -25,10 +25,13 @@ const createRecitationValidation = [
   body('teacherId')
     .isMongoId()
     .withMessage('معرف الشيخ غير صحيح'),
+  // parts اختياري (يُقبل التسميع بالأجزاء أو بالمقاطع) — يُفرض وجود أحدهما في الكنترولر
   body('parts')
-    .isArray({ min: 1 })
-    .withMessage('يجب تحديد جزء واحد على الأقل'),
+    .optional()
+    .isArray()
+    .withMessage('صيغة الأجزاء غير صحيحة'),
   body('parts.*.partNumber')
+    .optional()
     .isInt({ min: 1, max: 30 })
     .withMessage('رقم الجزء يجب أن يكون بين 1 و 30'),
   body('parts.*.partName')
@@ -36,6 +39,24 @@ const createRecitationValidation = [
     .trim()
     .isLength({ max: 100 })
     .withMessage('اسم الجزء طويل جداً'),
+  // مقاطع محددة: سورة من آية إلى آية
+  body('passages')
+    .optional()
+    .isArray()
+    .withMessage('صيغة المقاطع غير صحيحة'),
+  body('passages.*.surah')
+    .optional()
+    .trim()
+    .isLength({ min: 1, max: 60 })
+    .withMessage('اسم السورة مطلوب'),
+  body('passages.*.fromAyah')
+    .optional()
+    .isInt({ min: 1 })
+    .withMessage('رقم الآية غير صحيح'),
+  body('passages.*.toAyah')
+    .optional()
+    .isInt({ min: 1 })
+    .withMessage('رقم الآية غير صحيح'),
   body('scheduledDate')
     .isISO8601()
     .withMessage('تاريخ غير صحيح'),
