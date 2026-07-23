@@ -103,7 +103,8 @@ class RecitationProvider with ChangeNotifier {
   Future<bool> createRecitation({
     required String studentId,
     required String teacherId,
-    required List<int> partNumbers,
+    List<int> partNumbers = const [],
+    List<Map<String, dynamic>> passages = const [],
     required DateTime scheduledDate,
     required String scheduledTime,
     String? notes,
@@ -116,7 +117,9 @@ class RecitationProvider with ChangeNotifier {
         {
           'studentId': studentId,
           'teacherId': teacherId,
-          'parts': partNumbers.map((n) => {'partNumber': n}).toList(),
+          if (partNumbers.isNotEmpty)
+            'parts': partNumbers.map((n) => {'partNumber': n}).toList(),
+          if (passages.isNotEmpty) 'passages': passages,
           'scheduledDate':
               scheduledDate.toIso8601String().substring(0, 10),
           'scheduledTime': scheduledTime,

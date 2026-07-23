@@ -32,14 +32,27 @@ const findScopedRecitation = (id, user) => {
 // @access  Private (super_admin, admin, teacher)
 exports.createRecitation = async (req, res) => {
   try {
-    const { studentId, teacherId, parts, scheduledDate, scheduledTime, notes } = req.body;
+    const { studentId, teacherId, parts, passages, scheduledDate, scheduledTime, notes } = req.body;
+
+    // يجب تحديد محتوى التسميع: أجزاء أو مقاطع (سورة/آيات)
+    const hasParts = Array.isArray(parts) && parts.length > 0;
+    const hasPassages = Array.isArray(passages) && passages.length > 0;
+    if (!hasParts && !hasPassages) {
+      return res.status(400).json({
+        success: false,
+        message: 'حدد محتوى التسميع: أجزاء أو مقاطع (سورة من آية إلى آية)'
+      });
+    }
 
     const scheduledDateNormalized = normalizeScheduledDate(scheduledDate);
 
-    // Students and teachers must be members of the caller's institute
+    // الطالب عضو في الدار، والمُسمِّع قد يكون شيخاً أو مشرفاً أو مدير الدار
     const [student, teacher] = await Promise.all([
       User.findOne({ _id: studentId, ...User.memberQuery(req.user.institute, 'student') }),
-      User.findOne({ _id: teacherId, ...User.memberQuery(req.user.institute, 'teacher') })
+      User.findOne({
+        _id: teacherId,
+        ...User.memberQuery(req.user.institute, ['teacher', 'admin', 'super_admin'])
+      })
     ]);
 
     if (!student) {
@@ -73,6 +86,13 @@ exports.createRecitation = async (req, res) => {
         teacher: teacherId,
         supervisor: req.user._id,
         parts: normalizeParts(parts),
+        passages: hasPassages
+          ? passages.map((p) => ({
+              surah: String(p.surah || '').trim(),
+              fromAyah: p.fromAyah != null ? Number(p.fromAyah) : undefined,
+              toAyah: p.toAyah != null ? Number(p.toAyah) : undefined
+            })).filter((p) => p.surah)
+          : [],
         scheduledDate: scheduledDateNormalized,
         scheduledTime,
         notes,

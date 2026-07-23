@@ -88,6 +88,8 @@ class AuthProvider with ChangeNotifier {
           userId: response['data']['user']['id'],
         );
         _user = User.fromJson(response['data']['user']);
+        // جلب الملف الكامل (الصورة الشخصية وشعار الدار غير موجودَين في رد الدخول)
+        await getCurrentUser();
         PushNotificationService().registerDeviceToken();
         _setLoading(false);
         return PasswordLoginResult.success;
@@ -156,6 +158,8 @@ class AuthProvider with ChangeNotifier {
         );
 
         _user = User.fromJson(userData);
+        // جلب الملف الكامل (الصورة الشخصية وشعار الدار غير موجودَين في رد التحقق)
+        await getCurrentUser();
 
         // تسجيل الجهاز للإشعارات الفورية (لا يفشل الدخول عند تعذّره)
         PushNotificationService().registerDeviceToken();

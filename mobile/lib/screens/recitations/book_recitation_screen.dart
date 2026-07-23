@@ -29,9 +29,36 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
   final Set<int> _selectedParts = {};
   bool _submitting = false;
 
+  // وضع محتوى التسميع: أجزاء أو مقاطع (سورة/آيات)
+  bool _passagesMode = false;
+  final List<Map<String, dynamic>> _passages = [];
+  final _surahController = TextEditingController();
+  final _fromAyahController = TextEditingController();
+  final _toAyahController = TextEditingController();
+
   List<User> _students = [];
   List<User> _teachers = [];
   bool _loadingMembers = true;
+
+  void _addPassage() {
+    final surah = _surahController.text.trim();
+    if (surah.isEmpty) {
+      showAppSnackBar(context, 'اكتب اسم السورة', isError: true);
+      return;
+    }
+    setState(() {
+      _passages.add({
+        'surah': surah,
+        if (_fromAyahController.text.trim().isNotEmpty)
+          'fromAyah': int.tryParse(_fromAyahController.text.trim()),
+        if (_toAyahController.text.trim().isNotEmpty)
+          'toAyah': int.tryParse(_toAyahController.text.trim()),
+      });
+      _surahController.clear();
+      _fromAyahController.clear();
+      _toAyahController.clear();
+    });
+  }
 
   @override
   void initState() {
@@ -42,6 +69,9 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
   @override
   void dispose() {
     _notesController.dispose();
+    _surahController.dispose();
+    _fromAyahController.dispose();
+    _toAyahController.dispose();
     super.dispose();
   }
 
@@ -54,7 +84,8 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
 
     setState(() {
       _students = memberProvider.students;
-      _teachers = memberProvider.teachers;
+      // المُسمِّع قد يكون شيخاً أو مشرفاً أو مدير الدار
+      _teachers = memberProvider.sheikhCandidates;
       // الشيخ يحجز لنفسه فقط
       if (auth.user?.isTeacher == true) {
         _selectedTeacher = User(
@@ -84,7 +115,12 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
       showAppSnackBar(context, 'اختر الشيخ', isError: true);
       return;
     }
-    if (_selectedParts.isEmpty) {
+    if (_passagesMode && _passages.isEmpty) {
+      showAppSnackBar(context, 'أضف مقطعاً واحداً على الأقل (سورة/آيات)',
+          isError: true);
+      return;
+    }
+    if (!_passagesMode && _selectedParts.isEmpty) {
       showAppSnackBar(context, 'اختر جزءاً واحداً على الأقل', isError: true);
       return;
     }
@@ -95,7 +131,8 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
     final success = await provider.createRecitation(
       studentId: _selectedStudent!.id,
       teacherId: _selectedTeacher!.id,
-      partNumbers: _selectedParts.toList()..sort(),
+      partNumbers: _passagesMode ? const [] : (_selectedParts.toList()..sort()),
+      passages: _passagesMode ? _passages : const [],
       scheduledDate: _selectedDate,
       scheduledTime: _timeString,
       notes: _notesController.text.trim(),
@@ -202,39 +239,111 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
                   ),
                   const SizedBox(height: 20),
 
-                  // اختيار الأجزاء
+                  // محتوى التسميع: أجزاء أو مقاطع (سورة/آيات)
                   Text(
-                    'الأجزاء المراد تسميعها (${_selectedParts.length})',
+                    'محتوى التسميع',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
                   ),
                   const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: List.generate(30, (i) {
-                      final partNumber = i + 1;
-                      final selected = _selectedParts.contains(partNumber);
-                      return FilterChip(
-                        label: Text('$partNumber'),
-                        tooltip: AppConstants.juzNames[partNumber],
-                        selected: selected,
-                        onSelected: (value) {
-                          setState(() {
-                            if (value) {
-                              _selectedParts.add(partNumber);
-                            } else {
-                              _selectedParts.remove(partNumber);
-                            }
-                          });
-                        },
-                        selectedColor:
-                            AppTheme.primaryColor.withOpacity(0.2),
-                        checkmarkColor: AppTheme.primaryColor,
-                      );
-                    }),
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('أجزاء')),
+                      ButtonSegment(
+                          value: true, label: Text('سورة / آيات')),
+                    ],
+                    selected: {_passagesMode},
+                    onSelectionChanged: (s) =>
+                        setState(() => _passagesMode = s.first),
                   ),
+                  const SizedBox(height: 12),
+
+                  if (!_passagesMode) ...[
+                    Text('الأجزاء المراد تسميعها (${_selectedParts.length})',
+                        style: TextStyle(color: Colors.grey[700])),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: List.generate(30, (i) {
+                        final partNumber = i + 1;
+                        final selected = _selectedParts.contains(partNumber);
+                        return FilterChip(
+                          label: Text('$partNumber'),
+                          tooltip: AppConstants.juzNames[partNumber],
+                          selected: selected,
+                          onSelected: (value) {
+                            setState(() {
+                              if (value) {
+                                _selectedParts.add(partNumber);
+                              } else {
+                                _selectedParts.remove(partNumber);
+                              }
+                            });
+                          },
+                          selectedColor: AppTheme.primaryColor.withOpacity(0.2),
+                          checkmarkColor: AppTheme.primaryColor,
+                        );
+                      }),
+                    ),
+                  ] else ...[
+                    // إدخال مقطع: سورة + من آية + إلى آية
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: _surahController,
+                            decoration: const InputDecoration(
+                              labelText: 'السورة',
+                              hintText: 'البقرة',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _fromAyahController,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                                labelText: 'من', isDense: true),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _toAyahController,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                                labelText: 'إلى', isDense: true),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.add_circle,
+                              color: AppTheme.primaryColor),
+                          onPressed: _addPassage,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _passages.asMap().entries.map((e) {
+                        final p = e.value;
+                        final range = (p['fromAyah'] != null)
+                            ? ' ${p['fromAyah']}${p['toAyah'] != null ? '-${p['toAyah']}' : ''}'
+                            : '';
+                        return Chip(
+                          label: Text('${p['surah']}$range'),
+                          onDeleted: () =>
+                              setState(() => _passages.removeAt(e.key)),
+                        );
+                      }).toList(),
+                    ),
+                  ],
                   const SizedBox(height: 20),
 
                   // ملاحظات

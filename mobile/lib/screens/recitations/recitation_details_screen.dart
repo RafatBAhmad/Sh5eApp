@@ -240,31 +240,37 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
             ),
           ),
 
-          // الأجزاء
+          // محتوى التسميع (أجزاء أو مقاطع سورة/آيات)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'الأجزاء (${r.parts.length})',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  const Text(
+                    'محتوى التسميع',
+                    style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
-                    children: r.parts
-                        .map((p) => Chip(
-                              label: Text(p.partName.isNotEmpty
-                                  ? p.partName
-                                  : 'الجزء ${p.partNumber}'),
-                              backgroundColor:
-                                  AppTheme.primaryColor.withOpacity(0.08),
-                              side: BorderSide.none,
-                            ))
-                        .toList(),
+                    children: [
+                      ...r.parts.map((p) => Chip(
+                            label: Text(p.partName.isNotEmpty
+                                ? p.partName
+                                : 'الجزء ${p.partNumber}'),
+                            backgroundColor:
+                                AppTheme.primaryColor.withOpacity(0.08),
+                            side: BorderSide.none,
+                          )),
+                      ...r.passages.map((p) => Chip(
+                            label: Text(p.label),
+                            backgroundColor:
+                                AppTheme.accentColor.withOpacity(0.10),
+                            side: BorderSide.none,
+                          )),
+                    ],
                   ),
                 ],
               ),
