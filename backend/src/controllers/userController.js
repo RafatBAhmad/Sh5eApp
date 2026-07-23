@@ -44,12 +44,18 @@ exports.updateMe = async (req, res) => {
       user.avatar = avatar; // null لحذف الصورة
     }
 
+    if (req.body.whatsapp !== undefined) {
+      // نخزّن الأرقام فقط (بلا + أو مسافات) — صيغة wa.me
+      const digits = String(req.body.whatsapp || '').replace(/[^\d]/g, '');
+      user.whatsapp = digits || null;
+    }
+
     await user.save();
 
     res.status(200).json({
       success: true,
       message: 'تم تحديث الملف الشخصي',
-      data: { id: user._id, name: user.name, avatar: user.avatar }
+      data: { id: user._id, name: user.name, avatar: user.avatar, whatsapp: user.whatsapp }
     });
   } catch (error) {
     logger.error('Error in updateMe:', { error: error.message });
@@ -92,23 +98,48 @@ exports.getUsers = async (req, res) => {
     const [total, users] = await Promise.all([
       User.countDocuments(query),
       User.find(query)
-        .select('name phoneNumber avatar memberships createdAt')
+        .select('name phoneNumber avatar whatsapp memberships parentId createdAt')
         .populate('memberships.group', 'name')
+        .populate('parentId', 'name')
         .sort({ name: 1 })
         .skip((pageNumber - 1) * limitNumber)
         .limit(limitNumber)
     ]);
 
+    // أبناء أولياء الأمور في هذه الصفحة (طالب ← ولي واحد، ولي ← عدة طلاب)
+    const parentIds = users
+      .filter((u) => (membershipOf(u, instituteId)?.role) === 'parent')
+      .map((u) => u._id);
+    let childrenByParent = {};
+    if (parentIds.length > 0) {
+      const children = await User.find({ parentId: { $in: parentIds } })
+        .select('name parentId');
+      childrenByParent = children.reduce((acc, c) => {
+        const pid = c.parentId.toString();
+        (acc[pid] = acc[pid] || []).push(c.name);
+        return acc;
+      }, {});
+    }
+
     // الدور والحلقة من عضوية هذه الدار تحديداً (لا من الدار النشطة)
     const data = users.map((u) => {
       const m = membershipOf(u, instituteId);
+      const role = m?.role || 'student';
       return {
         _id: u._id,
         name: u.name,
         phoneNumber: u.phoneNumber,
         avatar: u.avatar,
-        role: m?.role || 'student',
+        whatsapp: u.whatsapp || null,
+        role,
         group: m?.group || null,
+        // اسم ولي الأمر للطالب
+        parentName: u.parentId?.name || null,
+        parentId: u.parentId?._id || u.parentId || null,
+        // أسماء الأبناء لولي الأمر
+        children: role === 'parent'
+          ? (childrenByParent[u._id.toString()] || [])
+          : undefined,
         createdAt: u.createdAt
       };
     });

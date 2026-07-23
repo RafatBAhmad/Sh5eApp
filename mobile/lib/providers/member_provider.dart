@@ -124,6 +124,51 @@ class MemberProvider with ChangeNotifier {
     }
   }
 
+  /// جلب أولياء الأمور فقط (دون التأثير على قائمة الأعضاء المعروضة)
+  Future<List<User>> fetchParents() async {
+    try {
+      final response = await _apiService.get(
+        '/users',
+        requiresAuth: true,
+        queryParams: {'limit': '100', 'role': 'parent'},
+      );
+      if (response['success'] == true) {
+        final List<dynamic> data = response['data'];
+        return data.map((json) => User.fromJson(json)).toList();
+      }
+    } catch (_) {
+      // تجاهل — تُعالَج الأخطاء في الواجهة عبر قائمة فارغة
+    }
+    return [];
+  }
+
+  /// تعيين/إزالة ولي أمر لطالب (parentId=null لإزالة الربط)
+  Future<bool> setParent(String studentId, String? parentId) async {
+    _error = null;
+
+    try {
+      final response = await _apiService.put(
+        '/users/$studentId',
+        {'parentId': parentId},
+        requiresAuth: true,
+      );
+
+      if (response['success'] == true) {
+        await fetchMembers(role: _roleFilter);
+        return true;
+      }
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = 'حدث خطأ في تعيين ولي الأمر';
+      notifyListeners();
+      return false;
+    }
+  }
+
   /// إزالة عضو من الدار
   Future<bool> removeMember(String userId) async {
     _error = null;

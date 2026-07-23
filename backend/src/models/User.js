@@ -69,6 +69,12 @@ const userSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  // رقم واتساب (بصيغة دولية بلا +، مثل 970599...) لعرض زر مراسلة
+  whatsapp: {
+    type: String,
+    trim: true,
+    default: null
+  },
   // FCM device tokens for push notifications (a user may have several devices)
   fcmTokens: {
     type: [String],

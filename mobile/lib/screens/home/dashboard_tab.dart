@@ -59,14 +59,10 @@ class _DashboardTabState extends State<DashboardTab> {
                 padding: const EdgeInsets.all(16),
                 child: Row(
                   children: [
-                    CircleAvatar(
+                    AppAvatar(
+                      name: user.name,
+                      imageData: user.avatar,
                       radius: 28,
-                      backgroundColor: Colors.white.withOpacity(0.2),
-                      child: Text(
-                        user.name.isNotEmpty ? user.name.substring(0, 1) : 'ش',
-                        style: const TextStyle(
-                            fontSize: 24, color: Colors.white),
-                      ),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -91,6 +87,23 @@ class _DashboardTabState extends State<DashboardTab> {
                         ],
                       ),
                     ),
+                    // شعار الدار الرسمي بجانب الترحيب
+                    if (user.instituteLogo != null &&
+                        user.instituteLogo!.isNotEmpty) ...[
+                      const SizedBox(width: 12),
+                      Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                              color: Colors.white.withOpacity(0.6), width: 2),
+                        ),
+                        child: AppAvatar(
+                          name: user.instituteName ?? 'الدار',
+                          imageData: user.instituteLogo,
+                          radius: 24,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

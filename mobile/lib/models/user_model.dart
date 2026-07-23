@@ -34,6 +34,10 @@ class User {
   final String? groupId;
   final String? groupName;
   final String? avatar;
+  final String? whatsapp;
+  final String? parentId;
+  final String? parentName;
+  final List<String> children;
   final bool needsOnboarding;
   final bool isPlatformAdmin;
   final bool ownsPress;
@@ -54,6 +58,10 @@ class User {
     this.groupId,
     this.groupName,
     this.avatar,
+    this.whatsapp,
+    this.parentId,
+    this.parentName,
+    this.children = const [],
     this.needsOnboarding = false,
     this.isPlatformAdmin = false,
     this.ownsPress = false,
@@ -93,6 +101,11 @@ class User {
       groupId: refId(json['group']),
       groupName: refName(json['group']),
       avatar: json['avatar'],
+      whatsapp: json['whatsapp'],
+      parentId: refId(json['parentId']),
+      parentName: json['parentName'],
+      children: (json['children'] as List?)?.map((e) => e.toString()).toList() ??
+          const [],
       needsOnboarding: json['needsOnboarding'] ?? json['institute'] == null,
       isPlatformAdmin: json['isPlatformAdmin'] ?? false,
       ownsPress: json['ownsPress'] ?? false,

@@ -8,6 +8,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
+import '../../utils/whatsapp.dart';
 import '../../widgets/common.dart';
 
 /// شاشة إدارة أعضاء الدار
@@ -63,6 +64,7 @@ class _MembersScreenState extends State<MembersScreen> {
   Future<void> _showMemberActions(User member) async {
     final auth = context.read<AuthProvider>();
     final isSuperAdmin = auth.user?.role == 'super_admin';
+    final canManage = isSuperAdmin || auth.user?.role == 'admin';
 
     await showModalBottomSheet(
       context: context,
@@ -121,6 +123,41 @@ class _MembersScreenState extends State<MembersScreen> {
                   );
                 },
               ),
+            // تعيين ولي أمر للطالب (المشرف والمدير فقط)
+            if (member.role == 'student' && canManage)
+              ListTile(
+                leading: const Icon(Icons.family_restroom),
+                title: Text(member.parentId != null
+                    ? 'تغيير ولي الأمر'
+                    : 'تعيين ولي أمر'),
+                subtitle: member.parentName != null
+                    ? Text(member.parentName!)
+                    : null,
+                trailing: member.parentId != null
+                    ? IconButton(
+                        icon: const Icon(Icons.link_off, color: Colors.red),
+                        tooltip: 'إزالة الربط',
+                        onPressed: () async {
+                          Navigator.pop(sheetContext);
+                          final provider = context.read<MemberProvider>();
+                          final success =
+                              await provider.setParent(member.id, null);
+                          if (!mounted) return;
+                          showAppSnackBar(
+                            context,
+                            success
+                                ? 'تمت إزالة ربط ولي الأمر'
+                                : provider.error ?? 'حدث خطأ',
+                            isError: !success,
+                          );
+                        },
+                      )
+                    : null,
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _assignParent(member);
+                },
+              ),
             if (member.role != 'super_admin')
               ListTile(
                 leading:
@@ -150,6 +187,57 @@ class _MembersScreenState extends State<MembersScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  /// اختيار ولي أمر من قائمة أولياء الأمور في الدار وربطه بالطالب
+  Future<void> _assignParent(User student) async {
+    final provider = context.read<MemberProvider>();
+
+    // جلب أولياء الأمور
+    final parents = await provider.fetchParents();
+    if (!mounted) return;
+
+    if (parents.isEmpty) {
+      showAppSnackBar(
+        context,
+        'لا يوجد أولياء أمور في الدار. أضف ولي أمر أولاً من قائمة الأعضاء.',
+        isError: true,
+      );
+      return;
+    }
+
+    final selected = await showDialog<User>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text('اختر ولي أمر لـ ${student.name}'),
+        children: parents
+            .map((parent) => SimpleDialogOption(
+                  onPressed: () => Navigator.pop(context, parent),
+                  child: Row(
+                    children: [
+                      AppAvatar(
+                          name: parent.name,
+                          imageData: parent.avatar,
+                          radius: 16),
+                      const SizedBox(width: 12),
+                      Expanded(child: Text(parent.name)),
+                    ],
+                  ),
+                ))
+            .toList(),
+      ),
+    );
+
+    if (selected == null || !mounted) return;
+    final success = await provider.setParent(student.id, selected.id);
+    if (!mounted) return;
+    showAppSnackBar(
+      context,
+      success
+          ? 'تم تعيين ${selected.name} ولياً لأمر ${student.name}'
+          : provider.error ?? 'حدث خطأ',
+      isError: !success,
     );
   }
 
@@ -215,24 +303,67 @@ class _MembersScreenState extends State<MembersScreen> {
                         margin: const EdgeInsets.symmetric(
                             horizontal: 12, vertical: 4),
                         child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor:
-                                AppTheme.primaryColor.withOpacity(0.1),
-                            child: Text(
-                              member.name.isNotEmpty
-                                  ? member.name.substring(0, 1)
-                                  : '؟',
-                              style: const TextStyle(
-                                  color: AppTheme.primaryColor),
-                            ),
+                          leading: AppAvatar(
+                              name: member.name,
+                              imageData: member.avatar,
+                              radius: 22),
+                          title: Row(
+                            children: [
+                              Flexible(
+                                child: Text(member.name,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w600)),
+                              ),
+                              WhatsAppButton(number: member.whatsapp),
+                            ],
                           ),
-                          title: Text(member.name,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w600)),
-                          subtitle: Text(
-                            '${member.roleArabic}'
-                            '${member.groupName != null ? ' • ${member.groupName}' : ''}',
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${member.roleArabic}'
+                                '${member.groupName != null ? ' • ${member.groupName}' : ''}',
+                              ),
+                              // اسم ولي الأمر تحت الطالب
+                              if (member.parentName != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Row(
+                                    children: [
+                                      Icon(Icons.family_restroom,
+                                          size: 13, color: Colors.grey[500]),
+                                      const SizedBox(width: 4),
+                                      Text('ولي الأمر: ${member.parentName}',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.grey[600])),
+                                    ],
+                                  ),
+                                ),
+                              // أسماء الأبناء تحت ولي الأمر
+                              if (member.children.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Row(
+                                    children: [
+                                      Icon(Icons.school_outlined,
+                                          size: 13, color: Colors.grey[500]),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          'الأبناء: ${member.children.join('، ')}',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.grey[600]),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
                           ),
+                          isThreeLine: member.parentName != null ||
+                              member.children.isNotEmpty,
                           trailing: const Icon(Icons.more_vert),
                           onTap: () => _showMemberActions(member),
                         ),

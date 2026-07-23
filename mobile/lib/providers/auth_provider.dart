@@ -392,7 +392,8 @@ class AuthProvider with ChangeNotifier {
   }
 
   /// تحديث الملف الشخصي (الاسم و/أو الصورة الشخصية كـ Data URI)
-  Future<bool> updateProfile({String? name, String? avatar}) async {
+  Future<bool> updateProfile(
+      {String? name, String? avatar, String? whatsapp}) async {
     _error = null;
     try {
       final response = await _apiService.put(
@@ -400,6 +401,7 @@ class AuthProvider with ChangeNotifier {
         {
           if (name != null) 'name': name,
           if (avatar != null) 'avatar': avatar,
+          if (whatsapp != null) 'whatsapp': whatsapp,
         },
         requiresAuth: true,
       );

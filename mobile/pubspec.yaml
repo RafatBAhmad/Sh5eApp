@@ -48,6 +48,9 @@ dependencies:
   # Image picking (avatars & dar logo) — يضغط الصورة عند الالتقاط
   image_picker: ^1.1.2
 
+  # فتح روابط واتساب/خارجية
+  url_launcher: ^6.3.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
