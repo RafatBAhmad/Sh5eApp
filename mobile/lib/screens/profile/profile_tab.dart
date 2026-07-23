@@ -170,6 +170,20 @@ class _ProfileTabState extends State<ProfileTab> {
           ),
         ),
 
+        // الملفات المتعددة (أشخاص مختلفون تحت نفس الحساب) + تبديل بينها
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.switch_account_outlined,
+                color: AppTheme.primaryColor),
+            title: const Text('الملفات وتبديل الحساب',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle:
+                const Text('عدة أشخاص بأسماء مختلفة تحت نفس الرقم وكلمة السر'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => context.push('/profiles'),
+          ),
+        ),
+
         // بطاقة الدار
         if (_institute != null)
           Card(

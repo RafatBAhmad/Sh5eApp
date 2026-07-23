@@ -23,12 +23,18 @@ class AuthProvider with ChangeNotifier {
   bool _initialized = false;
   String? _error;
 
+  // ملفات الحساب (المالك + الفرعية) والملف النشط حالياً
+  List<dynamic> _profiles = [];
+  String? _activeProfileId;
+
   User? get user => _user;
   bool get isLoading => _isLoading;
   bool get initialized => _initialized;
   String? get error => _error;
   bool get isAuthenticated => _user != null;
   bool get needsOnboarding => _user?.needsOnboarding ?? false;
+  List<dynamic> get profiles => _profiles;
+  String? get activeProfileId => _activeProfileId;
 
   void _setLoading(bool value) {
     _isLoading = value;
@@ -313,6 +319,73 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
+  // ============ ملفات الحساب المتعددة ============
+
+  /// جلب ملفات الحساب (المالك + الملفات الفرعية بأسماء مختلفة)
+  Future<void> loadProfiles() async {
+    try {
+      final res = await _apiService.get('/auth/profiles', requiresAuth: true);
+      if (res['success'] == true) {
+        _profiles = res['data'] ?? [];
+        _activeProfileId ??= await _secureStorage.getActiveProfile();
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  /// إنشاء ملف فرعي جديد باسم مختلف تحت نفس الحساب
+  Future<bool> createProfile(String name) async {
+    _error = null;
+    try {
+      final res = await _apiService.post(
+          '/auth/profiles', {'name': name}, requiresAuth: true);
+      if (res['success'] == true) {
+        await loadProfiles();
+        return true;
+      }
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (_) {
+      _error = 'حدث خطأ في إنشاء الملف';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// حذف ملف فرعي
+  Future<bool> deleteProfile(String id) async {
+    _error = null;
+    try {
+      final res =
+          await _apiService.delete('/auth/profiles/$id', requiresAuth: true);
+      if (res['success'] == true) {
+        if (_activeProfileId == id) await switchProfile(null);
+        await loadProfiles();
+        return true;
+      }
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (_) {
+      _error = 'حدث خطأ في حذف الملف';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// التبديل إلى ملف آخر (null = المالك) — يحفظ الاختيار ويعيد تحميل المستخدم
+  Future<void> switchProfile(String? profileId) async {
+    _activeProfileId = profileId;
+    await _secureStorage.saveActiveProfile(profileId);
+    await getCurrentUser();
+    // إعادة تحميل الإشعارات وبيانات الدار تتم في الشاشات المعنية
+  }
+
   /// تحديث الملف الشخصي (الاسم و/أو الصورة الشخصية كـ Data URI)
   Future<bool> updateProfile({String? name, String? avatar}) async {
     _error = null;
@@ -388,6 +461,8 @@ class AuthProvider with ChangeNotifier {
       await _apiService.clearTokens();
       _user = null;
       _error = null;
+      _profiles = [];
+      _activeProfileId = null;
       notifyListeners();
     }
   }
@@ -397,6 +472,8 @@ class AuthProvider with ChangeNotifier {
     try {
       final hasAuth = await _secureStorage.hasValidAuth();
       if (hasAuth) {
+        // استعد الملف النشط قبل جلب المستخدم كي تُرسَل الترويسة صحيحة
+        _activeProfileId = await _secureStorage.getActiveProfile();
         await getCurrentUser();
       }
       _initialized = true;

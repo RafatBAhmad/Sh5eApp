@@ -35,8 +35,14 @@ exports.notify = async ({ recipient, sender, type, title, message, data = {}, se
   // and must never throw into the caller.
   setImmediate(async () => {
     try {
-      const users = await User.find({ _id: { $in: recipients } }).select('fcmTokens');
-      const tokens = users.flatMap((u) => u.fcmTokens || []);
+      // إشعارات الملفات الفرعية تصل لجهاز مالك الحساب — نجمع رموز أجهزة الملّاك
+      const users = await User.find({ _id: { $in: recipients } })
+        .select('fcmTokens accountOwner');
+      const ownerIds = [
+        ...new Set(users.map((u) => (u.accountOwner || u._id).toString()))
+      ];
+      const owners = await User.find({ _id: { $in: ownerIds } }).select('fcmTokens');
+      const tokens = owners.flatMap((o) => o.fcmTokens || []);
       if (tokens.length === 0) return;
 
       const { invalidTokens } = await sendPush({ tokens, title, body: message, data });

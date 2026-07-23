@@ -33,6 +33,26 @@ class SecureStorageService {
   static const String _accessTokenKey = 'auth_access_token';
   static const String _refreshTokenKey = 'auth_refresh_token';
   static const String _userIdKey = 'user_id';
+  static const String _activeProfileKey = 'active_profile_id';
+
+  /// الملف النشط (id) — يُرسَل في ترويسة X-Active-Profile
+  Future<void> saveActiveProfile(String? profileId) async {
+    try {
+      if (profileId == null) {
+        await _storage.delete(key: _activeProfileKey);
+      } else {
+        await _storage.write(key: _activeProfileKey, value: profileId);
+      }
+    } catch (_) {}
+  }
+
+  Future<String?> getActiveProfile() async {
+    try {
+      return await _storage.read(key: _activeProfileKey);
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// حفظ Access Token
   Future<void> saveAccessToken(String token) async {
@@ -169,6 +189,7 @@ class SecureStorageService {
         deleteAccessToken(),
         deleteRefreshToken(),
         _storage.delete(key: _userIdKey),
+        _storage.delete(key: _activeProfileKey),
       ]);
       if (kDebugMode) {
         print('✅ All auth data cleared');

@@ -11,7 +11,10 @@ const {
   logout,
   refreshToken,
   revokeToken,
-  registerFcmToken
+  registerFcmToken,
+  getProfiles,
+  createProfile,
+  deleteProfile
 } = require('../controllers/authController');
 const { protect } = require('../middlewares/auth');
 
@@ -70,5 +73,10 @@ router.get('/me', protect, getMe);
 router.post('/logout', protect, logout);
 router.post('/revoke-token', protect, revokeToken);
 router.post('/fcm-token', protect, registerFcmToken);
+
+// ملفات الحساب (المالك + الملفات الفرعية بأسماء مختلفة)
+router.get('/profiles', protect, getProfiles);
+router.post('/profiles', protect, createProfile);
+router.delete('/profiles/:id', protect, deleteProfile);
 
 module.exports = router;

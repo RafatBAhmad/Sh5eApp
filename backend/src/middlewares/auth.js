@@ -37,6 +37,20 @@ exports.protect = async (req, res, next) => {
       });
     }
 
+    // الملف النشط: التوكن يمثّل مالك الحساب، ويرسل التطبيق ترويسة
+    // X-Active-Profile لتنفيذ العمليات باسم أحد الملفات الفرعية.
+    const ownerId = req.user._id.toString();
+    const activeProfileId = req.headers['x-active-profile'];
+    if (activeProfileId && activeProfileId !== ownerId) {
+      const profile = await User.findById(activeProfileId).select('-password');
+      const belongs = profile && profile.isActive &&
+        profile.accountOwner && profile.accountOwner.toString() === ownerId;
+      if (belongs) {
+        req.account = req.user; // مالك الحساب الموثَّق
+        req.user = profile;     // تنفيذ العمليات باسم الملف النشط
+      }
+    }
+
     // ترحيل تلقائي للحسابات القديمة: دار نشطة بلا سجل عضويات
     if (req.user.institute && req.user.memberships.length === 0) {
       req.user.memberships.push({
