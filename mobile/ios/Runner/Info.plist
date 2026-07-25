@@ -29,9 +29,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>يُستخدم لالتقاط صورة للملف الشخصي أو شعار الدار</string>
+	<string>string يُستخدم لالتقاط صورة للملف الشخصي أو شعار الدار</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>يُستخدم للسماح باختيار صورة الملف الشخصي وشعار الدار</string>
+	<string>string يُستخدم لاختيار صورة الملف الشخصي وشعار الدار</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIBackgroundModes</key>
