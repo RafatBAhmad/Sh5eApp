@@ -1,0 +1,334 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../services/api_service.dart';
+import '../../utils/theme.dart';
+import '../../widgets/common.dart';
+
+/// لوحة إعدادات الدار للمدير/المشرف: إعدادات الفصل + الإعلان + القوانين
+class DarSettingsScreen extends StatefulWidget {
+  const DarSettingsScreen({super.key});
+
+  @override
+  State<DarSettingsScreen> createState() => _DarSettingsScreenState();
+}
+
+class _DarSettingsScreenState extends State<DarSettingsScreen> {
+  final _api = ApiService();
+  bool _loading = true;
+
+  // إعدادات الفصل
+  final _thresholdC = TextEditingController();
+  final _belowMonthsC = TextEditingController();
+  final _belowSessionsC = TextEditingController();
+  final _aboveMonthsC = TextEditingController();
+  final _aboveSessionsC = TextEditingController();
+
+  // الإعلان
+  final _bannerTitleC = TextEditingController();
+  final _bannerBodyC = TextEditingController();
+  bool _bannerActive = false;
+
+  // القوانين
+  List<String> _rules = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    for (final c in [
+      _thresholdC, _belowMonthsC, _belowSessionsC, _aboveMonthsC,
+      _aboveSessionsC, _bannerTitleC, _bannerBodyC
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await _api.get('/institutes/me', requiresAuth: true);
+      if (res['success'] == true && mounted) {
+        final d = res['data'] ?? {};
+        final sr = d['semesterRules'] ?? {};
+        _thresholdC.text = '${sr['thresholdJuz'] ?? 15}';
+        _belowMonthsC.text = '${sr['belowMonths'] ?? 4}';
+        _belowSessionsC.text = '${sr['belowSessions'] ?? 24}';
+        _aboveMonthsC.text = '${sr['atOrAboveMonths'] ?? 2}';
+        _aboveSessionsC.text = '${sr['atOrAboveSessions'] ?? 12}';
+        final banner = d['banner'] ?? {};
+        _bannerTitleC.text = (banner['title'] ?? '').toString();
+        _bannerBodyC.text = (banner['body'] ?? '').toString();
+        _bannerActive = banner['active'] == true;
+        _rules = (d['rules'] as List?)
+                ?.map((r) => (r['text'] ?? '').toString())
+                .where((t) => t.isNotEmpty)
+                .toList() ??
+            [];
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _saveSemester() async {
+    try {
+      final res = await _api.put('/institutes/me/semester-rules', {
+        'thresholdJuz': int.tryParse(_thresholdC.text) ?? 15,
+        'belowMonths': int.tryParse(_belowMonthsC.text) ?? 4,
+        'belowSessions': int.tryParse(_belowSessionsC.text) ?? 24,
+        'atOrAboveMonths': int.tryParse(_aboveMonthsC.text) ?? 2,
+        'atOrAboveSessions': int.tryParse(_aboveSessionsC.text) ?? 12,
+      }, requiresAuth: true);
+      if (!mounted) return;
+      showAppSnackBar(context,
+          res['success'] == true ? 'تم حفظ إعدادات الفصل' : (res['message'] ?? 'خطأ'),
+          isError: res['success'] != true);
+    } catch (_) {
+      if (mounted) showAppSnackBar(context, 'تعذّر الحفظ', isError: true);
+    }
+  }
+
+  Future<void> _saveBanner() async {
+    try {
+      final res = await _api.put('/institutes/me/banner', {
+        'title': _bannerTitleC.text.trim(),
+        'body': _bannerBodyC.text.trim(),
+        'active': _bannerActive,
+      }, requiresAuth: true);
+      if (!mounted) return;
+      showAppSnackBar(context,
+          res['success'] == true ? 'تم حفظ الإعلان' : (res['message'] ?? 'خطأ'),
+          isError: res['success'] != true);
+    } catch (_) {
+      if (mounted) showAppSnackBar(context, 'تعذّر الحفظ', isError: true);
+    }
+  }
+
+  Future<void> _saveRules() async {
+    try {
+      final res = await _api.put('/institutes/me/rules', {
+        'rules': _rules
+            .asMap()
+            .entries
+            .map((e) => {'text': e.value, 'order': e.key})
+            .toList(),
+      }, requiresAuth: true);
+      if (!mounted) return;
+      showAppSnackBar(context,
+          res['success'] == true ? 'تم حفظ القوانين' : (res['message'] ?? 'خطأ'),
+          isError: res['success'] != true);
+    } catch (_) {
+      if (mounted) showAppSnackBar(context, 'تعذّر الحفظ', isError: true);
+    }
+  }
+
+  Future<void> _addOrEditRule({int? index}) async {
+    final controller = TextEditingController(text: index != null ? _rules[index] : '');
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(index != null ? 'تعديل قانون' : 'إضافة قانون'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLines: 3,
+          decoration: const InputDecoration(hintText: 'نص القانون'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+              child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (text == null || text.isEmpty) return;
+    setState(() {
+      if (index != null) {
+        _rules[index] = text;
+      } else {
+        _rules.add(text);
+      }
+    });
+  }
+
+  Widget _numField(String label, TextEditingController c) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(child: Text(label)),
+          SizedBox(
+            width: 80,
+            child: TextField(
+              controller: c,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.center,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(isDense: true),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('إعدادات الدار')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                // إعدادات الفصل
+                _sectionCard(
+                  icon: Icons.calendar_month_outlined,
+                  title: 'إعدادات الفصل الدراسي',
+                  child: Column(
+                    children: [
+                      const Text(
+                        'قواعد افتراضية حسب عدد الأجزاء المحفوظة (قابلة للتجاوز لكل حلقة/طالب).',
+                        style: TextStyle(fontSize: 12, color: Colors.grey),
+                      ),
+                      const SizedBox(height: 8),
+                      _numField('حدّ الأجزاء الفاصل', _thresholdC),
+                      const Divider(),
+                      const Align(
+                        alignment: Alignment.centerRight,
+                        child: Text('أقل من الحدّ:',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                      _numField('عدد الأشهر', _belowMonthsC),
+                      _numField('عدد اللقاءات', _belowSessionsC),
+                      const Divider(),
+                      const Align(
+                        alignment: Alignment.centerRight,
+                        child: Text('الحدّ فأكثر:',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                      _numField('عدد الأشهر', _aboveMonthsC),
+                      _numField('عدد اللقاءات', _aboveSessionsC),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                            onPressed: _saveSemester,
+                            child: const Text('حفظ إعدادات الفصل')),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // الإعلان العام
+                _sectionCard(
+                  icon: Icons.campaign_outlined,
+                  title: 'الإعلان العام',
+                  child: Column(
+                    children: [
+                      TextField(
+                        controller: _bannerTitleC,
+                        decoration: const InputDecoration(labelText: 'العنوان'),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _bannerBodyC,
+                        maxLines: 3,
+                        decoration: const InputDecoration(labelText: 'نص الإعلان'),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('تفعيل الإعلان'),
+                        value: _bannerActive,
+                        onChanged: (v) => setState(() => _bannerActive = v),
+                      ),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                            onPressed: _saveBanner,
+                            child: const Text('حفظ الإعلان')),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // القوانين
+                _sectionCard(
+                  icon: Icons.gavel_outlined,
+                  title: 'قوانين الدار',
+                  child: Column(
+                    children: [
+                      ..._rules.asMap().entries.map((e) => ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            leading: Text('${e.key + 1}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold)),
+                            title: Text(e.value),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                    icon: const Icon(Icons.edit_outlined, size: 20),
+                                    onPressed: () => _addOrEditRule(index: e.key)),
+                                IconButton(
+                                    icon: const Icon(Icons.delete_outline,
+                                        size: 20, color: Colors.red),
+                                    onPressed: () =>
+                                        setState(() => _rules.removeAt(e.key))),
+                              ],
+                            ),
+                          )),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: () => _addOrEditRule(),
+                          icon: const Icon(Icons.add),
+                          label: const Text('إضافة قانون'),
+                        ),
+                      ),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                            onPressed: _saveRules,
+                            child: const Text('حفظ القوانين')),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget _sectionCard(
+      {required IconData icon, required String title, required Widget child}) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, color: AppTheme.primaryColor),
+                const SizedBox(width: 8),
+                Text(title,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 16)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+}

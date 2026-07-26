@@ -137,6 +137,25 @@ class _MembersScreenState extends State<MembersScreen> {
                   _recordBehavior(member);
                 },
               ),
+            // المستحقات المالية والتجميد (المشرف والمدير فقط)
+            if (member.role == 'student' && canManage)
+              ListTile(
+                leading: Icon(
+                    member.accountFrozen
+                        ? Icons.lock_outline
+                        : Icons.account_balance_wallet_outlined,
+                    color: member.accountFrozen ? Colors.red : Colors.orange),
+                title: const Text('المستحقات والتجميد'),
+                subtitle: member.duesAmount > 0 || member.accountFrozen
+                    ? Text(
+                        '${member.duesAmount > 0 ? 'مستحق: ${member.duesAmount}' : ''}'
+                        '${member.accountFrozen ? ' • مجمّد' : ''}')
+                    : null,
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _manageDues(member);
+                },
+              ),
             // تعيين ولي أمر للطالب (المشرف والمدير فقط)
             if (member.role == 'student' && canManage)
               ListTile(
@@ -202,6 +221,72 @@ class _MembersScreenState extends State<MembersScreen> {
         ),
       ),
     );
+  }
+
+  /// إدارة المستحقات المالية وتجميد/فك تجميد حساب الطالب
+  Future<void> _manageDues(User student) async {
+    final amountC =
+        TextEditingController(text: student.duesAmount > 0 ? '${student.duesAmount}' : '');
+    final noteC = TextEditingController(text: student.duesNote);
+    bool frozen = student.accountFrozen;
+
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text('مستحقات ${student.name}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: amountC,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration:
+                      const InputDecoration(labelText: 'المبلغ المستحق'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: noteC,
+                  maxLines: 2,
+                  decoration:
+                      const InputDecoration(labelText: 'ملاحظة (اختياري)'),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('تجميد الحساب'),
+                  subtitle: const Text('يقيّد صلاحيات الطالب حتى فك التجميد',
+                      style: TextStyle(fontSize: 12)),
+                  value: frozen,
+                  onChanged: (v) => setLocal(() => frozen = v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('حفظ')),
+          ],
+        ),
+      ),
+    );
+
+    if (result != true || !mounted) return;
+    final provider = context.read<MemberProvider>();
+    final ok = await provider.setDues(
+      student.id,
+      amount: double.tryParse(amountC.text.trim()) ?? 0,
+      frozen: frozen,
+      note: noteC.text.trim(),
+    );
+    if (!mounted) return;
+    showAppSnackBar(context, ok ? 'تم تحديث المستحقات' : (provider.error ?? 'حدث خطأ'),
+        isError: !ok);
   }
 
   /// تسجيل ملاحظة سلوك لطالب: تصنيف + ملاحظة اختيارية

@@ -59,6 +59,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final recitationId = notification.data['recitationId'];
     if (recitationId != null) {
       context.push('/recitations/$recitationId');
+      return;
+    }
+    // رابط داخلي مرفق بالإشعار (Deep Link) — مثل /dues أو /groups/:id
+    final deepLink = notification.data['deepLink']?.toString();
+    if (deepLink != null && deepLink.startsWith('/')) {
+      context.push(deepLink);
     }
   }
 

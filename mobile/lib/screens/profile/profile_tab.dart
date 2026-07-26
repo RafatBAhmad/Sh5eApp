@@ -636,6 +636,33 @@ class _ProfileTabState extends State<ProfileTab> {
         // بطاقة الاشتراك والرسوم (لمدير/مشرف الدار)
         if (user.canManage && _institute != null) _buildSubscriptionCard(),
 
+        // إعدادات الدار (الفصل، الإعلان، القوانين) — للمدير/المشرف
+        if (user.canManage)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.tune, color: AppTheme.primaryColor),
+              title: const Text('إعدادات الدار',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: const Text('الفصل الدراسي، الإعلان العام، قوانين الدار'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => context.push('/dar-settings'),
+            ),
+          ),
+
+        // إشعارات الدار المستهدفة — للمدير/المشرف
+        if (user.canManage)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.notifications_active_outlined,
+                  color: AppTheme.primaryColor),
+              title: const Text('إشعارات الدار',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: const Text('إرسال إشعار للكل/حلقات/أفراد + الأرشيف'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => context.push('/broadcast'),
+            ),
+          ),
+
         // مطبعة الدار (لمدير/مشرف الدار) — ربط الشهادات بمطبعة
         if (user.canManage)
           Card(

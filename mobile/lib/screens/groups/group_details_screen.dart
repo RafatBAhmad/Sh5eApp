@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/group_provider.dart';
 import '../../providers/member_provider.dart';
+import '../../services/api_service.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -25,6 +26,58 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<GroupProvider>().fetchGroupDetails(widget.groupId);
     });
+  }
+
+  /// إلغاء لقاء الحلقة في تاريخ محدد → إشعار طلاب الحلقة
+  Future<void> _cancelSession() async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: now.subtract(const Duration(days: 1)),
+      lastDate: now.add(const Duration(days: 90)),
+    );
+    if (date == null || !mounted) return;
+
+    final noteC = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('إلغاء لقاء ${date.year}/${date.month}/${date.day}'),
+        content: TextField(
+          controller: noteC,
+          maxLines: 2,
+          decoration: const InputDecoration(
+              labelText: 'سبب/ملاحظة (اختياري)',
+              hintText: 'سيصل إشعار لطلاب الحلقة'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('تراجع')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('إلغاء اللقاء')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final res = await ApiService().post(
+        '/groups/${widget.groupId}/cancel',
+        {
+          'date': date.toIso8601String(),
+          'note': noteC.text.trim(),
+        },
+        requiresAuth: true,
+      );
+      if (!mounted) return;
+      showAppSnackBar(context, res['message'] ?? 'تم إلغاء اللقاء',
+          isError: res['success'] != true);
+    } catch (_) {
+      if (mounted) showAppSnackBar(context, 'تعذّر إلغاء اللقاء', isError: true);
+    }
   }
 
   Future<void> _assignStudents() async {
@@ -132,6 +185,12 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
       appBar: AppBar(
         title: const Text('تفاصيل الحلقة'),
         actions: [
+          if (isTeacherOrAdmin)
+            IconButton(
+              tooltip: 'إلغاء لقاء',
+              icon: const Icon(Icons.event_busy_outlined),
+              onPressed: _cancelSession,
+            ),
           if (isTeacherOrAdmin)
             Consumer<GroupProvider>(
               builder: (context, provider, child) {

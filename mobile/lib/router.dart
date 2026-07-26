@@ -21,6 +21,9 @@ import 'screens/press/dar_press_screen.dart';
 import 'screens/profile/profiles_screen.dart';
 import 'screens/reports/student_report_screen.dart';
 import 'screens/reports/statistics_screen.dart';
+import 'screens/admin/dar_settings_screen.dart';
+import 'screens/admin/broadcast_screen.dart';
+import 'screens/profile/dues_screen.dart';
 
 /// إنشاء الـ router مع حراسة المسارات حسب حالة المصادقة والـ onboarding
 GoRouter createRouter(AuthProvider authProvider) {
@@ -157,6 +160,18 @@ GoRouter createRouter(AuthProvider authProvider) {
       GoRoute(
         path: '/statistics',
         builder: (context, state) => const StatisticsScreen(),
+      ),
+      GoRoute(
+        path: '/dar-settings',
+        builder: (context, state) => const DarSettingsScreen(),
+      ),
+      GoRoute(
+        path: '/broadcast',
+        builder: (context, state) => const BroadcastScreen(),
+      ),
+      GoRoute(
+        path: '/dues',
+        builder: (context, state) => const DuesScreen(),
       ),
     ],
     errorBuilder: (context, state) => Scaffold(
