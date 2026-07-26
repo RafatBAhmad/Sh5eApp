@@ -46,6 +46,10 @@ class User {
   final bool hasPassword;
   final List<Membership> memberships;
   final bool isActive;
+  // المستحقات المالية وحالة التجميد (للطالب)
+  final double duesAmount;
+  final bool accountFrozen;
+  final String duesNote;
 
   User({
     required this.id,
@@ -70,6 +74,9 @@ class User {
     this.hasPassword = true,
     this.memberships = const [],
     this.isActive = true,
+    this.duesAmount = 0,
+    this.accountFrozen = false,
+    this.duesNote = '',
   });
 
   factory User.fromJson(Map<String, dynamic> json) {
@@ -117,6 +124,9 @@ class User {
               .toList() ??
           [],
       isActive: json['isActive'] ?? true,
+      duesAmount: (json['dues']?['amount'] as num?)?.toDouble() ?? 0,
+      accountFrozen: json['dues']?['frozen'] ?? false,
+      duesNote: json['dues']?['note']?.toString() ?? '',
     );
   }
 

@@ -127,6 +127,22 @@ exports.requireInstitute = async (req, res, next) => {
         message: 'انتهى اشتراك الدار أو تم إيقافه، يرجى التواصل مع إدارة التطبيق'
       });
     }
+
+    // تجميد عضوية الطالب لعدم سداد المستحقات — يُقيّد صلاحياته حتى فك التجميد.
+    // (getMe لا يمرّ بهذه البوابة، فيبقى الطالب يرى تنبيه المبلغ في حسابه)
+    const membership = req.user.membershipFor
+      ? req.user.membershipFor(req.user.institute)
+      : (req.user.memberships || []).find(
+          (m) => m.institute?.toString() === req.user.institute?.toString());
+    if (membership?.dues?.frozen && !isPlatformAdmin(req.user)) {
+      return res.status(403).json({
+        success: false,
+        code: 'ACCOUNT_FROZEN',
+        amount: membership.dues.amount || 0,
+        note: membership.dues.note || '',
+        message: `حسابك مجمّد لوجود مستحقات مالية (${membership.dues.amount || 0}). يرجى السداد ومراجعة إدارة الدار لفك التجميد`
+      });
+    }
   } catch (error) {
     // ⚠️ قرار متعمد (availability over strictness): عطل مؤقت في قاعدة
     // البيانات أثناء فحص الاشتراك لا يقفل التطبيق على كل الدور —

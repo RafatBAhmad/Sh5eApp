@@ -325,6 +325,18 @@ exports.getMe = async (req, res) => {
     // هل يملك المستخدم مطبعة؟ (يظهر له مدخل لوحة المطبعة)
     const ownsPress = !!(await Press.exists({ owner: user._id }));
 
+    // المستحقات المالية وحالة التجميد للعضوية النشطة (لعرض تنبيه للطالب)
+    const activeMembership = user.membershipFor
+      ? user.membershipFor(user.institute)
+      : null;
+    const dues = activeMembership?.dues
+      ? {
+          amount: activeMembership.dues.amount || 0,
+          frozen: !!activeMembership.dues.frozen,
+          note: activeMembership.dues.note || ''
+        }
+      : { amount: 0, frozen: false, note: '' };
+
     res.status(200).json({
       success: true,
       data: {
@@ -343,6 +355,7 @@ exports.getMe = async (req, res) => {
         instituteApprovalStatus: institute ? (institute.approvalStatus || 'approved') : null,
         isPlatformAdmin: isPlatformAdmin(user),
         ownsPress,
+        dues,
         isSubProfile: !!user.accountOwner,
         hasPassword: !!user.password,
         memberships: user.memberships.map((m) => ({

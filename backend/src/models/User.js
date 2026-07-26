@@ -58,6 +58,18 @@ const userSchema = new mongoose.Schema({
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Group',
       default: null
+    },
+    // المستحقات المالية وتجميد العضوية (على مستوى هذه الدار)
+    dues: {
+      amount: { type: Number, default: 0, min: 0 },
+      frozen: { type: Boolean, default: false },
+      note: { type: String, trim: true, default: '' },
+      updatedAt: { type: Date, default: null }
+    },
+    // تجاوز إعدادات الفصل لهذا الطالب (null = استخدم قاعدة الحلقة/الدار)
+    semesterOverride: {
+      months: { type: Number, default: null },
+      sessions: { type: Number, default: null }
     }
   }],
   parentId: {

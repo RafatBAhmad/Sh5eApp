@@ -6,15 +6,21 @@ const {
   getNotifications,
   getUnreadCount,
   markAsRead,
-  markAllAsRead
+  markAllAsRead,
+  sendCampaign,
+  getCampaigns
 } = require('../controllers/notificationController');
-const { protect } = require('../middlewares/auth');
+const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
 router.use(protect);
 
 router.get('/', getNotifications);
 router.get('/unread-count', getUnreadCount);
 router.put('/read-all', markAllAsRead);
+
+// إشعارات مركزية مستهدفة + أرشيفها (مدير/مشرف الدار)
+router.post('/campaign', requireInstitute, authorize('super_admin', 'admin'), sendCampaign);
+router.get('/campaigns', requireInstitute, authorize('super_admin', 'admin'), getCampaigns);
 router.put(
   '/:id/read',
   [param('id').isMongoId().withMessage('معرف غير صحيح')],

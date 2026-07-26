@@ -7,6 +7,7 @@ import '../../models/recitation_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/recitation_provider.dart';
 import '../../providers/report_provider.dart';
+import '../../services/api_service.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -19,6 +20,9 @@ class DashboardTab extends StatefulWidget {
 }
 
 class _DashboardTabState extends State<DashboardTab> {
+  Map<String, dynamic>? _banner; // إعلان الدار العام
+  List<String> _rules = const []; // قوانين الدار
+
   @override
   void initState() {
     super.initState();
@@ -29,6 +33,7 @@ class _DashboardTabState extends State<DashboardTab> {
     final auth = context.read<AuthProvider>();
     final futures = <Future>[
       context.read<RecitationProvider>().fetchRecitations(refresh: true),
+      _loadInstituteContent(),
     ];
     if (auth.user?.canManage == true) {
       futures.add(context.read<ReportProvider>().fetchInstituteStats());
@@ -37,6 +42,24 @@ class _DashboardTabState extends State<DashboardTab> {
           context.read<ReportProvider>().fetchStudentReport(auth.user!.id));
     }
     await Future.wait(futures);
+  }
+
+  /// جلب الإعلان والقوانين من بيانات الدار
+  Future<void> _loadInstituteContent() async {
+    try {
+      final res = await ApiService().get('/institutes/me', requiresAuth: true);
+      if (res['success'] == true && mounted) {
+        final data = res['data'] ?? {};
+        setState(() {
+          _banner = data['banner'] as Map<String, dynamic>?;
+          _rules = (data['rules'] as List?)
+                  ?.map((r) => (r['text'] ?? '').toString())
+                  .where((t) => t.isNotEmpty)
+                  .toList() ??
+              const [];
+        });
+      }
+    } catch (_) {}
   }
 
   @override
@@ -111,6 +134,15 @@ class _DashboardTabState extends State<DashboardTab> {
             ),
             const SizedBox(height: 12),
 
+            // تنبيه المستحقات المالية / تجميد الحساب (للطالب)
+            if (user.isStudent &&
+                (user.accountFrozen || user.duesAmount > 0))
+              _buildDuesAlert(user),
+
+            // إعلان الدار العام (بانر أعلى الرئيسية)
+            if (_banner != null && _banner!['active'] == true)
+              _buildBanner(),
+
             // مدخل الإحصائيات الشاملة (متاح لكل الأدوار — النتائج محصورة حسب الدور)
             Card(
               child: ListTile(
@@ -142,6 +174,114 @@ class _DashboardTabState extends State<DashboardTab> {
 
             // التسميعات القادمة
             _buildUpcomingRecitations(),
+
+            // قوانين وقواعد الدار
+            if (_rules.isNotEmpty) _buildRules(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// تنبيه المستحقات المالية / التجميد للطالب
+  Widget _buildDuesAlert(user) {
+    final frozen = user.accountFrozen == true;
+    return Card(
+      color: frozen ? Colors.red[50] : Colors.orange[50],
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Icon(frozen ? Icons.lock_outline : Icons.account_balance_wallet_outlined,
+                color: frozen ? Colors.red : Colors.orange[800]),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    frozen ? 'حسابك مجمّد' : 'عليك مستحقات مالية',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: frozen ? Colors.red[900] : Colors.orange[900]),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'المبلغ المستحق: ${user.duesAmount}'
+                    '${user.duesNote.isNotEmpty ? '\n${user.duesNote}' : ''}'
+                    '${frozen ? '\nيرجى السداد ومراجعة إدارة الدار لفك التجميد' : ''}',
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// بانر الإعلان العام
+  Widget _buildBanner() {
+    final title = (_banner!['title'] ?? '').toString();
+    final body = (_banner!['body'] ?? '').toString();
+    return Card(
+      color: AppTheme.accentColor.withValues(alpha: 0.12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.campaign_outlined, color: AppTheme.accentColor),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (title.isNotEmpty)
+                    Text(title,
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                  if (body.isNotEmpty) ...[
+                    if (title.isNotEmpty) const SizedBox(height: 4),
+                    Text(body, style: const TextStyle(fontSize: 13)),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// قسم قوانين وقواعد الدار
+  Widget _buildRules() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.gavel_outlined, color: AppTheme.primaryColor, size: 20),
+                const SizedBox(width: 8),
+                const Text('قوانين الدار',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ..._rules.asMap().entries.map((e) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${e.key + 1}. ',
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      Expanded(child: Text(e.value)),
+                    ],
+                  ),
+                )),
           ],
         ),
       ),

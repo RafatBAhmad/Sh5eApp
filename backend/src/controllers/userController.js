@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const Group = require('../models/Group');
 const logger = require('../utils/logger');
+const { notify } = require('../utils/notify');
 
 // Roles each caller role is allowed to assign
 const ASSIGNABLE_ROLES = {
@@ -133,6 +134,10 @@ exports.getUsers = async (req, res) => {
         whatsapp: u.whatsapp || null,
         role,
         group: m?.group || null,
+        // المستحقات المالية وحالة التجميد (للطلاب)
+        dues: role === 'student'
+          ? { amount: m?.dues?.amount || 0, frozen: !!m?.dues?.frozen, note: m?.dues?.note || '' }
+          : undefined,
         // اسم ولي الأمر للطالب
         parentName: u.parentId?.name || null,
         parentId: u.parentId?._id || u.parentId || null,
@@ -339,6 +344,98 @@ exports.updateUser = async (req, res) => {
   } catch (error) {
     logger.error('Error in updateUser:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في تحديث بيانات العضو' });
+  }
+};
+
+// @desc    تحديد المستحقات المالية وتجميد/فك تجميد عضوية طالب في الدار
+// @route   PUT /api/users/:id/dues
+// @access  Private (super_admin, admin)
+exports.updateDues = async (req, res) => {
+  try {
+    const { amount, note, frozen } = req.body;
+
+    const user = await User.findOne({
+      _id: req.params.id,
+      ...User.memberQuery(req.user.institute)
+    });
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'المستخدم غير موجود' });
+    }
+
+    const membership = membershipOf(user, req.user.institute);
+    if (!membership) {
+      return res.status(404).json({ success: false, message: 'العضوية غير موجودة' });
+    }
+    if (membership.role === 'super_admin') {
+      return res.status(403).json({ success: false, message: 'لا يمكن فرض مستحقات على مدير الدار' });
+    }
+
+    if (!membership.dues) membership.dues = {};
+    if (amount !== undefined) {
+      const v = Number(amount);
+      if (!Number.isFinite(v) || v < 0) {
+        return res.status(400).json({ success: false, message: 'المبلغ غير صحيح' });
+      }
+      membership.dues.amount = v;
+    }
+    if (note !== undefined) membership.dues.note = String(note).trim();
+    if (frozen !== undefined) membership.dues.frozen = !!frozen;
+    membership.dues.updatedAt = new Date();
+
+    await user.save();
+
+    // إشعار الطالب (ووليّه) عند التجميد أو وجود مستحقات
+    if (membership.dues.frozen || (membership.dues.amount > 0 && frozen)) {
+      const recipients = [user._id];
+      if (user.parentId) recipients.push(user.parentId);
+      notify({
+        recipient: recipients,
+        sender: req.user._id,
+        type: 'general',
+        title: membership.dues.frozen ? 'تم تجميد حسابك' : 'مستحقات مالية',
+        message: membership.dues.frozen
+          ? `حسابك مجمّد حتى سداد المبلغ المستحق (${membership.dues.amount}). ${membership.dues.note || ''}`.trim()
+          : `عليك مبلغ مستحق: ${membership.dues.amount}. ${membership.dues.note || ''}`.trim(),
+        data: { deepLink: '/dues' }
+      }).catch(() => {});
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'تم تحديث المستحقات',
+      data: { amount: membership.dues.amount, frozen: membership.dues.frozen, note: membership.dues.note }
+    });
+  } catch (error) {
+    logger.error('Error in updateDues:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تحديث المستحقات' });
+  }
+};
+
+// @desc    تجاوز إعدادات الفصل لطالب محدد (null لإلغاء التجاوز)
+// @route   PUT /api/users/:id/semester
+// @access  Private (super_admin, admin)
+exports.updateStudentSemester = async (req, res) => {
+  try {
+    const { months, sessions } = req.body;
+
+    const user = await User.findOne({
+      _id: req.params.id,
+      ...User.memberQuery(req.user.institute, 'student')
+    });
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'الطالب غير موجود' });
+    }
+
+    const membership = membershipOf(user, req.user.institute);
+    if (!membership.semesterOverride) membership.semesterOverride = {};
+    if (months !== undefined) membership.semesterOverride.months = months === null ? null : Number(months);
+    if (sessions !== undefined) membership.semesterOverride.sessions = sessions === null ? null : Number(sessions);
+
+    await user.save();
+    res.status(200).json({ success: true, message: 'تم تحديث فصل الطالب', data: membership.semesterOverride });
+  } catch (error) {
+    logger.error('Error in updateStudentSemester:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تحديث فصل الطالب' });
   }
 };
 

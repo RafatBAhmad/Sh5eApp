@@ -124,6 +124,36 @@ class MemberProvider with ChangeNotifier {
     }
   }
 
+  /// تحديد المستحقات المالية وتجميد/فك تجميد عضوية طالب
+  Future<bool> setDues(String studentId,
+      {double? amount, bool? frozen, String? note}) async {
+    _error = null;
+    try {
+      final response = await _apiService.put(
+        '/users/$studentId/dues',
+        {
+          if (amount != null) 'amount': amount,
+          if (frozen != null) 'frozen': frozen,
+          if (note != null) 'note': note,
+        },
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        await fetchMembers(role: _roleFilter);
+        return true;
+      }
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = 'حدث خطأ في تحديث المستحقات';
+      notifyListeners();
+      return false;
+    }
+  }
+
   /// جلب أولياء الأمور فقط (دون التأثير على قائمة الأعضاء المعروضة)
   Future<List<User>> fetchParents() async {
     try {

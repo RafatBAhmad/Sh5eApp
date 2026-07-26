@@ -339,6 +339,92 @@ exports.updateMyInstitute = async (req, res) => {
   }
 };
 
+// @desc    تحديث إعدادات الفصل الدراسي الافتراضية للدار
+// @route   PUT /api/institutes/me/semester-rules
+// @access  Private (super_admin, admin)
+exports.updateSemesterRules = async (req, res) => {
+  try {
+    const institute = await Institute.findById(req.user.institute);
+    if (!institute) {
+      return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
+    }
+
+    const fields = ['thresholdJuz', 'belowMonths', 'belowSessions', 'atOrAboveMonths', 'atOrAboveSessions'];
+    const current = institute.semesterRules?.toObject ? institute.semesterRules.toObject() : (institute.semesterRules || {});
+    const next = { ...current };
+    for (const f of fields) {
+      if (req.body[f] !== undefined) {
+        const v = Number(req.body[f]);
+        if (!Number.isFinite(v) || v < 1) {
+          return res.status(400).json({ success: false, message: 'قيمة غير صحيحة في إعدادات الفصل' });
+        }
+        next[f] = v;
+      }
+    }
+    institute.semesterRules = next;
+    await institute.save();
+
+    res.status(200).json({ success: true, message: 'تم تحديث إعدادات الفصل', data: institute.semesterRules });
+  } catch (error) {
+    logger.error('Error in updateSemesterRules:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تحديث إعدادات الفصل' });
+  }
+};
+
+// @desc    تحديث بانر الإعلان العام (إضافة/تعديل/تفعيل/حذف)
+// @route   PUT /api/institutes/me/banner
+// @access  Private (super_admin, admin)
+exports.updateBanner = async (req, res) => {
+  try {
+    const { title, body, active } = req.body;
+    const institute = await Institute.findById(req.user.institute);
+    if (!institute) {
+      return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
+    }
+
+    institute.banner = {
+      title: (title || '').trim(),
+      body: (body || '').trim(),
+      active: !!active,
+      updatedBy: req.user._id,
+      updatedAt: new Date()
+    };
+    await institute.save();
+
+    res.status(200).json({ success: true, message: 'تم تحديث الإعلان', data: institute.banner });
+  } catch (error) {
+    logger.error('Error in updateBanner:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تحديث الإعلان' });
+  }
+};
+
+// @desc    تحديث قوانين وقواعد الدار (استبدال القائمة كاملة، مرتبة)
+// @route   PUT /api/institutes/me/rules
+// @access  Private (super_admin, admin)
+exports.updateRules = async (req, res) => {
+  try {
+    const { rules } = req.body;
+    if (!Array.isArray(rules)) {
+      return res.status(400).json({ success: false, message: 'قائمة القوانين غير صحيحة' });
+    }
+    const institute = await Institute.findById(req.user.institute);
+    if (!institute) {
+      return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
+    }
+
+    institute.rules = rules
+      .map((r, i) => ({ text: String(r.text || '').trim(), order: Number.isFinite(r.order) ? r.order : i }))
+      .filter((r) => r.text.length > 0)
+      .sort((a, b) => a.order - b.order);
+    await institute.save();
+
+    res.status(200).json({ success: true, message: 'تم تحديث القوانين', data: institute.rules });
+  } catch (error) {
+    logger.error('Error in updateRules:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تحديث القوانين' });
+  }
+};
+
 // @desc    Regenerate the invite code (valid for 24h)
 // @route   POST /api/institutes/me/regenerate-invite
 // @access  Private (super_admin, admin)

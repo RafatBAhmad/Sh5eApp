@@ -1,4 +1,7 @@
 const Notification = require('../models/Notification');
+const NotificationCampaign = require('../models/NotificationCampaign');
+const User = require('../models/User');
+const { notify } = require('../utils/notify');
 const logger = require('../utils/logger');
 
 // @desc    Get my notifications (paginated) with unread count
@@ -79,6 +82,115 @@ exports.markAsRead = async (req, res) => {
   } catch (error) {
     logger.error('Error in markAsRead:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في تحديث الإشعار' });
+  }
+};
+
+// @desc    إرسال إشعار جماعي مستهدف من مدير/مشرف الدار + تسجيله في الأرشيف
+// @route   POST /api/notifications/campaign
+// @access  Private (super_admin, admin)
+exports.sendCampaign = async (req, res) => {
+  try {
+    const { title, body, deepLink, targetType, groupIds, userIds } = req.body;
+    const instituteId = req.user.institute;
+
+    if (!title || !body) {
+      return res.status(400).json({ success: false, message: 'العنوان والنص مطلوبان' });
+    }
+    if (!['all', 'groups', 'custom'].includes(targetType)) {
+      return res.status(400).json({ success: false, message: 'نوع الاستهداف غير صحيح' });
+    }
+
+    // بناء قائمة المستلمين ضمن هذه الدار حسب الاستهداف
+    let recipientIds = [];
+    let targetGroups = [];
+
+    if (targetType === 'all') {
+      const members = await User.find({
+        ...User.memberQuery(instituteId)
+      }).select('_id');
+      recipientIds = members.map((m) => m._id.toString());
+    } else if (targetType === 'groups') {
+      if (!Array.isArray(groupIds) || groupIds.length === 0) {
+        return res.status(400).json({ success: false, message: 'اختر حلقة واحدة على الأقل' });
+      }
+      targetGroups = groupIds;
+      const students = await User.find({
+        memberships: { $elemMatch: { institute: instituteId, group: { $in: groupIds }, role: 'student' } },
+        isActive: true
+      }).select('_id parentId');
+      students.forEach((s) => {
+        recipientIds.push(s._id.toString());
+        if (s.parentId) recipientIds.push(s.parentId.toString());
+      });
+    } else { // custom
+      if (!Array.isArray(userIds) || userIds.length === 0) {
+        return res.status(400).json({ success: false, message: 'اختر عضواً واحداً على الأقل' });
+      }
+      // نتأكد أن المختارين أعضاء في هذه الدار (حماية IDOR)
+      const members = await User.find({
+        _id: { $in: userIds },
+        ...User.memberQuery(instituteId)
+      }).select('_id parentId');
+      members.forEach((m) => {
+        recipientIds.push(m._id.toString());
+        if (m.parentId) recipientIds.push(m.parentId.toString());
+      });
+    }
+
+    // إزالة التكرار
+    recipientIds = [...new Set(recipientIds)];
+    if (recipientIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'لا يوجد مستلمون مطابقون' });
+    }
+
+    const data = deepLink ? { deepLink: String(deepLink).trim() } : {};
+    await notify({
+      recipient: recipientIds,
+      sender: req.user._id,
+      type: 'general',
+      title: title.trim(),
+      message: body.trim(),
+      data
+    });
+
+    const campaign = await NotificationCampaign.create({
+      institute: instituteId,
+      title: title.trim(),
+      body: body.trim(),
+      deepLink: deepLink ? String(deepLink).trim() : null,
+      targetType,
+      targetGroups,
+      recipientCount: recipientIds.length,
+      sentBy: req.user._id
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `تم إرسال الإشعار إلى ${recipientIds.length} مستلماً`,
+      data: campaign
+    });
+  } catch (error) {
+    logger.error('Error in sendCampaign:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في إرسال الإشعار' });
+  }
+};
+
+// @desc    أرشيف الإشعارات الجماعية المرسلة في الدار
+// @route   GET /api/notifications/campaigns
+// @access  Private (super_admin, admin)
+exports.getCampaigns = async (req, res) => {
+  try {
+    const campaigns = await NotificationCampaign.find({ institute: req.user.institute })
+      .populate('sentBy', 'name')
+      .populate('targetGroups', 'name')
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+
+    res.status(200).json({ success: true, count: campaigns.length, data: campaigns });
+  } catch (error) {
+    logger.error('Error in getCampaigns:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب الأرشيف' });
   }
 };
 
