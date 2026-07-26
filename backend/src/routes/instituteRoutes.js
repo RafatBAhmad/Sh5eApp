@@ -11,7 +11,10 @@ const {
   getInstituteByInviteCode,
   updateMyInstitute,
   regenerateInviteCode,
-  getInstituteStats
+  getInstituteStats,
+  updateSemesterRules,
+  updateBanner,
+  updateRules
 } = require('../controllers/instituteController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
@@ -48,5 +51,8 @@ router.get('/me', requireInstitute, getMyInstitute);
 router.put('/me', requireInstitute, authorize('super_admin', 'admin'), updateMyInstitute);
 router.post('/me/regenerate-invite', requireInstitute, authorize('super_admin', 'admin'), regenerateInviteCode);
 router.get('/me/stats', requireInstitute, authorize('super_admin', 'admin'), getInstituteStats);
+router.put('/me/semester-rules', requireInstitute, authorize('super_admin', 'admin'), updateSemesterRules);
+router.put('/me/banner', requireInstitute, authorize('super_admin', 'admin'), updateBanner);
+router.put('/me/rules', requireInstitute, authorize('super_admin', 'admin'), updateRules);
 
 module.exports = router;

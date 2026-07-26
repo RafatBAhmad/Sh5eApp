@@ -9,7 +9,9 @@ const {
   updateUser,
   updateUserRole,
   deactivateUser,
-  updateMe
+  updateMe,
+  updateDues,
+  updateStudentSemester
 } = require('../controllers/userController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
@@ -56,6 +58,29 @@ router.put(
   ],
   validate,
   updateUserRole
+);
+
+// المستحقات المالية وتجميد العضوية
+router.put(
+  '/:id/dues',
+  authorize('super_admin', 'admin'),
+  [
+    ...mongoIdValidation,
+    body('amount').optional().isFloat({ min: 0 }).withMessage('المبلغ غير صحيح'),
+    body('frozen').optional().isBoolean(),
+    body('note').optional().isString()
+  ],
+  validate,
+  updateDues
+);
+
+// تجاوز إعدادات الفصل لطالب محدد
+router.put(
+  '/:id/semester',
+  authorize('super_admin', 'admin'),
+  mongoIdValidation,
+  validate,
+  updateStudentSemester
 );
 
 module.exports = router;

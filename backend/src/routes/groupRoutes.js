@@ -9,7 +9,9 @@ const {
   updateGroup,
   assignStudents,
   removeStudent,
-  deleteGroup
+  deleteGroup,
+  cancelSession,
+  getCancellations
 } = require('../controllers/groupController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
@@ -70,5 +72,15 @@ router.delete(
   validate,
   removeStudent
 );
+
+// إلغاء لقاء الحلقة في تاريخ محدد (الشيخ/المشرف/المدير) + قائمة الملغاة
+router.post(
+  '/:id/cancel',
+  authorize('super_admin', 'admin', 'teacher'),
+  [...mongoIdValidation, body('date').notEmpty().withMessage('التاريخ مطلوب')],
+  validate,
+  cancelSession
+);
+router.get('/:id/cancellations', mongoIdValidation, validate, getCancellations);
 
 module.exports = router;

@@ -32,6 +32,11 @@ const groupSchema = new mongoose.Schema({
     type: Number,
     default: 30
   },
+  // تجاوز إعدادات الفصل لهذه الحلقة (null = استخدم قاعدة الدار)
+  semesterOverride: {
+    months: { type: Number, default: null },
+    sessions: { type: Number, default: null }
+  },
   isActive: {
     type: Boolean,
     default: true

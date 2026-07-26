@@ -43,6 +43,29 @@ const instituteSchema = new mongoose.Schema({
       default: 'Asia/Riyadh'
     }
   },
+  // إعدادات الفصل الدراسي — قيم افتراضية قابلة للتعديل من مدير/مشرف الدار.
+  // القاعدة الافتراضية: الحافظ لأقل من 15 جزءاً → 4 أشهر و24 لقاءً،
+  // ومن حفظ 15 جزءاً فأكثر → شهران و12 لقاءً. (قابلة للتجاوز لكل حلقة/طالب)
+  semesterRules: {
+    thresholdJuz: { type: Number, default: 15, min: 1, max: 30 },
+    belowMonths: { type: Number, default: 4, min: 1 },
+    belowSessions: { type: Number, default: 24, min: 1 },
+    atOrAboveMonths: { type: Number, default: 2, min: 1 },
+    atOrAboveSessions: { type: Number, default: 12, min: 1 }
+  },
+  // بانر إعلان عام يظهر أعلى الصفحة الرئيسية لكل الأعضاء
+  banner: {
+    title: { type: String, trim: true, default: '' },
+    body: { type: String, trim: true, default: '' },
+    active: { type: Boolean, default: false },
+    updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    updatedAt: { type: Date, default: null }
+  },
+  // قوانين وقواعد الدار (مرتبة) — يديرها صاحب الدار من لوحة التحكم
+  rules: [{
+    text: { type: String, trim: true, required: true },
+    order: { type: Number, default: 0 }
+  }],
   isActive: {
     type: Boolean,
     default: true

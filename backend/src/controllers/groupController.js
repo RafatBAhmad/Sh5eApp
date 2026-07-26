@@ -1,6 +1,8 @@
 const Group = require('../models/Group');
 const User = require('../models/User');
+const SessionCancellation = require('../models/SessionCancellation');
 const logger = require('../utils/logger');
+const { notify } = require('../utils/notify');
 
 // @desc    List institute groups
 // @route   GET /api/groups
@@ -110,11 +112,18 @@ exports.getGroup = async (req, res) => {
 // @access  Private (super_admin, admin)
 exports.updateGroup = async (req, res) => {
   try {
-    const { name, description, teacherId, schedule, maxStudents, isActive } = req.body;
+    const { name, description, teacherId, schedule, maxStudents, isActive, semesterOverride } = req.body;
 
     const group = await Group.findOne({ _id: req.params.id, institute: req.user.institute });
     if (!group) {
       return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
+    }
+
+    if (semesterOverride !== undefined) {
+      group.semesterOverride = {
+        months: semesterOverride?.months == null ? null : Number(semesterOverride.months),
+        sessions: semesterOverride?.sessions == null ? null : Number(semesterOverride.sessions)
+      };
     }
 
     if (teacherId) {
@@ -258,5 +267,103 @@ exports.deleteGroup = async (req, res) => {
   } catch (error) {
     logger.error('Error in deleteGroup:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في حذف الحلقة' });
+  }
+};
+
+// @desc    إلغاء لقاء الحلقة في تاريخ محدد + إشعار طلابها حصراً
+// @route   POST /api/groups/:id/cancel
+// @access  Private (شيخ الحلقة، المشرف، المدير)
+exports.cancelSession = async (req, res) => {
+  try {
+    const { date, note } = req.body;
+    if (!date) {
+      return res.status(400).json({ success: false, message: 'حدد تاريخ اللقاء الملغى' });
+    }
+
+    const group = await Group.findOne({ _id: req.params.id, institute: req.user.institute });
+    if (!group) {
+      return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
+    }
+
+    // الشيخ يلغي حلقاته فقط؛ المشرف/المدير أي حلقة
+    const isManager = ['super_admin', 'admin'].includes(req.user.role);
+    if (!isManager && group.teacher.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'يمكنك إلغاء لقاءات حلقاتك فقط' });
+    }
+
+    // تطبيع التاريخ لمنتصف ليل اليوم (لمنع تكرار الإلغاء لنفس اليوم)
+    const day = new Date(date);
+    day.setUTCHours(0, 0, 0, 0);
+
+    let cancellation;
+    try {
+      cancellation = await SessionCancellation.create({
+        group: group._id,
+        institute: req.user.institute,
+        date: day,
+        note: (note || '').trim(),
+        cancelledBy: req.user._id
+      });
+    } catch (e) {
+      if (e.code === 11000) {
+        return res.status(409).json({ success: false, message: 'لقاء هذا اليوم ملغى مسبقاً' });
+      }
+      throw e;
+    }
+
+    // إشعار طلاب الحلقة حصراً (وأولياء أمورهم)
+    const students = await User.find({
+      memberships: { $elemMatch: { group: group._id, role: 'student' } },
+      isActive: true
+    }).select('_id parentId');
+    const recipients = [];
+    students.forEach((s) => {
+      recipients.push(s._id);
+      if (s.parentId) recipients.push(s.parentId);
+    });
+
+    const dateStr = day.toISOString().slice(0, 10);
+    if (recipients.length > 0) {
+      notify({
+        recipient: recipients,
+        sender: req.user._id,
+        type: 'general',
+        title: `إلغاء لقاء ${group.name}`,
+        message: `أُلغي لقاء حلقة ${group.name} ليوم ${dateStr}.${note ? ' ' + note : ''}`,
+        data: { deepLink: `/groups/${group._id}` }
+      }).catch(() => {});
+    }
+
+    res.status(201).json({
+      success: true,
+      message: `تم إلغاء اللقاء وإشعار ${students.length} طالباً`,
+      data: cancellation
+    });
+  } catch (error) {
+    logger.error('Error in cancelSession:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في إلغاء اللقاء' });
+  }
+};
+
+// @desc    قائمة اللقاءات الملغاة لحلقة (المستقبلية والحديثة)
+// @route   GET /api/groups/:id/cancellations
+// @access  Private (institute members)
+exports.getCancellations = async (req, res) => {
+  try {
+    const group = await Group.findOne({ _id: req.params.id, institute: req.user.institute }).select('_id');
+    if (!group) {
+      return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
+    }
+
+    const cancellations = await SessionCancellation.find({ group: group._id })
+      .populate('cancelledBy', 'name')
+      .sort({ date: -1 })
+      .limit(60)
+      .lean();
+
+    res.status(200).json({ success: true, count: cancellations.length, data: cancellations });
+  } catch (error) {
+    logger.error('Error in getCancellations:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب اللقاءات الملغاة' });
   }
 };

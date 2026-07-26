@@ -3,8 +3,10 @@ const Recitation = require('../models/Recitation');
 const Attendance = require('../models/Attendance');
 const Behavior = require('../models/Behavior');
 const User = require('../models/User');
+const Institute = require('../models/Institute');
 const logger = require('../utils/logger');
 const { scopedStudentIds, canViewStudent } = require('../utils/studentScope');
+const { resolveSemester } = require('../utils/semester');
 
 // @desc    Student progress report: parts passed, scores, attendance
 // @route   GET /api/reports/students/:id
@@ -16,7 +18,8 @@ exports.getStudentProgress = async (req, res) => {
     const student = await User.findOne({
       _id: studentId,
       ...User.memberQuery(req.user.institute, 'student')
-    }).select('name memberships parentId').populate('memberships.group', 'name');
+    }).select('name memberships parentId')
+      .populate('memberships.group', 'name semesterOverride');
 
     if (!student) {
       return res.status(404).json({ success: false, message: 'الطالب غير موجود' });
@@ -86,6 +89,16 @@ exports.getStudentProgress = async (req, res) => {
         };
       });
 
+    // إعدادات الفصل الفعّالة (تجاوز الطالب > الحلقة > قاعدة الدار حسب الأجزاء)
+    const membership = student.membershipFor(req.user.institute);
+    const inst = await Institute.findById(req.user.institute).select('semesterRules').lean();
+    const semester = resolveSemester({
+      instituteRules: inst?.semesterRules,
+      groupOverride: membership?.group?.semesterOverride,
+      studentOverride: membership?.semesterOverride,
+      juzMemorized: passedParts.size
+    });
+
     res.status(200).json({
       success: true,
       data: {
@@ -121,6 +134,7 @@ exports.getStudentProgress = async (req, res) => {
           negative: behaviorNegative,
           count: behaviorRecords.length
         },
+        semester,
         curve,
         history: recitations.map((r) => ({
           date: r.scheduledDate,
