@@ -49,8 +49,14 @@ service cloud.firestore {
           && canSend(room(chatId))
           && request.resource.data.senderId == request.auth.uid;
 
-        // تحديث محدود (تفاعلات Emoji + إيصالات القراءة) لأي عضو
-        allow update: if signedIn() && isMember(room(chatId));
+        // العضو يحدّث التفاعلات/إيصالات القراءة فقط؛ والمُرسِل يعدّل نص رسالته
+        allow update: if signedIn() && isMember(room(chatId)) && (
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['reactions', 'readBy'])
+          || (resource.data.senderId == request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['text', 'edited']))
+        );
 
         allow delete: if signedIn()
           && (resource.data.senderId == request.auth.uid

@@ -91,27 +91,76 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     });
   }
 
-  void _showReactions(ChatMessage m) {
+  void _messageActions(ChatMessage m) {
     const emojis = ['👍', '❤️', '🤲', '🌟', '😊', '📿'];
+    final mine = m.senderId == _chat.myUid;
     showModalBottomSheet(
       context: context,
-      builder: (_) => Padding(
-        padding: const EdgeInsets.all(16),
-        child: Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 12,
-          children: emojis
-              .map((e) => InkWell(
-                    onTap: () {
-                      Navigator.pop(context);
-                      _chat.toggleReaction(widget.chatId, m.id, e);
-                    },
-                    child: Text(e, style: const TextStyle(fontSize: 30)),
-                  ))
-              .toList(),
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // صف التفاعلات السريعة
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 14,
+                children: emojis
+                    .map((e) => InkWell(
+                          onTap: () {
+                            Navigator.pop(context);
+                            _chat.toggleReaction(widget.chatId, m.id, e);
+                          },
+                          child: Text(e, style: const TextStyle(fontSize: 30)),
+                        ))
+                    .toList(),
+              ),
+            ),
+            const Divider(height: 1),
+            if (mine && m.type == 'text')
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('تعديل'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _editMessage(m);
+                },
+              ),
+            if (mine || _isRoomAdmin)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.red),
+                title:
+                    const Text('حذف', style: TextStyle(color: Colors.red)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _chat.deleteMessage(widget.chatId, m.id);
+                },
+              ),
+          ],
         ),
       ),
     );
+  }
+
+  Future<void> _editMessage(ChatMessage m) async {
+    final c = TextEditingController(text: m.text);
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تعديل الرسالة'),
+        content: TextField(controller: c, autofocus: true, maxLines: 4),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, c.text.trim()),
+              child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (text == null || text.isEmpty) return;
+    await _chat.editMessage(widget.chatId, m.id, text);
   }
 
   Future<void> _adminMenu() async {
@@ -248,7 +297,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final mine = m.senderId == _chat.myUid;
     final readByOther = m.readBy.length > 1;
     return GestureDetector(
-      onLongPress: () => _showReactions(m),
+      onLongPress: () => _messageActions(m),
       child: Align(
         alignment: mine ? Alignment.centerLeft : Alignment.centerRight,
         child: Container(
@@ -278,9 +327,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    m.createdAt != null
-                        ? '${m.createdAt!.hour.toString().padLeft(2, '0')}:${m.createdAt!.minute.toString().padLeft(2, '0')}'
-                        : '',
+                    '${m.createdAt != null ? '${m.createdAt!.hour.toString().padLeft(2, '0')}:${m.createdAt!.minute.toString().padLeft(2, '0')}' : ''}'
+                    '${m.edited ? ' • مُعدّلة' : ''}',
                     style: TextStyle(
                         fontSize: 10,
                         color: mine ? Colors.white70 : Colors.grey),

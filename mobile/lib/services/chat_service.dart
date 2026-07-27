@@ -310,4 +310,19 @@ class ChatService {
 
   Future<void> deleteMessage(String chatId, String msgId) =>
       _chats.doc(chatId).collection('messages').doc(msgId).delete();
+
+  /// تعديل نص رسالة (المُرسِل فقط)
+  Future<void> editMessage(String chatId, String msgId, String text) =>
+      _chats
+          .doc(chatId)
+          .collection('messages')
+          .doc(msgId)
+          .update({'text': text.trim(), 'edited': true});
+
+  /// عدد الغرف ذات رسائل غير مقروءة (لشارة الشريط)
+  Stream<int> unreadCountStream() {
+    if (!_ready || myUid == null) return Stream.value(0);
+    return myRoomsStream()
+        .map((rooms) => rooms.where((r) => r.hasUnread(myUid!)).length);
+  }
 }

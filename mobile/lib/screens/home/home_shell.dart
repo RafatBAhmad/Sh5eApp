@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../providers/notification_provider.dart';
+import '../../services/chat_service.dart';
 import '../../widgets/common.dart';
 import 'dashboard_tab.dart';
 import '../recitations/recitations_tab.dart';
@@ -26,9 +27,12 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
-    // تحديث عدّاد الإشعارات عند الدخول
+    // تحديث عدّاد الإشعارات عند الدخول + تهيئة المحادثات لعرض شارة غير المقروء
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<NotificationProvider>().refreshUnreadCount();
+      ChatService.instance.init().then((ok) {
+        if (ok && mounted) setState(() {});
+      });
     });
   }
 
@@ -90,10 +94,41 @@ class _HomeShellState extends State<HomeShell> {
           ],
         ),
         actions: [
-          IconButton(
-            tooltip: 'المحادثات',
-            icon: const Icon(Icons.forum_outlined),
-            onPressed: () => context.push('/chats'),
+          StreamBuilder<int>(
+            stream: ChatService.instance.unreadCountStream(),
+            builder: (context, snap) {
+              final count = snap.data ?? 0;
+              return Stack(
+                alignment: Alignment.center,
+                children: [
+                  IconButton(
+                    tooltip: 'المحادثات',
+                    icon: const Icon(Icons.forum_outlined),
+                    onPressed: () => context.push('/chats'),
+                  ),
+                  if (count > 0)
+                    Positioned(
+                      top: 8,
+                      left: 8,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: const BoxDecoration(
+                            color: Colors.red, shape: BoxShape.circle),
+                        constraints: const BoxConstraints(
+                            minWidth: 18, minHeight: 18),
+                        child: Text(
+                          count > 99 ? '99+' : '$count',
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
           Consumer<NotificationProvider>(
             builder: (context, notifications, child) {

@@ -101,6 +101,7 @@ class ChatMessage {
   final DateTime? createdAt;
   final List<String> readBy;
   final Map<String, String> reactions; // uid -> emoji
+  final bool edited;
 
   ChatMessage({
     required this.id,
@@ -113,6 +114,7 @@ class ChatMessage {
     this.createdAt,
     this.readBy = const [],
     this.reactions = const {},
+    this.edited = false,
   });
 
   factory ChatMessage.fromDoc(DocumentSnapshot doc) {
@@ -128,6 +130,7 @@ class ChatMessage {
       createdAt: _toDate(d['createdAt']),
       readBy: List<String>.from(d['readBy'] ?? const []),
       reactions: Map<String, String>.from(d['reactions'] ?? const {}),
+      edited: d['edited'] == true,
     );
   }
 }
