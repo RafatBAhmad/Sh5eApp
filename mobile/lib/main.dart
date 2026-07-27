@@ -29,11 +29,12 @@ void main() async {
     dotenv.testLoad(fileInput: '');
   }
 
-  // تهيئة التخزين الآمن
+  // تهيئة التخزين الآمن (متزامنة وسريعة)
   SecureStorageService().init();
 
-  // تهيئة الإشعارات الفورية (تعمل فقط عند وجود إعداد Firebase)
-  await PushNotificationService().init();
+  // ملاحظة: تهيئة الإشعارات (Firebase + طلب الإذن) تُؤجَّل لما بعد رسم أول
+  // إطار — كانت تحجب الإقلاع لثوانٍ لأن Firebase.initializeApp وطلب الإذن
+  // وgetInitialMessage كلها تنتظر قنوات المنصّة قبل ظهور أي واجهة.
 
   // معالجات الأخطاء العامة
   FlutterError.onError = (FlutterErrorDetails details) {
@@ -84,6 +85,11 @@ class _Sh5eAppState extends State<Sh5eApp> {
         _router.go('/notifications');
       }
     };
+
+    // تهيئة الإشعارات بعد رسم أول إطار حتى لا تُبطئ ظهور الواجهة
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      PushNotificationService().init();
+    });
   }
 
   @override

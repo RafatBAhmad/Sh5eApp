@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- لون شاشة الإقلاع: الأخضر الأساسي للتطبيق -->
-    <color name="launch_background">#2E7D32</color>
+    <!-- لون شاشة الإقلاع: مطابق لـ AppTheme.primaryColor لمنع وميض لوني
+         بين شاشة النظام وشاشة التطبيق -->
+    <color name="launch_background">#1F6E5C</color>
 </resources>

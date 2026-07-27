@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../services/secure_storage_service.dart';
@@ -300,25 +303,36 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
-  /// الحصول على بيانات المستخدم الحالي
-  Future<void> getCurrentUser() async {
-    _isLoading = true;
-    notifyListeners();
+  /// الحصول على بيانات المستخدم الحالي.
+  /// [silent] للتحديث الخلفي بعد الإقلاع السريع: لا يغيّر حالة التحميل ولا
+  /// يعرض خطأً عند تعذّر الشبكة (تبقى البيانات المخزَّنة معروضة).
+  Future<void> getCurrentUser({bool silent = false}) async {
+    if (!silent) {
+      _isLoading = true;
+      notifyListeners();
+    }
 
     try {
       final response = await _apiService.get('/auth/me', requiresAuth: true);
 
       if (response['success'] == true) {
         _user = User.fromJson(response['data']);
+        // خزّن نسخة للإقلاع السريع في المرة القادمة
+        unawaited(
+            _secureStorage.saveCachedUser(jsonEncode(response['data'])));
+        if (silent) notifyListeners();
       }
 
-      _setLoading(false);
+      if (!silent) _setLoading(false);
     } on SessionExpiredException {
+      // الجلسة منتهية — نسجّل الخروج حتى في الوضع الصامت
       await logout();
     } on AppException catch (e) {
+      if (silent) return; // نُبقي البيانات المخزَّنة بلا إزعاج
       _error = e.message;
       _setLoading(false);
     } catch (e) {
+      if (silent) return;
       _error = 'حدث خطأ في جلب بيانات المستخدم';
       _setLoading(false);
     }
@@ -481,6 +495,23 @@ class AuthProvider with ChangeNotifier {
       if (hasAuth) {
         // استعد الملف النشط قبل جلب المستخدم كي تُرسَل الترويسة صحيحة
         _activeProfileId = await _secureStorage.getActiveProfile();
+
+        // مسار سريع: اعرض آخر بيانات مستخدم مخزَّنة فوراً بدل انتظار
+        // الشبكة، ثم حدّثها من الخادم في الخلفية (يختصر ثواني الإقلاع).
+        final cached = await _secureStorage.getCachedUser();
+        if (cached != null && cached.isNotEmpty) {
+          try {
+            _user = User.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+            _initialized = true;
+            notifyListeners();
+            // تحديث صامت بالخلفية (يسجّل الخروج تلقائياً إن انتهت الجلسة)
+            unawaited(getCurrentUser(silent: true));
+            return true;
+          } catch (_) {
+            // بيانات مخزَّنة تالفة — نتجاهلها ونكمل بالمسار الاعتيادي
+          }
+        }
+
         await getCurrentUser();
       }
       _initialized = true;
