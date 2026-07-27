@@ -1,7 +1,7 @@
 const request = require('supertest');
 const app = require('../src/server');
 const Certificate = require('../src/models/Certificate');
-const { loginUser, createInstituteFixture } = require('./helpers');
+const { loginUser, createInstituteFixture, approveInstitute } = require('./helpers');
 
 const bookRecitation = (fixture, overrides = {}) => {
   return request(app)
@@ -119,10 +119,11 @@ describe('Recitation API', () => {
 
       // Second institute owner
       const ownerB = await loginUser({ phoneNumber: '+966500000032', name: 'مدير ب' });
-      await request(app)
+      const instBRes = await request(app)
         .post('/api/institutes')
         .set('Authorization', `Bearer ${ownerB.token}`)
         .send({ name: 'دار ب' });
+      await approveInstitute(instBRes.body.data._id);
       const ownerBRefreshed = await loginUser({ phoneNumber: '+966500000032' });
 
       const res = await request(app)

@@ -85,4 +85,9 @@ async function createInstituteFixture() {
   };
 }
 
-module.exports = { loginUser, createInstituteFixture, app, TEST_PASSWORD };
+/// اعتماد دار (تجاوز بوابة الموافقة) — لاستخدام الاختبارات التي تنشئ داراً مباشرة
+async function approveInstitute(instituteId) {
+  await Institute.findByIdAndUpdate(instituteId, { approvalStatus: 'approved' });
+}
+
+module.exports = { loginUser, createInstituteFixture, approveInstitute, app, TEST_PASSWORD };
