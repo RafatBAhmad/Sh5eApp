@@ -51,7 +51,11 @@ const instituteSchema = new mongoose.Schema({
     belowMonths: { type: Number, default: 4, min: 1 },
     belowSessions: { type: Number, default: 24, min: 1 },
     atOrAboveMonths: { type: Number, default: 2, min: 1 },
-    atOrAboveSessions: { type: Number, default: 12, min: 1 }
+    atOrAboveSessions: { type: Number, default: 12, min: 1 },
+    // تواريخ الفصل الدراسي الحالي (اختيارية) — تُستخدم لحساب
+    // اللقاءات المنقضية/المتبقية والمدة الفعلية للفصل
+    termStartDate: { type: Date, default: null },
+    termEndDate: { type: Date, default: null }
   },
   // بانر إعلان عام يظهر أعلى الصفحة الرئيسية لكل الأعضاء
   banner: {

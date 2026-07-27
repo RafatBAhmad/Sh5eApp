@@ -1,0 +1,348 @@
+import 'dart:io';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+
+import '../models/chat_models.dart';
+import 'api_service.dart';
+
+/// خدمة المحادثات: توثيق Firebase عبر رمز مخصّص من Railway، ثم كل العمليات
+/// على Firestore/Storage مباشرة (بلا حِمل على الخادم الرئيسي).
+class ChatService {
+  ChatService._();
+  static final ChatService instance = ChatService._();
+
+  final _api = ApiService();
+  final _db = FirebaseFirestore.instance;
+  final _auth = FirebaseAuth.instance;
+
+  String? myUid;
+  String? myName;
+  String? myAvatar;
+  String? instituteId;
+  String? role;
+  List<String> myGroupIds = const [];
+  bool _ready = false;
+
+  /// آخر سبب فشل للتهيئة (للتشخيص في الواجهة)
+  String? initError;
+
+  bool get isReady => _ready;
+  bool get isManager => role == 'admin' || role == 'super_admin';
+
+  CollectionReference<Map<String, dynamic>> get _chats => _db.collection('chats');
+
+  /// تهيئة: جلب رمز مخصّص من الخادم وتسجيل الدخول في Firebase
+  Future<bool> init() async {
+    if (_ready) return true;
+    initError = null;
+    // 1) جلب الرمز المخصّص من الخادم (يتطلب FIREBASE_SERVICE_ACCOUNT_JSON على Railway)
+    Map<String, dynamic> res;
+    try {
+      res = await _api.post('/chat/token', {}, requiresAuth: true);
+    } catch (e) {
+      initError = 'تعذّر إصدار رمز المحادثات من الخادم: '
+          'تأكّد من ضبط FIREBASE_SERVICE_ACCOUNT_JSON على Railway.';
+      return false;
+    }
+    if (res['success'] != true) {
+      initError = (res['message']?.toString().isNotEmpty == true)
+          ? res['message'].toString()
+          : 'خدمة المحادثات غير مُهيّأة على الخادم.';
+      return false;
+    }
+    // 2) تسجيل الدخول في Firebase بالرمز المخصّص (يتطلب تفعيل Authentication + Firestore)
+    try {
+      final d = res['data'];
+      await _auth.signInWithCustomToken(d['token']);
+      myUid = d['uid'];
+      myName = d['name'];
+      myAvatar = d['avatar'];
+      instituteId = d['institute'];
+      role = d['role'];
+      myGroupIds = List<String>.from(d['groupIds'] ?? const []);
+      _ready = true;
+      return true;
+    } catch (e) {
+      initError = 'فشل تسجيل الدخول في Firebase: تأكّد من تفعيل '
+          'Authentication و Firestore ونشر قواعد الأمان في مشروع Firebase.';
+      return false;
+    }
+  }
+
+  // ===== قراءة الغرف والرسائل =====
+
+  Stream<List<ChatRoom>> myRoomsStream() {
+    return _chats
+        .where('members', arrayContains: myUid)
+        .orderBy('lastMessageAt', descending: true)
+        .snapshots()
+        .map((s) => s.docs.map((d) => ChatRoom.fromDoc(d)).toList());
+  }
+
+  Stream<ChatRoom?> roomStream(String chatId) {
+    return _chats.doc(chatId).snapshots().map(
+        (d) => d.exists ? ChatRoom.fromDoc(d) : null);
+  }
+
+  Stream<List<ChatMessage>> messagesStream(String chatId) {
+    return _chats
+        .doc(chatId)
+        .collection('messages')
+        .orderBy('createdAt', descending: true)
+        .limit(200)
+        .snapshots()
+        .map((s) => s.docs.map((d) => ChatMessage.fromDoc(d)).toList());
+  }
+
+  // ===== إرسال الرسائل =====
+
+  Future<void> sendText(String chatId, String text, {ChatRoom? room}) async {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    await _appendMessage(chatId, {
+      'senderId': myUid,
+      'senderName': myName,
+      'text': t,
+      'type': 'text',
+      'createdAt': FieldValue.serverTimestamp(),
+      'readBy': [myUid],
+      'reactions': {},
+    }, preview: t, room: room);
+  }
+
+  Future<void> sendImage(String chatId, File file, {ChatRoom? room}) async {
+    final url = await _upload(chatId, file, 'images', 'jpg');
+    await _appendMessage(chatId, {
+      'senderId': myUid,
+      'senderName': myName,
+      'text': '',
+      'type': 'image',
+      'mediaUrl': url,
+      'createdAt': FieldValue.serverTimestamp(),
+      'readBy': [myUid],
+      'reactions': {},
+    }, preview: '📷 صورة', room: room);
+  }
+
+  Future<void> sendVoice(String chatId, File file, int durationMs,
+      {ChatRoom? room}) async {
+    final url = await _upload(chatId, file, 'voice', 'm4a');
+    await _appendMessage(chatId, {
+      'senderId': myUid,
+      'senderName': myName,
+      'text': '',
+      'type': 'voice',
+      'mediaUrl': url,
+      'durationMs': durationMs,
+      'createdAt': FieldValue.serverTimestamp(),
+      'readBy': [myUid],
+      'reactions': {},
+    }, preview: '🎙️ ملاحظة صوتية', room: room);
+  }
+
+  /// إشعار Push لبقية أعضاء الغرفة عبر Railway (خفيف، بلا تخزين)
+  Future<void> _notifyRoom(ChatRoom room, String preview) async {
+    try {
+      final recipients =
+          room.members.where((m) => m != myUid).toList();
+      if (recipients.isEmpty) return;
+      final isPrivate = room.type == 'private';
+      await _api.post('/chat/notify', {
+        'chatId': room.id,
+        'recipientIds': recipients,
+        'title': isPrivate ? (myName ?? 'رسالة') : room.name,
+        'body': isPrivate ? preview : '${myName ?? ''}: $preview',
+      }, requiresAuth: true);
+    } catch (_) {}
+  }
+
+  Future<String> _upload(
+      String chatId, File file, String folder, String ext) async {
+    final ref = FirebaseStorage.instance.ref(
+        'chats/$chatId/$folder/${DateTime.now().millisecondsSinceEpoch}.$ext');
+    await ref.putFile(file);
+    return ref.getDownloadURL();
+  }
+
+  Future<void> _appendMessage(String chatId, Map<String, dynamic> data,
+      {required String preview, ChatRoom? room}) async {
+    final batch = _db.batch();
+    final msgRef = _chats.doc(chatId).collection('messages').doc();
+    batch.set(msgRef, data);
+    batch.update(_chats.doc(chatId), {
+      'lastMessage': preview,
+      'lastMessageAt': FieldValue.serverTimestamp(),
+    });
+    await batch.commit();
+    if (room != null) _notifyRoom(room, preview);
+  }
+
+  // ===== تفاعلات وإيصالات القراءة =====
+
+  Future<void> toggleReaction(String chatId, String msgId, String emoji) async {
+    final ref = _chats.doc(chatId).collection('messages').doc(msgId);
+    final snap = await ref.get();
+    final reactions =
+        Map<String, dynamic>.from((snap.data()?['reactions']) ?? {});
+    if (reactions[myUid] == emoji) {
+      reactions.remove(myUid);
+    } else {
+      reactions[myUid!] = emoji;
+    }
+    await ref.update({'reactions': reactions});
+  }
+
+  Future<void> markRead(String chatId, List<ChatMessage> messages) async {
+    // إيصال القراءة على الغرفة (خفيف) + آخر رسالة غير مقروءة للطرف
+    await _chats.doc(chatId).update({
+      'lastReadAt': {myUid!: FieldValue.serverTimestamp()},
+    }).catchError((_) {});
+    // نضيف uid لأحدث رسالة لم يقرأها (لإيصالات القراءة على مستوى الرسالة)
+    final unread = messages
+        .where((m) => m.senderId != myUid && !m.readBy.contains(myUid))
+        .take(20);
+    for (final m in unread) {
+      await _chats
+          .doc(chatId)
+          .collection('messages')
+          .doc(m.id)
+          .update({'readBy': FieldValue.arrayUnion([myUid])}).catchError((_) {});
+    }
+  }
+
+  // ===== إنشاء/جلب الغرف =====
+
+  /// محادثة خاصة ثنائية (معرّف ثابت من ترتيب المعرّفين)
+  Future<String> openPrivate(String otherUid, String otherName) async {
+    final ids = [myUid!, otherUid]..sort();
+    final id = 'dm_${ids[0]}_${ids[1]}';
+    final ref = _chats.doc(id);
+    final snap = await ref.get();
+    if (!snap.exists) {
+      await ref.set({
+        'type': 'private',
+        'name': '',
+        'instituteId': instituteId,
+        'members': ids,
+        'memberNames': {myUid!: myName, otherUid: otherName},
+        'admins': ids,
+        'mutedMembers': [],
+        'readOnly': false,
+        'lastMessage': null,
+        'lastMessageAt': FieldValue.serverTimestamp(),
+      });
+    }
+    return id;
+  }
+
+  /// ضمان وجود المحادثة العامة للدار (كل الأعضاء) — يستدعيها المدير
+  Future<String> ensureGeneralRoom(Map<String, String> allMembers) async {
+    final id = 'general_$instituteId';
+    final ref = _chats.doc(id);
+    final snap = await ref.get();
+    final memberIds = allMembers.keys.toList();
+    if (!snap.exists) {
+      await ref.set({
+        'type': 'general',
+        'name': 'محادثة الدار العامة',
+        'instituteId': instituteId,
+        'members': memberIds,
+        'memberNames': allMembers,
+        'admins': [myUid],
+        'mutedMembers': [],
+        'readOnly': false,
+        'lastMessage': null,
+        'lastMessageAt': FieldValue.serverTimestamp(),
+      });
+    } else {
+      // تحديث قائمة الأعضاء (أعضاء جدد) — المشرف فقط تسمح له القواعد
+      await ref.update({'members': memberIds, 'memberNames': allMembers});
+    }
+    return id;
+  }
+
+  /// ضمان وجود محادثة حلقة (الشيخ + طلابها) — يستدعيها الشيخ/المدير
+  Future<String> ensureCircleRoom(
+      String groupId, String groupName, Map<String, String> members) async {
+    final id = 'circle_$groupId';
+    final ref = _chats.doc(id);
+    final snap = await ref.get();
+    final memberIds = members.keys.toList();
+    if (!memberIds.contains(myUid)) {
+      memberIds.add(myUid!);
+      members[myUid!] = myName ?? '';
+    }
+    if (!snap.exists) {
+      await ref.set({
+        'type': 'circle',
+        'name': 'حلقة $groupName',
+        'instituteId': instituteId,
+        'groupId': groupId,
+        'members': memberIds,
+        'memberNames': members,
+        'admins': [myUid],
+        'mutedMembers': [],
+        'readOnly': false,
+        'lastMessage': null,
+        'lastMessageAt': FieldValue.serverTimestamp(),
+      });
+    } else {
+      await ref.update({'members': memberIds, 'memberNames': members});
+    }
+    return id;
+  }
+
+  /// إنشاء مجموعة مخصّصة (المدير/المشرف)
+  Future<String> createCustomGroup(
+      String name, Map<String, String> members) async {
+    final memberIds = members.keys.toList();
+    if (!memberIds.contains(myUid)) {
+      memberIds.add(myUid!);
+      members[myUid!] = myName ?? '';
+    }
+    final ref = await _chats.add({
+      'type': 'custom',
+      'name': name,
+      'instituteId': instituteId,
+      'members': memberIds,
+      'memberNames': members,
+      'admins': [myUid],
+      'mutedMembers': [],
+      'readOnly': false,
+      'lastMessage': null,
+      'lastMessageAt': FieldValue.serverTimestamp(),
+    });
+    return ref.id;
+  }
+
+  // ===== إدارة الغرفة (المشرف/مالك الغرفة) =====
+
+  Future<void> setReadOnly(String chatId, bool value) =>
+      _chats.doc(chatId).update({'readOnly': value});
+
+  Future<void> toggleMute(String chatId, String uid, bool mute) =>
+      _chats.doc(chatId).update({
+        'mutedMembers':
+            mute ? FieldValue.arrayUnion([uid]) : FieldValue.arrayRemove([uid])
+      });
+
+  Future<void> deleteMessage(String chatId, String msgId) =>
+      _chats.doc(chatId).collection('messages').doc(msgId).delete();
+
+  /// تعديل نص رسالة (المُرسِل فقط)
+  Future<void> editMessage(String chatId, String msgId, String text) =>
+      _chats
+          .doc(chatId)
+          .collection('messages')
+          .doc(msgId)
+          .update({'text': text.trim(), 'edited': true});
+
+  /// عدد الغرف ذات رسائل غير مقروءة (لشارة الشريط)
+  Stream<int> unreadCountStream() {
+    if (!_ready || myUid == null) return Stream.value(0);
+    return myRoomsStream()
+        .map((rooms) => rooms.where((r) => r.hasUnread(myUid!)).length);
+  }
+}

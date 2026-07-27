@@ -24,6 +24,9 @@ import 'screens/reports/statistics_screen.dart';
 import 'screens/admin/dar_settings_screen.dart';
 import 'screens/admin/broadcast_screen.dart';
 import 'screens/profile/dues_screen.dart';
+import 'screens/chat/chats_list_screen.dart';
+import 'screens/chat/chat_room_screen.dart';
+import 'screens/chat/new_chat_screen.dart';
 
 /// إنشاء الـ router مع حراسة المسارات حسب حالة المصادقة والـ onboarding
 GoRouter createRouter(AuthProvider authProvider) {
@@ -172,6 +175,19 @@ GoRouter createRouter(AuthProvider authProvider) {
       GoRoute(
         path: '/dues',
         builder: (context, state) => const DuesScreen(),
+      ),
+      GoRoute(
+        path: '/chats',
+        builder: (context, state) => const ChatsListScreen(),
+      ),
+      GoRoute(
+        path: '/chat-new',
+        builder: (context, state) => const NewChatScreen(),
+      ),
+      GoRoute(
+        path: '/chat/:id',
+        builder: (context, state) =>
+            ChatRoomScreen(chatId: state.pathParameters['id']!),
       ),
     ],
     errorBuilder: (context, state) => Scaffold(

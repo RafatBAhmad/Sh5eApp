@@ -1,0 +1,490 @@
+import 'dart:io';
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
+
+import '../../models/chat_models.dart';
+import '../../services/chat_service.dart';
+import '../../utils/theme.dart';
+import '../../widgets/common.dart';
+
+/// شاشة المحادثة: رسائل نصية/صور/صوت + تفاعلات + إيصالات قراءة + إدارة
+class ChatRoomScreen extends StatefulWidget {
+  final String chatId;
+  const ChatRoomScreen({super.key, required this.chatId});
+
+  @override
+  State<ChatRoomScreen> createState() => _ChatRoomScreenState();
+}
+
+class _ChatRoomScreenState extends State<ChatRoomScreen> {
+  final _chat = ChatService.instance;
+  final _textC = TextEditingController();
+  final _rec = AudioRecorder();
+  final _player = AudioPlayer();
+
+  bool _recording = false;
+  int _recStartMs = 0;
+  bool _searching = false;
+  String _query = '';
+  ChatRoom? _room;
+
+  @override
+  void dispose() {
+    _textC.dispose();
+    _rec.dispose();
+    _player.dispose();
+    super.dispose();
+  }
+
+  bool get _canSend {
+    final r = _room;
+    if (r == null) return true;
+    if (r.mutedMembers.contains(_chat.myUid)) return false;
+    if (r.readOnly && !_chat.isManager && _chat.role != 'teacher') return false;
+    return true;
+  }
+
+  bool get _isRoomAdmin =>
+      _chat.isManager || (_room?.admins.contains(_chat.myUid) ?? false);
+
+  Future<void> _sendText() async {
+    final t = _textC.text.trim();
+    if (t.isEmpty) return;
+    _textC.clear();
+    await _chat.sendText(widget.chatId, t, room: _room);
+  }
+
+  Future<void> _sendImage() async {
+    final picked = await ImagePicker()
+        .pickImage(source: ImageSource.gallery, imageQuality: 70);
+    if (picked == null) return;
+    await _chat.sendImage(widget.chatId, File(picked.path), room: _room);
+  }
+
+  Future<void> _toggleRecord() async {
+    if (_recording) {
+      final path = await _rec.stop();
+      setState(() => _recording = false);
+      if (path != null) {
+        final dur = DateTime.now().millisecondsSinceEpoch - _recStartMs;
+        await _chat.sendVoice(widget.chatId, File(path), dur, room: _room);
+      }
+      return;
+    }
+    if (!await _rec.hasPermission()) {
+      if (mounted) {
+        showAppSnackBar(context, 'يلزم إذن الميكروفون', isError: true);
+      }
+      return;
+    }
+    final dir = await getTemporaryDirectory();
+    final path =
+        '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+    await _rec.start(const RecordConfig(), path: path);
+    setState(() {
+      _recording = true;
+      _recStartMs = DateTime.now().millisecondsSinceEpoch;
+    });
+  }
+
+  void _messageActions(ChatMessage m) {
+    const emojis = ['👍', '❤️', '🤲', '🌟', '😊', '📿'];
+    final mine = m.senderId == _chat.myUid;
+    showModalBottomSheet(
+      context: context,
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // صف التفاعلات السريعة
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 14,
+                children: emojis
+                    .map((e) => InkWell(
+                          onTap: () {
+                            Navigator.pop(context);
+                            _chat.toggleReaction(widget.chatId, m.id, e);
+                          },
+                          child: Text(e, style: const TextStyle(fontSize: 30)),
+                        ))
+                    .toList(),
+              ),
+            ),
+            const Divider(height: 1),
+            if (mine && m.type == 'text')
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('تعديل'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _editMessage(m);
+                },
+              ),
+            if (mine || _isRoomAdmin)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.red),
+                title:
+                    const Text('حذف', style: TextStyle(color: Colors.red)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _chat.deleteMessage(widget.chatId, m.id);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editMessage(ChatMessage m) async {
+    final c = TextEditingController(text: m.text);
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تعديل الرسالة'),
+        content: TextField(controller: c, autofocus: true, maxLines: 4),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, c.text.trim()),
+              child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (text == null || text.isEmpty) return;
+    await _chat.editMessage(widget.chatId, m.id, text);
+  }
+
+  Future<void> _adminMenu() async {
+    final r = _room;
+    if (r == null) return;
+    await showModalBottomSheet(
+      context: context,
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SwitchListTile(
+              secondary: const Icon(Icons.campaign_outlined),
+              title: const Text('وضع الإعلانات فقط (قراءة للطلاب)'),
+              value: r.readOnly,
+              onChanged: (v) {
+                Navigator.pop(context);
+                _chat.setReadOnly(widget.chatId, v);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.group_outlined),
+              title: const Text('الأعضاء والكتم'),
+              onTap: () {
+                Navigator.pop(context);
+                _showMembers(r);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showMembers(ChatRoom r) {
+    showModalBottomSheet(
+      context: context,
+      builder: (_) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: r.members.map((uid) {
+            final muted = r.mutedMembers.contains(uid);
+            return ListTile(
+              leading: AppAvatar(name: r.memberNames[uid] ?? '', radius: 16),
+              title: Text(r.memberNames[uid] ?? uid),
+              trailing: uid == _chat.myUid
+                  ? null
+                  : TextButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _chat.toggleMute(widget.chatId, uid, !muted);
+                      },
+                      child: Text(muted ? 'إلغاء الكتم' : 'كتم',
+                          style: TextStyle(
+                              color: muted ? Colors.green : Colors.red)),
+                    ),
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: _searching
+            ? TextField(
+                autofocus: true,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                    hintText: 'بحث في الرسائل',
+                    hintStyle: TextStyle(color: Colors.white70),
+                    border: InputBorder.none),
+                onChanged: (v) => setState(() => _query = v.trim()),
+              )
+            : StreamBuilder<ChatRoom?>(
+                stream: _chat.roomStream(widget.chatId),
+                builder: (context, snap) {
+                  _room = snap.data;
+                  return Text(_room?.displayName(_chat.myUid ?? '') ?? 'محادثة');
+                },
+              ),
+        actions: [
+          IconButton(
+            icon: Icon(_searching ? Icons.close : Icons.search),
+            onPressed: () => setState(() {
+              _searching = !_searching;
+              _query = '';
+            }),
+          ),
+          if (_isRoomAdmin)
+            IconButton(icon: const Icon(Icons.more_vert), onPressed: _adminMenu),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: StreamBuilder<List<ChatMessage>>(
+              stream: _chat.messagesStream(widget.chatId),
+              builder: (context, snap) {
+                if (!snap.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                var msgs = snap.data!;
+                // إيصالات القراءة (بعد إطار البناء)
+                WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => _chat.markRead(widget.chatId, msgs));
+                if (_query.isNotEmpty) {
+                  msgs = msgs
+                      .where((m) => m.text.contains(_query))
+                      .toList();
+                }
+                if (msgs.isEmpty) {
+                  return const Center(child: Text('لا رسائل'));
+                }
+                return ListView.builder(
+                  reverse: true,
+                  padding: const EdgeInsets.all(12),
+                  itemCount: msgs.length,
+                  itemBuilder: (context, i) => _bubble(msgs[i]),
+                );
+              },
+            ),
+          ),
+          _inputBar(),
+        ],
+      ),
+    );
+  }
+
+  Widget _bubble(ChatMessage m) {
+    final mine = m.senderId == _chat.myUid;
+    final readByOther = m.readBy.length > 1;
+    return GestureDetector(
+      onLongPress: () => _messageActions(m),
+      child: Align(
+        alignment: mine ? Alignment.centerLeft : Alignment.centerRight,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          constraints: BoxConstraints(
+              maxWidth: MediaQuery.of(context).size.width * 0.72),
+          decoration: BoxDecoration(
+            color: mine ? AppTheme.primaryColor : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: mine
+                ? null
+                : Border.all(color: Colors.grey.withValues(alpha: 0.2)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!mine && m.senderName.isNotEmpty)
+                Text(m.senderName,
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.primaryColor)),
+              _content(m, mine),
+              const SizedBox(height: 2),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${m.createdAt != null ? '${m.createdAt!.hour.toString().padLeft(2, '0')}:${m.createdAt!.minute.toString().padLeft(2, '0')}' : ''}'
+                    '${m.edited ? ' • مُعدّلة' : ''}',
+                    style: TextStyle(
+                        fontSize: 10,
+                        color: mine ? Colors.white70 : Colors.grey),
+                  ),
+                  if (mine) ...[
+                    const SizedBox(width: 4),
+                    Icon(readByOther ? Icons.done_all : Icons.done,
+                        size: 14,
+                        color: readByOther ? Colors.lightBlueAccent : Colors.white70),
+                  ],
+                ],
+              ),
+              if (m.reactions.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Wrap(
+                    spacing: 2,
+                    children: m.reactions.values
+                        .toSet()
+                        .map((e) => Text(e, style: const TextStyle(fontSize: 14)))
+                        .toList(),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _content(ChatMessage m, bool mine) {
+    final textColor = mine ? Colors.white : Colors.black87;
+    switch (m.type) {
+      case 'image':
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Image.network(m.mediaUrl ?? '',
+              width: 200, fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => const Icon(Icons.broken_image)),
+        );
+      case 'voice':
+        return _VoicePlayer(url: m.mediaUrl ?? '', durationMs: m.durationMs, tint: textColor, player: _player);
+      default:
+        return Text(m.text, style: TextStyle(color: textColor, fontSize: 15));
+    }
+  }
+
+  Widget _inputBar() {
+    if (!_canSend) {
+      return Container(
+        padding: const EdgeInsets.all(14),
+        color: Colors.grey[100],
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.lock_outline, size: 16, color: Colors.grey[600]),
+            const SizedBox(width: 8),
+            Text(
+                _room?.mutedMembers.contains(_chat.myUid) == true
+                    ? 'تم كتمك في هذه المحادثة'
+                    : 'وضع الإعلانات فقط — لا يمكنك الإرسال',
+                style: TextStyle(color: Colors.grey[600], fontSize: 13)),
+          ],
+        ),
+      );
+    }
+    return SafeArea(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        color: Colors.white,
+        child: Row(
+          children: [
+            IconButton(
+                icon: const Icon(Icons.image_outlined), onPressed: _sendImage),
+            IconButton(
+              icon: Icon(_recording ? Icons.stop_circle : Icons.mic_none,
+                  color: _recording ? Colors.red : null),
+              onPressed: _toggleRecord,
+            ),
+            Expanded(
+              child: TextField(
+                controller: _textC,
+                minLines: 1,
+                maxLines: 4,
+                decoration: InputDecoration(
+                  hintText: _recording ? '...جارٍ التسجيل' : 'اكتب رسالة',
+                  isDense: true,
+                  filled: true,
+                  fillColor: Colors.grey[100],
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(24),
+                      borderSide: BorderSide.none),
+                ),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.send, color: AppTheme.primaryColor),
+              onPressed: _sendText,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// مشغّل ملاحظة صوتية بسيط
+class _VoicePlayer extends StatefulWidget {
+  final String url;
+  final int? durationMs;
+  final Color tint;
+  final AudioPlayer player;
+  const _VoicePlayer(
+      {required this.url,
+      required this.durationMs,
+      required this.tint,
+      required this.player});
+
+  @override
+  State<_VoicePlayer> createState() => _VoicePlayerState();
+}
+
+class _VoicePlayerState extends State<_VoicePlayer> {
+  bool _playing = false;
+
+  Future<void> _toggle() async {
+    if (_playing) {
+      await widget.player.stop();
+      setState(() => _playing = false);
+    } else {
+      await widget.player.play(UrlSource(widget.url));
+      setState(() => _playing = true);
+      widget.player.onPlayerComplete.first.then((_) {
+        if (mounted) setState(() => _playing = false);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final secs = ((widget.durationMs ?? 0) / 1000).round();
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(),
+          icon: Icon(_playing ? Icons.pause_circle : Icons.play_circle,
+              color: widget.tint, size: 30),
+          onPressed: _toggle,
+        ),
+        const SizedBox(width: 8),
+        Icon(Icons.graphic_eq, color: widget.tint, size: 18),
+        const SizedBox(width: 6),
+        Text('${secs}ث', style: TextStyle(color: widget.tint, fontSize: 12)),
+      ],
+    );
+  }
+}

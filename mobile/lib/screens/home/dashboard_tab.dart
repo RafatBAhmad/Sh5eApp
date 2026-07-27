@@ -63,6 +63,64 @@ class _DashboardTabState extends State<DashboardTab> {
     } catch (_) {}
   }
 
+  /// ولي الأمر يفتح تقرير تقدم أبنائه:
+  /// ابن واحد → مباشرة، عدّة أبناء → قائمة اختيار.
+  Future<void> _openChildrenReports() async {
+    final auth = context.read<AuthProvider>();
+    final report = context.read<ReportProvider>();
+    final parentId = auth.user?.id;
+    if (parentId == null) return;
+
+    final children = await report.fetchChildren(parentId);
+    if (!mounted) return;
+
+    if (children.isEmpty) {
+      showAppSnackBar(context, 'لا يوجد أبناء مرتبطون بحسابك', isError: true);
+      return;
+    }
+
+    if (children.length == 1) {
+      final c = children.first;
+      context.push(
+          '/reports/student/${c['id']}?name=${Uri.encodeComponent(c['name'] ?? '')}');
+      return;
+    }
+
+    final selected = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      showDragHandle: true,
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text('اختر الابن لعرض تقريره',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+            const Divider(height: 1),
+            ...children.map((c) => ListTile(
+                  leading: CircleAvatar(
+                    child: Text((c['name'] as String?)?.isNotEmpty == true
+                        ? (c['name'] as String)[0]
+                        : '؟'),
+                  ),
+                  title: Text(c['name'] ?? ''),
+                  subtitle:
+                      c['phoneNumber'] != null ? Text(c['phoneNumber']) : null,
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.pop(context, c),
+                )),
+          ],
+        ),
+      ),
+    );
+
+    if (selected == null || !mounted) return;
+    context.push(
+        '/reports/student/${selected['id']}?name=${Uri.encodeComponent(selected['name'] ?? '')}');
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -177,6 +235,24 @@ class _DashboardTabState extends State<DashboardTab> {
                 ),
               ),
             ),
+            // تقرير تقدم الأبناء (لولي الأمر)
+            if (user.isParent)
+              FadeInUp(
+                delay: const Duration(milliseconds: 135),
+                child: Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.menu_book_outlined,
+                        color: AppTheme.primaryColor),
+                    title: const Text('تقرير تقدم الأبناء',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: const Text('اعرض رحلة حفظ كل ابن وتفاصيل تسميعاته',
+                        style: TextStyle(fontSize: 12)),
+                    trailing: const Icon(Icons.chevron_left),
+                    onTap: _openChildrenReports,
+                  ),
+                ),
+              ),
+
             const SizedBox(height: 12),
 
             // إحصائيات المشرف

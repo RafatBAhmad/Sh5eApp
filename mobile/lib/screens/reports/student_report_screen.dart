@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -5,8 +8,9 @@ import 'package:provider/provider.dart';
 import '../../providers/report_provider.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/ui_kit.dart';
 
-/// تقرير تقدم الطالب: نسبة الحفظ، النتائج، الحضور
+/// تقرير تقدم الطالب: رحلة الحفظ (شبكة/مسار)، النتائج، الحضور، السلوك.
 class StudentReportScreen extends StatefulWidget {
   final String studentId;
   final String? studentName;
@@ -22,6 +26,9 @@ class StudentReportScreen extends StatefulWidget {
 }
 
 class _StudentReportScreenState extends State<StudentReportScreen> {
+  // عرض الحفظ: false = شبكة الأجزاء، true = مسار الرحلة (شجرة المعالم)
+  bool _journeyMode = true;
+
   @override
   void initState() {
     super.initState();
@@ -33,6 +40,7 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppTheme.warmBackground,
       appBar: AppBar(
         title: Text('تقرير ${widget.studentName ?? 'الطالب'}'),
       ),
@@ -46,8 +54,7 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
           if (report == null) {
             return ErrorRetry(
               message: provider.error ?? 'تعذر تحميل التقرير',
-              onRetry: () =>
-                  provider.fetchStudentReport(widget.studentId),
+              onRetry: () => provider.fetchStudentReport(widget.studentId),
             );
           }
 
@@ -55,340 +62,792 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
           final recitations = report['recitations'] ?? {};
           final attendance = report['attendance'] ?? {};
           final behavior = report['behavior'] ?? {};
+          final semester = report['semester'] ?? {};
           final curve = List<Map<String, dynamic>>.from(report['curve'] ?? []);
-          final partsPassed =
-              List<int>.from(memorization['partsPassed'] ?? []);
-          final progress =
-              (memorization['progressPercent'] ?? 0).toDouble();
+          final partsPassed = List<int>.from(memorization['partsPassed'] ?? []);
+          final passedCount =
+              (memorization['partsPassedCount'] ?? partsPassed.length) as int;
+          final progress = (memorization['progressPercent'] ?? 0).toDouble();
 
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // دائرة التقدم
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
+          return Stack(
+            children: [
+              ListView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+                children: [
+                  FadeInUp(child: _HeroProgress(count: passedCount, percent: progress)),
+                  const SizedBox(height: 14),
+
+                  // بطاقات إحصائية زجاجية متدرّجة
+                  FadeInUp(
+                    delay: const Duration(milliseconds: 60),
+                    child: Row(
                       children: [
-                        SizedBox(
-                          height: 160,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              PieChart(
-                                PieChartData(
-                                  startDegreeOffset: -90,
-                                  sectionsSpace: 0,
-                                  centerSpaceRadius: 55,
-                                  sections: [
-                                    PieChartSectionData(
-                                      value: progress
-                                          .clamp(0.01, 100)
-                                          .toDouble(),
-                                      color: AppTheme.primaryColor,
-                                      radius: 20,
-                                      showTitle: false,
-                                    ),
-                                    PieChartSectionData(
-                                      value: (100 - progress)
-                                          .clamp(0.01, 100)
-                                          .toDouble(),
-                                      color: Colors.grey[200],
-                                      radius: 20,
-                                      showTitle: false,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    '${memorization['partsPassedCount'] ?? 0}',
-                                    style: const TextStyle(
-                                      fontSize: 32,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppTheme.primaryColor,
-                                    ),
-                                  ),
-                                  const Text('من 30 جزءاً',
-                                      style: TextStyle(fontSize: 12)),
-                                ],
-                              ),
-                            ],
+                        Expanded(
+                          child: _GradientStat(
+                            gradient: const [Color(0xFF2E7D5B), Color(0xFF2A8C7C)],
+                            icon: Icons.check_circle_outline,
+                            value: '${recitations['passed'] ?? 0}',
+                            label: 'تسميعات ناجحة',
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        Text('نسبة الحفظ: $progress%',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _GradientStat(
+                            gradient: const [Color(0xFFC0492F), Color(0xFFD9663F)],
+                            icon: Icons.refresh_outlined,
+                            value: '${recitations['failed'] ?? 0}',
+                            label: 'محاولات راسبة',
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _GradientStat(
+                            gradient: AppTheme.goldGradient,
+                            icon: Icons.grade_outlined,
+                            value: recitations['averageScore'] != null
+                                ? '${recitations['averageScore']}'
+                                : '—',
+                            label: 'متوسط الدرجات',
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                ),
+                  const SizedBox(height: 14),
 
-                // إحصائيات التسميع
-                Row(
-                  children: [
-                    Expanded(
-                      child: StatCard(
-                        title: 'تسميعات ناجحة',
-                        value: '${recitations['passed'] ?? 0}',
-                        icon: Icons.check_circle_outline,
-                        color: Colors.green,
-                      ),
+                  // مدّة الفصل واللقاءات المتبقية (إن تحدّدت تواريخه)
+                  if (semester['termStartDate'] != null &&
+                      semester['termEndDate'] != null)
+                    FadeInUp(
+                      delay: const Duration(milliseconds: 90),
+                      child: _SemesterCard(semester: semester),
                     ),
-                    Expanded(
-                      child: StatCard(
-                        title: 'محاولات راسبة',
-                        value: '${recitations['failed'] ?? 0}',
-                        icon: Icons.cancel_outlined,
-                        color: Colors.red,
-                      ),
-                    ),
-                    Expanded(
-                      child: StatCard(
-                        title: 'متوسط الدرجات',
-                        value: recitations['averageScore'] != null
-                            ? '${recitations['averageScore']}'
-                            : '—',
-                        icon: Icons.grade_outlined,
-                        color: AppTheme.secondaryColor,
-                      ),
-                    ),
-                  ],
-                ),
 
-                // الحضور
-                if ((attendance['present'] ?? 0) +
-                        (attendance['absent'] ?? 0) +
-                        (attendance['late'] ?? 0) >
-                    0)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('الحضور',
-                              style:
-                                  TextStyle(fontWeight: FontWeight.bold)),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment:
-                                MainAxisAlignment.spaceAround,
-                            children: [
-                              _AttendanceStat(
-                                  label: 'حاضر',
-                                  value: attendance['present'] ?? 0,
-                                  color: Colors.green),
-                              _AttendanceStat(
-                                  label: 'غائب',
-                                  value: attendance['absent'] ?? 0,
-                                  color: Colors.red),
-                              _AttendanceStat(
-                                  label: 'متأخر',
-                                  value: attendance['late'] ?? 0,
-                                  color: Colors.orange),
-                              _AttendanceStat(
-                                  label: 'مستأذن',
-                                  value: attendance['excused'] ?? 0,
-                                  color: Colors.blueGrey),
-                            ],
-                          ),
-                          if (attendance['rate'] != null) ...[
+                  // الحضور
+                  if (((attendance['present'] ?? 0) +
+                          (attendance['absent'] ?? 0) +
+                          (attendance['late'] ?? 0)) >
+                      0)
+                    FadeInUp(
+                      delay: const Duration(milliseconds: 110),
+                      child: GlassCard(
+                        margin: const EdgeInsets.only(top: 4, bottom: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const _SectionTitle(
+                                icon: Icons.event_available_outlined,
+                                title: 'الحضور'),
                             const SizedBox(height: 8),
-                            Text('نسبة الحضور: ${attendance['rate']}%'),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-
-                // السلوك
-                if ((behavior['count'] ?? 0) > 0)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('السلوك',
-                              style: TextStyle(fontWeight: FontWeight.bold)),
-                          const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
-                            children: [
-                              _AttendanceStat(
-                                  label: 'مجموع النقاط',
-                                  value: behavior['points'] ?? 0,
-                                  color: (behavior['points'] ?? 0) >= 0
-                                      ? Colors.green
-                                      : Colors.red),
-                              _AttendanceStat(
-                                  label: 'إيجابي',
-                                  value: behavior['positive'] ?? 0,
-                                  color: Colors.green),
-                              _AttendanceStat(
-                                  label: 'ملاحظات',
-                                  value: behavior['negative'] ?? 0,
-                                  color: Colors.orange),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                // منحنى التقدم في الحفظ عبر الزمن
-                if (curve.length >= 2)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('منحنى التقدم في الحفظ',
-                              style: TextStyle(fontWeight: FontWeight.bold)),
-                          const SizedBox(height: 16),
-                          SizedBox(
-                            height: 180,
-                            child: LineChart(
-                              LineChartData(
-                                minY: 0,
-                                gridData: const FlGridData(show: true),
-                                titlesData: FlTitlesData(
-                                  topTitles: const AxisTitles(
-                                      sideTitles:
-                                          SideTitles(showTitles: false)),
-                                  rightTitles: const AxisTitles(
-                                      sideTitles:
-                                          SideTitles(showTitles: false)),
-                                  bottomTitles: const AxisTitles(
-                                      sideTitles:
-                                          SideTitles(showTitles: false)),
-                                  leftTitles: AxisTitles(
-                                    sideTitles: SideTitles(
-                                      showTitles: true,
-                                      reservedSize: 28,
-                                      interval: 5,
-                                      getTitlesWidget: (v, _) => Text(
-                                        '${v.toInt()}',
-                                        style: const TextStyle(fontSize: 10),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                borderData: FlBorderData(show: false),
-                                lineBarsData: [
-                                  LineChartBarData(
-                                    isCurved: true,
-                                    color: AppTheme.primaryColor,
-                                    barWidth: 3,
-                                    dotData: const FlDotData(show: true),
-                                    belowBarData: BarAreaData(
-                                      show: true,
-                                      color: AppTheme.primaryColor
-                                          .withValues(alpha: 0.1),
-                                    ),
-                                    spots: [
-                                      for (var i = 0; i < curve.length; i++)
-                                        FlSpot(
-                                          i.toDouble(),
-                                          (curve[i]['partsCumulative'] ?? 0)
-                                              .toDouble(),
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                              ),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceAround,
+                              children: [
+                                _MiniStat(
+                                    label: 'حاضر',
+                                    value: attendance['present'] ?? 0,
+                                    color: Colors.green),
+                                _MiniStat(
+                                    label: 'غائب',
+                                    value: attendance['absent'] ?? 0,
+                                    color: Colors.red),
+                                _MiniStat(
+                                    label: 'متأخر',
+                                    value: attendance['late'] ?? 0,
+                                    color: Colors.orange),
+                                _MiniStat(
+                                    label: 'مستأذن',
+                                    value: attendance['excused'] ?? 0,
+                                    color: Colors.blueGrey),
+                              ],
                             ),
+                            if (attendance['rate'] != null) ...[
+                              const SizedBox(height: 8),
+                              Text('نسبة الحضور: ${attendance['rate']}%'),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+
+                  // السلوك
+                  if ((behavior['count'] ?? 0) > 0)
+                    FadeInUp(
+                      delay: const Duration(milliseconds: 130),
+                      child: GlassCard(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const _SectionTitle(
+                                icon: Icons.emoji_events_outlined,
+                                title: 'السلوك'),
+                            const SizedBox(height: 8),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceAround,
+                              children: [
+                                _MiniStat(
+                                    label: 'مجموع النقاط',
+                                    value: behavior['points'] ?? 0,
+                                    color: (behavior['points'] ?? 0) >= 0
+                                        ? Colors.green
+                                        : Colors.red),
+                                _MiniStat(
+                                    label: 'إيجابي',
+                                    value: behavior['positive'] ?? 0,
+                                    color: Colors.green),
+                                _MiniStat(
+                                    label: 'ملاحظات',
+                                    value: behavior['negative'] ?? 0,
+                                    color: Colors.orange),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                  // منحنى التقدم في الحفظ عبر الزمن
+                  if (curve.length >= 2)
+                    FadeInUp(
+                      delay: const Duration(milliseconds: 150),
+                      child: GlassCard(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const _SectionTitle(
+                                icon: Icons.show_chart,
+                                title: 'منحنى التقدم في الحفظ'),
+                            const SizedBox(height: 16),
+                            SizedBox(height: 180, child: _curveChart(curve)),
+                            const SizedBox(height: 8),
+                            Text(
+                              'الأجزاء المُتقنة تراكمياً عبر ${curve.length} تسميعاً',
+                              style: TextStyle(
+                                  fontSize: 12, color: Colors.grey[600]),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                  // رحلة الحفظ — شبكة أو مسار حسب الوضع المختار
+                  FadeInUp(
+                    delay: const Duration(milliseconds: 170),
+                    child: GlassCard(
+                      margin: const EdgeInsets.only(bottom: 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _SectionTitle(
+                            icon: _journeyMode
+                                ? Icons.timeline_outlined
+                                : Icons.grid_view_outlined,
+                            title: _journeyMode
+                                ? 'رحلة الحفظ'
+                                : 'الأجزاء المُتقنة',
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'الأجزاء المُتقنة تراكمياً عبر ${curve.length} تسميعاً',
-                            style: TextStyle(
-                                fontSize: 12, color: Colors.grey[600]),
+                          const SizedBox(height: 12),
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 350),
+                            child: _journeyMode
+                                ? _JourneyPath(
+                                    key: const ValueKey('journey'),
+                                    passed: partsPassed.toSet())
+                                : _PartsGrid(
+                                    key: const ValueKey('grid'),
+                                    passed: partsPassed.toSet()),
                           ),
                         ],
                       ),
                     ),
                   ),
+                ],
+              ),
 
-                // الأجزاء المحفوظة
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('الأجزاء المُتقنة',
-                            style: TextStyle(fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: List.generate(30, (i) {
-                            final part = i + 1;
-                            final passed = partsPassed.contains(part);
-                            return Container(
-                              width: 36,
-                              height: 36,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: passed
-                                    ? AppTheme.primaryColor
-                                    : Colors.grey[200],
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                '$part',
-                                style: TextStyle(
-                                  color: passed
-                                      ? Colors.white
-                                      : Colors.grey[500],
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            );
-                          }),
-                        ),
-                      ],
-                    ),
+              // شريط تنقّل عائم منحنٍ للتبديل بين العرضين
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 20,
+                child: Center(
+                  child: _FloatingToggle(
+                    journeyMode: _journeyMode,
+                    onChanged: (v) => setState(() => _journeyMode = v),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           );
         },
       ),
     );
   }
+
+  Widget _curveChart(List<Map<String, dynamic>> curve) {
+    return LineChart(
+      LineChartData(
+        minY: 0,
+        gridData: const FlGridData(show: true),
+        titlesData: FlTitlesData(
+          topTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          rightTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          bottomTitles:
+              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          leftTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 28,
+              interval: 5,
+              getTitlesWidget: (v, _) =>
+                  Text('${v.toInt()}', style: const TextStyle(fontSize: 10)),
+            ),
+          ),
+        ),
+        borderData: FlBorderData(show: false),
+        lineBarsData: [
+          LineChartBarData(
+            isCurved: true,
+            color: AppTheme.primaryColor,
+            barWidth: 3,
+            dotData: const FlDotData(show: true),
+            belowBarData: BarAreaData(
+              show: true,
+              color: AppTheme.primaryColor.withValues(alpha: 0.1),
+            ),
+            spots: [
+              for (var i = 0; i < curve.length; i++)
+                FlSpot(i.toDouble(),
+                    (curve[i]['partsCumulative'] ?? 0).toDouble()),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-class _AttendanceStat extends StatelessWidget {
-  final String label;
-  final int value;
-  final Color color;
+/// بطاقة البطل: حلقة تقدم دائرية + النسبة (مع احتفال عند بلوغ 15 جزءاً).
+class _HeroProgress extends StatelessWidget {
+  final int count;
+  final double percent;
+  const _HeroProgress({required this.count, required this.percent});
 
-  const _AttendanceStat({
-    required this.label,
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 22),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: AppTheme.primaryGradient,
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+        ),
+        borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+        boxShadow: [
+          BoxShadow(
+            color: AppTheme.primaryColor.withValues(alpha: 0.3),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          SizedBox(
+            width: 150,
+            height: 150,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox(
+                  width: 150,
+                  height: 150,
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(
+                        begin: 0, end: (percent / 100).clamp(0.0, 1.0)),
+                    duration: const Duration(milliseconds: 900),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, p, _) => CircularProgressIndicator(
+                      value: p,
+                      strokeWidth: 12,
+                      backgroundColor: Colors.white24,
+                      valueColor:
+                          const AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  ),
+                ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('$count',
+                        style: const TextStyle(
+                            fontSize: 40,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white)),
+                    const Text('من 30 جزءاً',
+                        style:
+                            TextStyle(fontSize: 12, color: Colors.white70)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text('نسبة الحفظ: ${percent.toStringAsFixed(1)}%',
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.bold)),
+          if (count >= 15)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text('🎉 تجاوز نصف القرآن — ما شاء الله',
+                  style: TextStyle(color: Colors.amberAccent, fontSize: 12)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// بطاقة إحصائية زجاجية بخلفية متدرّجة.
+class _GradientStat extends StatelessWidget {
+  final List<Color> gradient;
+  final IconData icon;
+  final String value;
+  final String label;
+  const _GradientStat({
+    required this.gradient,
+    required this.icon,
     required this.value,
-    required this.color,
+    required this.label,
   });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+            colors: gradient,
+            begin: Alignment.topRight,
+            end: Alignment.bottomLeft),
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        boxShadow: [
+          BoxShadow(
+            color: gradient.last.withValues(alpha: 0.28),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          Icon(icon, color: Colors.white, size: 22),
+          const SizedBox(height: 6),
+          Text(value,
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 2),
+          Text(label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white70, fontSize: 11)),
+        ],
+      ),
+    );
+  }
+}
+
+/// بطاقة مدّة الفصل الدراسي واللقاءات المتبقية.
+class _SemesterCard extends StatelessWidget {
+  final Map semester;
+  const _SemesterCard({required this.semester});
+
+  String _fmt(dynamic iso) {
+    final d = DateTime.tryParse(iso?.toString() ?? '')?.toLocal();
+    if (d == null) return '—';
+    return '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final timePct = (semester['timeProgressPercent'] ?? 0).toDouble();
+    return GlassCard(
+      margin: const EdgeInsets.only(top: 4, bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _SectionTitle(
+              icon: Icons.calendar_month_outlined, title: 'الفصل الدراسي'),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('البداية: ${_fmt(semester['termStartDate'])}',
+                  style: const TextStyle(fontSize: 12)),
+              Text('النهاية: ${_fmt(semester['termEndDate'])}',
+                  style: const TextStyle(fontSize: 12)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: LinearProgressIndicator(
+              value: (timePct / 100).clamp(0.0, 1.0),
+              minHeight: 8,
+              backgroundColor: Colors.grey.withValues(alpha: 0.2),
+              valueColor:
+                  const AlwaysStoppedAnimation(AppTheme.secondaryColor),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _MiniStat(
+                  label: 'لقاءات مطلوبة',
+                  value: semester['sessions'] ?? 0,
+                  color: AppTheme.primaryColor),
+              _MiniStat(
+                  label: 'منقضية (تقديري)',
+                  value: semester['sessionsElapsed'] ?? 0,
+                  color: Colors.orange),
+              _MiniStat(
+                  label: 'متبقّية (تقديري)',
+                  value: semester['sessionsRemaining'] ?? 0,
+                  color: Colors.green),
+              _MiniStat(
+                  label: 'أيام متبقّية',
+                  value: semester['daysRemaining'] ?? 0,
+                  color: Colors.blueGrey),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// مسار الرحلة المتعرّج (شجرة المعالم) — 30 عقدة على منحنى متموّج.
+class _JourneyPath extends StatelessWidget {
+  final Set<int> passed;
+  const _JourneyPath({super.key, required this.passed});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        const nodeSize = 54.0;
+        const vGap = 82.0;
+        final centerX = width / 2;
+        final amp = math.max(0.0, (width / 2) - (nodeSize / 2) - 10);
+        final totalHeight = 30 * vGap + 30;
+
+        final points = <Offset>[];
+        for (var i = 0; i < 30; i++) {
+          final y = 30 + i * vGap;
+          final x = centerX + amp * math.sin(i * math.pi / 3);
+          points.add(Offset(x, y));
+        }
+
+        final nodes = <Widget>[];
+        for (var i = 0; i < 30; i++) {
+          final part = i + 1;
+          final done = passed.contains(part);
+          final isMilestone = part % 5 == 0;
+          nodes.add(Positioned(
+            left: points[i].dx - nodeSize / 2,
+            top: points[i].dy - nodeSize / 2,
+            child: _JourneyNode(
+              part: part,
+              done: done,
+              isMilestone: isMilestone,
+              size: nodeSize,
+            ),
+          ));
+        }
+
+        return SizedBox(
+          width: width,
+          height: totalHeight,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: _PathPainter(points: points, passed: passed),
+                ),
+              ),
+              ...nodes,
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _JourneyNode extends StatelessWidget {
+  final int part;
+  final bool done;
+  final bool isMilestone;
+  final double size;
+  const _JourneyNode({
+    required this.part,
+    required this.done,
+    required this.isMilestone,
+    required this.size,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    IconData? badge;
+    if (part == 30) {
+      badge = Icons.workspace_premium; // ختمة القرآن
+    } else if (part == 15) {
+      badge = Icons.star; // نصف القرآن
+    } else if (isMilestone) {
+      badge = Icons.emoji_events;
+    }
+
+    return Tooltip(
+      message: 'الجزء $part — ${done ? 'تم الحفظ' : 'لم يُحفظ بعد'}',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: size,
+            height: size,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              gradient: done
+                  ? LinearGradient(
+                      colors: part >= 30
+                          ? AppTheme.goldGradient
+                          : AppTheme.primaryGradient,
+                      begin: Alignment.topRight,
+                      end: Alignment.bottomLeft,
+                    )
+                  : null,
+              color: done ? null : Colors.white,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: done
+                    ? Colors.white
+                    : (isMilestone
+                        ? AppTheme.secondaryColor
+                        : Colors.grey.withValues(alpha: 0.4)),
+                width: isMilestone ? 2.5 : 1.5,
+              ),
+              boxShadow: done
+                  ? [
+                      BoxShadow(
+                        color: AppTheme.primaryColor.withValues(alpha: 0.35),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: badge != null
+                ? Icon(badge,
+                    color: done ? Colors.white : AppTheme.secondaryColor,
+                    size: 24)
+                : Text('$part',
+                    style: TextStyle(
+                        color: done ? Colors.white : Colors.grey[600],
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16)),
+          ),
+          if (badge != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text('$part',
+                  style: TextStyle(
+                      fontSize: 10,
+                      color: done ? AppTheme.primaryColor : Colors.grey,
+                      fontWeight: FontWeight.bold)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// يرسم المسار المتموّج الواصل بين العقد.
+class _PathPainter extends CustomPainter {
+  final List<Offset> points;
+  final Set<int> passed;
+  _PathPainter({required this.points, required this.passed});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (points.length < 2) return;
+    final base = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6
+      ..strokeCap = StrokeCap.round
+      ..color = Colors.grey.withValues(alpha: 0.25);
+
+    final path = Path()..moveTo(points.first.dx, points.first.dy);
+    for (var i = 1; i < points.length; i++) {
+      final prev = points[i - 1];
+      final curr = points[i];
+      final midY = (prev.dy + curr.dy) / 2;
+      path.cubicTo(prev.dx, midY, curr.dx, midY, curr.dx, curr.dy);
+    }
+    canvas.drawPath(path, base);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PathPainter old) =>
+      old.points != points || old.passed != passed;
+}
+
+/// شبكة الأجزاء الثلاثين (العرض البديل).
+class _PartsGrid extends StatelessWidget {
+  final Set<int> passed;
+  const _PartsGrid({super.key, required this.passed});
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: List.generate(30, (i) {
+        final part = i + 1;
+        final done = passed.contains(part);
+        return Container(
+          width: 42,
+          height: 42,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            gradient: done
+                ? const LinearGradient(colors: AppTheme.primaryGradient)
+                : null,
+            color: done ? null : Colors.grey[200],
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text('$part',
+              style: TextStyle(
+                  color: done ? Colors.white : Colors.grey[500],
+                  fontWeight: FontWeight.bold)),
+        );
+      }),
+    );
+  }
+}
+
+/// شريط تنقّل عائم منحنٍ للتبديل بين مسار الرحلة وشبكة الأجزاء.
+class _FloatingToggle extends StatelessWidget {
+  final bool journeyMode;
+  final ValueChanged<bool> onChanged;
+  const _FloatingToggle({required this.journeyMode, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(30),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: Container(
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.85),
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.6)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.15),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _seg('الرحلة', Icons.timeline_outlined, journeyMode,
+                  () => onChanged(true)),
+              _seg('الأجزاء', Icons.grid_view_outlined, !journeyMode,
+                  () => onChanged(false)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _seg(String label, IconData icon, bool active, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 250),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+        decoration: BoxDecoration(
+          gradient: active
+              ? const LinearGradient(colors: AppTheme.primaryGradient)
+              : null,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon,
+                size: 18,
+                color: active ? Colors.white : AppTheme.primaryColor),
+            const SizedBox(width: 6),
+            Text(label,
+                style: TextStyle(
+                    color: active ? Colors.white : AppTheme.primaryColor,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  const _SectionTitle({required this.icon, required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, color: AppTheme.primaryColor, size: 20),
+        const SizedBox(width: 8),
+        Text(title,
+            style:
+                const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+      ],
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  final String label;
+  final num value;
+  final Color color;
+  const _MiniStat(
+      {required this.label, required this.value, required this.color});
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Text(
-          '$value',
-          style: TextStyle(
-              fontSize: 20, fontWeight: FontWeight.bold, color: color),
-        ),
-        Text(label, style: const TextStyle(fontSize: 12)),
+        Text('$value',
+            style: TextStyle(
+                fontSize: 20, fontWeight: FontWeight.bold, color: color)),
+        Text(label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 11)),
       ],
     );
   }

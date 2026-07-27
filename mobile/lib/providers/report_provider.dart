@@ -141,6 +141,23 @@ class ReportProvider with ChangeNotifier {
     }
   }
 
+  /// جلب أبناء ولي أمر — لفتح تقرير التقدم لكل ابن.
+  /// تُعيد قائمة [{id, name, phoneNumber, avatar}].
+  Future<List<Map<String, dynamic>>> fetchChildren(String parentId) async {
+    try {
+      final response = await _apiService.get(
+        '/reports/children/$parentId',
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        return (response['data'] as List)
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
   void clearError() {
     _error = null;
     notifyListeners();

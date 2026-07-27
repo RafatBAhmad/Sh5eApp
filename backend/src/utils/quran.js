@@ -37,7 +37,8 @@ const JUZ_NAMES = {
  * missing partName from the canonical juz names table.
  */
 const normalizeParts = (parts) => {
-  return parts.map((part) => {
+  // قد يكون التسميع بالمقاطع فقط (بلا أجزاء) — نتعامل مع غياب القائمة بأمان
+  return (parts || []).map((part) => {
     const partNumber = typeof part === 'number' ? part : part.partNumber;
     const partName = (typeof part === 'object' && part.partName)
       ? part.partName

@@ -1,9 +1,21 @@
+import 'dart:convert';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'api_service.dart';
+
+/// معالج رسائل الخلفية/الإغلاق — يجب أن يكون دالة عليا (top-level).
+/// رسائل الـ notification يعرضها النظام تلقائياً في الدرج؛ هذا المعالج
+/// يضمن تهيئة Firebase لمعالجة الرسائل حتى والتطبيق مغلق.
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {}
+}
 
 /// خدمة الإشعارات الفورية (FCM + إشعارات محلية)
 ///
@@ -50,7 +62,14 @@ class PushNotificationService {
         const InitializationSettings(
             android: androidSettings, iOS: iosSettings),
         onDidReceiveNotificationResponse: (response) {
-          // no payload routing for local notifications yet
+          // الضغط على إشعار محلي (foreground) — نمرر البيانات للراوتر
+          final payload = response.payload;
+          if (payload != null && payload.isNotEmpty) {
+            try {
+              final data = jsonDecode(payload) as Map<String, dynamic>;
+              onNotificationTap?.call(data);
+            } catch (_) {}
+          }
         },
       );
 
@@ -65,23 +84,36 @@ class PushNotificationService {
               AndroidFlutterLocalNotificationsPlugin>()
           ?.createNotificationChannel(channel);
 
-      // إشعارات foreground: نعرضها كإشعار محلي
+      // تسجيل معالج رسائل الخلفية/الإغلاق (يجب أن يكون top-level)
+      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+
+      // إشعارات foreground: نعرضها كإشعار محلي مع تمرير البيانات كـ payload
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
         final notification = message.notification;
-        if (notification != null) {
+        // نحاول عرض العنوان/النص من notification أو من data كخطة بديلة
+        final title = notification?.title ?? message.data['title'] as String?;
+        final body = notification?.body ?? message.data['body'] as String?;
+        if (title != null || body != null) {
           _localNotifications.show(
-            notification.hashCode,
-            notification.title,
-            notification.body,
+            message.hashCode,
+            title,
+            body,
             const NotificationDetails(
               android: AndroidNotificationDetails(
                 'sh5e_default',
                 'إشعارات شيخي',
+                channelDescription: 'إشعارات مواعيد التسميع والنتائج والشهادات',
                 importance: Importance.high,
                 priority: Priority.high,
+                icon: '@mipmap/ic_launcher',
               ),
-              iOS: DarwinNotificationDetails(),
+              iOS: DarwinNotificationDetails(
+                presentAlert: true,
+                presentBadge: true,
+                presentSound: true,
+              ),
             ),
+            payload: jsonEncode(message.data),
           );
         }
       });
@@ -90,6 +122,15 @@ class PushNotificationService {
       FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
         onNotificationTap?.call(message.data);
       });
+
+      // التطبيق كان مغلقاً تماماً وفُتح عبر الضغط على إشعار
+      final initialMessage = await messaging.getInitialMessage();
+      if (initialMessage != null) {
+        // نؤخّر التنقّل قليلاً حتى يجهز الراوتر
+        Future.delayed(const Duration(milliseconds: 700), () {
+          onNotificationTap?.call(initialMessage.data);
+        });
+      }
 
       _initialized = true;
       if (kDebugMode) debugPrint('✅ Push notifications initialized');

@@ -1,0 +1,18 @@
+rules_version = '2';
+
+// قواعد Cloud Storage لوسائط محادثات "تطبيق شيخي".
+// الصور والملاحظات الصوتية تُرفع تحت المسار: chats/{chatId}/{images|voice}/...
+// المستخدم موثَّق عبر Custom Token صادر من خادم Railway (request.auth != null).
+service firebase.storage {
+  match /b/{bucket}/o {
+    // وسائط المحادثات: قراءة/كتابة للمستخدمين الموثَّقين فقط، بحدّ 25 ميغابايت
+    match /chats/{allPaths=**} {
+      allow read, write: if request.auth != null
+        && (request.resource == null || request.resource.size < 25 * 1024 * 1024);
+    }
+    // منع أي وصول خارج مجلد المحادثات
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

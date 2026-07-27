@@ -35,6 +35,18 @@ dependencies:
   firebase_messaging: ^15.0.0
   flutter_local_notifications: ^17.0.0
 
+  # المحادثات اللحظية (Firestore + توثيق مخصّص + تخزين الوسائط)
+  cloud_firestore: ^5.4.0
+  firebase_auth: ^5.3.0
+  firebase_storage: ^12.3.0
+
+  # الملاحظات الصوتية (تسجيل + تشغيل + مسار مؤقت)
+  # ملاحظة: 7.x مطلوبة لأن record_linux في الإصدارات الأقدم (0.7.2) لا تُطبّق
+  # واجهة startStream فيفشل بناء Android/iOS؛ حزمة 7.x متناسقة عبر المنصّات.
+  record: ^7.0.0
+  audioplayers: ^6.1.0
+  path_provider: ^2.1.0
+
   # Config
   flutter_dotenv: ^5.1.0
 
