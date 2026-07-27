@@ -55,14 +55,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final t = _textC.text.trim();
     if (t.isEmpty) return;
     _textC.clear();
-    await _chat.sendText(widget.chatId, t);
+    await _chat.sendText(widget.chatId, t, room: _room);
   }
 
   Future<void> _sendImage() async {
     final picked = await ImagePicker()
         .pickImage(source: ImageSource.gallery, imageQuality: 70);
     if (picked == null) return;
-    await _chat.sendImage(widget.chatId, File(picked.path));
+    await _chat.sendImage(widget.chatId, File(picked.path), room: _room);
   }
 
   Future<void> _toggleRecord() async {
@@ -71,7 +71,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       setState(() => _recording = false);
       if (path != null) {
         final dur = DateTime.now().millisecondsSinceEpoch - _recStartMs;
-        await _chat.sendVoice(widget.chatId, File(path), dur);
+        await _chat.sendVoice(widget.chatId, File(path), dur, room: _room);
       }
       return;
     }

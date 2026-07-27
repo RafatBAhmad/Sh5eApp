@@ -78,7 +78,7 @@ class ChatService {
 
   // ===== إرسال الرسائل =====
 
-  Future<void> sendText(String chatId, String text) async {
+  Future<void> sendText(String chatId, String text, {ChatRoom? room}) async {
     final t = text.trim();
     if (t.isEmpty) return;
     await _appendMessage(chatId, {
@@ -89,10 +89,10 @@ class ChatService {
       'createdAt': FieldValue.serverTimestamp(),
       'readBy': [myUid],
       'reactions': {},
-    }, preview: t);
+    }, preview: t, room: room);
   }
 
-  Future<void> sendImage(String chatId, File file) async {
+  Future<void> sendImage(String chatId, File file, {ChatRoom? room}) async {
     final url = await _upload(chatId, file, 'images', 'jpg');
     await _appendMessage(chatId, {
       'senderId': myUid,
@@ -103,10 +103,11 @@ class ChatService {
       'createdAt': FieldValue.serverTimestamp(),
       'readBy': [myUid],
       'reactions': {},
-    }, preview: '📷 صورة');
+    }, preview: '📷 صورة', room: room);
   }
 
-  Future<void> sendVoice(String chatId, File file, int durationMs) async {
+  Future<void> sendVoice(String chatId, File file, int durationMs,
+      {ChatRoom? room}) async {
     final url = await _upload(chatId, file, 'voice', 'm4a');
     await _appendMessage(chatId, {
       'senderId': myUid,
@@ -118,7 +119,23 @@ class ChatService {
       'createdAt': FieldValue.serverTimestamp(),
       'readBy': [myUid],
       'reactions': {},
-    }, preview: '🎙️ ملاحظة صوتية');
+    }, preview: '🎙️ ملاحظة صوتية', room: room);
+  }
+
+  /// إشعار Push لبقية أعضاء الغرفة عبر Railway (خفيف، بلا تخزين)
+  Future<void> _notifyRoom(ChatRoom room, String preview) async {
+    try {
+      final recipients =
+          room.members.where((m) => m != myUid).toList();
+      if (recipients.isEmpty) return;
+      final isPrivate = room.type == 'private';
+      await _api.post('/chat/notify', {
+        'chatId': room.id,
+        'recipientIds': recipients,
+        'title': isPrivate ? (myName ?? 'رسالة') : room.name,
+        'body': isPrivate ? preview : '${myName ?? ''}: $preview',
+      }, requiresAuth: true);
+    } catch (_) {}
   }
 
   Future<String> _upload(
@@ -130,7 +147,7 @@ class ChatService {
   }
 
   Future<void> _appendMessage(String chatId, Map<String, dynamic> data,
-      {required String preview}) async {
+      {required String preview, ChatRoom? room}) async {
     final batch = _db.batch();
     final msgRef = _chats.doc(chatId).collection('messages').doc();
     batch.set(msgRef, data);
@@ -139,6 +156,7 @@ class ChatService {
       'lastMessageAt': FieldValue.serverTimestamp(),
     });
     await batch.commit();
+    if (room != null) _notifyRoom(room, preview);
   }
 
   // ===== تفاعلات وإيصالات القراءة =====

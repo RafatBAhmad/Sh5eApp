@@ -76,3 +76,45 @@ exports.notify = async ({ recipient, sender, type, title, message, data = {}, se
 
   return notifications;
 };
+
+/**
+ * إرسال Push فقط لعدة مستلمين دون إنشاء سجلّات إشعارات (للمحادثات — خفيف).
+ * يحلّ مالك كل حساب ويرسل لأجهزته، ويُنظّف الرموز غير الصالحة.
+ */
+exports.pushToRecipients = async (recipientIds, { title, body, data = {} }) => {
+  const ids = [...new Set((recipientIds || []).map((r) => r.toString()))];
+  if (ids.length === 0) return;
+  try {
+    const users = await User.find({ _id: { $in: ids } }).select('name accountOwner');
+    const ownerIds = [
+      ...new Set(users.map((u) => (u.accountOwner || u._id).toString()))
+    ];
+    const owners = await User.find({ _id: { $in: ownerIds } }).select('fcmTokens');
+    const tokenByOwner = Object.fromEntries(
+      owners.map((o) => [o._id.toString(), o.fcmTokens || []])
+    );
+
+    const allInvalid = [];
+    for (const u of users) {
+      const ownerId = (u.accountOwner || u._id).toString();
+      const tokens = tokenByOwner[ownerId] || [];
+      if (tokens.length === 0) continue;
+      const tagged = u.accountOwner ? `${u.name} • ${title}` : title;
+      const { invalidTokens } = await sendPush({
+        tokens,
+        title: tagged,
+        body,
+        data: { ...data, profileId: u._id.toString() }
+      });
+      allInvalid.push(...invalidTokens);
+    }
+    if (allInvalid.length > 0) {
+      await User.updateMany(
+        { fcmTokens: { $in: allInvalid } },
+        { $pull: { fcmTokens: { $in: allInvalid } } }
+      );
+    }
+  } catch (error) {
+    logger.error('Error in pushToRecipients:', { error: error.message });
+  }
+};
