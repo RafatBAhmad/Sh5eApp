@@ -95,7 +95,7 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
           ? const Center(child: CircularProgressIndicator())
           : !_ok
               ? ErrorRetry(
-                  message:
+                  message: _chat.initError ??
                       'خدمة المحادثات غير مُهيّأة.\nتأكد من إعداد Firebase (Firestore) للتطبيق.',
                   onRetry: _init,
                 )

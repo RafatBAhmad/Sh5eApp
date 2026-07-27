@@ -25,6 +25,9 @@ class ChatService {
   List<String> myGroupIds = const [];
   bool _ready = false;
 
+  /// آخر سبب فشل للتهيئة (للتشخيص في الواجهة)
+  String? initError;
+
   bool get isReady => _ready;
   bool get isManager => role == 'admin' || role == 'super_admin';
 
@@ -33,9 +36,24 @@ class ChatService {
   /// تهيئة: جلب رمز مخصّص من الخادم وتسجيل الدخول في Firebase
   Future<bool> init() async {
     if (_ready) return true;
+    initError = null;
+    // 1) جلب الرمز المخصّص من الخادم (يتطلب FIREBASE_SERVICE_ACCOUNT_JSON على Railway)
+    Map<String, dynamic> res;
     try {
-      final res = await _api.post('/chat/token', {}, requiresAuth: true);
-      if (res['success'] != true) return false;
+      res = await _api.post('/chat/token', {}, requiresAuth: true);
+    } catch (e) {
+      initError = 'تعذّر إصدار رمز المحادثات من الخادم: '
+          'تأكّد من ضبط FIREBASE_SERVICE_ACCOUNT_JSON على Railway.';
+      return false;
+    }
+    if (res['success'] != true) {
+      initError = (res['message']?.toString().isNotEmpty == true)
+          ? res['message'].toString()
+          : 'خدمة المحادثات غير مُهيّأة على الخادم.';
+      return false;
+    }
+    // 2) تسجيل الدخول في Firebase بالرمز المخصّص (يتطلب تفعيل Authentication + Firestore)
+    try {
       final d = res['data'];
       await _auth.signInWithCustomToken(d['token']);
       myUid = d['uid'];
@@ -46,7 +64,9 @@ class ChatService {
       myGroupIds = List<String>.from(d['groupIds'] ?? const []);
       _ready = true;
       return true;
-    } catch (_) {
+    } catch (e) {
+      initError = 'فشل تسجيل الدخول في Firebase: تأكّد من تفعيل '
+          'Authentication و Firestore ونشر قواعد الأمان في مشروع Firebase.';
       return false;
     }
   }
