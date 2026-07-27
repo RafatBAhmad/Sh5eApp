@@ -118,6 +118,7 @@ app.use('/api/certificates', require('./routes/certificateRoutes'));
 app.use('/api/attendance', require('./routes/attendanceRoutes'));
 app.use('/api/reports', require('./routes/reportRoutes'));
 app.use('/api/behaviors', require('./routes/behaviorRoutes'));
+app.use('/api/chat', require('./routes/chatRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
 app.use('/api/press', require('./routes/pressRoutes'));
 

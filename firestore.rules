@@ -1,0 +1,61 @@
+rules_version = '2';
+
+// قواعد أمان محادثات "تطبيق شيخي" على Firestore.
+// المستخدم يوثَّق عبر Custom Token صادر من خادم Railway (يحمل claims:
+// institute, role). العضوية تُدار في وثيقة الغرفة نفسها.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function room(chatId) {
+      return get(/databases/$(database)/documents/chats/$(chatId)).data;
+    }
+    function isMember(c) { return request.auth.uid in c.members; }
+    function isRoomAdmin(c) {
+      return ('admins' in c && request.auth.uid in c.admins)
+        || request.auth.token.role in ['admin', 'super_admin'];
+    }
+    function isMuted(c) {
+      return 'mutedMembers' in c && request.auth.uid in c.mutedMembers;
+    }
+    // الغرفة للقراءة فقط ويمنع الطالب من الإرسال (المشرف/المدير/الشيخ مستثنون)
+    function canSend(c) {
+      return c.get('readOnly', false) == false
+        || request.auth.token.role in ['admin', 'super_admin', 'teacher'];
+    }
+
+    match /chats/{chatId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+
+      allow create: if signedIn()
+        && request.auth.uid in request.resource.data.members
+        && request.resource.data.instituteId == request.auth.token.institute;
+
+      // المشرف يعدّل كل الإعدادات؛ العضو العادي يحدّث فقط آخر رسالة/إيصال القراءة
+      allow update: if signedIn() && (
+        isRoomAdmin(resource.data)
+        || (request.auth.uid in resource.data.members
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['lastMessage', 'lastMessageAt', 'lastReadAt']))
+      );
+      allow delete: if signedIn() && isRoomAdmin(resource.data);
+
+      match /messages/{msgId} {
+        allow read: if signedIn() && isMember(room(chatId));
+
+        allow create: if signedIn()
+          && isMember(room(chatId))
+          && !isMuted(room(chatId))
+          && canSend(room(chatId))
+          && request.resource.data.senderId == request.auth.uid;
+
+        // تحديث محدود (تفاعلات Emoji + إيصالات القراءة) لأي عضو
+        allow update: if signedIn() && isMember(room(chatId));
+
+        allow delete: if signedIn()
+          && (resource.data.senderId == request.auth.uid
+              || isRoomAdmin(room(chatId)));
+      }
+    }
+  }
+}

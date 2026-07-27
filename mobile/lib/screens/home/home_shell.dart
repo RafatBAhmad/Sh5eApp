@@ -90,6 +90,11 @@ class _HomeShellState extends State<HomeShell> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'المحادثات',
+            icon: const Icon(Icons.forum_outlined),
+            onPressed: () => context.push('/chats'),
+          ),
           Consumer<NotificationProvider>(
             builder: (context, notifications, child) {
               return Stack(
