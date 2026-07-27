@@ -1,6 +1,6 @@
 const request = require('supertest');
 const app = require('../src/server');
-const { loginUser, createInstituteFixture } = require('./helpers');
+const { loginUser, createInstituteFixture, approveInstitute } = require('./helpers');
 
 describe('Institute API (onboarding flow)', () => {
   it('registered user can create an institute and becomes super_admin', async () => {
@@ -160,10 +160,11 @@ describe('User management API', () => {
 
     // Second institute
     const ownerB = await loginUser({ phoneNumber: '+966500000020', name: 'مدير ب' });
-    await request(app)
+    const instBRes = await request(app)
       .post('/api/institutes')
       .set('Authorization', `Bearer ${ownerB.token}`)
       .send({ name: 'دار ب' });
+    await approveInstitute(instBRes.body.data._id);
     const ownerBRefreshed = await loginUser({ phoneNumber: '+966500000020' });
 
     const res = await request(app)
