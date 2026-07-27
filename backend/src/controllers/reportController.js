@@ -99,6 +99,28 @@ exports.getStudentProgress = async (req, res) => {
       juzMemorized: passedParts.size
     });
 
+    // تواريخ الفصل الحالي + حساب اللقاءات المنقضية/المتبقية والأيام
+    const termStart = inst?.semesterRules?.termStartDate || null;
+    const termEnd = inst?.semesterRules?.termEndDate || null;
+    semester.termStartDate = termStart;
+    semester.termEndDate = termEnd;
+    if (termStart && termEnd) {
+      const start = new Date(termStart).getTime();
+      const end = new Date(termEnd).getTime();
+      const now = Date.now();
+      const totalMs = Math.max(end - start, 1);
+      const elapsedMs = Math.min(Math.max(now - start, 0), totalMs);
+      const fraction = elapsedMs / totalMs;
+      semester.daysTotal = Math.round(totalMs / (24 * 60 * 60 * 1000));
+      semester.daysRemaining = Math.max(
+        0, Math.ceil((end - now) / (24 * 60 * 60 * 1000)));
+      semester.sessionsElapsed = Math.min(
+        semester.sessions, Math.round(semester.sessions * fraction));
+      semester.sessionsRemaining = Math.max(
+        0, semester.sessions - semester.sessionsElapsed);
+      semester.timeProgressPercent = Number((fraction * 100).toFixed(1));
+    }
+
     res.status(200).json({
       success: true,
       data: {
@@ -148,6 +170,51 @@ exports.getStudentProgress = async (req, res) => {
   } catch (error) {
     logger.error('Error in getStudentProgress:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب تقرير الطالب' });
+  }
+};
+
+// @desc    أبناء ولي أمر (لفتح تقرير التقدم لكل ابن)
+// @route   GET /api/reports/children/:parentId
+// @access  Private (المدير/المشرف لأي ولي أمر؛ ولي الأمر لنفسه)
+exports.getChildren = async (req, res) => {
+  try {
+    const parentId = req.params.parentId;
+    const role = req.user.role;
+
+    // ولي الأمر يرى أبناءه فقط؛ الإدارة ترى أبناء أي ولي أمر في الدار
+    const isSelf = req.user._id.toString() === parentId.toString();
+    const isManager = role === 'super_admin' || role === 'admin' || role === 'teacher';
+    if (!isSelf && !isManager) {
+      return res.status(403).json({ success: false, message: 'غير مصرح لك' });
+    }
+
+    const children = await User.find({
+      parentId,
+      ...User.memberQuery(req.user.institute, 'student')
+    }).select('name phoneNumber avatar').lean();
+
+    // الشيخ: نحصر النتائج على أبنائه ضمن حلقاته فقط
+    let list = children;
+    if (role === 'teacher') {
+      const scope = await scopedStudentIds(req);
+      if (!scope.all) {
+        const allowed = new Set((scope.ids || []).map((id) => id.toString()));
+        list = children.filter((c) => allowed.has(c._id.toString()));
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: list.map((c) => ({
+        id: c._id,
+        name: c.name,
+        phoneNumber: c.phoneNumber,
+        avatar: c.avatar || null
+      }))
+    });
+  } catch (error) {
+    logger.error('Error in getChildren:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب قائمة الأبناء' });
   }
 };
 

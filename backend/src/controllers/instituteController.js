@@ -361,6 +361,27 @@ exports.updateSemesterRules = async (req, res) => {
         next[f] = v;
       }
     }
+
+    // تواريخ الفصل الدراسي (اختيارية) — تقبل قيمة أو null للمسح
+    for (const df of ['termStartDate', 'termEndDate']) {
+      if (req.body[df] !== undefined) {
+        if (req.body[df] === null || req.body[df] === '') {
+          next[df] = null;
+        } else {
+          const d = new Date(req.body[df]);
+          if (isNaN(d.getTime())) {
+            return res.status(400).json({ success: false, message: 'تاريخ غير صحيح في إعدادات الفصل' });
+          }
+          next[df] = d;
+        }
+      }
+    }
+    // نهاية الفصل يجب أن تكون بعد بدايته
+    if (next.termStartDate && next.termEndDate &&
+        new Date(next.termEndDate) <= new Date(next.termStartDate)) {
+      return res.status(400).json({ success: false, message: 'تاريخ نهاية الفصل يجب أن يكون بعد بدايته' });
+    }
+
     institute.semesterRules = next;
     await institute.save();
 

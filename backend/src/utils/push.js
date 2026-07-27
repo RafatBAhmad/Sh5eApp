@@ -55,19 +55,43 @@ exports.sendPush = async ({ tokens, title, body, data = {} }) => {
   }
 
   try {
+    // click_action مطلوب حتى يوجّه Flutter الضغط على الإشعار للراوتر
+    const dataPayload = Object.fromEntries(
+      Object.entries({ ...data, click_action: 'FLUTTER_NOTIFICATION_CLICK' })
+        .map(([k, v]) => [k, String(v)])
+    );
+
     const message = {
       tokens,
+      // notification يجعل النظام يعرض الإشعار في الدرج تلقائياً حتى والتطبيق مغلق
       notification: { title, body },
       // FCM data payload values must be strings
-      data: Object.fromEntries(
-        Object.entries(data).map(([k, v]) => [k, String(v)])
-      ),
+      data: dataPayload,
       android: {
         priority: 'high',
         // يوجّه إشعارات الخلفية/الدرج لقناة عالية الأهمية (تطابق قناة التطبيق)
-        notification: { channelId: 'sh5e_default', sound: 'default' }
+        notification: {
+          channelId: 'sh5e_default',
+          sound: 'default',
+          defaultSound: true,
+          priority: 'high',
+          clickAction: 'FLUTTER_NOTIFICATION_CLICK'
+        }
       },
-      apns: { payload: { aps: { sound: 'default' } } }
+      apns: {
+        headers: {
+          // 10 = أعلى أولوية لعرض الإشعار فوراً على iOS
+          'apns-priority': '10'
+        },
+        payload: {
+          aps: {
+            sound: 'default',
+            // alert صريح ليضمن ظهور الإشعار في الدرج على iOS
+            alert: { title, body },
+            'mutable-content': 1
+          }
+        }
+      }
     };
 
     const response = await fcm.sendEachForMulticast(message);

@@ -5,7 +5,8 @@ const validate = require('../middlewares/validate');
 const {
   getStudentProgress,
   getInstituteOverview,
-  getStats
+  getStats,
+  getChildren
 } = require('../controllers/reportController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
@@ -21,6 +22,14 @@ router.get(
   [param('id').isMongoId().withMessage('معرف غير صحيح')],
   validate,
   getStudentProgress
+);
+
+// أبناء ولي أمر — لفتح تقرير التقدم لكل ابن
+router.get(
+  '/children/:parentId',
+  [param('parentId').isMongoId().withMessage('معرف غير صحيح')],
+  validate,
+  getChildren
 );
 
 module.exports = router;

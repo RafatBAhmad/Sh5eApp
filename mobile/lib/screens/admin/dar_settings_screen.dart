@@ -24,6 +24,10 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
   final _aboveMonthsC = TextEditingController();
   final _aboveSessionsC = TextEditingController();
 
+  // تواريخ الفصل الدراسي الحالي
+  DateTime? _termStart;
+  DateTime? _termEnd;
+
   // الإعلان
   final _bannerTitleC = TextEditingController();
   final _bannerBodyC = TextEditingController();
@@ -60,6 +64,8 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
         _belowSessionsC.text = '${sr['belowSessions'] ?? 24}';
         _aboveMonthsC.text = '${sr['atOrAboveMonths'] ?? 2}';
         _aboveSessionsC.text = '${sr['atOrAboveSessions'] ?? 12}';
+        _termStart = _parseDate(sr['termStartDate']);
+        _termEnd = _parseDate(sr['termEndDate']);
         final banner = d['banner'] ?? {};
         _bannerTitleC.text = (banner['title'] ?? '').toString();
         _bannerBodyC.text = (banner['body'] ?? '').toString();
@@ -74,7 +80,47 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
     if (mounted) setState(() => _loading = false);
   }
 
+  DateTime? _parseDate(dynamic v) {
+    if (v == null) return null;
+    return DateTime.tryParse(v.toString())?.toLocal();
+  }
+
+  String _fmtDate(DateTime? d) {
+    if (d == null) return 'غير محدّد';
+    return '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _pickDate({required bool isStart}) async {
+    final now = DateTime.now();
+    final initial = isStart
+        ? (_termStart ?? now)
+        : (_termEnd ?? _termStart ?? now);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(now.year - 2),
+      lastDate: DateTime(now.year + 3),
+      helpText: isStart ? 'تاريخ بداية الفصل' : 'تاريخ نهاية الفصل',
+    );
+    if (picked == null) return;
+    setState(() {
+      if (isStart) {
+        _termStart = picked;
+        // إن كانت النهاية قبل البداية نُلغيها
+        if (_termEnd != null && !_termEnd!.isAfter(picked)) _termEnd = null;
+      } else {
+        _termEnd = picked;
+      }
+    });
+  }
+
   Future<void> _saveSemester() async {
+    if (_termStart != null && _termEnd != null &&
+        !_termEnd!.isAfter(_termStart!)) {
+      showAppSnackBar(context, 'تاريخ نهاية الفصل يجب أن يكون بعد بدايته',
+          isError: true);
+      return;
+    }
     try {
       final res = await _api.put('/institutes/me/semester-rules', {
         'thresholdJuz': int.tryParse(_thresholdC.text) ?? 15,
@@ -82,6 +128,8 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
         'belowSessions': int.tryParse(_belowSessionsC.text) ?? 24,
         'atOrAboveMonths': int.tryParse(_aboveMonthsC.text) ?? 2,
         'atOrAboveSessions': int.tryParse(_aboveSessionsC.text) ?? 12,
+        'termStartDate': _termStart?.toIso8601String(),
+        'termEndDate': _termEnd?.toIso8601String(),
       }, requiresAuth: true);
       if (!mounted) return;
       showAppSnackBar(context,
@@ -90,6 +138,29 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
     } catch (_) {
       if (mounted) showAppSnackBar(context, 'تعذّر الحفظ', isError: true);
     }
+  }
+
+  Widget _dateField(String label, DateTime? value,
+      {required VoidCallback onPick, VoidCallback? onClear}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(child: Text(label)),
+          if (value != null && onClear != null)
+            IconButton(
+              icon: const Icon(Icons.close, size: 18, color: Colors.red),
+              tooltip: 'مسح',
+              onPressed: onClear,
+            ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.event, size: 18),
+            label: Text(_fmtDate(value)),
+            onPressed: onPick,
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _saveBanner() async {
@@ -214,6 +285,25 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
                       ),
                       _numField('عدد الأشهر', _aboveMonthsC),
                       _numField('عدد اللقاءات', _aboveSessionsC),
+                      const Divider(),
+                      const Align(
+                        alignment: Alignment.centerRight,
+                        child: Text('تواريخ الفصل الحالي:',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                      const Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          'تُستخدم لحساب اللقاءات المنقضية والمتبقية.',
+                          style: TextStyle(fontSize: 11, color: Colors.grey),
+                        ),
+                      ),
+                      _dateField('بداية الفصل', _termStart,
+                          onPick: () => _pickDate(isStart: true),
+                          onClear: () => setState(() => _termStart = null)),
+                      _dateField('نهاية الفصل', _termEnd,
+                          onPick: () => _pickDate(isStart: false),
+                          onClear: () => setState(() => _termEnd = null)),
                       const SizedBox(height: 8),
                       SizedBox(
                         width: double.infinity,

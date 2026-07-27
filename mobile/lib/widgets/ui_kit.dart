@@ -88,6 +88,7 @@ class PatternBackground extends StatelessWidget {
 class GlassCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
+  final EdgeInsetsGeometry? margin;
   final double blur;
   final Color? tint;
   final double radius;
@@ -97,6 +98,7 @@ class GlassCard extends StatelessWidget {
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(16),
+    this.margin,
     this.blur = 14,
     this.tint,
     this.radius = AppTheme.radiusLg,
@@ -107,7 +109,7 @@ class GlassCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final base = tint ?? (dark ? Colors.white : Colors.white);
-    return ClipRRect(
+    final card = ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
@@ -128,6 +130,8 @@ class GlassCard extends StatelessWidget {
         ),
       ),
     );
+    if (margin == null) return card;
+    return Padding(padding: margin!, child: card);
   }
 }
 

@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -71,7 +73,9 @@ class _MembersScreenState extends State<MembersScreen> {
 
     await showModalBottomSheet(
       context: context,
-      builder: (sheetContext) => SafeArea(
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => _GlassSheet(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -80,14 +84,15 @@ class _MembersScreenState extends State<MembersScreen> {
               title: Text(member.name),
               subtitle: Text('${member.roleArabic} • ${member.phoneNumber}'),
             ),
-            const Divider(),
+            const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.bar_chart_outlined),
-              title: const Text('تقرير التقدم'),
+              title: Text(member.role == 'parent'
+                  ? 'تقرير تقدم الأبناء'
+                  : 'تقرير التقدم'),
               onTap: () {
                 Navigator.pop(sheetContext);
-                context.push(
-                    '/reports/student/${member.id}?name=${Uri.encodeComponent(member.name)}');
+                _openProgressReport(member);
               },
             ),
             if (member.role != 'super_admin')
@@ -221,6 +226,71 @@ class _MembersScreenState extends State<MembersScreen> {
         ),
       ),
     );
+  }
+
+  /// فتح تقرير التقدم. إن كان العضو وليّ أمر نحلّه إلى أبنائه:
+  /// ابن واحد → نفتح تقريره مباشرة، عدّة أبناء → شاشة اختيار.
+  Future<void> _openProgressReport(User member) async {
+    if (member.role != 'parent') {
+      context.push(
+          '/reports/student/${member.id}?name=${Uri.encodeComponent(member.name)}');
+      return;
+    }
+
+    // ولي أمر — نجلب أبناءه
+    final report = context.read<ReportProvider>();
+    final children = await report.fetchChildren(member.id);
+    if (!mounted) return;
+
+    if (children.isEmpty) {
+      showAppSnackBar(context, 'لا يوجد أبناء مرتبطون بهذا الحساب', isError: true);
+      return;
+    }
+
+    if (children.length == 1) {
+      final c = children.first;
+      context.push(
+          '/reports/student/${c['id']}?name=${Uri.encodeComponent(c['name'] ?? '')}');
+      return;
+    }
+
+    // عدّة أبناء — قائمة اختيار
+    final selected = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _GlassSheet(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text('اختر الابن لعرض تقريره',
+                  style:
+                      TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+            const Divider(height: 1),
+            ...children.map((c) => ListTile(
+                  leading: CircleAvatar(
+                    child: Text((c['name'] as String?)?.isNotEmpty == true
+                        ? (c['name'] as String)[0]
+                        : '؟'),
+                  ),
+                  title: Text(c['name'] ?? ''),
+                  subtitle: c['phoneNumber'] != null
+                      ? Text(c['phoneNumber'])
+                      : null,
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => Navigator.pop(context, c),
+                )),
+          ],
+        ),
+      ),
+    );
+
+    if (selected == null || !mounted) return;
+    context.push(
+        '/reports/student/${selected['id']}?name=${Uri.encodeComponent(selected['name'] ?? '')}');
   }
 
   /// إدارة المستحقات المالية وتجميد/فك تجميد حساب الطالب
@@ -677,6 +747,59 @@ class _AddMemberSheetState extends State<_AddMemberSheet> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// غلاف زجاجي (Glassmorphism) للقوائم المنبثقة السفلية.
+/// يمنع الفيض (overflow) بتمرير المحتوى داخل SingleChildScrollView،
+/// مع مقبض سحب علوي وحواف دائرية وطمس خلفي أنيق.
+class _GlassSheet extends StatelessWidget {
+  const _GlassSheet({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final maxH = MediaQuery.of(context).size.height * 0.85;
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Container(
+          decoration: BoxDecoration(
+            color: Theme.of(context)
+                .scaffoldBackgroundColor
+                .withValues(alpha: 0.92),
+            borderRadius:
+                const BorderRadius.vertical(top: Radius.circular(28)),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+          ),
+          constraints: BoxConstraints(maxHeight: maxH),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 44,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: Colors.grey.withValues(alpha: 0.4),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  child,
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
           ),
         ),
       ),
