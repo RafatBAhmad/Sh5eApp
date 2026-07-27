@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       build_type:
-        description: 'نوع البناء (debug أضمن للتجربة، release أقرب للإنتاج)'
-        default: 'debug'
+        description: 'نوع البناء (release للتجربة الحقيقية وسرعة الإقلاع، debug للتشخيص فقط)'
+        default: 'release'
         type: choice
-        options: [debug, release]
+        options: [release, debug]
       api_url:
         description: 'عنوان خادمك (مثل https://xxx.up.railway.app/api). اتركه فارغاً لاستخدام PROD_API_URL أو الافتراضي'
         default: ''
@@ -57,6 +57,30 @@ jobs:
             echo "ℹ️ لا يوجد شعار مخصص (assets/icons/app_icon.png) — تُستخدم الأيقونة الافتراضية"
           fi
 
+      # (اختياري) توقيع الإصدار بمفتاح الرفع إن وُجدت الأسرار.
+      # بدونها يوقّع Gradle نسخة release بمفتاح debug تلقائياً — تُثبَّت
+      # للتجربة بلا مشاكل، لكن لا تصلح للرفع على المتجر.
+      - name: Decode upload keystore (optional)
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASSWORD" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > android/app/upload-keystore.jks
+            cat > android/key.properties <<EOF
+          storePassword=$STORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+            echo "✅ سيُوقَّع بمفتاح الرفع الرسمي"
+          else
+            echo "ℹ️ لا توجد أسرار توقيع — ستُوقَّع نسخة release بمفتاح debug (صالحة للتجربة فقط)"
+          fi
+
       # يوجّه التطبيق لخادمك حتى يعمل على جهاز حقيقي (لا محاكي)
       - name: Set API URL
         env:
@@ -73,13 +97,13 @@ jobs:
           fi
 
       - name: Build APK
-        run: flutter build apk --${{ github.event.inputs.build_type || 'debug' }} --build-number=${{ github.run_number }}
+        run: flutter build apk --${{ github.event.inputs.build_type || 'release' }} --build-number=${{ github.run_number }}
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sh5e-app-${{ github.event.inputs.build_type || 'debug' }}-${{ github.run_number }}
-          path: mobile/build/app/outputs/flutter-apk/app-${{ github.event.inputs.build_type || 'debug' }}.apk
+          name: sh5e-app-${{ github.event.inputs.build_type || 'release' }}-${{ github.run_number }}
+          path: mobile/build/app/outputs/flutter-apk/app-${{ github.event.inputs.build_type || 'release' }}.apk
           retention-days: 14
 
       - name: Summary

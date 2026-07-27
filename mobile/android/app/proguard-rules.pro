@@ -11,3 +11,24 @@
 -keep class com.dexterous.** { *; }
 -keepattributes Signature
 -keepattributes *Annotation*
+
+# Google Play Services (أساس Firebase — يمنع حذف أصناف يحتاجها R8)
+-keep class com.google.android.gms.** { *; }
+-dontwarn com.google.android.gms.**
+
+# gRPC/Protobuf — يستخدمهما Cloud Firestore في المحادثات
+-keep class io.grpc.** { *; }
+-dontwarn io.grpc.**
+-keep class com.google.protobuf.** { *; }
+-dontwarn com.google.protobuf.**
+
+# تسجيل الملاحظات الصوتية (record) وتشغيلها (audioplayers)
+-keep class com.llfbandit.record.** { *; }
+-dontwarn com.llfbandit.record.**
+-keep class xyz.luan.audioplayers.** { *; }
+
+# يحتاجها Firestore/GSON لاستنتاج الأنواع وقت التشغيل
+-keepattributes InnerClasses,EnclosingMethod
+-keepclassmembers class * {
+    @com.google.firebase.firestore.PropertyName <fields>;
+}

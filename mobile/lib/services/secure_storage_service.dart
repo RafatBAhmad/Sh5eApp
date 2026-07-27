@@ -34,6 +34,29 @@ class SecureStorageService {
   static const String _refreshTokenKey = 'auth_refresh_token';
   static const String _userIdKey = 'user_id';
   static const String _activeProfileKey = 'active_profile_id';
+  static const String _cachedUserKey = 'cached_user';
+
+  /// نسخة مخزَّنة من بيانات المستخدم — تُستخدم لعرض الواجهة فوراً عند
+  /// الإقلاع بدل انتظار الشبكة، ثم تُحدَّث من الخادم في الخلفية.
+  Future<void> saveCachedUser(String userJson) async {
+    try {
+      await _storage.write(key: _cachedUserKey, value: userJson);
+    } catch (_) {}
+  }
+
+  Future<String?> getCachedUser() async {
+    try {
+      return await _storage.read(key: _cachedUserKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> clearCachedUser() async {
+    try {
+      await _storage.delete(key: _cachedUserKey);
+    } catch (_) {}
+  }
 
   /// الملف النشط (id) — يُرسَل في ترويسة X-Active-Profile
   Future<void> saveActiveProfile(String? profileId) async {
@@ -190,6 +213,9 @@ class SecureStorageService {
         deleteRefreshToken(),
         _storage.delete(key: _userIdKey),
         _storage.delete(key: _activeProfileKey),
+        // مهم: امسح نسخة المستخدم المخزَّنة وإلا عاد الإقلاع السريع
+        // ببيانات مستخدم سجّل خروجه
+        _storage.delete(key: _cachedUserKey),
       ]);
       if (kDebugMode) {
         print('✅ All auth data cleared');

@@ -34,11 +34,17 @@ class PushNotificationService {
   bool _initialized = false;
   bool get isEnabled => _initialized;
 
+  /// تُحفظ عملية التهيئة كي تُنتظر مرة واحدة فقط (التهيئة مؤجَّلة بعد أول
+  /// إطار، فقد يسبقها تسجيل الدخول — عندها ننتظرها بدل تخطّي تسجيل الرمز).
+  Future<void>? _initFuture;
+
   /// دالة تُستدعى عند الضغط على إشعار (يضبطها الـ router)
   void Function(Map<String, dynamic> data)? onNotificationTap;
 
-  /// تهيئة Firebase وFCM — تُستدعى مرة واحدة عند إقلاع التطبيق
-  Future<void> init() async {
+  /// تهيئة Firebase وFCM — آمنة للاستدعاء أكثر من مرة (تُنفَّذ مرة واحدة)
+  Future<void> init() => _initFuture ??= _doInit();
+
+  Future<void> _doInit() async {
     try {
       await Firebase.initializeApp();
     } catch (e) {
@@ -141,6 +147,8 @@ class PushNotificationService {
 
   /// تسجيل token الجهاز في الخادم بعد تسجيل الدخول
   Future<void> registerDeviceToken() async {
+    // ننتظر التهيئة المؤجَّلة إن كانت جارية (أو نبدأها) قبل قراءة الرمز
+    await init();
     if (!_initialized) return;
     try {
       final token = await FirebaseMessaging.instance.getToken();
@@ -168,6 +176,7 @@ class PushNotificationService {
 
   /// الحصول على token الحالي (لإرساله مع logout)
   Future<String?> getToken() async {
+    await init();
     if (!_initialized) return null;
     try {
       return await FirebaseMessaging.instance.getToken();
