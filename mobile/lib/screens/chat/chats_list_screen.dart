@@ -64,8 +64,11 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
         await _chat.ensureCircleRoom(gid, '${group['name'] ?? ''}', members);
       }
       if (mounted) showAppSnackBar(context, 'تم تحديث غرف المحادثات');
-    } catch (_) {
-      if (mounted) showAppSnackBar(context, 'تعذّر تحديث الغرف', isError: true);
+    } catch (e) {
+      // نعرض السبب الفعلي (صلاحيات Firestore، شبكة، ...) بدل رسالة عامة
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر تحديث الغرف: $e', isError: true);
+      }
     } finally {
       if (mounted) setState(() => _syncing = false);
     }
@@ -104,6 +107,13 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
                   builder: (context, snap) {
                     if (snap.connectionState == ConnectionState.waiting) {
                       return const Center(child: CircularProgressIndicator());
+                    }
+                    // نُظهر خطأ الاستعلام بدل قائمة فارغة مضلّلة
+                    if (snap.hasError) {
+                      return ErrorRetry(
+                        message: 'تعذّر تحميل المحادثات:\n${snap.error}',
+                        onRetry: _init,
+                      );
                     }
                     final rooms = snap.data ?? [];
                     if (rooms.isEmpty) {
