@@ -10,6 +10,7 @@ import '../../providers/report_provider.dart';
 import '../../services/api_service.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/ui_kit.dart';
 
 /// لوحة الرئيسية — محتوى مختلف حسب الدور
 class DashboardTab extends StatefulWidget {
@@ -75,60 +76,69 @@ class _DashboardTabState extends State<DashboardTab> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // بطاقة الترحيب
-            Card(
-              color: AppTheme.primaryColor,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    AppAvatar(
-                      name: user.name,
-                      imageData: user.avatar,
-                      radius: 28,
+            // بطاقة الترحيب — تدرّج أخضر مع زخرفة إسلامية خفيفة
+            FadeInUp(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+                child: Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: AppTheme.primaryGradient,
+                      begin: Alignment.topRight,
+                      end: Alignment.bottomLeft,
                     ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  ),
+                  child: PatternBackground(
+                    opacity: 0.08,
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Row(
                         children: [
-                          Text(
-                            'مرحباً، ${user.name}',
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
+                          AppAvatar(
+                              name: user.name,
+                              imageData: user.avatar,
+                              radius: 28),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('مرحباً، ${user.name}',
+                                    style: const TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.white)),
+                                Text(
+                                  '${user.roleArabic}${user.instituteName != null ? ' — ${user.instituteName}' : ''}',
+                                  style: TextStyle(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.85),
+                                      fontSize: 13),
+                                ),
+                              ],
                             ),
                           ),
-                          Text(
-                            '${user.roleArabic}${user.instituteName != null ? ' — ${user.instituteName}' : ''}',
-                            style: TextStyle(
-                              color: Colors.white.withOpacity(0.85),
-                              fontSize: 13,
+                          if (user.instituteLogo != null &&
+                              user.instituteLogo!.isNotEmpty) ...[
+                            const SizedBox(width: 12),
+                            Container(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                    color:
+                                        Colors.white.withValues(alpha: 0.6),
+                                    width: 2),
+                              ),
+                              child: AppAvatar(
+                                  name: user.instituteName ?? 'الدار',
+                                  imageData: user.instituteLogo,
+                                  radius: 24),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
-                    // شعار الدار الرسمي بجانب الترحيب
-                    if (user.instituteLogo != null &&
-                        user.instituteLogo!.isNotEmpty) ...[
-                      const SizedBox(width: 12),
-                      Container(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.6),
-                              width: 2),
-                        ),
-                        child: AppAvatar(
-                          name: user.instituteName ?? 'الدار',
-                          imageData: user.instituteLogo,
-                          radius: 24,
-                        ),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -137,46 +147,62 @@ class _DashboardTabState extends State<DashboardTab> {
             // تنبيه المستحقات المالية / تجميد الحساب (للطالب)
             if (user.isStudent &&
                 (user.accountFrozen || user.duesAmount > 0))
-              _buildDuesAlert(user),
+              FadeInUp(delay: const Duration(milliseconds: 60),
+                  child: _buildDuesAlert(user)),
 
-            // إعلان الدار العام (بانر أعلى الرئيسية)
+            // إعلان الدار العام (بانر متدرّج قابل للتوسّع)
             if (_banner != null && _banner!['active'] == true)
-              _buildBanner(),
+              FadeInUp(delay: const Duration(milliseconds: 90),
+                  child: _buildBanner()),
 
-            // مدخل الإحصائيات الشاملة (متاح لكل الأدوار — النتائج محصورة حسب الدور)
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.leaderboard_outlined,
-                    color: AppTheme.primaryColor),
-                title: const Text('الإحصائيات والأوائل',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(
-                  user.isStudent
-                      ? 'تابع ترتيبك في الحفظ والحضور والسلوك'
-                      : user.isParent
-                          ? 'تابع أداء أبنائك'
-                          : 'أفضل الطلاب في الحفظ والحضور والسلوك',
-                  style: const TextStyle(fontSize: 12),
+            // مدخل الإحصائيات الشاملة
+            FadeInUp(
+              delay: const Duration(milliseconds: 120),
+              child: Card(
+                child: ListTile(
+                  leading: const Icon(Icons.leaderboard_outlined,
+                      color: AppTheme.primaryColor),
+                  title: const Text('الإحصائيات والأوائل',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(
+                    user.isStudent
+                        ? 'تابع ترتيبك في الحفظ والحضور والسلوك'
+                        : user.isParent
+                            ? 'تابع أداء أبنائك'
+                            : 'أفضل الطلاب في الحفظ والحضور والسلوك',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => context.push('/statistics'),
                 ),
-                trailing: const Icon(Icons.chevron_left),
-                onTap: () => context.push('/statistics'),
               ),
             ),
             const SizedBox(height: 12),
 
             // إحصائيات المشرف
-            if (user.canManage) _buildAdminStats(),
+            if (user.canManage)
+              FadeInUp(
+                  delay: const Duration(milliseconds: 150),
+                  child: _buildAdminStats()),
 
             // تقدم الطالب
-            if (user.isStudent) _buildStudentProgress(),
+            if (user.isStudent)
+              FadeInUp(
+                  delay: const Duration(milliseconds: 150),
+                  child: _buildStudentProgress()),
 
             const SizedBox(height: 12),
 
             // التسميعات القادمة
-            _buildUpcomingRecitations(),
+            FadeInUp(
+                delay: const Duration(milliseconds: 180),
+                child: _buildUpcomingRecitations()),
 
             // قوانين وقواعد الدار
-            if (_rules.isNotEmpty) _buildRules(),
+            if (_rules.isNotEmpty)
+              FadeInUp(
+                  delay: const Duration(milliseconds: 210),
+                  child: _buildRules()),
           ],
         ),
       ),
@@ -184,107 +210,243 @@ class _DashboardTabState extends State<DashboardTab> {
   }
 
   /// تنبيه المستحقات المالية / التجميد للطالب
+  /// بطاقة المستحقات بتصميم بطاقة رصيد أنيقة (Credit Card style)
   Widget _buildDuesAlert(user) {
     final frozen = user.accountFrozen == true;
-    return Card(
-      color: frozen ? Colors.red[50] : Colors.orange[50],
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          children: [
-            Icon(frozen ? Icons.lock_outline : Icons.account_balance_wallet_outlined,
-                color: frozen ? Colors.red : Colors.orange[800]),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    frozen ? 'حسابك مجمّد' : 'عليك مستحقات مالية',
-                    style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: frozen ? Colors.red[900] : Colors.orange[900]),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'المبلغ المستحق: ${user.duesAmount}'
-                    '${user.duesNote.isNotEmpty ? '\n${user.duesNote}' : ''}'
-                    '${frozen ? '\nيرجى السداد ومراجعة إدارة الدار لفك التجميد' : ''}',
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ],
-              ),
+    final gradient = frozen
+        ? const [Color(0xFF7A2E2E), Color(0xFFB0463A)]
+        : AppTheme.goldGradient;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppTheme.radiusXl),
+        child: Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: gradient,
+              begin: Alignment.topRight,
+              end: Alignment.bottomLeft,
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// بانر الإعلان العام
-  Widget _buildBanner() {
-    final title = (_banner!['title'] ?? '').toString();
-    final body = (_banner!['body'] ?? '').toString();
-    return Card(
-      color: AppTheme.accentColor.withValues(alpha: 0.12),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.campaign_outlined, color: AppTheme.accentColor),
-            const SizedBox(width: 12),
-            Expanded(
+          ),
+          child: PatternBackground(
+            opacity: 0.10,
+            child: Padding(
+              padding: const EdgeInsets.all(18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (title.isNotEmpty)
-                    Text(title,
-                        style: const TextStyle(fontWeight: FontWeight.bold)),
-                  if (body.isNotEmpty) ...[
-                    if (title.isNotEmpty) const SizedBox(height: 4),
-                    Text(body, style: const TextStyle(fontSize: 13)),
+                  Row(
+                    children: [
+                      Icon(
+                          frozen
+                              ? Icons.lock_rounded
+                              : Icons.account_balance_wallet_rounded,
+                          color: Colors.white, size: 20),
+                      const SizedBox(width: 8),
+                      Text(frozen ? 'حساب مجمّد' : 'مستحقات مالية',
+                          style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.9),
+                              fontWeight: FontWeight.w600)),
+                      const Spacer(),
+                      const Icon(Icons.mosque_outlined,
+                          color: Colors.white54, size: 22),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text('${user.duesAmount}',
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 34,
+                          fontWeight: FontWeight.bold)),
+                  Text('المبلغ المستحق',
+                      style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.75),
+                          fontSize: 12)),
+                  if (user.duesNote.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(user.duesNote,
+                        style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.9),
+                            fontSize: 13)),
+                  ],
+                  if (frozen) ...[
+                    const SizedBox(height: 10),
+                    Text('يرجى السداد ومراجعة إدارة الدار لفك التجميد',
+                        style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.9),
+                            fontSize: 12)),
                   ],
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// شريط الإعلان بتصميم متدرّج ناعم — يتوسّع كـ Modal أنيق عند النقر
+  Widget _buildBanner() {
+    final title = (_banner!['title'] ?? '').toString();
+    final body = (_banner!['body'] ?? '').toString();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _showBannerModal(title, body),
+            child: Ink(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: AppTheme.goldGradient,
+                  begin: Alignment.centerRight,
+                  end: Alignment.centerLeft,
+                ),
+              ),
+              child: PatternBackground(
+                opacity: 0.10,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.campaign_rounded, color: Colors.white),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (title.isNotEmpty)
+                              Text(title,
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 15)),
+                            if (body.isNotEmpty) ...[
+                              if (title.isNotEmpty) const SizedBox(height: 2),
+                              Text(body,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      color: Colors.white
+                                          .withValues(alpha: 0.9),
+                                      fontSize: 13)),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const Icon(Icons.expand_more, color: Colors.white),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showBannerModal(String title, String body) {
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    gradient:
+                        const LinearGradient(colors: AppTheme.goldGradient),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(Icons.campaign_rounded,
+                      color: Colors.white),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(title.isEmpty ? 'إعلان الدار' : title,
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text(body, style: const TextStyle(fontSize: 15, height: 1.6)),
           ],
         ),
       ),
     );
   }
 
-  /// قسم قوانين وقواعد الدار
+  /// قوانين الدار — كروت أفقية قابلة للسحب (Carousel) بأيقونات تعبيرية
   Widget _buildRules() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.gavel_outlined, color: AppTheme.primaryColor, size: 20),
-                const SizedBox(width: 8),
-                const Text('قوانين الدار',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-              ],
-            ),
-            const SizedBox(height: 8),
-            ..._rules.asMap().entries.map((e) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('${e.key + 1}. ',
-                          style: const TextStyle(fontWeight: FontWeight.bold)),
-                      Expanded(child: Text(e.value)),
-                    ],
-                  ),
-                )),
-          ],
+    const emojis = ['📖', '🕌', '⏰', '🤝', '🌙', '✨', '📿', '🧎'];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+          child: Row(
+            children: [
+              const Icon(Icons.auto_awesome_outlined,
+                  color: AppTheme.primaryColor, size: 20),
+              const SizedBox(width: 8),
+              const Text('قوانين الدار',
+                  style:
+                      TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            ],
+          ),
         ),
-      ),
+        SizedBox(
+          height: 128,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            itemCount: _rules.length,
+            itemBuilder: (context, i) => Container(
+              width: 200,
+              margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                border: Border.all(
+                    color: AppTheme.primaryColor.withValues(alpha: 0.12)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(emojis[i % emojis.length],
+                      style: const TextStyle(fontSize: 26)),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: Text(_rules[i],
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, height: 1.4)),
+                  ),
+                  Text('قاعدة ${i + 1}',
+                      style: TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.primaryColor.withValues(alpha: 0.7))),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -365,35 +527,51 @@ class _DashboardTabState extends State<DashboardTab> {
         if (report == null) return const SizedBox.shrink();
 
         final memorization = report['memorization'] ?? {};
-        final partsCount = memorization['partsPassedCount'] ?? 0;
-        final progress = (memorization['progressPercent'] ?? 0).toDouble();
+        final int partsCount = memorization['partsPassedCount'] ?? 0;
+        const milestone = 15; // المرحلة الانتقالية
+        final reached = partsCount >= milestone;
 
         return Card(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  'تقدمك في الحفظ',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                Text('مسيرتك في الحفظ',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 16),
+                // حلقة الإنجاز نحو 15 جزءاً + احتفال عند الوصول
+                Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    if (reached)
+                      const Positioned.fill(child: ConfettiBurst(height: 200)),
+                    MilestoneRing(value: partsCount, target: milestone),
+                  ],
                 ),
                 const SizedBox(height: 12),
-                LinearProgressIndicator(
-                  value: progress / 100,
-                  minHeight: 12,
-                  borderRadius: BorderRadius.circular(6),
-                  backgroundColor: Colors.grey[200],
-                  valueColor: const AlwaysStoppedAnimation<Color>(
-                      AppTheme.primaryColor),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'أتممت $partsCount من 30 جزءاً ($progress%)',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
+                if (reached)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      gradient:
+                          const LinearGradient(colors: AppTheme.goldGradient),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Text('🎉 مبارك! اجتزت 15 جزءاً',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold)),
+                  )
+                else
+                  Text('يتبقّى ${milestone - partsCount} جزءاً للمرحلة التالية',
+                      style: TextStyle(color: Colors.grey[600])),
+                const SizedBox(height: 4),
+                Text('إجمالاً: $partsCount من 30 جزءاً',
+                    style: TextStyle(fontSize: 12, color: Colors.grey[500])),
               ],
             ),
           ),

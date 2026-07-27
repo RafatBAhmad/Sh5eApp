@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../services/api_service.dart';
-import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -27,6 +26,10 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
   List<Map<String, dynamic>> _members = [];
   List<Map<String, dynamic>> _campaigns = [];
   bool _sending = false;
+
+  // فلترة سريعة للأفراد (Student Chips)
+  String _memberFilter = 'all'; // all | dues | frozen
+  String _searchQuery = '';
 
   static const _deepLinks = [
     (null, 'بلا رابط'),
@@ -230,30 +233,99 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
     );
   }
 
+  // تطبيق الفلترة السريعة والبحث على قائمة الأعضاء
+  List<Map<String, dynamic>> get _filteredMembers {
+    return _members.where((u) {
+      final dues = u['dues'] as Map?;
+      if (_memberFilter == 'dues' &&
+          !((dues?['amount'] ?? 0) is num && (dues?['amount'] ?? 0) > 0)) {
+        return false;
+      }
+      if (_memberFilter == 'frozen' && !(dues?['frozen'] == true)) return false;
+      if (_searchQuery.isNotEmpty &&
+          !'${u['name'] ?? ''}'.contains(_searchQuery)) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
   Widget _buildMemberPicker() {
     if (_members.isEmpty) return const Text('لا يوجد أعضاء');
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 260),
-      child: ListView(
-        shrinkWrap: true,
-        children: _members.map((u) {
-          final id = (u['_id'] ?? '').toString();
-          return CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: Text(u['name'] ?? ''),
-            subtitle: Text(AppConstants.roleName(u['role']?.toString() ?? 'student')),
-            value: _selectedUsers.contains(id),
-            onChanged: (v) => setState(() {
-              if (v == true) {
-                _selectedUsers.add(id);
-              } else {
-                _selectedUsers.remove(id);
-              }
-            }),
-          );
-        }).toList(),
-      ),
+    final list = _filteredMembers;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // فلترة سريعة
+        Wrap(
+          spacing: 6,
+          children: [
+            ('all', 'الكل'),
+            ('dues', 'عليهم مستحقات'),
+            ('frozen', 'مجمّدون'),
+          ].map((f) {
+            final sel = _memberFilter == f.$1;
+            return ChoiceChip(
+              label: Text(f.$2, style: const TextStyle(fontSize: 12)),
+              selected: sel,
+              onSelected: (_) => setState(() => _memberFilter = f.$1),
+              selectedColor: AppTheme.primaryColor.withValues(alpha: 0.15),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 6),
+        TextField(
+          decoration: const InputDecoration(
+            isDense: true,
+            prefixIcon: Icon(Icons.search, size: 18),
+            hintText: 'بحث بالاسم',
+          ),
+          onChanged: (v) => setState(() => _searchQuery = v.trim()),
+        ),
+        const SizedBox(height: 8),
+        // شرائح الأعضاء (Avatar Chips)
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 260),
+          child: SingleChildScrollView(
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: list.map((u) {
+                final id = (u['_id'] ?? '').toString();
+                final sel = _selectedUsers.contains(id);
+                final dues = u['dues'] as Map?;
+                final flagged = (dues?['frozen'] == true) ||
+                    ((dues?['amount'] ?? 0) is num && (dues?['amount'] ?? 0) > 0);
+                return FilterChip(
+                  selected: sel,
+                  showCheckmark: false,
+                  avatar: AppAvatar(
+                      name: '${u['name'] ?? ''}',
+                      imageData: u['avatar'],
+                      radius: 12),
+                  label: Text('${u['name'] ?? ''}'
+                      '${flagged ? ' •' : ''}'),
+                  selectedColor: AppTheme.primaryColor.withValues(alpha: 0.18),
+                  onSelected: (v) => setState(() {
+                    if (v) {
+                      _selectedUsers.add(id);
+                    } else {
+                      _selectedUsers.remove(id);
+                    }
+                  }),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+        if (_selectedUsers.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('${_selectedUsers.length} محدَّدون',
+                style: TextStyle(
+                    fontSize: 12, color: AppTheme.primaryColor)),
+          ),
+      ],
     );
   }
 
