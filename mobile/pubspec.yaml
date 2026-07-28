@@ -41,9 +41,11 @@ dependencies:
   firebase_storage: ^12.3.0
 
   # الملاحظات الصوتية (تسجيل + تشغيل + مسار مؤقت)
-  # ملاحظة: 7.x مطلوبة لأن record_linux في الإصدارات الأقدم (0.7.2) لا تُطبّق
-  # واجهة startStream فيفشل بناء Android/iOS؛ حزمة 7.x متناسقة عبر المنصّات.
-  record: ^7.0.0
+  # 6.2.1 تشترط record_linux ^1.3.1 مع record_platform_interface ^1.6.0 —
+  # وهما الإصداران المتناسقان اللذان يُطبّقان startStream (نُشرا معاً)، فينتفي
+  # عطب record_linux 0.7.2 القديم. نتجنّب 7.x لأنها تتطلب Dart ^3.12
+  # (Flutter 3.44+) بينما 6.2.1 تكتفي بـ ^3.5.0 فتعمل محلياً وعلى CI معاً.
+  record: ^6.2.1
   audioplayers: ^6.1.0
   path_provider: ^2.1.0
 
