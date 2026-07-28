@@ -76,7 +76,8 @@ class _NewChatScreenState extends State<NewChatScreen> {
       appBar: AppBar(
         title: Text(_groupMode ? 'مجموعة جديدة' : 'محادثة جديدة'),
         actions: [
-          if (_chat.isManager)
+          // المجموعات: المدير والمشرف والشيخ فقط (الثنائية متاحة للجميع)
+          if (_chat.canCreateGroup)
             IconButton(
               tooltip: _groupMode ? 'محادثة خاصة' : 'مجموعة مخصّصة',
               icon: Icon(_groupMode ? Icons.person_outline : Icons.group_add),
