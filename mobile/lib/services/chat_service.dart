@@ -31,6 +31,10 @@ class ChatService {
   bool get isReady => _ready;
   bool get isManager => role == 'admin' || role == 'super_admin';
 
+  /// من ينشئ محادثة جماعية: المدير والمشرف والشيخ.
+  /// (المحادثة الثنائية متاحة لكل الأعضاء بلا قيد)
+  bool get canCreateGroup => isManager || role == 'teacher';
+
   CollectionReference<Map<String, dynamic>> get _chats => _db.collection('chats');
 
   /// تهيئة: جلب رمز مخصّص من الخادم وتسجيل الدخول في Firebase
@@ -340,6 +344,17 @@ class ChatService {
         'mutedMembers':
             mute ? FieldValue.arrayUnion([uid]) : FieldValue.arrayRemove([uid])
       });
+
+  /// خروج المستخدم من محادثة جماعية: يزيل نفسه من الأعضاء (ومن المشرفين).
+  /// قواعد Firestore تسمح بإزالة النفس فقط — لا يمكن إخراج غيرك بهذا المسار.
+  Future<void> leaveRoom(String chatId) async {
+    final uid = myUid;
+    if (uid == null) return;
+    await _chats.doc(chatId).update({
+      'members': FieldValue.arrayRemove([uid]),
+      'admins': FieldValue.arrayRemove([uid]),
+    });
+  }
 
   Future<void> deleteMessage(String chatId, String msgId) =>
       _chats.doc(chatId).collection('messages').doc(msgId).delete();

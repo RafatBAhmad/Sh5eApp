@@ -163,36 +163,71 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     await _chat.editMessage(widget.chatId, m.id, text);
   }
 
-  Future<void> _adminMenu() async {
+  Future<void> _roomMenu() async {
     final r = _room;
     if (r == null) return;
+    // الخروج متاح في المحادثات الجماعية فقط — الثنائية ليست "مجموعة" تُغادَر
+    final canLeave = r.type != 'private';
     await showModalBottomSheet(
       context: context,
       builder: (_) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SwitchListTile(
-              secondary: const Icon(Icons.campaign_outlined),
-              title: const Text('وضع الإعلانات فقط (قراءة للطلاب)'),
-              value: r.readOnly,
-              onChanged: (v) {
-                Navigator.pop(context);
-                _chat.setReadOnly(widget.chatId, v);
-              },
-            ),
+            if (_isRoomAdmin)
+              SwitchListTile(
+                secondary: const Icon(Icons.campaign_outlined),
+                title: const Text('وضع الإعلانات فقط (قراءة للطلاب)'),
+                value: r.readOnly,
+                onChanged: (v) {
+                  Navigator.pop(context);
+                  _chat.setReadOnly(widget.chatId, v);
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.group_outlined),
-              title: const Text('الأعضاء والكتم'),
+              title: Text(_isRoomAdmin ? 'الأعضاء والكتم' : 'الأعضاء'),
               onTap: () {
                 Navigator.pop(context);
                 _showMembers(r);
               },
             ),
+            if (canLeave)
+              ListTile(
+                leading: const Icon(Icons.exit_to_app, color: Colors.red),
+                title: const Text('الخروج من المحادثة',
+                    style: TextStyle(color: Colors.red)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _leaveRoom(r);
+                },
+              ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _leaveRoom(ChatRoom r) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'الخروج من المحادثة',
+      message: 'ستخرج من "${r.displayName(_chat.myUid ?? '')}" ولن تصلك '
+          'رسائلها بعد الآن. يمكن للمشرف إعادتك لاحقاً.',
+      confirmText: 'خروج',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    try {
+      await _chat.leaveRoom(widget.chatId);
+      if (!mounted) return;
+      Navigator.of(context).pop(); // نعود لقائمة المحادثات
+      showAppSnackBar(context, 'تم الخروج من المحادثة');
+    } catch (e) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر الخروج: $e', isError: true);
+      }
+    }
   }
 
   void _showMembers(ChatRoom r) {
@@ -253,8 +288,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               _query = '';
             }),
           ),
-          if (_isRoomAdmin)
-            IconButton(icon: const Icon(Icons.more_vert), onPressed: _adminMenu),
+          // القائمة متاحة للجميع (خيارات الإدارة تظهر للمشرف فقط)
+          IconButton(icon: const Icon(Icons.more_vert), onPressed: _roomMenu),
         ],
       ),
       body: Column(
