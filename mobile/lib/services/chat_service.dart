@@ -73,12 +73,25 @@ class ChatService {
 
   // ===== قراءة الغرف والرسائل =====
 
+  /// غرف المستخدم. لا نستخدم orderBy مع arrayContains لأن الجمع بينهما
+  /// يتطلب فهرساً مركّباً في Firestore — وبدونه يفشل الاستعلام فتبدو
+  /// القائمة فارغة. نرتّب محلياً بدل ذلك (عدد الغرف محدود).
   Stream<List<ChatRoom>> myRoomsStream() {
     return _chats
         .where('members', arrayContains: myUid)
-        .orderBy('lastMessageAt', descending: true)
         .snapshots()
-        .map((s) => s.docs.map((d) => ChatRoom.fromDoc(d)).toList());
+        .map((s) {
+      final rooms = s.docs.map((d) => ChatRoom.fromDoc(d)).toList();
+      rooms.sort((a, b) {
+        final at = a.lastMessageAt;
+        final bt = b.lastMessageAt;
+        if (at == null && bt == null) return 0;
+        if (at == null) return 1; // بلا رسائل → أسفل القائمة
+        if (bt == null) return -1;
+        return bt.compareTo(at); // الأحدث أولاً
+      });
+      return rooms;
+    });
   }
 
   Stream<ChatRoom?> roomStream(String chatId) {

@@ -9,6 +9,7 @@ import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../providers/report_provider.dart';
+import '../../services/chat_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../utils/whatsapp.dart';
@@ -85,6 +86,17 @@ class _MembersScreenState extends State<MembersScreen> {
               subtitle: Text('${member.roleArabic} • ${member.phoneNumber}'),
             ),
             const Divider(height: 1),
+            // محادثة خاصة مع العضو (لا تظهر للمستخدم مع نفسه)
+            if (member.id != auth.user?.id)
+              ListTile(
+                leading: const Icon(Icons.chat_bubble_outline,
+                    color: AppTheme.primaryColor),
+                title: const Text('محادثة خاصة'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _openPrivateChat(member);
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.bar_chart_outlined),
               title: Text(member.role == 'parent'
@@ -226,6 +238,31 @@ class _MembersScreenState extends State<MembersScreen> {
         ),
       ),
     );
+  }
+
+  /// فتح محادثة خاصة مع العضو (تُنشأ إن لم تكن موجودة)
+  Future<void> _openPrivateChat(User member) async {
+    final chat = ChatService.instance;
+    // قد لا تكون الخدمة مهيّأة إن لم يفتح المستخدم شاشة المحادثات بعد
+    if (!chat.isReady) {
+      final ok = await chat.init();
+      if (!mounted) return;
+      if (!ok) {
+        showAppSnackBar(
+            context, chat.initError ?? 'خدمة المحادثات غير مُهيّأة',
+            isError: true);
+        return;
+      }
+    }
+    try {
+      final chatId = await chat.openPrivate(member.id, member.name);
+      if (!mounted) return;
+      context.push('/chat/$chatId');
+    } catch (e) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر فتح المحادثة: $e', isError: true);
+      }
+    }
   }
 
   /// فتح تقرير التقدم. إن كان العضو وليّ أمر نحلّه إلى أبنائه:
