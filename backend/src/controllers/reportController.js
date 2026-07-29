@@ -4,6 +4,7 @@ const Attendance = require('../models/Attendance');
 const Behavior = require('../models/Behavior');
 const User = require('../models/User');
 const Institute = require('../models/Institute');
+const Group = require('../models/Group');
 const logger = require('../utils/logger');
 const { scopedStudentIds, canViewStudent } = require('../utils/studentScope');
 const { resolveSemester } = require('../utils/semester');
@@ -330,6 +331,69 @@ exports.getStats = async (req, res) => {
       ? await User.countDocuments(User.memberQuery(instituteId, 'student'))
       : (scope.ids || []).length;
 
+    // ===== توزيع الحفظ: كم طالباً أتقن كل جزء =====
+    // بلا حصر زمني — الحفظ تراكمي لا يخصّ فترة التقرير.
+    const partsDistributionAgg = await Recitation.aggregate([
+      { $match: { institute: instituteId, status: 'completed', ...studentMatch } },
+      { $unwind: '$parts' },
+      // طالب واحد قد يسمّع الجزء أكثر من مرة — نحصر الأزواج الفريدة أولاً
+      { $group: { _id: { part: '$parts.partNumber', student: '$student' } } },
+      { $group: { _id: '$_id.part', students: { $sum: 1 } } },
+      { $sort: { _id: 1 } }
+    ]);
+    const distMap = new Map(partsDistributionAgg.map((d) => [d._id, d.students]));
+    const partsDistribution = Array.from({ length: 30 }, (_, i) => ({
+      part: i + 1,
+      students: distMap.get(i + 1) || 0
+    }));
+
+    // متوسط درجات النطاق خلال الفترة + مجموع الأجزاء المُتقنة تراكمياً
+    const [scoreAgg, cumulativeAgg] = await Promise.all([
+      Recitation.aggregate([
+        {
+          $match: {
+            institute: instituteId,
+            status: 'completed',
+            'result.score': { $ne: null },
+            ...studentMatch,
+            ...dateMatch
+          }
+        },
+        { $group: { _id: null, avg: { $avg: '$result.score' }, count: { $sum: 1 } } }
+      ]),
+      Recitation.aggregate([
+        { $match: { institute: instituteId, status: 'completed', ...studentMatch } },
+        { $unwind: '$parts' },
+        { $group: { _id: { part: '$parts.partNumber', student: '$student' } } },
+        { $count: 'total' }
+      ])
+    ]);
+    const averageScore = scoreAgg[0]?.avg != null
+      ? Number(scoreAgg[0].avg.toFixed(1))
+      : null;
+    // مجموع (طالب × جزء) المُتقنة — ونسبته من الطاقة الكاملة (طلاب × 30)
+    const masteredPairs = cumulativeAgg[0]?.total || 0;
+    const capacity = studentsCount * 30;
+
+    // ===== أعداد الأدوار (للمدير/المشرف فقط) =====
+    let roleCounts = null;
+    let groupsCount = null;
+    if (scope.all) {
+      const [teachers, parents, admins, groups] = await Promise.all([
+        User.countDocuments(User.memberQuery(instituteId, 'teacher')),
+        User.countDocuments(User.memberQuery(instituteId, 'parent')),
+        User.countDocuments(User.memberQuery(instituteId, ['admin', 'super_admin'])),
+        Group.countDocuments({ institute: instituteId })
+      ]);
+      roleCounts = { students: studentsCount, teachers, parents, admins };
+      groupsCount = groups;
+    } else if (req.user.role === 'teacher') {
+      groupsCount = await Group.countDocuments({
+        institute: instituteId,
+        teacher: req.user._id
+      });
+    }
+
     res.status(200).json({
       success: true,
       data: {
@@ -353,7 +417,23 @@ exports.getStats = async (req, res) => {
         })),
         topBehavior: behAgg.map((s) => ({
           id: s._id, name: s.name, avatar: s.avatar || null, points: s.points
-        }))
+        })),
+        // تفصيل حسب الدور: الشيخ يرى حلقته، المدير/المشرف يرى الدار كاملة
+        breakdown: {
+          role: req.user.role,
+          averageScore,
+          scoredRecitations: scoreAgg[0]?.count || 0,
+          groups: groupsCount,
+          roleCounts, // null لغير المدير/المشرف
+          partsDistribution,
+          mastered: {
+            pairs: masteredPairs, // مجموع (طالب × جزء) مُتقن
+            capacity, // الطاقة الكاملة = الطلاب × 30
+            percent: capacity > 0
+              ? Number(((masteredPairs / capacity) * 100).toFixed(1))
+              : null
+          }
+        }
       }
     });
   } catch (error) {
