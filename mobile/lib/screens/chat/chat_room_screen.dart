@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
@@ -277,7 +278,41 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 stream: _chat.roomStream(widget.chatId),
                 builder: (context, snap) {
                   _room = snap.data;
-                  return Text(_room?.displayName(_chat.myUid ?? '') ?? 'محادثة');
+                  final r = _room;
+                  // النقر على الهيدر يفتح تفاصيل المحادثة (كالواتساب)
+                  return InkWell(
+                    onTap: () => context.push('/chat-info/${widget.chatId}'),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 16,
+                          backgroundColor: Colors.white24,
+                          child: Icon(r?.icon ?? Icons.forum_outlined,
+                              size: 18, color: Colors.white),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                r?.displayName(_chat.myUid ?? '') ?? 'محادثة',
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 16),
+                              ),
+                              if (r != null && r.type != 'private')
+                                Text(
+                                  '${r.members.length} عضواً — اضغط للتفاصيل',
+                                  style: const TextStyle(
+                                      fontSize: 11, color: Colors.white70),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
                 },
               ),
         actions: [

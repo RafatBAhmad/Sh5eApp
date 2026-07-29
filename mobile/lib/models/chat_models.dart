@@ -19,6 +19,8 @@ class ChatRoom {
   final List<String> mutedMembers;
   final bool readOnly;
   final String? groupId;
+  final String? description; // وصف المجموعة (اختياري)
+  final Map<String, String> memberRoles; // uid -> role (admin/teacher/student…)
   final String? lastMessage;
   final DateTime? lastMessageAt;
   final Map<String, dynamic> lastReadAt; // uid -> Timestamp
@@ -34,6 +36,8 @@ class ChatRoom {
     required this.mutedMembers,
     required this.readOnly,
     this.groupId,
+    this.description,
+    this.memberRoles = const {},
     this.lastMessage,
     this.lastMessageAt,
     this.lastReadAt = const {},
@@ -47,11 +51,17 @@ class ChatRoom {
       name: d['name'] ?? '',
       instituteId: d['instituteId'] ?? '',
       members: List<String>.from(d['members'] ?? const []),
-      memberNames: Map<String, String>.from(d['memberNames'] ?? const {}),
+      // قد يكون اسم عضو null (حساب بلا اسم) — Map<String,String>.from تنهار
+      // على null، فنحوّل القيم بأمان إلى نصوص.
+      memberNames: ((d['memberNames'] ?? const {}) as Map)
+          .map((k, v) => MapEntry(k.toString(), (v ?? '').toString())),
       admins: List<String>.from(d['admins'] ?? const []),
       mutedMembers: List<String>.from(d['mutedMembers'] ?? const []),
       readOnly: d['readOnly'] == true,
       groupId: d['groupId'],
+      description: d['description'],
+      memberRoles: ((d['memberRoles'] ?? const {}) as Map)
+          .map((k, v) => MapEntry(k.toString(), (v ?? '').toString())),
       lastMessage: d['lastMessage'],
       lastMessageAt: _toDate(d['lastMessageAt']),
       lastReadAt: Map<String, dynamic>.from(d['lastReadAt'] ?? const {}),
@@ -132,5 +142,39 @@ class ChatMessage {
       reactions: Map<String, String>.from(d['reactions'] ?? const {}),
       edited: d['edited'] == true,
     );
+  }
+}
+
+/// حالة حضور عضو: متصل الآن أو آخر ظهور.
+class PresenceInfo {
+  final bool online;
+  final DateTime? lastSeen;
+
+  const PresenceInfo({required this.online, this.lastSeen});
+
+  factory PresenceInfo.fromMap(Map<String, dynamic> d) {
+    return PresenceInfo(
+      online: d['online'] == true,
+      lastSeen: _toDate(d['lastSeen']),
+    );
+  }
+
+  /// نعدّ العضو متصلاً إن كانت نبضته خلال آخر دقيقتين — فقد يُغلق التطبيق
+  /// دون أن يُحدّث online=false.
+  bool get isLive {
+    if (!online || lastSeen == null) return false;
+    return DateTime.now().difference(lastSeen!).inMinutes < 2;
+  }
+
+  String get label {
+    if (isLive) return 'متصل الآن';
+    if (lastSeen == null) return 'غير متصل';
+    final diff = DateTime.now().difference(lastSeen!);
+    if (diff.inMinutes < 1) return 'آخر ظهور: الآن';
+    if (diff.inMinutes < 60) return 'آخر ظهور: قبل ${diff.inMinutes} دقيقة';
+    if (diff.inHours < 24) return 'آخر ظهور: قبل ${diff.inHours} ساعة';
+    if (diff.inDays == 1) return 'آخر ظهور: أمس';
+    if (diff.inDays < 30) return 'آخر ظهور: قبل ${diff.inDays} يوماً';
+    return 'آخر ظهور: قبل مدة طويلة';
   }
 }
