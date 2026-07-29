@@ -127,6 +127,20 @@ class _MembersScreenState extends State<MembersScreen> {
                 _openProgressReport(member);
               },
             ),
+            // الخطة الدراسية للطالب (عرض + تخصيص خطة فردية)
+            if (member.role == 'student')
+              ListTile(
+                leading: const Icon(Icons.assignment_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('الخطة الدراسية'),
+                subtitle: const Text('الخطة الحالية + تخصيص خطة فردية',
+                    style: TextStyle(fontSize: 11)),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  context.push(
+                      '/student-plan/${member.id}?name=${Uri.encodeComponent(member.name)}');
+                },
+              ),
             if (member.role != 'super_admin')
               ListTile(
                 leading: const Icon(Icons.swap_horiz_outlined),

@@ -39,6 +39,13 @@ class ManageTab extends StatelessWidget {
         color: Colors.purple,
         onTap: () => context.push('/certificates'),
       ),
+      _ManageItem(
+        icon: Icons.assignment_outlined,
+        title: 'الخطط الدراسية',
+        subtitle: 'خطط أسبوعية وشهرية وفصلية تُعمَّم حسب فصل الطالب',
+        color: AppTheme.secondaryColor,
+        onTap: () => context.push('/study-plans'),
+      ),
     ];
 
     return ListView.builder(
