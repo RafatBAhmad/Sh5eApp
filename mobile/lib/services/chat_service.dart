@@ -67,6 +67,8 @@ class ChatService {
       role = d['role'];
       myGroupIds = List<String>.from(d['groupIds'] ?? const []);
       _ready = true;
+      // نبضة حضور (لا نُعطّل التهيئة إن فشلت)
+      touchPresence();
       return true;
     } catch (e) {
       initError = 'فشل تسجيل الدخول في Firebase: تأكّد من تفعيل '
@@ -243,7 +245,7 @@ class ChatService {
         'name': '',
         'instituteId': instituteId,
         'members': ids,
-        'memberNames': {myUid!: myName, otherUid: otherName},
+        'memberNames': {myUid!: myName ?? '', otherUid: otherName},
         'admins': ids,
         'mutedMembers': [],
         'readOnly': false,
@@ -344,6 +346,67 @@ class ChatService {
         'mutedMembers':
             mute ? FieldValue.arrayUnion([uid]) : FieldValue.arrayRemove([uid])
       });
+
+  // ===== حالة الاتصال (Presence) =====
+
+  CollectionReference<Map<String, dynamic>> get _presence =>
+      _db.collection('presence');
+
+  /// تسجيل نبضة حضور للمستخدم الحالي (تُستدعى عند الإقلاع وعند فتح المحادثات)
+  Future<void> touchPresence({bool online = true}) async {
+    final uid = myUid;
+    if (uid == null) return;
+    try {
+      await _presence.doc(uid).set({
+        'online': online,
+        'lastSeen': FieldValue.serverTimestamp(),
+        'instituteId': instituteId,
+      }, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
+  /// حالة حضور مجموعة أعضاء — تُعيد uid -> {online, lastSeen}
+  Stream<Map<String, PresenceInfo>> presenceStream(List<String> uids) {
+    if (uids.isEmpty) return Stream.value(const {});
+    // whereIn محدود بـ 30 عنصراً في Firestore، فنكتفي بأول 30 عضواً
+    final slice = uids.length > 30 ? uids.sublist(0, 30) : uids;
+    return _presence
+        .where(FieldPath.documentId, whereIn: slice)
+        .snapshots()
+        .map((s) => {
+              for (final d in s.docs)
+                d.id: PresenceInfo.fromMap(d.data()),
+            });
+  }
+
+  /// طرد عضو من المجموعة (المشرف فقط — تفرضه قواعد Firestore)
+  Future<void> removeMember(String chatId, String uid) =>
+      _chats.doc(chatId).update({
+        'members': FieldValue.arrayRemove([uid]),
+        'admins': FieldValue.arrayRemove([uid]),
+        'mutedMembers': FieldValue.arrayRemove([uid]),
+      });
+
+  /// حذف المجموعة نهائياً مع رسائلها (المشرف فقط).
+  /// نحذف الرسائل على دفعات لأن Firestore لا يحذف المجموعات الفرعية تلقائياً.
+  Future<void> deleteRoom(String chatId) async {
+    final msgs = _chats.doc(chatId).collection('messages');
+    while (true) {
+      final snap = await msgs.limit(300).get();
+      if (snap.docs.isEmpty) break;
+      final batch = _db.batch();
+      for (final d in snap.docs) {
+        batch.delete(d.reference);
+      }
+      await batch.commit();
+      if (snap.docs.length < 300) break;
+    }
+    await _chats.doc(chatId).delete();
+  }
+
+  /// تحديث وصف المجموعة (المشرف فقط)
+  Future<void> setDescription(String chatId, String description) =>
+      _chats.doc(chatId).update({'description': description});
 
   /// خروج المستخدم من محادثة جماعية: يزيل نفسه من الأعضاء (ومن المشرفين).
   /// قواعد Firestore تسمح بإزالة النفس فقط — لا يمكن إخراج غيرك بهذا المسار.

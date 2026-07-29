@@ -1,0 +1,58 @@
+const express = require('express');
+const router = express.Router();
+const { param, body } = require('express-validator');
+const validate = require('../middlewares/validate');
+const {
+  listPlans,
+  createPlan,
+  updatePlan,
+  deletePlan,
+  getStudentPlan
+} = require('../controllers/studyPlanController');
+const { protect, authorize, requireInstitute } = require('../middlewares/auth');
+
+router.use(protect, requireInstitute);
+
+// الخطط العامة — متاحة للقراءة لكل الأعضاء (الطالب يرى خطة داره)
+router.get('/', listPlans);
+
+// خطة طالب الفعّالة (فردية إن وُجدت، وإلا العامة حسب نوع فصله)
+router.get(
+  '/student/:id',
+  [param('id').isMongoId().withMessage('معرف غير صحيح')],
+  validate,
+  getStudentPlan
+);
+
+// إنشاء/تعديل: المدير والمشرف والشيخ (الشيخ للخطط الفردية لطلابه فقط —
+// يتحقّق منه الـ controller)
+router.post(
+  '/',
+  authorize('super_admin', 'admin', 'teacher'),
+  [
+    body('title').trim().notEmpty().withMessage('العنوان مطلوب'),
+    body('period').isIn(['weekly', 'monthly', 'term'])
+      .withMessage('نوع الخطة غير صحيح')
+  ],
+  validate,
+  createPlan
+);
+
+router.put(
+  '/:id',
+  authorize('super_admin', 'admin', 'teacher'),
+  [param('id').isMongoId().withMessage('معرف غير صحيح')],
+  validate,
+  updatePlan
+);
+
+// الحذف للمدير والمشرف فقط
+router.delete(
+  '/:id',
+  authorize('super_admin', 'admin'),
+  [param('id').isMongoId().withMessage('معرف غير صحيح')],
+  validate,
+  deletePlan
+);
+
+module.exports = router;

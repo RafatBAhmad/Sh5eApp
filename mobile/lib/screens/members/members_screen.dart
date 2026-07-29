@@ -25,6 +25,26 @@ class MembersScreen extends StatefulWidget {
 
 class _MembersScreenState extends State<MembersScreen> {
   String? _roleFilter;
+  String _search = '';
+  final _searchC = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchC.dispose();
+    super.dispose();
+  }
+
+  /// تصفية لحظية بالاسم أو رقم الهاتف أو الدور (عربي/إنجليزي)
+  List<User> _filterMembers(List<User> members) {
+    final q = _search.trim().toLowerCase();
+    if (q.isEmpty) return members;
+    return members.where((m) {
+      return m.name.toLowerCase().contains(q) ||
+          m.phoneNumber.toLowerCase().contains(q) ||
+          m.roleArabic.contains(q) ||
+          m.role.toLowerCase().contains(q);
+    }).toList();
+  }
 
   static const _filters = [
     (null, 'الكل'),
@@ -107,6 +127,20 @@ class _MembersScreenState extends State<MembersScreen> {
                 _openProgressReport(member);
               },
             ),
+            // الخطة الدراسية للطالب (عرض + تخصيص خطة فردية)
+            if (member.role == 'student')
+              ListTile(
+                leading: const Icon(Icons.assignment_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('الخطة الدراسية'),
+                subtitle: const Text('الخطة الحالية + تخصيص خطة فردية',
+                    style: TextStyle(fontSize: 11)),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  context.push(
+                      '/student-plan/${member.id}?name=${Uri.encodeComponent(member.name)}');
+                },
+              ),
             if (member.role != 'super_admin')
               ListTile(
                 leading: const Icon(Icons.swap_horiz_outlined),
@@ -522,6 +556,33 @@ class _MembersScreenState extends State<MembersScreen> {
       appBar: AppBar(title: const Text('أعضاء الدار')),
       body: Column(
         children: [
+          // بحث لحظي: الاسم، رقم الهاتف، أو الدور
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+            child: TextField(
+              controller: _searchC,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: 'ابحث بالاسم أو رقم الهاتف أو الدور',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _search.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close),
+                        tooltip: 'مسح',
+                        onPressed: () {
+                          _searchC.clear();
+                          setState(() => _search = '');
+                        },
+                      ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppTheme.radiusLg),
+                ),
+              ),
+              onChanged: (v) => setState(() => _search = v),
+            ),
+          ),
           SizedBox(
             height: 56,
             child: ListView(
@@ -566,14 +627,22 @@ class _MembersScreenState extends State<MembersScreen> {
                   );
                 }
 
+                final shown = _filterMembers(provider.members);
+                if (shown.isEmpty) {
+                  return EmptyState(
+                    icon: Icons.search_off,
+                    message: 'لا نتائج مطابقة لـ "$_search"',
+                  );
+                }
+
                 return RefreshIndicator(
                   onRefresh: () => provider.fetchMembers(role: _roleFilter),
                   child: ListView.builder(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.only(bottom: 88),
-                    itemCount: provider.members.length,
+                    itemCount: shown.length,
                     itemBuilder: (context, index) {
-                      final member = provider.members[index];
+                      final member = shown[index];
                       return Card(
                         margin: const EdgeInsets.symmetric(
                             horizontal: 12, vertical: 4),
