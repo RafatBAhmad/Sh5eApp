@@ -19,16 +19,16 @@ const platformSettingsSchema = new mongoose.Schema({
       label: { type: String, default: 'شهرية', trim: true },
       enabled: { type: Boolean, default: true }
     },
+    semiannual: {
+      price: { type: Number, default: 0, min: 0 },
+      currency: { type: String, default: 'ILS', trim: true },
+      label: { type: String, default: 'نصف سنوية (6 أشهر)', trim: true },
+      enabled: { type: Boolean, default: true }
+    },
     yearly: {
       price: { type: Number, default: 0, min: 0 },
       currency: { type: String, default: 'ILS', trim: true },
       label: { type: String, default: 'سنوية', trim: true },
-      enabled: { type: Boolean, default: true }
-    },
-    lifetime: {
-      price: { type: Number, default: 0, min: 0 },
-      currency: { type: String, default: 'ILS', trim: true },
-      label: { type: String, default: 'مدى الحياة', trim: true },
       enabled: { type: Boolean, default: true }
     }
   },

@@ -122,10 +122,12 @@ class _InstitutesTab extends StatelessWidget {
 
   Color _planColor(String plan) {
     switch (plan) {
-      case 'lifetime':
-        return Colors.deepPurple;
       case 'yearly':
         return Colors.green;
+      case 'semiannual':
+        return Colors.teal;
+      case 'lifetime':
+        return Colors.deepPurple;
       case 'monthly':
         return Colors.blue;
       case 'paid':
@@ -139,10 +141,12 @@ class _InstitutesTab extends StatelessWidget {
 
   String _planName(String plan) {
     switch (plan) {
-      case 'lifetime':
-        return 'مدى الحياة';
       case 'yearly':
         return 'سنوية';
+      case 'semiannual':
+        return 'نصف سنوية';
+      case 'lifetime':
+        return 'مدى الحياة';
       case 'monthly':
         return 'شهرية';
       case 'paid':
@@ -357,9 +361,9 @@ class _InstitutesTab extends StatelessWidget {
       builder: (ctx) => SimpleDialog(
         title: Text('تفعيل باقة لـ «$instName»'),
         children: const [
-          ('monthly', 'شهرية', Icons.calendar_view_month),
-          ('yearly', 'سنوية', Icons.calendar_today),
-          ('lifetime', 'مدى الحياة', Icons.all_inclusive),
+          ('monthly', 'شهرية (شهر)', Icons.calendar_view_month),
+          ('semiannual', 'نصف سنوية (6 أشهر)', Icons.date_range),
+          ('yearly', 'سنوية (12 شهراً)', Icons.calendar_today),
           ('free', 'مجانية (منحة)', Icons.card_giftcard),
         ]
             .map((e) => _PlanOption(value: e.$1, label: e.$2, icon: e.$3))
@@ -997,15 +1001,15 @@ class _PricingTabState extends State<_PricingTab> {
   // حقول أسعار الباقات الثلاث
   final _priceC = {
     'monthly': TextEditingController(),
+    'semiannual': TextEditingController(),
     'yearly': TextEditingController(),
-    'lifetime': TextEditingController(),
   };
   final _currencyC = {
     'monthly': TextEditingController(),
+    'semiannual': TextEditingController(),
     'yearly': TextEditingController(),
-    'lifetime': TextEditingController(),
   };
-  final _enabled = {'monthly': true, 'yearly': true, 'lifetime': true};
+  final _enabled = {'monthly': true, 'semiannual': true, 'yearly': true};
 
   // المدد ورقم التواصل
   final _trialC = TextEditingController();
@@ -1019,8 +1023,8 @@ class _PricingTabState extends State<_PricingTab> {
 
   static const _labels = {
     'monthly': 'شهرية',
+    'semiannual': 'نصف سنوية (6 أشهر)',
     'yearly': 'سنوية',
-    'lifetime': 'مدى الحياة',
   };
 
   @override

@@ -90,7 +90,7 @@ router.post(
   '/institutes/:id/activate',
   [
     param('id').isMongoId(),
-    body('plan').isIn(['monthly', 'yearly', 'lifetime', 'free'])
+    body('plan').isIn(['monthly', 'semiannual', 'yearly', 'free'])
       .withMessage('الباقة غير صحيحة'),
     body('amountPaid').optional().isFloat({ min: 0 }),
     body('startDate').optional().isISO8601()

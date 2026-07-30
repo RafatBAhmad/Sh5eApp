@@ -35,9 +35,12 @@ PLATFORM_ADMIN_PHONES=+970598662581
 |--------|-------|----------------|
 | `trial` | 7 أيام (افتراضياً) | يُحسب تلقائياً عند الموافقة |
 | `monthly` | شهر | البداية + شهر |
+| `semiannual` | 6 أشهر | البداية + 6 أشهر |
 | `yearly` | سنة | البداية + سنة |
-| `lifetime` | دائمة | بلا انتهاء |
 | `free` | منحة دائمة | بلا انتهاء |
+
+> `lifetime` و`paid` مُبقاتان في المخطط للتوافق مع بيانات سابقة فقط، وغير
+> معروضتين في الأسعار ولا يمكن تفعيلهما من اللوحة.
 
 ## التجميد والحذف
 
@@ -51,7 +54,7 @@ PLATFORM_ADMIN_PHONES=+970598662581
 
 | الحقل | الافتراضي | المعنى |
 |-------|-----------|--------|
-| `pricing.monthly/yearly/lifetime` | 0 | السعر والعملة والاسم وحالة التفعيل |
+| `pricing.monthly/semiannual/yearly` | 0 | السعر والعملة والاسم وحالة التفعيل |
 | `trialDays` | 7 | مدة التجربة المجانية |
 | `graceHours` | 72 | مهلة السماح بعد الانتهاء |
 | `deletionGraceDays` | 30 | مهلة الحذف المؤجَّل |
@@ -66,7 +69,7 @@ PLATFORM_ADMIN_PHONES=+970598662581
 GET    /api/admin/institutes                      قائمة الدور + المدير + الهاتف + عدد الأعضاء
 GET    /api/admin/settings                        الأسعار والمدد ورقم التواصل
 PUT    /api/admin/settings                        تعديلها
-POST   /api/admin/institutes/:id/activate         تفعيل باقة {plan, amountPaid?, startDate?}
+POST   /api/admin/institutes/:id/activate         تفعيل باقة {plan: monthly|semiannual|yearly|free}
 POST   /api/admin/institutes/:id/freeze           تجميد يدوي
 POST   /api/admin/institutes/:id/unfreeze         فك التجميد (يُلغي طلب الحذف أيضاً)
 POST   /api/admin/institutes/:id/request-deletion جدولة حذف بعد 30 يوماً

@@ -207,7 +207,7 @@
     if (!res.success) return;
     const s = res.data;
     const p = s.pricing || {};
-    ['monthly', 'yearly', 'lifetime'].forEach((k) => {
+    ['monthly', 'semiannual', 'yearly'].forEach((k) => {
       if ($('pr-' + k)) $('pr-' + k).value = (p[k] && p[k].price) || 0;
       if ($('cur-' + k)) $('cur-' + k).value = (p[k] && p[k].currency) || 'ILS';
     });
@@ -222,9 +222,9 @@
   if (saveBtn) {
     saveBtn.addEventListener('click', async () => {
       saveBtn.disabled = true;
-      const labels = { monthly: 'شهرية', yearly: 'سنوية', lifetime: 'مدى الحياة' };
+      const labels = { monthly: 'شهرية', semiannual: 'نصف سنوية (6 أشهر)', yearly: 'سنوية' };
       const pricing = {};
-      ['monthly', 'yearly', 'lifetime'].forEach((k) => {
+      ['monthly', 'semiannual', 'yearly'].forEach((k) => {
         pricing[k] = {
           price: Number($('pr-' + k).value || 0),
           currency: ($('cur-' + k).value || 'ILS').trim(),

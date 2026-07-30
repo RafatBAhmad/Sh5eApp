@@ -23,6 +23,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     'trial': 'فترة تجريبية',
     'free': 'مجانية (منحة)',
     'monthly': 'شهرية',
+    'semiannual': 'نصف سنوية (6 أشهر)',
     'yearly': 'سنوية',
     'lifetime': 'مدى الحياة',
     'paid': 'مدفوعة',
@@ -153,7 +154,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                       fontWeight: FontWeight.bold),
                 ),
               ],
-              if (sub['expiresAt'] == null && '${sub['plan']}' == 'lifetime')
+              if (sub['expiresAt'] == null &&
+                  ('${sub['plan']}' == 'lifetime' || '${sub['plan']}' == 'free'))
                 const Padding(
                   padding: EdgeInsets.only(top: 12),
                   child: Text('بلا تاريخ انتهاء',
@@ -235,7 +237,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             ],
           ),
         ),
-        ...['monthly', 'yearly', 'lifetime'].map((key) {
+        ...['monthly', 'semiannual', 'yearly'].map((key) {
           final p = (pricing[key] ?? const {}) as Map;
           if (p['enabled'] == false) return const SizedBox.shrink();
           return Card(

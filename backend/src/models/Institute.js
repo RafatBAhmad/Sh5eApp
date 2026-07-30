@@ -106,11 +106,12 @@ const instituteSchema = new mongoose.Schema({
   // ملاحظة: مستقل عن isActive أعلاه عمداً — isActive حذف/أرشفة للدار نفسها،
   // بينما subscription.status إيقاف تجاري مؤقت قابل للتجديد.
   subscription: {
-    // trial = تجربة 7 أيام، monthly/yearly/lifetime = باقات مدفوعة،
-    // free = معفاة دائماً (بقرار المطوّر)
+    // trial = تجربة 7 أيام، monthly/semiannual/yearly = باقات مدفوعة،
+    // free = معفاة دائماً (بقرار المطوّر).
+    // lifetime/paid مُبقاة للتوافق مع بيانات سابقة فقط.
     plan: {
       type: String,
-      enum: ['trial', 'free', 'monthly', 'yearly', 'lifetime', 'paid'],
+      enum: ['trial', 'free', 'monthly', 'semiannual', 'yearly', 'lifetime', 'paid'],
       default: 'trial'
     },
     // الرسوم الشهرية المفروضة على الدار (0 = مجانية) — يُحتفظ بها للتوافق
