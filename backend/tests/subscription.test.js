@@ -96,13 +96,27 @@ describe('Subscriptions & platform settings', () => {
       expect(res.body.data.daysRemaining).toBeGreaterThan(25);
     });
 
-    it('lifetime plan has no expiry and stays active', async () => {
+    it('semiannual plan sets an expiry six months out', async () => {
       const fixture = await createInstituteFixture();
 
       const res = await request(app)
         .post(`/api/admin/institutes/${fixture.institute._id}/activate`)
         .set('Authorization', `Bearer ${admin.token}`)
-        .send({ plan: 'lifetime' });
+        .send({ plan: 'semiannual', amountPaid: 250 });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.plan).toBe('semiannual');
+      expect(res.body.data.daysRemaining).toBeGreaterThan(175);
+      expect(res.body.data.daysRemaining).toBeLessThan(190);
+    });
+
+    it('free grant has no expiry and stays active', async () => {
+      const fixture = await createInstituteFixture();
+
+      const res = await request(app)
+        .post(`/api/admin/institutes/${fixture.institute._id}/activate`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ plan: 'free' });
 
       expect(res.statusCode).toBe(200);
       expect(res.body.data.expiresAt).toBeNull();
@@ -115,7 +129,7 @@ describe('Subscriptions & platform settings', () => {
       const res = await request(app)
         .post(`/api/admin/institutes/${fixture.institute._id}/activate`)
         .set('Authorization', `Bearer ${admin.token}`)
-        .send({ plan: 'weekly' });
+        .send({ plan: 'lifetime' });
 
       expect(res.statusCode).toBe(400);
     });

@@ -38,7 +38,7 @@ exports.updateSettings = async (req, res) => {
 
     // الأسعار: نحدّث الباقات الممرَّرة فقط
     if (req.body.pricing) {
-      for (const key of ['monthly', 'yearly', 'lifetime']) {
+      for (const key of ['monthly', 'semiannual', 'yearly']) {
         const incoming = req.body.pricing[key];
         if (!incoming) continue;
         if (incoming.price !== undefined) {
@@ -109,10 +109,10 @@ exports.activatePlan = async (req, res) => {
   try {
     const { plan, amountPaid, startDate, notes } = req.body;
 
-    if (!['monthly', 'yearly', 'lifetime', 'free'].includes(plan)) {
+    if (!['monthly', 'semiannual', 'yearly', 'free'].includes(plan)) {
       return res.status(400).json({
         success: false,
-        message: 'الباقة غير صحيحة (monthly / yearly / lifetime / free)'
+        message: 'الباقة غير صحيحة (monthly / semiannual / yearly / free)'
       });
     }
 
@@ -126,11 +126,14 @@ exports.activatePlan = async (req, res) => {
       return res.status(400).json({ success: false, message: 'تاريخ البداية غير صحيح' });
     }
 
-    // مدى الحياة والمجانية بلا تاريخ انتهاء
+    // المجانية (منحة) بلا تاريخ انتهاء
     let expiresAt = null;
     if (plan === 'monthly') {
       expiresAt = new Date(start);
       expiresAt.setMonth(expiresAt.getMonth() + 1);
+    } else if (plan === 'semiannual') {
+      expiresAt = new Date(start);
+      expiresAt.setMonth(expiresAt.getMonth() + 6);
     } else if (plan === 'yearly') {
       expiresAt = new Date(start);
       expiresAt.setFullYear(expiresAt.getFullYear() + 1);
