@@ -12,6 +12,15 @@ const {
   approveInstitute,
   rejectInstitute
 } = require('../controllers/adminController');
+const {
+  getSettings,
+  updateSettings,
+  activatePlan,
+  freezeInstitute,
+  unfreezeInstitute,
+  requestDeletion,
+  cancelDeletion
+} = require('../controllers/subscriptionController');
 const { protect, requirePlatformAdmin } = require('../middlewares/auth');
 
 // كل المسارات لمطوّر المنصة فقط
@@ -71,5 +80,35 @@ router.post('/institutes/:id/approve',
 router.post('/institutes/:id/reject',
   [param('id').isMongoId(), body('reason').optional().trim().isLength({ max: 300 })],
   validate, rejectInstitute);
+
+// ===== إعدادات المنصة والأسعار =====
+router.get('/settings', getSettings);
+router.put('/settings', updateSettings);
+
+// ===== الاشتراكات: تفعيل الباقات =====
+router.post(
+  '/institutes/:id/activate',
+  [
+    param('id').isMongoId(),
+    body('plan').isIn(['monthly', 'yearly', 'lifetime', 'free'])
+      .withMessage('الباقة غير صحيحة'),
+    body('amountPaid').optional().isFloat({ min: 0 }),
+    body('startDate').optional().isISO8601()
+  ],
+  validate,
+  activatePlan
+);
+
+// ===== التجميد وفك التجميد =====
+router.post('/institutes/:id/freeze',
+  [param('id').isMongoId()], validate, freezeInstitute);
+router.post('/institutes/:id/unfreeze',
+  [param('id').isMongoId()], validate, unfreezeInstitute);
+
+// ===== الحذف المؤجَّل (30 يوماً) واستعادته =====
+router.post('/institutes/:id/request-deletion',
+  [param('id').isMongoId()], validate, requestDeletion);
+router.post('/institutes/:id/cancel-deletion',
+  [param('id').isMongoId()], validate, cancelDeletion);
 
 module.exports = router;

@@ -114,17 +114,24 @@ exports.requireInstitute = async (req, res, next) => {
       });
     }
 
-    const suspended = institute && (
-      institute.subscription?.status === 'suspended' ||
-      (institute.subscription?.expiresAt &&
-        new Date(institute.subscription.expiresAt) < new Date())
-    );
+    // حجب الدار المجمّدة، أو المنتهية التي تجاوزت مهلة السماح (72 ساعة).
+    // المنتهية داخل المهلة تبقى تعمل حتى ينتهي وقتها — كي يتمكن المدير من
+    // التجديد قبل التوقّف.
+    const sub = institute?.subscription || {};
+    const now = new Date();
+    const isSuspended = sub.status === 'suspended';
+    const isExpired = sub.expiresAt && new Date(sub.expiresAt) < now;
+    const graceActive = sub.graceUntil && new Date(sub.graceUntil) > now;
+    const blocked = institute && (isSuspended || (isExpired && !graceActive));
 
-    if (suspended && !isPlatformAdmin(req.user)) {
+    if (blocked && !isPlatformAdmin(req.user)) {
+      const pendingDeletion = sub.suspendReason === 'pending_deletion';
       return res.status(403).json({
         success: false,
-        code: 'SUBSCRIPTION_EXPIRED',
-        message: 'انتهى اشتراك الدار أو تم إيقافه، يرجى التواصل مع إدارة التطبيق'
+        code: pendingDeletion ? 'INSTITUTE_PENDING_DELETION' : 'SUBSCRIPTION_EXPIRED',
+        message: pendingDeletion
+          ? 'دارك مجمّدة بداعي الحذف، يرجى التواصل مع إدارة التطبيق'
+          : 'انتهى اشتراك الدار أو تم إيقافه، يرجى التواصل مع إدارة التطبيق'
       });
     }
 

@@ -120,17 +120,29 @@ class _InstitutesTab extends StatelessWidget {
 
   Color _planColor(String plan) {
     switch (plan) {
+      case 'lifetime':
+        return Colors.deepPurple;
+      case 'yearly':
+        return Colors.green;
+      case 'monthly':
+        return Colors.blue;
       case 'paid':
         return Colors.green;
       case 'free':
         return AppTheme.accentColor;
       default:
-        return Colors.orange;
+        return Colors.orange; // trial
     }
   }
 
   String _planName(String plan) {
     switch (plan) {
+      case 'lifetime':
+        return 'مدى الحياة';
+      case 'yearly':
+        return 'سنوية';
+      case 'monthly':
+        return 'شهرية';
       case 'paid':
         return 'مدفوع';
       case 'free':
@@ -166,6 +178,12 @@ class _InstitutesTab extends StatelessWidget {
                   ? DateTime.tryParse(sub['expiresAt'])
                   : null;
               final owner = (inst['owner'] as Map?) ?? {};
+              final deletion = (inst['deletion'] as Map?) ?? {};
+              final pendingDeletion = deletion['scheduledFor'] != null;
+              // عدّاد الأيام المتبقية (سالب = منتهٍ)
+              final daysLeft = expiresAt == null
+                  ? null
+                  : expiresAt.difference(DateTime.now()).inDays;
 
               return Card(
                 child: ListTile(
@@ -181,19 +199,82 @@ class _InstitutesTab extends StatelessWidget {
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('المدير: ${owner['name'] ?? '—'} • ${inst['membersCount'] ?? 0} عضو'),
+                      Text('المدير: ${owner['name'] ?? '—'}'
+                          '${owner['phoneNumber'] != null ? ' • ${owner['phoneNumber']}' : ''}'),
+                      Text('${inst['membersCount'] ?? 0} عضو',
+                          style: const TextStyle(fontSize: 12)),
                       Text(
-                        '${_planName(plan)}${suspended ? ' • موقوفة ⛔' : ''}'
-                        '${expiresAt != null ? ' • ينتهي ${intl.DateFormat('yyyy/MM/dd').format(expiresAt)}' : ''}',
+                        '${_planName(plan)}${suspended ? ' • مجمّدة ⛔' : ''}'
+                        '${expiresAt != null ? ' • ينتهي ${intl.DateFormat('yyyy/MM/dd').format(expiresAt)}' : ''}'
+                        '${daysLeft != null ? (daysLeft >= 0 ? ' ($daysLeft يوماً)' : ' (منتهٍ)') : ''}',
                         style: TextStyle(
                           fontSize: 12,
                           color: suspended ? Colors.red : Colors.grey[600],
                         ),
                       ),
+                      if (pendingDeletion)
+                        Text(
+                          '⚠️ حذف نهائي بتاريخ '
+                          '${intl.DateFormat('yyyy/MM/dd').format(DateTime.parse(deletion['scheduledFor']))}',
+                          style: const TextStyle(
+                              fontSize: 12,
+                              color: Colors.red,
+                              fontWeight: FontWeight.bold),
+                        ),
                     ],
                   ),
                   isThreeLine: true,
-                  trailing: const Icon(Icons.settings_outlined),
+                  trailing: PopupMenuButton<String>(
+                    tooltip: 'إجراءات الدار',
+                    icon: const Icon(Icons.more_vert),
+                    onSelected: (v) =>
+                        _handleInstituteAction(context, inst, v),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: 'activate',
+                        child: Row(children: [
+                          Icon(Icons.workspace_premium_outlined, size: 20),
+                          SizedBox(width: 8),
+                          Text('تفعيل باقة'),
+                        ]),
+                      ),
+                      PopupMenuItem(
+                        value: suspended ? 'unfreeze' : 'freeze',
+                        child: Row(children: [
+                          Icon(suspended ? Icons.lock_open : Icons.lock_outline,
+                              size: 20,
+                              color: suspended ? Colors.green : Colors.orange),
+                          const SizedBox(width: 8),
+                          Text(suspended ? 'فك التجميد' : 'تجميد الدار'),
+                        ]),
+                      ),
+                      PopupMenuItem(
+                        value: pendingDeletion ? 'cancel-deletion' : 'delete',
+                        child: Row(children: [
+                          Icon(
+                              pendingDeletion
+                                  ? Icons.restore_from_trash
+                                  : Icons.delete_outline,
+                              size: 20,
+                              color: pendingDeletion
+                                  ? Colors.green
+                                  : Colors.red),
+                          const SizedBox(width: 8),
+                          Text(pendingDeletion
+                              ? 'إلغاء طلب الحذف'
+                              : 'طلب حذف الدار'),
+                        ]),
+                      ),
+                      const PopupMenuItem(
+                        value: 'settings',
+                        child: Row(children: [
+                          Icon(Icons.settings_outlined, size: 20),
+                          SizedBox(width: 8),
+                          Text('إعدادات الاشتراك'),
+                        ]),
+                      ),
+                    ],
+                  ),
                   onTap: () => _showSubscriptionSheet(context, inst),
                 ),
               );
@@ -201,6 +282,87 @@ class _InstitutesTab extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  /// إجراءات الدار من لوحة المطوّر: تفعيل باقة، تجميد/فك، حذف مؤجَّل/إلغاؤه
+  Future<void> _handleInstituteAction(
+      BuildContext context, Map<String, dynamic> inst, String action) async {
+    final provider = context.read<DeveloperProvider>();
+    final id = '${inst['_id']}';
+    final name = '${inst['name'] ?? ''}';
+    String? err;
+
+    switch (action) {
+      case 'settings':
+        await _showSubscriptionSheet(context, inst);
+        return;
+
+      case 'activate':
+        final plan = await _pickPlan(context, name);
+        if (plan == null) return;
+        err = await provider.activatePlan(instituteId: id, plan: plan);
+        break;
+
+      case 'freeze':
+        if (!await _confirm(context, 'تجميد الدار',
+            'ستتوقف دار «$name» عن العمل حتى تفكّ التجميد يدوياً.')) {
+          return;
+        }
+        err = await provider.freezeInstitute(id);
+        break;
+
+      case 'unfreeze':
+        err = await provider.unfreezeInstitute(id);
+        break;
+
+      case 'delete':
+        if (!await _confirm(context, 'طلب حذف الدار',
+            'ستُجمَّد دار «$name» فوراً وتُحذف نهائياً بعد 30 يوماً '
+                'مع كل بياناتها. يمكنك إلغاء الطلب خلال المهلة.')) {
+          return;
+        }
+        err = await provider.requestDeletion(id);
+        break;
+
+      case 'cancel-deletion':
+        err = await provider.cancelDeletion(id);
+        break;
+
+      default:
+        return;
+    }
+
+    if (!context.mounted) return;
+    showAppSnackBar(context, err ?? 'تم تنفيذ الإجراء', isError: err != null);
+  }
+
+  Future<bool> _confirm(
+      BuildContext context, String title, String message) async {
+    return await showConfirmDialog(
+      context,
+      title: title,
+      message: message,
+      confirmText: 'تأكيد',
+      isDestructive: true,
+    );
+  }
+
+  /// اختيار الباقة المراد تفعيلها
+  Future<String?> _pickPlan(BuildContext context, String instName) async {
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: Text('تفعيل باقة لـ «$instName»'),
+        children: const [
+          ('monthly', 'شهرية', Icons.calendar_view_month),
+          ('yearly', 'سنوية', Icons.calendar_today),
+          ('lifetime', 'مدى الحياة', Icons.all_inclusive),
+          ('free', 'مجانية (منحة)', Icons.card_giftcard),
+        ]
+            .map((e) => _PlanOption(value: e.$1, label: e.$2, icon: e.$3))
+            .toList(),
+      ),
     );
   }
 
@@ -795,5 +957,28 @@ class _PendingTabState extends State<_PendingTab> {
     if (mounted) {
       showAppSnackBar(context, err ?? 'تم رفض الطلب', isError: err != null);
     }
+  }
+}
+
+/// خيار باقة داخل حوار التفعيل
+class _PlanOption extends StatelessWidget {
+  final String value;
+  final String label;
+  final IconData icon;
+  const _PlanOption(
+      {required this.value, required this.label, required this.icon});
+
+  @override
+  Widget build(BuildContext context) {
+    return SimpleDialogOption(
+      onPressed: () => Navigator.pop(context, value),
+      child: Row(
+        children: [
+          Icon(icon, color: AppTheme.primaryColor, size: 20),
+          const SizedBox(width: 10),
+          Text(label, style: const TextStyle(fontSize: 15)),
+        ],
+      ),
+    );
   }
 }

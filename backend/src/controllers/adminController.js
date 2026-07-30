@@ -3,6 +3,7 @@ const User = require('../models/User');
 const Institute = require('../models/Institute');
 const Recitation = require('../models/Recitation');
 const Certificate = require('../models/Certificate');
+const PlatformSettings = require('../models/PlatformSettings');
 const { notify } = require('../utils/notify');
 const logger = require('../utils/logger');
 
@@ -306,20 +307,44 @@ exports.approveInstitute = async (req, res) => {
     }
     institute.approvalStatus = 'approved';
     institute.isActive = true;
+
+    // فترة تجريبية مجانية تبدأ لحظة الموافقة (٧ أيام افتراضياً).
+    // لا نمنحها إن كانت الدار على باقة مدفوعة/معفاة أصلاً.
+    const settings = await PlatformSettings.get();
+    const plan = institute.subscription?.plan;
+    if (!plan || plan === 'trial') {
+      const now = new Date();
+      institute.subscription.plan = 'trial';
+      institute.subscription.status = 'active';
+      institute.subscription.startedAt = now;
+      institute.subscription.expiresAt =
+        new Date(now.getTime() + settings.trialDays * 24 * 60 * 60 * 1000);
+      institute.subscription.graceUntil = null;
+      institute.subscription.expiryNoticeSentAt = null;
+      institute.subscription.suspendReason = null;
+    }
+
     await institute.save();
 
     if (institute.requestedBy) {
+      const trialNote = institute.subscription.plan === 'trial'
+        ? ` — لديك فترة تجريبية مجانية ${settings.trialDays} أيام`
+        : '';
       notify({
         recipient: institute.requestedBy,
         sender: req.user._id,
         type: 'general',
         title: 'تمت الموافقة على دارك',
-        message: `تمت الموافقة على دار «${institute.name}» — يمكنك البدء بإدارتها الآن`,
+        message: `تمت الموافقة على دار «${institute.name}»${trialNote}`,
         data: { instituteId: institute._id.toString() }
       }).catch(() => {});
     }
 
-    res.status(200).json({ success: true, message: 'تمت الموافقة على الدار' });
+    res.status(200).json({
+      success: true,
+      message: 'تمت الموافقة على الدار',
+      data: institute.subscriptionSummary()
+    });
   } catch (error) {
     logger.error('Error in approveInstitute:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في الموافقة' });

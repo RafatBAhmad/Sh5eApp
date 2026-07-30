@@ -176,6 +176,10 @@ if (require.main === module) {
     logger.info(`Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
   });
 
+  // مهمة الاشتراكات الدورية: تنبيه قرب الانتهاء، مهلة السماح، التجميد
+  // التلقائي، وحذف الدور المجدولة بعد انقضاء مهلتها.
+  require('./jobs/subscriptionJob').startSubscriptionJob();
+
   // Handle unhandled promise rejections
   process.on('unhandledRejection', (err) => {
     logger.error(`Unhandled Promise Rejection: ${err.message}`, { stack: err.stack });
