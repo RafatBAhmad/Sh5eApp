@@ -30,7 +30,7 @@ class _DeveloperScreenState extends State<DeveloperScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 5,
+      length: 6,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('لوحة المطوّر'),
@@ -42,6 +42,7 @@ class _DeveloperScreenState extends State<DeveloperScreen> {
               Tab(text: 'نظرة عامة', icon: Icon(Icons.dashboard_outlined, size: 20)),
               Tab(text: 'الطلبات', icon: Icon(Icons.approval_outlined, size: 20)),
               Tab(text: 'الدور والاشتراكات', icon: Icon(Icons.mosque_outlined, size: 20)),
+              Tab(text: 'الأسعار', icon: Icon(Icons.price_change_outlined, size: 20)),
               Tab(text: 'إنشاء حساب', icon: Icon(Icons.person_add_outlined, size: 20)),
               Tab(text: 'إشعار عام', icon: Icon(Icons.campaign_outlined, size: 20)),
             ],
@@ -52,6 +53,7 @@ class _DeveloperScreenState extends State<DeveloperScreen> {
             _OverviewTab(),
             _PendingTab(),
             _InstitutesTab(),
+            _PricingTab(),
             _CreateAccountTab(),
             _BroadcastTab(),
           ],
@@ -981,4 +983,244 @@ class _PlanOption extends StatelessWidget {
       ),
     );
   }
+}
+
+// ---------- الأسعار وإعدادات المنصة ----------
+class _PricingTab extends StatefulWidget {
+  const _PricingTab();
+
+  @override
+  State<_PricingTab> createState() => _PricingTabState();
+}
+
+class _PricingTabState extends State<_PricingTab> {
+  // حقول أسعار الباقات الثلاث
+  final _priceC = {
+    'monthly': TextEditingController(),
+    'yearly': TextEditingController(),
+    'lifetime': TextEditingController(),
+  };
+  final _currencyC = {
+    'monthly': TextEditingController(),
+    'yearly': TextEditingController(),
+    'lifetime': TextEditingController(),
+  };
+  final _enabled = {'monthly': true, 'yearly': true, 'lifetime': true};
+
+  // المدد ورقم التواصل
+  final _trialC = TextEditingController();
+  final _graceC = TextEditingController();
+  final _deletionC = TextEditingController();
+  final _noticeC = TextEditingController();
+  final _whatsappC = TextEditingController();
+
+  bool _loading = true;
+  bool _saving = false;
+
+  static const _labels = {
+    'monthly': 'شهرية',
+    'yearly': 'سنوية',
+    'lifetime': 'مدى الحياة',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  @override
+  void dispose() {
+    for (final c in [
+      ..._priceC.values,
+      ..._currencyC.values,
+      _trialC, _graceC, _deletionC, _noticeC, _whatsappC,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final provider = context.read<DeveloperProvider>();
+    await provider.fetchSettings();
+    final s = provider.settings;
+    if (!mounted) return;
+    if (s != null) {
+      final pricing = (s['pricing'] ?? const {}) as Map;
+      for (final key in _priceC.keys) {
+        final p = (pricing[key] ?? const {}) as Map;
+        _priceC[key]!.text = '${p['price'] ?? 0}';
+        _currencyC[key]!.text = '${p['currency'] ?? 'ILS'}';
+        _enabled[key] = p['enabled'] != false;
+      }
+      _trialC.text = '${s['trialDays'] ?? 7}';
+      _graceC.text = '${s['graceHours'] ?? 72}';
+      _deletionC.text = '${s['deletionGraceDays'] ?? 30}';
+      _noticeC.text = '${s['expiryNoticeDays'] ?? 3}';
+      _whatsappC.text = '${s['contactWhatsapp'] ?? ''}';
+    }
+    setState(() => _loading = false);
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    final provider = context.read<DeveloperProvider>();
+    final err = await provider.updateSettings({
+      'pricing': {
+        for (final key in _priceC.keys)
+          key: {
+            'price': num.tryParse(_priceC[key]!.text.trim()) ?? 0,
+            'currency': _currencyC[key]!.text.trim(),
+            'label': _labels[key],
+            'enabled': _enabled[key],
+          }
+      },
+      'trialDays': int.tryParse(_trialC.text.trim()) ?? 7,
+      'graceHours': int.tryParse(_graceC.text.trim()) ?? 72,
+      'deletionGraceDays': int.tryParse(_deletionC.text.trim()) ?? 30,
+      'expiryNoticeDays': int.tryParse(_noticeC.text.trim()) ?? 3,
+      'contactWhatsapp': _whatsappC.text.trim(),
+    });
+    if (!mounted) return;
+    setState(() => _saving = false);
+    showAppSnackBar(context, err ?? 'تم حفظ الإعدادات', isError: err != null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('أسعار الباقات',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 4),
+          Text('يراها مدير الدار في شاشة الاشتراك، ويطلب التفعيل عبر واتساب.',
+              style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+          const SizedBox(height: 12),
+
+          ..._priceC.keys.map((key) => Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(_labels[key]!,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15)),
+                          ),
+                          Switch(
+                            value: _enabled[key]!,
+                            onChanged: (v) => setState(() => _enabled[key] = v),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: TextField(
+                              controller: _priceC[key],
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly
+                              ],
+                              decoration: const InputDecoration(
+                                  labelText: 'السعر', isDense: true),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: TextField(
+                              controller: _currencyC[key],
+                              textAlign: TextAlign.center,
+                              decoration: const InputDecoration(
+                                  labelText: 'العملة', isDense: true),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (!_enabled[key]!)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 6),
+                          child: Text('مخفيّة عن مديري الدور',
+                              style: TextStyle(
+                                  fontSize: 11, color: Colors.orange)),
+                        ),
+                    ],
+                  ),
+                ),
+              )),
+
+          const Divider(height: 32),
+          const Text('المدد والتنبيهات',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 12),
+          _numRow('مدة التجربة المجانية (أيام)', _trialC),
+          _numRow('مهلة السماح بعد الانتهاء (ساعات)', _graceC),
+          _numRow('مهلة الحذف المؤجَّل (أيام)', _deletionC),
+          _numRow('التنبيه قبل الانتهاء (أيام)', _noticeC),
+
+          const Divider(height: 32),
+          const Text('التواصل للدفع',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _whatsappC,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'رقم واتساب المطوّر',
+              prefixIcon: Icon(Icons.chat),
+              hintText: '+970598662581',
+            ),
+          ),
+
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _saving ? null : _save,
+              icon: _saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.save_outlined),
+              label: Text(_saving ? 'جارٍ الحفظ...' : 'حفظ الإعدادات'),
+            ),
+          ),
+          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+
+  Widget _numRow(String label, TextEditingController c) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Expanded(child: Text(label, style: const TextStyle(fontSize: 14))),
+            SizedBox(
+              width: 90,
+              child: TextField(
+                controller: c,
+                keyboardType: TextInputType.number,
+                textAlign: TextAlign.center,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(isDense: true),
+              ),
+            ),
+          ],
+        ),
+      );
 }
