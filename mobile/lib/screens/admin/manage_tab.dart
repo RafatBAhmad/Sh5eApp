@@ -46,6 +46,13 @@ class ManageTab extends StatelessWidget {
         color: AppTheme.secondaryColor,
         onTap: () => context.push('/study-plans'),
       ),
+      _ManageItem(
+        icon: Icons.card_membership_outlined,
+        title: 'اشتراك الدار',
+        subtitle: 'الباقة الحالية والمدة المتبقية والتجديد',
+        color: Colors.indigo,
+        onTap: () => context.push('/subscription'),
+      ),
     ];
 
     return ListView.builder(

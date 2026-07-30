@@ -16,6 +16,7 @@ const {
   updateBanner,
   updateRules
 } = require('../controllers/instituteController');
+const { getMySubscription } = require('../controllers/subscriptionController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
 // Public route: preview an institute before joining
@@ -54,5 +55,8 @@ router.get('/me/stats', requireInstitute, authorize('super_admin', 'admin'), get
 router.put('/me/semester-rules', requireInstitute, authorize('super_admin', 'admin'), updateSemesterRules);
 router.put('/me/banner', requireInstitute, authorize('super_admin', 'admin'), updateBanner);
 router.put('/me/rules', requireInstitute, authorize('super_admin', 'admin'), updateRules);
+// حالة الاشتراك + الأسعار ورقم واتساب التواصل (لشاشة الاشتراك)
+router.get('/me/subscription', requireInstitute,
+  authorize('super_admin', 'admin'), getMySubscription);
 
 module.exports = router;

@@ -106,29 +106,72 @@ const instituteSchema = new mongoose.Schema({
   // ملاحظة: مستقل عن isActive أعلاه عمداً — isActive حذف/أرشفة للدار نفسها،
   // بينما subscription.status إيقاف تجاري مؤقت قابل للتجديد.
   subscription: {
+    // trial = تجربة 7 أيام، monthly/yearly/lifetime = باقات مدفوعة،
+    // free = معفاة دائماً (بقرار المطوّر)
     plan: {
       type: String,
-      enum: ['trial', 'free', 'paid'],
+      enum: ['trial', 'free', 'monthly', 'yearly', 'lifetime', 'paid'],
       default: 'trial'
     },
-    // الرسوم الشهرية المفروضة على الدار (0 = مجانية)
+    // الرسوم الشهرية المفروضة على الدار (0 = مجانية) — يُحتفظ بها للتوافق
     monthlyFee: {
       type: Number,
       default: 0,
       min: 0
     },
+    // المبلغ المدفوع فعلياً عند تفعيل الباقة الحالية
+    amountPaid: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
+    // active = تعمل، grace = انتهت وفي مهلة 72 ساعة، suspended = مجمّدة
     status: {
       type: String,
-      enum: ['active', 'suspended'],
+      enum: ['active', 'grace', 'suspended'],
       default: 'active'
+    },
+    // بداية الاشتراك الحالي (أو بداية التجربة)
+    startedAt: {
+      type: Date,
+      default: null
     },
     expiresAt: {
       type: Date,
-      default: null // null = بلا انتهاء
+      default: null // null = بلا انتهاء (lifetime أو free)
+    },
+    // نهاية مهلة الـ 72 ساعة بعد الانتهاء
+    graceUntil: {
+      type: Date,
+      default: null
+    },
+    // منع تكرار تنبيه «٣ أيام قبل الانتهاء» لنفس الاشتراك
+    expiryNoticeSentAt: {
+      type: Date,
+      default: null
+    },
+    // سبب التجميد: manual = بقرار المطوّر، expired = لعدم التجديد،
+    // pending_deletion = مجمّدة بداعي الحذف
+    suspendReason: {
+      type: String,
+      enum: ['manual', 'expired', 'pending_deletion', null],
+      default: null
     },
     notes: {
       type: String,
       trim: true
+    }
+  },
+
+  // حذف مؤجَّل: تُجمَّد الدار فوراً ثم تُحذف نهائياً بعد 30 يوماً،
+  // وتُستعاد إن أُلغي الطلب خلال المهلة.
+  deletion: {
+    requestedAt: { type: Date, default: null },
+    scheduledFor: { type: Date, default: null },
+    requestedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null
     }
   }
 }, {
@@ -141,10 +184,40 @@ instituteSchema.methods.isInviteCodeValid = function() {
 };
 
 // هل اشتراك الدار ساري المفعول؟
+// المجمّدة ممنوعة. المنتهية مسموحة ما دامت داخل مهلة الـ 72 ساعة (grace).
 instituteSchema.methods.isSubscriptionActive = function() {
-  if (this.subscription?.status === 'suspended') return false;
-  if (this.subscription?.expiresAt && this.subscription.expiresAt < new Date()) return false;
+  const s = this.subscription || {};
+  if (s.status === 'suspended') return false;
+  if (s.expiresAt && s.expiresAt < new Date()) {
+    // انتهى الاشتراك — يبقى مسموحاً حتى نهاية المهلة فقط
+    return !!(s.graceUntil && s.graceUntil > new Date());
+  }
   return true;
+};
+
+// الأيام المتبقية في الاشتراك (سالبة إن انتهى، null إن بلا انتهاء)
+instituteSchema.methods.daysRemaining = function() {
+  const exp = this.subscription?.expiresAt;
+  if (!exp) return null;
+  return Math.ceil((new Date(exp) - Date.now()) / (24 * 60 * 60 * 1000));
+};
+
+// ملخّص حالة الاشتراك للعرض في الواجهات
+instituteSchema.methods.subscriptionSummary = function() {
+  const s = this.subscription || {};
+  return {
+    plan: s.plan || 'trial',
+    status: s.status || 'active',
+    startedAt: s.startedAt || null,
+    expiresAt: s.expiresAt || null,
+    graceUntil: s.graceUntil || null,
+    daysRemaining: this.daysRemaining(),
+    suspendReason: s.suspendReason || null,
+    amountPaid: s.amountPaid || 0,
+    isActive: this.isSubscriptionActive(),
+    pendingDeletion: !!this.deletion?.scheduledFor,
+    deletionScheduledFor: this.deletion?.scheduledFor || null
+  };
 };
 
 const Institute = mongoose.model('Institute', instituteSchema);

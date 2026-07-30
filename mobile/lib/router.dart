@@ -28,6 +28,7 @@ import 'screens/chat/chats_list_screen.dart';
 import 'screens/chat/chat_room_screen.dart';
 import 'screens/chat/chat_info_screen.dart';
 import 'screens/admin/study_plans_screen.dart';
+import 'screens/admin/subscription_screen.dart';
 import 'screens/members/student_plan_screen.dart';
 import 'screens/chat/new_chat_screen.dart';
 
@@ -196,6 +197,10 @@ GoRouter createRouter(AuthProvider authProvider) {
         path: '/chat-info/:id',
         builder: (context, state) =>
             ChatInfoScreen(chatId: state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/subscription',
+        builder: (context, state) => const SubscriptionScreen(),
       ),
       GoRoute(
         path: '/study-plans',

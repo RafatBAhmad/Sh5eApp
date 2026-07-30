@@ -1,0 +1,378 @@
+const Institute = require('../models/Institute');
+const PlatformSettings = require('../models/PlatformSettings');
+const User = require('../models/User');
+const logger = require('../utils/logger');
+const { notify } = require('../utils/notify');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** يُعيد معرّفات مدير الدار ومشرفيها (لإشعارات الاشتراك) */
+const instituteManagerIds = async (instituteId) => {
+  const managers = await User.find(
+    User.memberQuery(instituteId, ['super_admin', 'admin'])
+  ).select('_id').lean();
+  return managers.map((m) => m._id);
+};
+
+// ===================== إعدادات المنصة والأسعار =====================
+
+// @desc    قراءة إعدادات المنصة (الأسعار والمدد ورقم التواصل)
+// @route   GET /api/admin/settings
+// @access  Platform Admin
+exports.getSettings = async (req, res) => {
+  try {
+    const settings = await PlatformSettings.get();
+    res.status(200).json({ success: true, data: settings });
+  } catch (error) {
+    logger.error('Error in getSettings:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب الإعدادات' });
+  }
+};
+
+// @desc    تحديث الأسعار والمدد ورقم واتساب التواصل
+// @route   PUT /api/admin/settings
+// @access  Platform Admin
+exports.updateSettings = async (req, res) => {
+  try {
+    const settings = await PlatformSettings.get();
+
+    // الأسعار: نحدّث الباقات الممرَّرة فقط
+    if (req.body.pricing) {
+      for (const key of ['monthly', 'yearly', 'lifetime']) {
+        const incoming = req.body.pricing[key];
+        if (!incoming) continue;
+        if (incoming.price !== undefined) {
+          const p = Number(incoming.price);
+          if (!Number.isFinite(p) || p < 0) {
+            return res.status(400).json({
+              success: false,
+              message: `سعر غير صحيح للباقة ${key}`
+            });
+          }
+          settings.pricing[key].price = p;
+        }
+        if (incoming.currency !== undefined) {
+          settings.pricing[key].currency = String(incoming.currency).trim();
+        }
+        if (incoming.label !== undefined) {
+          settings.pricing[key].label = String(incoming.label).trim();
+        }
+        if (incoming.enabled !== undefined) {
+          settings.pricing[key].enabled = !!incoming.enabled;
+        }
+      }
+    }
+
+    // المدد ورقم التواصل
+    const numericFields = {
+      trialDays: 0,
+      graceHours: 0,
+      deletionGraceDays: 1,
+      expiryNoticeDays: 0
+    };
+    for (const [field, min] of Object.entries(numericFields)) {
+      if (req.body[field] !== undefined) {
+        const v = Number(req.body[field]);
+        if (!Number.isFinite(v) || v < min) {
+          return res.status(400).json({
+            success: false,
+            message: `قيمة غير صحيحة للحقل ${field}`
+          });
+        }
+        settings[field] = v;
+      }
+    }
+    if (req.body.contactWhatsapp !== undefined) {
+      settings.contactWhatsapp = String(req.body.contactWhatsapp).trim();
+    }
+
+    settings.updatedBy = req.user._id;
+    await settings.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'تم تحديث إعدادات المنصة',
+      data: settings
+    });
+  } catch (error) {
+    logger.error('Error in updateSettings:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تحديث الإعدادات' });
+  }
+};
+
+// ===================== تفعيل الباقات =====================
+
+// @desc    تفعيل باقة لدار (شهرية/سنوية/مدى الحياة) بتواريخ محسوبة
+// @route   POST /api/admin/institutes/:id/activate
+// @access  Platform Admin
+exports.activatePlan = async (req, res) => {
+  try {
+    const { plan, amountPaid, startDate, notes } = req.body;
+
+    if (!['monthly', 'yearly', 'lifetime', 'free'].includes(plan)) {
+      return res.status(400).json({
+        success: false,
+        message: 'الباقة غير صحيحة (monthly / yearly / lifetime / free)'
+      });
+    }
+
+    const institute = await Institute.findById(req.params.id);
+    if (!institute) {
+      return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
+    }
+
+    const start = startDate ? new Date(startDate) : new Date();
+    if (isNaN(start.getTime())) {
+      return res.status(400).json({ success: false, message: 'تاريخ البداية غير صحيح' });
+    }
+
+    // مدى الحياة والمجانية بلا تاريخ انتهاء
+    let expiresAt = null;
+    if (plan === 'monthly') {
+      expiresAt = new Date(start);
+      expiresAt.setMonth(expiresAt.getMonth() + 1);
+    } else if (plan === 'yearly') {
+      expiresAt = new Date(start);
+      expiresAt.setFullYear(expiresAt.getFullYear() + 1);
+    }
+
+    institute.subscription.plan = plan;
+    institute.subscription.status = 'active';
+    institute.subscription.startedAt = start;
+    institute.subscription.expiresAt = expiresAt;
+    institute.subscription.graceUntil = null;
+    institute.subscription.expiryNoticeSentAt = null;
+    institute.subscription.suspendReason = null;
+    if (amountPaid !== undefined) {
+      institute.subscription.amountPaid = Math.max(0, Number(amountPaid) || 0);
+    }
+    if (notes !== undefined) institute.subscription.notes = notes;
+
+    // التفعيل يُلغي أي طلب حذف معلّق
+    institute.deletion = { requestedAt: null, scheduledFor: null, requestedBy: null };
+
+    await institute.save();
+
+    // إشعار المدير والمشرفين بالتفعيل
+    const managers = await instituteManagerIds(institute._id);
+    const until = expiresAt
+      ? `حتى ${expiresAt.toLocaleDateString('ar-EG')}`
+      : 'بلا تاريخ انتهاء';
+    for (const uid of managers) {
+      notify({
+        recipient: uid,
+        sender: req.user._id,
+        type: 'general',
+        title: 'تم تفعيل اشتراك الدار',
+        message: `تم تفعيل اشتراك دار «${institute.name}» ${until}`,
+        data: { instituteId: institute._id.toString(), screen: 'subscription' }
+      }).catch(() => {});
+    }
+
+    logger.info(`Platform admin activated ${plan} for institute ${institute._id}`);
+
+    res.status(200).json({
+      success: true,
+      message: 'تم تفعيل الباقة',
+      data: institute.subscriptionSummary()
+    });
+  } catch (error) {
+    logger.error('Error in activatePlan:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تفعيل الباقة' });
+  }
+};
+
+// ===================== التجميد وفك التجميد =====================
+
+// @desc    تجميد دار يدوياً (تبقى مجمّدة حتى يعيد المطوّر تفعيلها)
+// @route   POST /api/admin/institutes/:id/freeze
+// @access  Platform Admin
+exports.freezeInstitute = async (req, res) => {
+  try {
+    const institute = await Institute.findById(req.params.id);
+    if (!institute) {
+      return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
+    }
+
+    institute.subscription.status = 'suspended';
+    institute.subscription.suspendReason = 'manual';
+    if (req.body.notes !== undefined) institute.subscription.notes = req.body.notes;
+    await institute.save();
+
+    const managers = await instituteManagerIds(institute._id);
+    for (const uid of managers) {
+      notify({
+        recipient: uid,
+        sender: req.user._id,
+        type: 'general',
+        title: 'تم تجميد الدار',
+        message: `تم تجميد دار «${institute.name}». تواصل مع إدارة التطبيق للتفعيل.`,
+        data: { instituteId: institute._id.toString(), screen: 'subscription' }
+      }).catch(() => {});
+    }
+
+    logger.info(`Platform admin froze institute ${institute._id}`);
+    res.status(200).json({
+      success: true,
+      message: 'تم تجميد الدار',
+      data: institute.subscriptionSummary()
+    });
+  } catch (error) {
+    logger.error('Error in freezeInstitute:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تجميد الدار' });
+  }
+};
+
+// @desc    فك تجميد دار (يُلغي أيضاً طلب الحذف إن وُجد)
+// @route   POST /api/admin/institutes/:id/unfreeze
+// @access  Platform Admin
+exports.unfreezeInstitute = async (req, res) => {
+  try {
+    const institute = await Institute.findById(req.params.id);
+    if (!institute) {
+      return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
+    }
+
+    institute.subscription.status = 'active';
+    institute.subscription.suspendReason = null;
+    institute.deletion = { requestedAt: null, scheduledFor: null, requestedBy: null };
+    await institute.save();
+
+    const managers = await instituteManagerIds(institute._id);
+    for (const uid of managers) {
+      notify({
+        recipient: uid,
+        sender: req.user._id,
+        type: 'general',
+        title: 'تم إعادة تفعيل الدار',
+        message: `عادت دار «${institute.name}» للعمل.`,
+        data: { instituteId: institute._id.toString(), screen: 'subscription' }
+      }).catch(() => {});
+    }
+
+    logger.info(`Platform admin unfroze institute ${institute._id}`);
+    res.status(200).json({
+      success: true,
+      message: 'تم إعادة تفعيل الدار',
+      data: institute.subscriptionSummary()
+    });
+  } catch (error) {
+    logger.error('Error in unfreezeInstitute:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في إعادة التفعيل' });
+  }
+};
+
+// ===================== الحذف المؤجَّل =====================
+
+// @desc    طلب حذف دار: تُجمَّد فوراً وتُحذف نهائياً بعد مهلة (30 يوماً)
+// @route   POST /api/admin/institutes/:id/request-deletion
+// @access  Platform Admin
+exports.requestDeletion = async (req, res) => {
+  try {
+    const institute = await Institute.findById(req.params.id);
+    if (!institute) {
+      return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
+    }
+
+    const settings = await PlatformSettings.get();
+    const now = new Date();
+    const scheduledFor = new Date(now.getTime() + settings.deletionGraceDays * DAY_MS);
+
+    institute.subscription.status = 'suspended';
+    institute.subscription.suspendReason = 'pending_deletion';
+    institute.deletion = {
+      requestedAt: now,
+      scheduledFor,
+      requestedBy: req.user._id
+    };
+    await institute.save();
+
+    const managers = await instituteManagerIds(institute._id);
+    const whenText = scheduledFor.toLocaleDateString('ar-EG');
+    for (const uid of managers) {
+      notify({
+        recipient: uid,
+        sender: req.user._id,
+        type: 'general',
+        title: 'طلب حذف الدار',
+        message: `دار «${institute.name}» مجمّدة بداعي الحذف، وستُحذف نهائياً ` +
+          `بتاريخ ${whenText} إن لم يُلغَ الطلب.`,
+        data: { instituteId: institute._id.toString(), screen: 'subscription' }
+      }).catch(() => {});
+    }
+
+    logger.warn(`Platform admin requested deletion of institute ${institute._id}, ` +
+      `scheduled ${scheduledFor.toISOString()}`);
+
+    res.status(200).json({
+      success: true,
+      message: `تم جدولة حذف الدار بعد ${settings.deletionGraceDays} يوماً`,
+      data: institute.subscriptionSummary()
+    });
+  } catch (error) {
+    logger.error('Error in requestDeletion:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في طلب الحذف' });
+  }
+};
+
+// @desc    استعادة دار من الحذف المؤجَّل (تعود مجمّدة يدوياً لا نشِطة)
+// @route   POST /api/admin/institutes/:id/cancel-deletion
+// @access  Platform Admin
+exports.cancelDeletion = async (req, res) => {
+  try {
+    const institute = await Institute.findById(req.params.id);
+    if (!institute) {
+      return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
+    }
+    if (!institute.deletion?.scheduledFor) {
+      return res.status(400).json({
+        success: false,
+        message: 'لا يوجد طلب حذف معلّق لهذه الدار'
+      });
+    }
+
+    institute.deletion = { requestedAt: null, scheduledFor: null, requestedBy: null };
+    // تبقى مجمّدة (يدوياً) — فك التجميد قرار منفصل
+    institute.subscription.suspendReason = 'manual';
+    await institute.save();
+
+    logger.info(`Platform admin cancelled deletion of institute ${institute._id}`);
+    res.status(200).json({
+      success: true,
+      message: 'تم إلغاء طلب الحذف — الدار مجمّدة، فكّ تجميدها لإعادتها للعمل',
+      data: institute.subscriptionSummary()
+    });
+  } catch (error) {
+    logger.error('Error in cancelDeletion:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في إلغاء الحذف' });
+  }
+};
+
+// ===================== حالة الاشتراك لمدير الدار =====================
+
+// @desc    حالة اشتراك داري + الأسعار ورقم التواصل (لشاشة الاشتراك)
+// @route   GET /api/institutes/me/subscription
+// @access  Private (super_admin, admin)
+exports.getMySubscription = async (req, res) => {
+  try {
+    const institute = await Institute.findById(req.user.institute);
+    if (!institute) {
+      return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
+    }
+    const settings = await PlatformSettings.get();
+
+    res.status(200).json({
+      success: true,
+      data: {
+        institute: { id: institute._id, name: institute.name },
+        subscription: institute.subscriptionSummary(),
+        pricing: settings.pricing,
+        contactWhatsapp: settings.contactWhatsapp,
+        graceHours: settings.graceHours
+      }
+    });
+  } catch (error) {
+    logger.error('Error in getMySubscription:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب حالة الاشتراك' });
+  }
+};

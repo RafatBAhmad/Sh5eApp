@@ -146,6 +146,87 @@ class DeveloperProvider with ChangeNotifier {
     }
   }
 
+  // ===== الباقات والتجميد والحذف المؤجَّل =====
+
+  /// إجراء بسيط على دار: freeze / unfreeze / request-deletion / cancel-deletion
+  Future<String?> _instituteAction(String instituteId, String action,
+      [Map<String, dynamic>? body]) async {
+    try {
+      final response = await _apiService.post(
+        '/admin/institutes/$instituteId/$action',
+        body ?? const {},
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        await fetchInstitutes();
+        return null;
+      }
+      return response['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في تنفيذ الإجراء';
+    }
+  }
+
+  Future<String?> freezeInstitute(String id, {String? notes}) =>
+      _instituteAction(id, 'freeze', {if (notes != null) 'notes': notes});
+
+  Future<String?> unfreezeInstitute(String id) =>
+      _instituteAction(id, 'unfreeze');
+
+  Future<String?> requestDeletion(String id) =>
+      _instituteAction(id, 'request-deletion');
+
+  Future<String?> cancelDeletion(String id) =>
+      _instituteAction(id, 'cancel-deletion');
+
+  /// تفعيل باقة: monthly / yearly / lifetime / free
+  Future<String?> activatePlan({
+    required String instituteId,
+    required String plan,
+    num? amountPaid,
+    DateTime? startDate,
+    String? notes,
+  }) =>
+      _instituteAction(instituteId, 'activate', {
+        'plan': plan,
+        if (amountPaid != null) 'amountPaid': amountPaid,
+        if (startDate != null) 'startDate': startDate.toIso8601String(),
+        if (notes != null) 'notes': notes,
+      });
+
+  // ===== إعدادات المنصة (الأسعار والمدد ورقم التواصل) =====
+  Map<String, dynamic>? _settings;
+  Map<String, dynamic>? get settings => _settings;
+
+  Future<void> fetchSettings() async {
+    try {
+      final res = await _apiService.get('/admin/settings', requiresAuth: true);
+      if (res['success'] == true) {
+        _settings = Map<String, dynamic>.from(res['data'] as Map);
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<String?> updateSettings(Map<String, dynamic> body) async {
+    try {
+      final res =
+          await _apiService.put('/admin/settings', body, requiresAuth: true);
+      if (res['success'] == true) {
+        _settings = Map<String, dynamic>.from(res['data'] as Map);
+        notifyListeners();
+        return null;
+      }
+      return res['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في تحديث الإعدادات';
+    }
+  }
+
   // ===== طلبات إنشاء الدور (موافقة/رفض) =====
   List<dynamic> _pending = [];
   List<dynamic> get pending => _pending;

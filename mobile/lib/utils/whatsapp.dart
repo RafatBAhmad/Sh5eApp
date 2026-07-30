@@ -4,10 +4,13 @@ import 'package:url_launcher/url_launcher.dart';
 import '../widgets/common.dart';
 
 /// يفتح محادثة واتساب مع الرقم (أرقام فقط، بصيغة دولية بلا +).
-Future<void> openWhatsApp(BuildContext context, String? number) async {
+/// [message] رسالة تُكتب مسبقاً في المحادثة (اختيارية).
+Future<void> openWhatsApp(BuildContext context, String? number,
+    {String? message}) async {
   final digits = (number ?? '').replaceAll(RegExp(r'[^\d]'), '');
   if (digits.isEmpty) return;
-  final uri = Uri.parse('https://wa.me/$digits');
+  final uri = Uri.parse('https://wa.me/$digits'
+      '${(message != null && message.isNotEmpty) ? '?text=${Uri.encodeComponent(message)}' : ''}');
   final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
   if (!ok && context.mounted) {
     showAppSnackBar(context, 'تعذّر فتح واتساب', isError: true);
