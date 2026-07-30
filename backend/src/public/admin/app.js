@@ -111,6 +111,7 @@
     $('user-name').textContent = name || '';
     loadOverview();
     loadInstitutes();
+    loadSettings();
   };
 
   // التبويبات
@@ -118,7 +119,7 @@
     btn.addEventListener('click', () => {
       document.querySelectorAll('nav.tabs button').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
-      ['overview', 'institutes', 'create', 'broadcast'].forEach((t) => {
+      ['overview', 'institutes', 'pricing', 'create', 'broadcast'].forEach((t) => {
         $('tab-' + t).classList.toggle('hidden', t !== btn.dataset.tab);
       });
     });
@@ -200,6 +201,52 @@
   };
 
   // إنشاء حساب
+  // ---------- الأسعار وإعدادات المنصة ----------
+  const loadSettings = async () => {
+    const res = await api('/admin/settings');
+    if (!res.success) return;
+    const s = res.data;
+    const p = s.pricing || {};
+    ['monthly', 'yearly', 'lifetime'].forEach((k) => {
+      if ($('pr-' + k)) $('pr-' + k).value = (p[k] && p[k].price) || 0;
+      if ($('cur-' + k)) $('cur-' + k).value = (p[k] && p[k].currency) || 'ILS';
+    });
+    if ($('st-trial')) $('st-trial').value = s.trialDays ?? 7;
+    if ($('st-grace')) $('st-grace').value = s.graceHours ?? 72;
+    if ($('st-deletion')) $('st-deletion').value = s.deletionGraceDays ?? 30;
+    if ($('st-notice')) $('st-notice').value = s.expiryNoticeDays ?? 3;
+    if ($('st-whatsapp')) $('st-whatsapp').value = s.contactWhatsapp || '';
+  };
+
+  const saveBtn = $('btn-save-settings');
+  if (saveBtn) {
+    saveBtn.addEventListener('click', async () => {
+      saveBtn.disabled = true;
+      const labels = { monthly: 'شهرية', yearly: 'سنوية', lifetime: 'مدى الحياة' };
+      const pricing = {};
+      ['monthly', 'yearly', 'lifetime'].forEach((k) => {
+        pricing[k] = {
+          price: Number($('pr-' + k).value || 0),
+          currency: ($('cur-' + k).value || 'ILS').trim(),
+          label: labels[k]
+        };
+      });
+      const res = await api('/admin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          pricing,
+          trialDays: Number($('st-trial').value || 7),
+          graceHours: Number($('st-grace').value || 72),
+          deletionGraceDays: Number($('st-deletion').value || 30),
+          expiryNoticeDays: Number($('st-notice').value || 3),
+          contactWhatsapp: ($('st-whatsapp').value || '').trim()
+        })
+      });
+      saveBtn.disabled = false;
+      toast(res.success ? 'تم حفظ الإعدادات ✅' : (res.message || 'تعذّر الحفظ'));
+    });
+  }
+
   $('btn-create-user').addEventListener('click', async () => {
     const btn = $('btn-create-user');
     const name = $('cu-name').value.trim();
