@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 
 import '../../services/api_service.dart';
@@ -112,6 +114,9 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     final activeStudents = d['activeStudents'] ?? 0;
     final whatsapp = '${d['contactWhatsapp'] ?? ''}';
     final (color, icon, statusText) = _statusVisual(sub);
+    // سياسة App Store تمنع عرض الأسعار أو التوجيه لدفع خارج التطبيق.
+    // الاشتراك مؤسسي تشتريه الدار مباشرة منّا، والمستخدم هنا يرى حالته فقط.
+    final hidePurchase = Platform.isIOS;
     final days = sub['daysRemaining'];
 
     return ListView(
@@ -206,17 +211,20 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             (days != null && days is num && days <= 3))
           Card(
             color: Colors.orange.withValues(alpha: 0.12),
-            child: const Padding(
-              padding: EdgeInsets.all(16),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  Icon(Icons.info_outline, color: Colors.orange),
-                  SizedBox(width: 10),
+                  const Icon(Icons.info_outline, color: Colors.orange),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'للتجديد أو التفعيل تواصل مع إدارة التطبيق عبر واتساب، '
-                      'وسيُفعَّل اشتراكك فوراً بعد الدفع.',
-                      style: TextStyle(fontSize: 13),
+                      hidePurchase
+                          ? 'اشتراك الدار تديره مؤسستكم مع إدارة التطبيق '
+                              'خارج التطبيق. راجع مسؤول الدار لتجديده.'
+                          : 'للتجديد أو التفعيل تواصل مع إدارة التطبيق عبر '
+                              'واتساب، وسيُفعَّل اشتراكك فوراً بعد الدفع.',
+                      style: const TextStyle(fontSize: 13),
                     ),
                   ),
                 ],
@@ -224,7 +232,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             ),
           ),
 
-        // ===== الباقات والأسعار =====
+        // ===== الباقات والأسعار (مخفية على iOS بحكم سياسة App Store) =====
+        if (!hidePurchase) ...[
         const Padding(
           padding: EdgeInsets.fromLTRB(4, 18, 4, 8),
           child: Row(
@@ -296,9 +305,10 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             ),
           );
         }),
+        ],
 
-        // ===== زر تواصل عام =====
-        if (whatsapp.isNotEmpty) ...[
+        // ===== زر تواصل عام (مخفي على iOS) =====
+        if (!hidePurchase && whatsapp.isNotEmpty) ...[
           const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
