@@ -66,30 +66,55 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     await _chat.sendImage(widget.chatId, File(picked.path), room: _room);
   }
 
+  /// تسجيل/إيقاف ملاحظة صوتية.
+  /// كل المسار محاط بمعالجة أخطاء: رفض الإذن أو تعذّر الوصول للميكروفون
+  /// يجب أن يُظهر رسالة لا أن يُسقط التطبيق.
   Future<void> _toggleRecord() async {
     if (_recording) {
-      final path = await _rec.stop();
-      setState(() => _recording = false);
-      if (path != null) {
-        final dur = DateTime.now().millisecondsSinceEpoch - _recStartMs;
-        await _chat.sendVoice(widget.chatId, File(path), dur, room: _room);
+      try {
+        final path = await _rec.stop();
+        if (mounted) setState(() => _recording = false);
+        if (path != null) {
+          final dur = DateTime.now().millisecondsSinceEpoch - _recStartMs;
+          await _chat.sendVoice(widget.chatId, File(path), dur, room: _room);
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() => _recording = false);
+          showAppSnackBar(context, 'تعذّر إنهاء التسجيل', isError: true);
+        }
       }
       return;
     }
-    if (!await _rec.hasPermission()) {
+
+    try {
+      final granted = await _rec.hasPermission();
+      if (!granted) {
+        if (mounted) {
+          showAppSnackBar(
+            context,
+            'يلزم إذن الميكروفون — فعّله من إعدادات الجهاز',
+            isError: true,
+          );
+        }
+        return;
+      }
+
+      final dir = await getTemporaryDirectory();
+      final path =
+          '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await _rec.start(const RecordConfig(), path: path);
+      if (!mounted) return;
+      setState(() {
+        _recording = true;
+        _recStartMs = DateTime.now().millisecondsSinceEpoch;
+      });
+    } catch (e) {
       if (mounted) {
-        showAppSnackBar(context, 'يلزم إذن الميكروفون', isError: true);
+        setState(() => _recording = false);
+        showAppSnackBar(context, 'تعذّر بدء التسجيل الصوتي', isError: true);
       }
-      return;
     }
-    final dir = await getTemporaryDirectory();
-    final path =
-        '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
-    await _rec.start(const RecordConfig(), path: path);
-    setState(() {
-      _recording = true;
-      _recStartMs = DateTime.now().millisecondsSinceEpoch;
-    });
   }
 
   void _messageActions(ChatMessage m) {
