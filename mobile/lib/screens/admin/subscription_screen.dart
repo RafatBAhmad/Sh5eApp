@@ -108,7 +108,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   Widget _body() {
     final d = _data!;
     final sub = (d['subscription'] ?? const {}) as Map;
-    final pricing = (d['pricing'] ?? const {}) as Map;
+    final quotes = (d['quotes'] ?? const {}) as Map;
+    final activeStudents = d['activeStudents'] ?? 0;
     final whatsapp = '${d['contactWhatsapp'] ?? ''}';
     final (color, icon, statusText) = _statusVisual(sub);
     final days = sub['daysRemaining'];
@@ -237,9 +238,26 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             ],
           ),
         ),
+        // عدد الطلاب الذي تُحسب عليه الفاتورة
+        Card(
+          color: AppTheme.primaryColor.withValues(alpha: 0.07),
+          child: ListTile(
+            leading: const Icon(Icons.people_outline,
+                color: AppTheme.primaryColor),
+            title: Text('$activeStudents طالباً نشِطاً'),
+            subtitle: const Text(
+                'الفاتورة تُحسب على عدد الطلاب النشِطين في دارك',
+                style: TextStyle(fontSize: 12)),
+          ),
+        ),
+        const SizedBox(height: 4),
+
         ...['monthly', 'semiannual', 'yearly'].map((key) {
-          final p = (pricing[key] ?? const {}) as Map;
+          final p = (quotes[key] ?? const {}) as Map;
           if (p['enabled'] == false) return const SizedBox.shrink();
+          final per = p['pricePerStudent'] ?? 0;
+          final total = p['total'] ?? 0;
+          final cur = p['currency'] ?? '';
           return Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
@@ -247,7 +265,20 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                   color: AppTheme.secondaryColor),
               title: Text('${p['label'] ?? _planNames[key]}',
                   style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text('${p['price'] ?? 0} ${p['currency'] ?? ''}'),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('$per $cur للطالب × $activeStudents',
+                      style: const TextStyle(fontSize: 12)),
+                  Text('الإجمالي: $total $cur',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryColor)),
+                  if (p['minimumApplied'] == true)
+                    const Text('(طُبِّق الحد الأدنى)',
+                        style: TextStyle(fontSize: 11, color: Colors.orange)),
+                ],
+              ),
               trailing: whatsapp.isEmpty
                   ? null
                   : FilledButton.icon(
@@ -258,7 +289,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                         whatsapp,
                         message: 'السلام عليكم، أرغب بتفعيل الباقة '
                             '"${p['label'] ?? _planNames[key]}" '
-                            'لدار «${d['institute']?['name'] ?? ''}».',
+                            'لدار «${d['institute']?['name'] ?? ''}» '
+                            '($activeStudents طالباً — ${p['total'] ?? 0} ${p['currency'] ?? ''}).',
                       ),
                     ),
             ),

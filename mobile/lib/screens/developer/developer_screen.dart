@@ -1016,6 +1016,7 @@ class _PricingTabState extends State<_PricingTab> {
   final _graceC = TextEditingController();
   final _deletionC = TextEditingController();
   final _noticeC = TextEditingController();
+  final _minChargeC = TextEditingController();
   final _whatsappC = TextEditingController();
 
   bool _loading = true;
@@ -1038,7 +1039,7 @@ class _PricingTabState extends State<_PricingTab> {
     for (final c in [
       ..._priceC.values,
       ..._currencyC.values,
-      _trialC, _graceC, _deletionC, _noticeC, _whatsappC,
+      _trialC, _graceC, _deletionC, _noticeC, _minChargeC, _whatsappC,
     ]) {
       c.dispose();
     }
@@ -1054,7 +1055,7 @@ class _PricingTabState extends State<_PricingTab> {
       final pricing = (s['pricing'] ?? const {}) as Map;
       for (final key in _priceC.keys) {
         final p = (pricing[key] ?? const {}) as Map;
-        _priceC[key]!.text = '${p['price'] ?? 0}';
+        _priceC[key]!.text = '${p['pricePerStudent'] ?? 0}';
         _currencyC[key]!.text = '${p['currency'] ?? 'ILS'}';
         _enabled[key] = p['enabled'] != false;
       }
@@ -1062,6 +1063,7 @@ class _PricingTabState extends State<_PricingTab> {
       _graceC.text = '${s['graceHours'] ?? 72}';
       _deletionC.text = '${s['deletionGraceDays'] ?? 30}';
       _noticeC.text = '${s['expiryNoticeDays'] ?? 3}';
+      _minChargeC.text = '${s['minimumCharge'] ?? 0}';
       _whatsappC.text = '${s['contactWhatsapp'] ?? ''}';
     }
     setState(() => _loading = false);
@@ -1074,7 +1076,7 @@ class _PricingTabState extends State<_PricingTab> {
       'pricing': {
         for (final key in _priceC.keys)
           key: {
-            'price': num.tryParse(_priceC[key]!.text.trim()) ?? 0,
+            'pricePerStudent': num.tryParse(_priceC[key]!.text.trim()) ?? 0,
             'currency': _currencyC[key]!.text.trim(),
             'label': _labels[key],
             'enabled': _enabled[key],
@@ -1084,6 +1086,7 @@ class _PricingTabState extends State<_PricingTab> {
       'graceHours': int.tryParse(_graceC.text.trim()) ?? 72,
       'deletionGraceDays': int.tryParse(_deletionC.text.trim()) ?? 30,
       'expiryNoticeDays': int.tryParse(_noticeC.text.trim()) ?? 3,
+      'minimumCharge': num.tryParse(_minChargeC.text.trim()) ?? 0,
       'contactWhatsapp': _whatsappC.text.trim(),
     });
     if (!mounted) return;
@@ -1101,10 +1104,11 @@ class _PricingTabState extends State<_PricingTab> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
-          const Text('أسعار الباقات',
+          const Text('السعر لكل طالب',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           const SizedBox(height: 4),
-          Text('يراها مدير الدار في شاشة الاشتراك، ويطلب التفعيل عبر واتساب.',
+          Text('السعر هو للطالب الواحد لكامل مدة الباقة. الفاتورة = عدد '
+              'الطلاب النشِطين × السعر.',
               style: TextStyle(fontSize: 12, color: Colors.grey[600])),
           const SizedBox(height: 12),
 
@@ -1139,7 +1143,7 @@ class _PricingTabState extends State<_PricingTab> {
                                 FilteringTextInputFormatter.digitsOnly
                               ],
                               decoration: const InputDecoration(
-                                  labelText: 'السعر', isDense: true),
+                                  labelText: 'سعر الطالب', isDense: true),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -1173,6 +1177,7 @@ class _PricingTabState extends State<_PricingTab> {
           _numRow('مهلة السماح بعد الانتهاء (ساعات)', _graceC),
           _numRow('مهلة الحذف المؤجَّل (أيام)', _deletionC),
           _numRow('التنبيه قبل الانتهاء (أيام)', _noticeC),
+          _numRow('الحد الأدنى للفاتورة (0 = بلا حد)', _minChargeC),
 
           const Divider(height: 32),
           const Text('التواصل للدفع',

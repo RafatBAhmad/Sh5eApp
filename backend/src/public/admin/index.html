@@ -153,14 +153,14 @@
     <!-- الأسعار وإعدادات المنصة -->
     <section id="tab-pricing" class="hidden">
       <div class="card">
-        <h2 class="section">أسعار الباقات</h2>
-        <p class="note">يراها مدير الدار في شاشة الاشتراك ويطلب التفعيل عبر واتساب.</p>
+        <h2 class="section">السعر لكل طالب</h2>
+        <p class="note">السعر للطالب الواحد لكامل مدة الباقة. الفاتورة = عدد الطلاب النشِطين × السعر.</p>
         <div class="form-grid">
-          <div class="field"><label>الشهرية — السعر</label><input id="pr-monthly" type="number" min="0" dir="ltr"></div>
+          <div class="field"><label>الشهرية — سعر الطالب</label><input id="pr-monthly" type="number" min="0" dir="ltr"></div>
           <div class="field"><label>الشهرية — العملة</label><input id="cur-monthly" dir="ltr" placeholder="ILS"></div>
-          <div class="field"><label>السنوية — السعر</label><input id="pr-yearly" type="number" min="0" dir="ltr"></div>
+          <div class="field"><label>السنوية — سعر الطالب</label><input id="pr-yearly" type="number" min="0" dir="ltr"></div>
           <div class="field"><label>السنوية — العملة</label><input id="cur-yearly" dir="ltr" placeholder="ILS"></div>
-          <div class="field"><label>نصف سنوية (6 أشهر) — السعر</label><input id="pr-semiannual" type="number" min="0" dir="ltr"></div>
+          <div class="field"><label>نصف سنوية (6 أشهر) — سعر الطالب</label><input id="pr-semiannual" type="number" min="0" dir="ltr"></div>
           <div class="field"><label>نصف سنوية — العملة</label><input id="cur-semiannual" dir="ltr" placeholder="ILS"></div>
         </div>
       </div>
@@ -171,6 +171,7 @@
           <div class="field"><label>مهلة السماح بعد الانتهاء (ساعات)</label><input id="st-grace" type="number" min="0" dir="ltr"></div>
           <div class="field"><label>مهلة الحذف المؤجَّل (أيام)</label><input id="st-deletion" type="number" min="1" dir="ltr"></div>
           <div class="field"><label>التنبيه قبل الانتهاء (أيام)</label><input id="st-notice" type="number" min="0" dir="ltr"></div>
+          <div class="field"><label>الحد الأدنى للفاتورة (0 = بلا حد)</label><input id="st-min" type="number" min="0" dir="ltr"></div>
           <div class="field"><label>رقم واتساب المطوّر</label><input id="st-whatsapp" dir="ltr" placeholder="+970598662581"></div>
           <div class="full"><button class="primary" id="btn-save-settings">حفظ الإعدادات</button></div>
         </div>

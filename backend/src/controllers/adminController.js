@@ -82,10 +82,35 @@ exports.getInstitutes = async (req, res) => {
     ]);
     const countMap = Object.fromEntries(counts.map((c) => [c._id.toString(), c.count]));
 
-    const data = institutes.map((inst) => ({
-      ...inst,
-      membersCount: countMap[inst._id.toString()] || 0
-    }));
+    // عدد الطلاب النشِطين لكل دار — أساس الفوترة بالطالب
+    const studentCounts = await User.aggregate([
+      { $match: { isActive: true, 'memberships.0': { $exists: true } } },
+      { $unwind: '$memberships' },
+      { $match: { 'memberships.role': 'student' } },
+      { $group: { _id: '$memberships.institute', count: { $sum: 1 } } }
+    ]);
+    const studentMap = Object.fromEntries(
+      studentCounts.map((c) => [c._id.toString(), c.count])
+    );
+
+    // أسعار الباقات لحساب الفاتورة التقديرية لكل دار
+    const settings = await PlatformSettings.get();
+
+    const data = institutes.map((inst) => {
+      const students = studentMap[inst._id.toString()] || 0;
+      const quotes = {};
+      for (const key of ['monthly', 'semiannual', 'yearly']) {
+        const per = settings.pricing?.[key]?.pricePerStudent || 0;
+        quotes[key] = Math.max(per * students, settings.minimumCharge || 0);
+      }
+      return {
+        ...inst,
+        membersCount: countMap[inst._id.toString()] || 0,
+        studentsCount: students,
+        quotes,
+        currency: settings.pricing?.monthly?.currency || 'ILS'
+      };
+    });
 
     res.status(200).json({
       success: true,
