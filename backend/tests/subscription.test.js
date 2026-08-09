@@ -37,12 +37,12 @@ describe('Subscriptions & platform settings', () => {
         .put('/api/admin/settings')
         .set('Authorization', `Bearer ${admin.token}`)
         .send({
-          pricing: { monthly: { price: 50, currency: 'ILS' } },
+          pricing: { monthly: { pricePerStudent: 2, currency: 'ILS' } },
           trialDays: 14
         });
 
       expect(upd.statusCode).toBe(200);
-      expect(upd.body.data.pricing.monthly.price).toBe(50);
+      expect(upd.body.data.pricing.monthly.pricePerStudent).toBe(2);
       expect(upd.body.data.trialDays).toBe(14);
     });
 
@@ -50,7 +50,7 @@ describe('Subscriptions & platform settings', () => {
       const res = await request(app)
         .put('/api/admin/settings')
         .set('Authorization', `Bearer ${admin.token}`)
-        .send({ pricing: { monthly: { price: -5 } } });
+        .send({ pricing: { monthly: { pricePerStudent: -5 } } });
 
       expect(res.statusCode).toBe(400);
     });
@@ -276,6 +276,45 @@ describe('Subscriptions & platform settings', () => {
     });
   });
 
+  describe('الفوترة لكل طالب', () => {
+    it('quote = students × pricePerStudent, respecting the minimum', async () => {
+      const fixture = await createInstituteFixture();
+      await request(app)
+        .put('/api/admin/settings')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({
+          pricing: { monthly: { pricePerStudent: 3 } },
+          minimumCharge: 0
+        });
+
+      const res = await request(app)
+        .get('/api/institutes/me/subscription')
+        .set('Authorization', `Bearer ${fixture.owner.token}`);
+
+      const q = res.body.data.quotes.monthly;
+      expect(q.pricePerStudent).toBe(3);
+      expect(q.total).toBe(3 * res.body.data.activeStudents);
+    });
+
+    it('applies the minimum charge for very small institutes', async () => {
+      const fixture = await createInstituteFixture();
+      await request(app)
+        .put('/api/admin/settings')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({
+          pricing: { monthly: { pricePerStudent: 1 } },
+          minimumCharge: 500
+        });
+
+      const res = await request(app)
+        .get('/api/institutes/me/subscription')
+        .set('Authorization', `Bearer ${fixture.owner.token}`);
+
+      expect(res.body.data.quotes.monthly.total).toBe(500);
+      expect(res.body.data.quotes.monthly.minimumApplied).toBe(true);
+    });
+  });
+
   describe('حالة الاشتراك لمدير الدار', () => {
     it('owner sees plan, dates, pricing and the contact number', async () => {
       const fixture = await createInstituteFixture();
@@ -291,7 +330,8 @@ describe('Subscriptions & platform settings', () => {
       expect(res.statusCode).toBe(200);
       expect(res.body.data.subscription.plan).toBe('yearly');
       expect(res.body.data.subscription.daysRemaining).toBeGreaterThan(300);
-      expect(res.body.data.pricing).toBeDefined();
+      expect(res.body.data.quotes).toBeDefined();
+      expect(res.body.data.activeStudents).toBeGreaterThanOrEqual(0);
       expect(res.body.data.contactWhatsapp).toBeTruthy();
     });
   });

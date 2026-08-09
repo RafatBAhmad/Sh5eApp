@@ -208,13 +208,14 @@
     const s = res.data;
     const p = s.pricing || {};
     ['monthly', 'semiannual', 'yearly'].forEach((k) => {
-      if ($('pr-' + k)) $('pr-' + k).value = (p[k] && p[k].price) || 0;
+      if ($('pr-' + k)) $('pr-' + k).value = (p[k] && p[k].pricePerStudent) || 0;
       if ($('cur-' + k)) $('cur-' + k).value = (p[k] && p[k].currency) || 'ILS';
     });
     if ($('st-trial')) $('st-trial').value = s.trialDays ?? 7;
     if ($('st-grace')) $('st-grace').value = s.graceHours ?? 72;
     if ($('st-deletion')) $('st-deletion').value = s.deletionGraceDays ?? 30;
     if ($('st-notice')) $('st-notice').value = s.expiryNoticeDays ?? 3;
+    if ($('st-min')) $('st-min').value = s.minimumCharge ?? 0;
     if ($('st-whatsapp')) $('st-whatsapp').value = s.contactWhatsapp || '';
   };
 
@@ -226,7 +227,7 @@
       const pricing = {};
       ['monthly', 'semiannual', 'yearly'].forEach((k) => {
         pricing[k] = {
-          price: Number($('pr-' + k).value || 0),
+          pricePerStudent: Number($('pr-' + k).value || 0),
           currency: ($('cur-' + k).value || 'ILS').trim(),
           label: labels[k]
         };
@@ -239,6 +240,7 @@
           graceHours: Number($('st-grace').value || 72),
           deletionGraceDays: Number($('st-deletion').value || 30),
           expiryNoticeDays: Number($('st-notice').value || 3),
+          minimumCharge: Number($('st-min').value || 0),
           contactWhatsapp: ($('st-whatsapp').value || '').trim()
         })
       });

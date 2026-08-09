@@ -12,26 +12,30 @@ const platformSettingsSchema = new mongoose.Schema({
     unique: true,
     immutable: true
   },
+  // التسعير لكل طالب نشِط: pricePerStudent هو سعر الطالب الواحد لكامل مدة
+  // الباقة (لا شهرياً)، فالإجمالي = عدد الطلاب النشِطين × pricePerStudent.
   pricing: {
     monthly: {
-      price: { type: Number, default: 0, min: 0 },
+      pricePerStudent: { type: Number, default: 0, min: 0 },
       currency: { type: String, default: 'ILS', trim: true },
       label: { type: String, default: 'شهرية', trim: true },
       enabled: { type: Boolean, default: true }
     },
     semiannual: {
-      price: { type: Number, default: 0, min: 0 },
+      pricePerStudent: { type: Number, default: 0, min: 0 },
       currency: { type: String, default: 'ILS', trim: true },
       label: { type: String, default: 'نصف سنوية (6 أشهر)', trim: true },
       enabled: { type: Boolean, default: true }
     },
     yearly: {
-      price: { type: Number, default: 0, min: 0 },
+      pricePerStudent: { type: Number, default: 0, min: 0 },
       currency: { type: String, default: 'ILS', trim: true },
       label: { type: String, default: 'سنوية', trim: true },
       enabled: { type: Boolean, default: true }
     }
   },
+  // حد أدنى للفاتورة مهما قلّ عدد الطلاب (0 = بلا حد أدنى)
+  minimumCharge: { type: Number, default: 0, min: 0 },
   // مدة التجربة المجانية بالأيام (تُمنح عند الموافقة على الدار)
   trialDays: { type: Number, default: 7, min: 0 },
   // مهلة السماح بعد انتهاء الاشتراك بالساعات

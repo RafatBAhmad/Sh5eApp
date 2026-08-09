@@ -126,6 +126,17 @@ const instituteSchema = new mongoose.Schema({
       default: 0,
       min: 0
     },
+    // سجلّ الفوترة لحظة التفعيل: عدد الطلاب وسعر الطالب المعتمدان
+    studentsAtActivation: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
+    pricePerStudent: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
     // active = تعمل، grace = انتهت وفي مهلة 72 ساعة، suspended = مجمّدة
     status: {
       type: String,
@@ -215,6 +226,8 @@ instituteSchema.methods.subscriptionSummary = function() {
     daysRemaining: this.daysRemaining(),
     suspendReason: s.suspendReason || null,
     amountPaid: s.amountPaid || 0,
+    studentsAtActivation: s.studentsAtActivation || 0,
+    pricePerStudent: s.pricePerStudent || 0,
     isActive: this.isSubscriptionActive(),
     pendingDeletion: !!this.deletion?.scheduledFor,
     deletionScheduledFor: this.deletion?.scheduledFor || null

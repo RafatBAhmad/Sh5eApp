@@ -29,6 +29,19 @@ PLATFORM_ADMIN_PHONES=+970598662581
 
 كل المدد قابلة للتعديل من لوحة المطوّر (انظر «الإعدادات» أدناه).
 
+## التسعير: لكل طالب
+
+الفاتورة = **عدد الطلاب النشِطين × سعر الطالب للباقة**، بحد أدنى `minimumCharge`.
+
+`pricePerStudent` هو سعر الطالب **لكامل مدة الباقة** لا شهرياً — أي أن
+سعر الطالب في الباقة السنوية يغطي السنة كاملة.
+
+- `GET /institutes/me/subscription` يُعيد `activeStudents` و`quotes` (فاتورة
+  محسوبة لكل باقة على عدد طلاب الدار الحالي).
+- `GET /admin/institutes` يُعيد `studentsCount` و`quotes` لكل دار.
+- عند التفعيل يُثبَّت `studentsAtActivation` و`pricePerStudent` في سجلّ الدار،
+  ويُحسب `amountPaid` تلقائياً إن لم يُمرَّر يدوياً.
+
 ## الباقات
 
 | الباقة | المدة | تاريخ الانتهاء |
@@ -54,7 +67,8 @@ PLATFORM_ADMIN_PHONES=+970598662581
 
 | الحقل | الافتراضي | المعنى |
 |-------|-----------|--------|
-| `pricing.monthly/semiannual/yearly` | 0 | السعر والعملة والاسم وحالة التفعيل |
+| `pricing.monthly/semiannual/yearly.pricePerStudent` | 0 | **سعر الطالب الواحد** لكامل مدة الباقة |
+| `minimumCharge` | 0 | حد أدنى للفاتورة مهما قلّ عدد الطلاب |
 | `trialDays` | 7 | مدة التجربة المجانية |
 | `graceHours` | 72 | مهلة السماح بعد الانتهاء |
 | `deletionGraceDays` | 30 | مهلة الحذف المؤجَّل |

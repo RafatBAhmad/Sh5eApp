@@ -6,6 +6,34 @@ const { notify } = require('../utils/notify');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** عدد الطلاب النشِطين في الدار — أساس احتساب الفاتورة */
+const activeStudentsCount = (instituteId) =>
+  User.countDocuments({ isActive: true, ...User.memberQuery(instituteId, 'student') });
+
+/**
+ * يحسب فاتورة كل باقة لعدد طلاب معيّن.
+ * الإجمالي = الطلاب × سعر الطالب للباقة، بحد أدنى minimumCharge.
+ */
+const quoteForStudents = (settings, students) => {
+  const out = {};
+  for (const key of ['monthly', 'semiannual', 'yearly']) {
+    const p = settings.pricing?.[key] || {};
+    const perStudent = p.pricePerStudent || 0;
+    const raw = perStudent * students;
+    out[key] = {
+      label: p.label,
+      currency: p.currency,
+      enabled: p.enabled !== false,
+      pricePerStudent: perStudent,
+      students,
+      total: Math.max(raw, settings.minimumCharge || 0),
+      // نُعلم الواجهة أن الحد الأدنى هو ما رفع القيمة
+      minimumApplied: raw < (settings.minimumCharge || 0)
+    };
+  }
+  return out;
+};
+
 /** يُعيد معرّفات مدير الدار ومشرفيها (لإشعارات الاشتراك) */
 const instituteManagerIds = async (instituteId) => {
   const managers = await User.find(
@@ -41,15 +69,15 @@ exports.updateSettings = async (req, res) => {
       for (const key of ['monthly', 'semiannual', 'yearly']) {
         const incoming = req.body.pricing[key];
         if (!incoming) continue;
-        if (incoming.price !== undefined) {
-          const p = Number(incoming.price);
+        if (incoming.pricePerStudent !== undefined) {
+          const p = Number(incoming.pricePerStudent);
           if (!Number.isFinite(p) || p < 0) {
             return res.status(400).json({
               success: false,
               message: `سعر غير صحيح للباقة ${key}`
             });
           }
-          settings.pricing[key].price = p;
+          settings.pricing[key].pricePerStudent = p;
         }
         if (incoming.currency !== undefined) {
           settings.pricing[key].currency = String(incoming.currency).trim();
@@ -68,7 +96,8 @@ exports.updateSettings = async (req, res) => {
       trialDays: 0,
       graceHours: 0,
       deletionGraceDays: 1,
-      expiryNoticeDays: 0
+      expiryNoticeDays: 0,
+      minimumCharge: 0
     };
     for (const [field, min] of Object.entries(numericFields)) {
       if (req.body[field] !== undefined) {
@@ -146,9 +175,16 @@ exports.activatePlan = async (req, res) => {
     institute.subscription.graceUntil = null;
     institute.subscription.expiryNoticeSentAt = null;
     institute.subscription.suspendReason = null;
-    if (amountPaid !== undefined) {
-      institute.subscription.amountPaid = Math.max(0, Number(amountPaid) || 0);
-    }
+    // نُثبّت عدد الطلاب وسعر الطالب لحظة التفعيل (سجلّ للفوترة)
+    const settings = await PlatformSettings.get();
+    const students = await activeStudentsCount(institute._id);
+    const perStudent = settings.pricing?.[plan]?.pricePerStudent || 0;
+    institute.subscription.studentsAtActivation = students;
+    institute.subscription.pricePerStudent = perStudent;
+    // المبلغ: ما أدخله المطوّر، وإلا المحسوب تلقائياً
+    institute.subscription.amountPaid = amountPaid !== undefined
+      ? Math.max(0, Number(amountPaid) || 0)
+      : Math.max(perStudent * students, settings.minimumCharge || 0);
     if (notes !== undefined) institute.subscription.notes = notes;
 
     // التفعيل يُلغي أي طلب حذف معلّق
@@ -363,13 +399,17 @@ exports.getMySubscription = async (req, res) => {
       return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
     }
     const settings = await PlatformSettings.get();
+    const students = await activeStudentsCount(institute._id);
 
     res.status(200).json({
       success: true,
       data: {
         institute: { id: institute._id, name: institute.name },
         subscription: institute.subscriptionSummary(),
-        pricing: settings.pricing,
+        activeStudents: students,
+        // فاتورة كل باقة محسوبة على عدد طلاب الدار الحالي
+        quotes: quoteForStudents(settings, students),
+        minimumCharge: settings.minimumCharge || 0,
         contactWhatsapp: settings.contactWhatsapp,
         graceHours: settings.graceHours
       }
