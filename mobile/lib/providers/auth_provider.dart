@@ -460,6 +460,47 @@ class AuthProvider with ChangeNotifier {
     }
   }
 
+  /// حذف الحساب نهائياً مع كل بياناته (متطلّب App Store 5.1.1(v)).
+  /// عند النجاح تُمسح الجلسة محلياً كما في تسجيل الخروج تماماً.
+  Future<bool> deleteAccount({
+    required String confirm,
+    String? password,
+  }) async {
+    _error = null;
+    try {
+      final res = await _apiService.post(
+        '/auth/delete-account',
+        {
+          'confirm': confirm,
+          if (password != null && password.isNotEmpty) 'password': password,
+        },
+        requiresAuth: true,
+      );
+      if (res['success'] != true) {
+        _error = res['message']?.toString() ?? 'تعذّر حذف الحساب';
+        notifyListeners();
+        return false;
+      }
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (_) {
+      _error = 'تعذّر الاتصال بالخادم';
+      notifyListeners();
+      return false;
+    }
+
+    // الحساب حُذف على الخادم — ننظّف كل أثر محلي (نفس مسار الخروج)
+    await _apiService.clearTokens();
+    _user = null;
+    _error = null;
+    _profiles = [];
+    _activeProfileId = null;
+    notifyListeners();
+    return true;
+  }
+
   /// تسجيل الخروج
   Future<void> logout() async {
     try {

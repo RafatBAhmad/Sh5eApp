@@ -3,6 +3,7 @@ const PlatformSettings = require('../models/PlatformSettings');
 const User = require('../models/User');
 const logger = require('../utils/logger');
 const { notify } = require('../utils/notify');
+const { purgeInstitute } = require('../services/accountDeletion');
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -129,28 +130,8 @@ async function purgeScheduledDeletions() {
   for (const inst of due) {
     const id = inst._id;
     try {
-      // نُحمّل النماذج هنا لتفادي دورات الاستيراد
-      const models = [
-        'Recitation', 'Attendance', 'Behavior', 'Certificate',
-        'Group', 'Notification', 'SessionCancellation',
-        'NotificationCampaign', 'StudyPlan'
-      ];
-      for (const name of models) {
-        try {
-          const Model = require(`../models/${name}`);
-          await Model.deleteMany({ institute: id });
-        } catch (e) {
-          // نموذج غير موجود أو بلا حقل institute — نتجاهله
-        }
-      }
-
-      // نزع عضوية الدار من كل المستخدمين (لا نحذف حساباتهم)
-      await User.updateMany(
-        { 'memberships.institute': id },
-        { $pull: { memberships: { institute: id } } }
-      );
-
-      await Institute.deleteOne({ _id: id });
+      // نفس منطق الحذف المستخدم عند حذف المستخدم لحسابه (مصدر واحد للحقيقة)
+      await purgeInstitute(id);
       logger.warn(`Institute ${id} («${inst.name}») purged after deletion grace period`);
     } catch (error) {
       logger.error(`Failed to purge institute ${id}:`, { error: error.message });

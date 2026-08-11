@@ -14,7 +14,9 @@ const {
   registerFcmToken,
   getProfiles,
   createProfile,
-  deleteProfile
+  deleteProfile,
+  previewAccountDeletion,
+  deleteAccount
 } = require('../controllers/authController');
 const { protect } = require('../middlewares/auth');
 
@@ -78,5 +80,10 @@ router.post('/fcm-token', protect, registerFcmToken);
 router.get('/profiles', protect, getProfiles);
 router.post('/profiles', protect, createProfile);
 router.delete('/profiles/:id', protect, deleteProfile);
+
+// حذف الحساب نهائياً — متطلّب App Store 5.1.1(v).
+// المعاينة تُخبر المستخدم بما سيُحذف، والتنفيذ يطلب كلمة تأكيد + كلمة السر.
+router.get('/delete-account/preview', protect, previewAccountDeletion);
+router.post('/delete-account', protect, deleteAccount);
 
 module.exports = router;
