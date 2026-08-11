@@ -29,6 +29,8 @@ class Group {
   final int maxStudents;
   final int studentsCount;
   final List<User> students;
+  /// معرّف محادثة الحلقة التلقائية (circle_<groupId>) — يرسله الخادم
+  final String? chatId;
 
   Group({
     required this.id,
@@ -40,6 +42,7 @@ class Group {
     this.maxStudents = 30,
     this.studentsCount = 0,
     this.students = const [],
+    this.chatId,
   });
 
   factory Group.fromJson(Map<String, dynamic> json) {
@@ -62,6 +65,7 @@ class Group {
               ?.map((s) => User.fromJson(s))
               .toList() ??
           [],
+      chatId: json['chatId'],
     );
   }
 }

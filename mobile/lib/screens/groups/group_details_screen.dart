@@ -6,10 +6,12 @@ import '../../providers/auth_provider.dart';
 import '../../providers/group_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../services/api_service.dart';
+import '../../services/chat_service.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
-/// تفاصيل الحلقة: الطلاب + إسناد طلاب + الانتقال لتسجيل الحضور
+/// تفاصيل الحلقة: الشيخ والطلاب + محادثة الحلقة + إسناد طلاب وتسجيل الحضور.
+/// الطالب يرى حلقته ومن فيها، ويفتح محادثة خاصة بالضغط على أي اسم.
 class GroupDetailsScreen extends StatefulWidget {
   final String groupId;
 
@@ -26,6 +28,26 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<GroupProvider>().fetchGroupDetails(widget.groupId);
     });
+  }
+
+  /// فتح محادثة خاصة مع عضو في الحلقة (كما في واتساب: اضغط الاسم فتُفتح)
+  Future<void> _openChatWith(String userId, String name) async {
+    final chat = ChatService.instance;
+    if (!chat.isReady && !await chat.init()) {
+      if (mounted) {
+        showAppSnackBar(context, chat.initError ?? 'المحادثات غير متاحة',
+            isError: true);
+      }
+      return;
+    }
+    try {
+      final id = await chat.openPrivate(userId, name);
+      if (mounted) context.push('/chat/$id');
+    } catch (e) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر فتح المحادثة: $e', isError: true);
+      }
+    }
   }
 
   /// إلغاء لقاء الحلقة في تاريخ محدد → إشعار طلاب الحلقة
@@ -265,6 +287,54 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
+
+                // ===== محادثة الحلقة (تلقائية — كل من في الحلقة عضو فيها) =====
+                Card(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.07),
+                  child: ListTile(
+                    leading: const CircleAvatar(
+                      backgroundColor: AppTheme.primaryColor,
+                      child: Icon(Icons.forum, color: Colors.white),
+                    ),
+                    title: const Text('محادثة الحلقة',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text(
+                        'مجموعة تضم الشيخ و${group.studentsCount} طالباً',
+                        style: const TextStyle(fontSize: 12)),
+                    trailing: const Icon(Icons.chevron_left),
+                    onTap: () {
+                      final id = group.chatId ?? 'circle_${widget.groupId}';
+                      context.push('/chat/$id');
+                    },
+                  ),
+                ),
+
+                // ===== شيخ الحلقة =====
+                const SizedBox(height: 4),
+                Card(
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor:
+                          AppTheme.secondaryColor.withValues(alpha: 0.15),
+                      child: const Icon(Icons.person,
+                          color: AppTheme.secondaryColor),
+                    ),
+                    title: Text(group.teacherName,
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: const Text('شيخ الحلقة',
+                        style: TextStyle(fontSize: 12)),
+                    trailing: group.teacherId == ChatService.instance.myUid
+                        ? null
+                        : const Icon(Icons.chat_bubble_outline,
+                            color: AppTheme.primaryColor, size: 20),
+                    onTap: group.teacherId == ChatService.instance.myUid
+                        ? null
+                        : () => _openChatWith(
+                            group.teacherId, group.teacherName),
+                  ),
+                ),
+
+                const SizedBox(height: 4),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -304,6 +374,10 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                           ),
                         ),
                         title: Text(student.name),
+                        subtitle: student.id == ChatService.instance.myUid
+                            ? const Text('أنت',
+                                style: TextStyle(fontSize: 12))
+                            : null,
                         trailing: canManage
                             ? IconButton(
                                 tooltip: 'إخراج من الحلقة',
@@ -324,9 +398,19 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                                       widget.groupId, student.id);
                                 },
                               )
-                            : null,
-                        onTap: () => context.push(
-                            '/reports/student/${student.id}?name=${Uri.encodeComponent(student.name)}'),
+                            : (student.id == ChatService.instance.myUid
+                                ? null
+                                : const Icon(Icons.chat_bubble_outline,
+                                    color: AppTheme.primaryColor, size: 20)),
+                        // الإدارة والشيخ ينتقلون لتقرير الطالب؛ والطالب
+                        // يفتح محادثة خاصة مع زميله بضغطة على اسمه.
+                        onTap: student.id == ChatService.instance.myUid
+                            ? null
+                            : isTeacherOrAdmin
+                                ? () => context.push(
+                                    '/reports/student/${student.id}?name=${Uri.encodeComponent(student.name)}')
+                                : () => _openChatWith(
+                                    student.id, student.name),
                       ),
                     ),
                   ),

@@ -3,13 +3,26 @@ const User = require('../models/User');
 const SessionCancellation = require('../models/SessionCancellation');
 const logger = require('../utils/logger');
 const { notify } = require('../utils/notify');
+const {
+  syncCircleRoomAsync,
+  deleteCircleRoom,
+  roomId
+} = require('../services/chatRooms');
 
 // @desc    List institute groups
 // @route   GET /api/groups
 // @access  Private (institute members)
 exports.getGroups = async (req, res) => {
   try {
-    const groups = await Group.find({ institute: req.user.institute, isActive: true })
+    // الطالب وولي الأمر يريان حلقتهما فقط؛ الشيخ حلقاته؛ الإدارة الكل
+    const filter = { institute: req.user.institute, isActive: true };
+    if (['student', 'parent'].includes(req.user.role)) {
+      const mine = req.user.membershipFor(req.user.institute)?.group;
+      if (!mine) return res.status(200).json({ success: true, count: 0, data: [] });
+      filter._id = mine;
+    }
+
+    const groups = await Group.find(filter)
       .populate('teacher', 'name')
       .sort({ name: 1 })
       .lean();
@@ -68,6 +81,9 @@ exports.createGroup = async (req, res) => {
 
     await group.populate('teacher', 'name');
 
+    // محادثة الحلقة تُنشأ تلقائياً مع الحلقة، ومسؤولها شيخها
+    syncCircleRoomAsync(group._id);
+
     res.status(201).json({
       success: true,
       message: 'تم إنشاء الحلقة بنجاح',
@@ -92,14 +108,41 @@ exports.getGroup = async (req, res) => {
       return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
     }
 
+    // الطالب وولي الأمر لا يريان إلا حلقتهما
+    if (['student', 'parent'].includes(req.user.role)) {
+      const mine = req.user.membershipFor(req.user.institute)?.group;
+      if (!mine || mine.toString() !== group._id.toString()) {
+        return res.status(403).json({
+          success: false,
+          message: 'لا تملك صلاحية عرض هذه الحلقة'
+        });
+      }
+    }
+
     const students = await User.find({
       memberships: { $elemMatch: { group: group._id, role: 'student' } },
       isActive: true
     }).select('name phoneNumber avatar').sort({ name: 1 }).lean();
 
+    // أرقام الهواتف للإدارة وشيخ الحلقة فقط — الطالب يرى الأسماء
+    // ويراسل عبر التطبيق، فلا حاجة لكشف أرقام زملائه.
+    const isManager = ['super_admin', 'admin'].includes(req.user.role);
+    const isOwnTeacher =
+      group.teacher?._id?.toString() === req.user._id.toString();
+    const showPhones = isManager || isOwnTeacher;
+
+    const scrub = (u) => (showPhones ? u : { ...u, phoneNumber: undefined });
+
     res.status(200).json({
       success: true,
-      data: { ...group, students, studentsCount: students.length }
+      data: {
+        ...group,
+        teacher: group.teacher ? scrub(group.teacher) : null,
+        students: students.map(scrub),
+        studentsCount: students.length,
+        // محادثة الحلقة التلقائية — يفتحها العضو مباشرة من شاشة الحلقة
+        chatId: roomId(group._id)
+      }
     });
   } catch (error) {
     logger.error('Error in getGroup:', { error: error.message });
@@ -145,6 +188,9 @@ exports.updateGroup = async (req, res) => {
 
     await group.save();
     await group.populate('teacher', 'name');
+
+    // تغيّر الشيخ أو الاسم → تُحدَّث غرفة المحادثة تبعاً له
+    syncCircleRoomAsync(group._id);
 
     res.status(200).json({
       success: true,
@@ -194,6 +240,9 @@ exports.assignStudents = async (req, res) => {
       { $set: { group: group._id } }
     );
 
+    // كل من يُسند للحلقة يدخل محادثتها تلقائياً
+    syncCircleRoomAsync(group._id);
+
     res.status(200).json({
       success: true,
       message: `تم إسناد ${result.modifiedCount} طالباً إلى الحلقة`,
@@ -229,6 +278,9 @@ exports.removeStudent = async (req, res) => {
       return res.status(404).json({ success: false, message: 'الطالب غير موجود في هذه الحلقة' });
     }
 
+    // ومن يخرج من الحلقة يخرج من محادثتها
+    syncCircleRoomAsync(req.params.id);
+
     res.status(200).json({
       success: true,
       message: 'تم إخراج الطالب من الحلقة'
@@ -259,6 +311,9 @@ exports.deleteGroup = async (req, res) => {
       { arrayFilters: [{ 'm.group': group._id }] }
     );
     await User.updateMany({ group: group._id }, { $set: { group: null } });
+
+    // وتُحذف محادثة الحلقة معها
+    deleteCircleRoom(group._id).catch(() => {});
 
     res.status(200).json({
       success: true,

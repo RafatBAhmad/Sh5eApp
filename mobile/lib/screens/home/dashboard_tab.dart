@@ -213,6 +213,28 @@ class _DashboardTabState extends State<DashboardTab> {
               FadeInUp(delay: const Duration(milliseconds: 90),
                   child: _buildBanner()),
 
+            // حلقتي (للطالب) — من فيها ومحادثتها
+            if ((user.isStudent || user.isParent) && user.groupId != null)
+              FadeInUp(
+                delay: const Duration(milliseconds: 105),
+                child: Card(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.07),
+                  child: ListTile(
+                    leading: const CircleAvatar(
+                      backgroundColor: AppTheme.primaryColor,
+                      child: Icon(Icons.groups, color: Colors.white),
+                    ),
+                    title: Text('حلقتي: ${user.groupName ?? ''}',
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: const Text(
+                        'شيخ الحلقة وزملاؤك ومحادثة الحلقة',
+                        style: TextStyle(fontSize: 12)),
+                    trailing: const Icon(Icons.chevron_left),
+                    onTap: () => context.push('/groups/${user.groupId}'),
+                  ),
+                ),
+              ),
+
             // مدخل الإحصائيات الشاملة
             FadeInUp(
               delay: const Duration(milliseconds: 120),
