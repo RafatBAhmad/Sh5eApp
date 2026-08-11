@@ -77,6 +77,14 @@ exports.getUsers = async (req, res) => {
     const roleFilter = req.user.role === 'teacher' ? 'student' : role;
 
     const elem = { institute: instituteId };
+    // الشيخ يرى طلاب حلقاته فقط — لا كل طلاب الدار
+    if (req.user.role === 'teacher' && !groupId) {
+      const myGroups = await Group.find({
+        institute: instituteId,
+        teacher: req.user._id
+      }).select('_id');
+      elem.group = { $in: myGroups.map((g) => g._id) };
+    }
     if (roleFilter) {
       // يدعم قيمة واحدة أو عدة أدوار مفصولة بفواصل (مثل: teacher,admin,super_admin)
       const roles = String(roleFilter).split(',').map((r) => r.trim()).filter(Boolean);

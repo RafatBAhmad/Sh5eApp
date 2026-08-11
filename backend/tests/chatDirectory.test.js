@@ -1,0 +1,178 @@
+const request = require('supertest');
+const app = require('../src/server');
+const { loginUser, createInstituteFixture } = require('./helpers');
+
+/**
+ * دليل المراسلة: من يجوز لكل دور أن يراسله.
+ * القاعدة: الطالب لا يرى إلا أعضاء حلقته، والشيخ طلاب حلقاته،
+ * والمدير/المشرف كل أعضاء الدار.
+ */
+describe('Chat directory scoping', () => {
+  let fx;
+  let groupId;
+
+  const names = (res) => res.body.data.map((u) => u.name).sort();
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+
+    // حلقة للشيخ + إسناد الطالب إليها
+    const g = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة الفجر', teacherId: fx.teacher.id });
+    groupId = g.body.data._id || g.body.data.id;
+
+    await request(app)
+      .post(`/api/groups/${groupId}/students`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ studentIds: [fx.student.id] });
+  });
+
+  it('gives the owner every member of the institute', async () => {
+    const res = await request(app)
+      .get('/api/chat/directory')
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(names(res)).toEqual(['الشيخ أحمد', 'الطالب محمد'].sort());
+  });
+
+  it('limits the teacher to their own students plus management', async () => {
+    // طالب ثانٍ في الدار لكن خارج حلقة الشيخ
+    const outsider = await loginUser({
+      phoneNumber: '+966500000009',
+      name: 'طالب حلقة أخرى'
+    });
+    await request(app)
+      .post('/api/institutes/join')
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .send({ inviteCode: fx.institute.inviteCode });
+
+    const res = await request(app)
+      .get('/api/chat/directory')
+      .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+    expect(res.statusCode).toBe(200);
+    const list = names(res);
+    expect(list).toContain('الطالب محمد'); // طالبه
+    expect(list).toContain('مدير الدار'); // الإدارة
+    expect(list).not.toContain('طالب حلقة أخرى'); // ليس من حلقاته
+  });
+
+  it('limits the student to their own circle', async () => {
+    const outsider = await loginUser({
+      phoneNumber: '+966500000010',
+      name: 'طالب حلقة أخرى'
+    });
+    await request(app)
+      .post('/api/institutes/join')
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .send({ inviteCode: fx.institute.inviteCode });
+
+    // الطالب يعيد الدخول ليحمل التوكن عضويته المحدّثة (الحلقة)
+    const student = await loginUser({ phoneNumber: '+966500000003' });
+
+    const res = await request(app)
+      .get('/api/chat/directory')
+      .set('Authorization', `Bearer ${student.token}`);
+
+    expect(res.statusCode).toBe(200);
+    const list = names(res);
+    expect(list).toContain('الشيخ أحمد'); // شيخ حلقته
+    expect(list).not.toContain('طالب حلقة أخرى');
+    expect(list).not.toContain('مدير الدار');
+  });
+
+  it('returns nobody for a student who has no circle yet', async () => {
+    const lone = await loginUser({
+      phoneNumber: '+966500000011',
+      name: 'طالب بلا حلقة'
+    });
+    await request(app)
+      .post('/api/institutes/join')
+      .set('Authorization', `Bearer ${lone.token}`)
+      .send({ inviteCode: fx.institute.inviteCode });
+
+    const refreshed = await loginUser({ phoneNumber: '+966500000011' });
+    const res = await request(app)
+      .get('/api/chat/directory')
+      .set('Authorization', `Bearer ${refreshed.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toEqual([]);
+  });
+
+  it('never includes the caller themselves', async () => {
+    const res = await request(app)
+      .get('/api/chat/directory')
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    expect(names(res)).not.toContain('مدير الدار');
+  });
+});
+
+/** إنشاء حساب من لوحة المطوّر مع كلمة سر يدخل بها مباشرة */
+describe('Platform admin account creation with a password', () => {
+  const ADMIN_PHONE = '+970590000001';
+
+  it('creates an account the user can log into with the given password', async () => {
+    const admin = await loginUser({
+      phoneNumber: ADMIN_PHONE,
+      name: 'مطوّر التطبيق'
+    });
+
+    const created = await request(app)
+      .post('/api/admin/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        name: 'شيخ جديد',
+        phoneNumber: '+970591234567',
+        role: 'teacher',
+        password: 'sh5e-pass'
+      });
+
+    expect(created.statusCode).toBe(201);
+    expect(created.body.data.hasPassword).toBe(true);
+
+    const login = await request(app)
+      .post('/api/auth/login')
+      .send({ phoneNumber: '+970591234567', password: 'sh5e-pass' });
+
+    expect(login.statusCode).toBe(200);
+    expect(login.body.data.user.name).toBe('شيخ جديد');
+  });
+
+  it('rejects a password shorter than 6 characters', async () => {
+    const admin = await loginUser({
+      phoneNumber: ADMIN_PHONE,
+      name: 'مطوّر التطبيق'
+    });
+
+    const res = await request(app)
+      .post('/api/admin/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({
+        name: 'حساب',
+        phoneNumber: '+970591234568',
+        password: '123'
+      });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('still allows creating an account without a password', async () => {
+    const admin = await loginUser({
+      phoneNumber: ADMIN_PHONE,
+      name: 'مطوّر التطبيق'
+    });
+
+    const res = await request(app)
+      .post('/api/admin/users')
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ name: 'بلا كلمة سر', phoneNumber: '+970591234569' });
+
+    expect(res.statusCode).toBe(201);
+    expect(res.body.data.hasPassword).toBe(false);
+  });
+});

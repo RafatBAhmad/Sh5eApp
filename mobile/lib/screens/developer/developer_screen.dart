@@ -120,6 +120,27 @@ class _OverviewTab extends StatelessWidget {
 class _InstitutesTab extends StatelessWidget {
   const _InstitutesTab();
 
+  /// شارة عدّاد صغيرة (عدد الطلاب / الأعضاء)
+  Widget _countChip(IconData icon, String label, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: color),
+            const SizedBox(width: 4),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 11,
+                    color: color,
+                    fontWeight: FontWeight.bold)),
+          ],
+        ),
+      );
+
   Color _planColor(String plan) {
     switch (plan) {
       case 'yearly':
@@ -205,10 +226,63 @@ class _InstitutesTab extends StatelessWidget {
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('المدير: ${owner['name'] ?? '—'}'
-                          '${owner['phoneNumber'] != null ? ' • ${owner['phoneNumber']}' : ''}'),
-                      Text('${inst['membersCount'] ?? 0} عضو',
-                          style: const TextStyle(fontSize: 12)),
+                      // منشئ الدار ورقم هاتفه (قابل للنسخ للتواصل السريع)
+                      Row(
+                        children: [
+                          const Icon(Icons.person_outline,
+                              size: 14, color: Colors.grey),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              'المنشئ: ${owner['name'] ?? '—'}',
+                              style: const TextStyle(fontSize: 12),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (owner['phoneNumber'] != null)
+                        InkWell(
+                          onTap: () {
+                            Clipboard.setData(ClipboardData(
+                                text: '${owner['phoneNumber']}'));
+                            showAppSnackBar(context, 'تم نسخ رقم المنشئ');
+                          },
+                          child: Row(
+                            children: [
+                              const Icon(Icons.phone_outlined,
+                                  size: 14, color: Colors.grey),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${owner['phoneNumber']}',
+                                textDirection: TextDirection.ltr,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(Icons.copy,
+                                  size: 12, color: Colors.grey),
+                            ],
+                          ),
+                        ),
+                      // عدد الطلاب (أساس الفوترة) وعدد الأعضاء الكلي
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Wrap(
+                          spacing: 6,
+                          children: [
+                            _countChip(
+                              Icons.school_outlined,
+                              '${inst['studentsCount'] ?? 0} طالباً',
+                              AppTheme.primaryColor,
+                            ),
+                            _countChip(
+                              Icons.groups_outlined,
+                              '${inst['membersCount'] ?? 0} عضواً',
+                              Colors.blueGrey,
+                            ),
+                          ],
+                        ),
+                      ),
                       Text(
                         '${_planName(plan)}${suspended ? ' • مجمّدة ⛔' : ''}'
                         '${expiresAt != null ? ' • ينتهي ${intl.DateFormat('yyyy/MM/dd').format(expiresAt)}' : ''}'
@@ -520,15 +594,20 @@ class _CreateAccountTabState extends State<_CreateAccountTab> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
+  final _passwordController = TextEditingController();
   String _countryCode = AppConstants.defaultCountryCode;
   String _role = 'student';
   String? _instituteId;
   bool _submitting = false;
+  /// تعيين كلمة سر الآن بدل تركه يدخل برمز تحقق
+  bool _setPassword = true;
+  bool _obscure = true;
 
   @override
   void dispose() {
     _nameController.dispose();
     _phoneController.dispose();
+    _passwordController.dispose();
     super.dispose();
   }
 
@@ -538,21 +617,30 @@ class _CreateAccountTabState extends State<_CreateAccountTab> {
 
     var number = _phoneController.text.trim();
     if (number.startsWith('0')) number = number.substring(1);
+    final password = _setPassword ? _passwordController.text : null;
 
     final error = await context.read<DeveloperProvider>().createAccount(
           name: _nameController.text.trim(),
           phoneNumber: '$_countryCode$number',
           role: _role,
           instituteId: _instituteId,
+          password: password,
         );
 
     if (!mounted) return;
     setState(() => _submitting = false);
 
     if (error == null) {
-      showAppSnackBar(context, 'تم إنشاء الحساب — يدخل برقمه ورمز التحقق');
+      final name = _nameController.text.trim();
+      showAppSnackBar(
+        context,
+        _setPassword
+            ? 'تم إنشاء حساب $name — يدخل برقمه وكلمة السر التي عيّنتها'
+            : 'تم إنشاء حساب $name — يدخل برقمه ورمز التحقق',
+      );
       _nameController.clear();
       _phoneController.clear();
+      _passwordController.clear();
     } else {
       showAppSnackBar(context, error, isError: true);
     }
@@ -649,6 +737,42 @@ class _CreateAccountTabState extends State<_CreateAccountTab> {
               ],
               onChanged: (v) => setState(() => _instituteId = v),
             ),
+            const SizedBox(height: 8),
+
+            // ===== كلمة السر =====
+            // بدونها لا يستطيع صاحب الحساب الدخول إلا برمز تحقق يصله
+            // بالرسائل — فنجعل تعيينها الخيار الافتراضي.
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _setPassword,
+              title: const Text('تعيين كلمة سر الآن'),
+              subtitle: Text(
+                _setPassword
+                    ? 'يدخل مباشرة برقمه وكلمة السر هذه'
+                    : 'سيدخل برقمه ورمز تحقق يصله بالرسائل ثم يعيّن كلمة سره',
+                style: const TextStyle(fontSize: 12),
+              ),
+              onChanged: (v) => setState(() => _setPassword = v),
+            ),
+            if (_setPassword)
+              TextFormField(
+                controller: _passwordController,
+                obscureText: _obscure,
+                decoration: InputDecoration(
+                  labelText: 'كلمة السر',
+                  helperText: 'سلّمها لصاحب الحساب ليغيّرها لاحقاً',
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  suffixIcon: IconButton(
+                    icon: Icon(_obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined),
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                  ),
+                ),
+                validator: (v) => (!_setPassword || (v ?? '').length >= 6)
+                    ? null
+                    : 'كلمة السر من 6 أحرف على الأقل',
+              ),
             const SizedBox(height: 20),
             ElevatedButton(
               onPressed: _submitting ? null : _submit,

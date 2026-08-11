@@ -40,7 +40,12 @@ router.post(
       .optional()
       .isIn(['super_admin', 'admin', 'teacher', 'student', 'parent'])
       .withMessage('الدور غير صحيح'),
-    body('instituteId').optional().isMongoId().withMessage('معرف الدار غير صحيح')
+    body('instituteId').optional().isMongoId().withMessage('معرف الدار غير صحيح'),
+    // كلمة سر اختيارية — بها يدخل المستخدم فوراً بلا رمز تحقق
+    body('password')
+      .optional({ checkFalsy: true })
+      .isLength({ min: 6, max: 64 })
+      .withMessage('كلمة السر من 6 أحرف على الأقل')
   ],
   validate,
   createUser
