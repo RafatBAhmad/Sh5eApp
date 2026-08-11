@@ -176,3 +176,81 @@ describe('Platform admin account creation with a password', () => {
     expect(res.body.data.hasPassword).toBe(false);
   });
 });
+
+/** نطاق الحلقات: الطالب لا يرى إلا حلقته */
+describe('Group visibility for students', () => {
+  let fx;
+  let groupId;
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+    const g = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة الفجر', teacherId: fx.teacher.id });
+    groupId = g.body.data._id || g.body.data.id;
+
+    await request(app)
+      .post(`/api/groups/${groupId}/students`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ studentIds: [fx.student.id] });
+  });
+
+  it('lets the student open their own circle with its members', async () => {
+    const res = await request(app)
+      .get(`/api/groups/${groupId}`)
+      .set('Authorization', `Bearer ${fx.student.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.name).toBe('حلقة الفجر');
+    expect(res.body.data.teacher.name).toBe('الشيخ أحمد');
+    expect(res.body.data.students.map((s) => s.name)).toEqual(['الطالب محمد']);
+    // معرّف محادثة الحلقة التلقائية
+    expect(res.body.data.chatId).toBe(`circle_${groupId}`);
+  });
+
+  it('hides phone numbers from students', async () => {
+    const res = await request(app)
+      .get(`/api/groups/${groupId}`)
+      .set('Authorization', `Bearer ${fx.student.token}`);
+
+    expect(res.body.data.students[0].phoneNumber).toBeUndefined();
+    expect(res.body.data.teacher.phoneNumber).toBeUndefined();
+  });
+
+  it('shows phone numbers to the institute owner', async () => {
+    const res = await request(app)
+      .get(`/api/groups/${groupId}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    expect(res.body.data.students[0].phoneNumber).toBeDefined();
+  });
+
+  it('blocks a student from opening another circle', async () => {
+    const other = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة العصر', teacherId: fx.teacher.id });
+    const otherId = other.body.data._id || other.body.data.id;
+
+    const res = await request(app)
+      .get(`/api/groups/${otherId}`)
+      .set('Authorization', `Bearer ${fx.student.token}`);
+
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('lists only the student own circle', async () => {
+    await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة العصر', teacherId: fx.teacher.id });
+
+    const res = await request(app)
+      .get('/api/groups')
+      .set('Authorization', `Bearer ${fx.student.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.map((g) => g.name)).toEqual(['حلقة الفجر']);
+  });
+});
