@@ -729,10 +729,23 @@ class _ProfileTabState extends State<ProfileTab> {
           ),
         ),
 
+        // حذف الحساب نهائياً — إلزامي لمتاجر التطبيقات (App Store 5.1.1(v))
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.delete_forever_outlined, color: Colors.red),
+            title: const Text('حذف الحساب',
+                style: TextStyle(color: Colors.red)),
+            subtitle: const Text('حذف نهائي لحسابك وكل بياناتك',
+                style: TextStyle(fontSize: 12)),
+            trailing: const Icon(Icons.chevron_left, color: Colors.red),
+            onTap: () => context.push('/delete-account'),
+          ),
+        ),
+
         const SizedBox(height: 16),
         Center(
           child: Text(
-            'تطبيق شيخي — الإصدار 1.0.0',
+            'تطبيق شيخي — الإصدار 1.1.2',
             style: TextStyle(fontSize: 12, color: Colors.grey[500]),
           ),
         ),

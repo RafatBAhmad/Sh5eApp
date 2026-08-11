@@ -34,4 +34,4 @@ async function createChatToken(uid, claims = {}) {
   }
 }
 
-module.exports = { createChatToken };
+module.exports = { createChatToken, getAdmin };

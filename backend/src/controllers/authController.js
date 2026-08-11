@@ -4,6 +4,8 @@ const User = require('../models/User');
 const OTP = require('../models/OTP');
 const RefreshToken = require('../models/RefreshToken');
 const Press = require('../models/Press');
+const Institute = require('../models/Institute');
+const { deleteAccount: deleteAccountData } = require('../services/accountDeletion');
 const { sendSMS } = require('../utils/sms');
 const { isPlatformAdmin } = require('../utils/platformAdmin');
 const logger = require('../utils/logger');
@@ -569,6 +571,9 @@ const accountOwnerId = (req) => (req.account ? req.account._id : req.user._id);
 
 const MAX_PROFILES = parseInt(process.env.MAX_PROFILES) || 8;
 
+// كلمة التأكيد التي يكتبها المستخدم قبل حذف حسابه نهائياً
+const DELETE_CONFIRM_WORD = 'حذف';
+
 // @desc    قائمة ملفات الحساب (المالك + الملفات الفرعية)
 // @route   GET /api/auth/profiles
 // @access  Private
@@ -659,5 +664,101 @@ exports.deleteProfile = async (req, res) => {
   } catch (error) {
     logger.error('Error in deleteProfile:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في حذف الملف' });
+  }
+};
+
+// @desc    ماذا سيُحذف مع حسابي؟ (تُعرض للمستخدم قبل التأكيد)
+// @route   GET /api/auth/delete-account/preview
+// @access  Private
+exports.previewAccountDeletion = async (req, res) => {
+  try {
+    const rootId = accountOwnerId(req);
+    const owner = await User.findById(rootId).select('+password');
+    if (!owner) {
+      return res.status(404).json({ success: false, message: 'الحساب غير موجود' });
+    }
+
+    const profiles = await User.find({
+      $or: [{ _id: rootId }, { accountOwner: rootId }]
+    }).select('name memberships');
+
+    const ids = profiles.map((p) => p._id);
+    const owned = await Institute.find({ owner: { $in: ids } }).select('name');
+
+    // عدد الأعضاء الذين ستُحذف بياناتهم في تلك الدور
+    let affectedMembers = 0;
+    if (owned.length) {
+      affectedMembers = await User.countDocuments({
+        'memberships.institute': { $in: owned.map((i) => i._id) },
+        _id: { $nin: ids }
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        profiles: profiles.map((p) => p.name),
+        // الدور التي يملكها الحساب — ستُحذف هي وبياناتها بالكامل
+        ownedInstitutes: owned.map((i) => i.name),
+        affectedMembers,
+        // هل يلزم إدخال كلمة السر للتأكيد؟
+        requiresPassword: !!owner.password,
+        confirmWord: DELETE_CONFIRM_WORD
+      }
+    });
+  } catch (error) {
+    logger.error('Error in previewAccountDeletion:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب بيانات الحذف' });
+  }
+};
+
+// @desc    حذف الحساب نهائياً مع كل بياناته (متطلّب App Store 5.1.1(v))
+// @route   POST /api/auth/delete-account
+// @access  Private
+exports.deleteAccount = async (req, res) => {
+  try {
+    const rootId = accountOwnerId(req);
+    const owner = await User.findById(rootId).select('+password');
+    if (!owner) {
+      return res.status(404).json({ success: false, message: 'الحساب غير موجود' });
+    }
+
+    // خطوة تأكيد نصّية تمنع الحذف بالخطأ (مسموح بها في إرشادات Apple)
+    const confirm = `${req.body.confirm ?? ''}`.trim();
+    if (confirm !== DELETE_CONFIRM_WORD) {
+      return res.status(400).json({
+        success: false,
+        message: `اكتب كلمة «${DELETE_CONFIRM_WORD}» للتأكيد`
+      });
+    }
+
+    // إعادة توثيق بكلمة السر لمن عيّنها (الحسابات المنشأة إدارياً بلا كلمة سر)
+    if (owner.password) {
+      const password = `${req.body.password ?? ''}`;
+      if (!password) {
+        return res.status(400).json({
+          success: false,
+          message: 'كلمة السر مطلوبة لتأكيد الحذف'
+        });
+      }
+      const ok = await owner.comparePassword(password);
+      if (!ok) {
+        return res.status(401).json({
+          success: false,
+          message: 'كلمة السر غير صحيحة'
+        });
+      }
+    }
+
+    const result = await deleteAccountData(rootId);
+
+    res.status(200).json({
+      success: true,
+      message: 'تم حذف حسابك وكل بياناته نهائياً',
+      data: result
+    });
+  } catch (error) {
+    logger.error('Error in deleteAccount:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في حذف الحساب' });
   }
 };

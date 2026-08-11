@@ -19,6 +19,7 @@ import 'screens/developer/developer_screen.dart';
 import 'screens/press/press_screen.dart';
 import 'screens/press/dar_press_screen.dart';
 import 'screens/profile/profiles_screen.dart';
+import 'screens/profile/delete_account_screen.dart';
 import 'screens/reports/student_report_screen.dart';
 import 'screens/reports/statistics_screen.dart';
 import 'screens/admin/dar_settings_screen.dart';
@@ -156,6 +157,11 @@ GoRouter createRouter(AuthProvider authProvider) {
       GoRoute(
         path: '/profiles',
         builder: (context, state) => const ProfilesScreen(),
+      ),
+      // حذف الحساب نهائياً — متطلّب App Store 5.1.1(v)
+      GoRoute(
+        path: '/delete-account',
+        builder: (context, state) => const DeleteAccountScreen(),
       ),
       GoRoute(
         path: '/reports/student/:id',
