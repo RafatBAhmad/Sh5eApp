@@ -53,8 +53,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   bool get _isRoomAdmin =>
       _chat.isManager || (_room?.admins.contains(_chat.myUid) ?? false);
 
-  /// الكتم — مالك الدار وحده (تفرضه قواعد Firestore أيضاً)
-  bool get _canModerate => _chat.canModerate;
+  /// الكتم والطرد — المالك والمشرف في كل الغرف، والشيخ في حلقاته فقط
+  /// (تفرضه قواعد Firestore أيضاً)
+  bool get _canModerate => _chat.canModerate(_room);
 
   Future<void> _sendText() async {
     final t = _textC.text.trim();

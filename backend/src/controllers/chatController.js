@@ -32,9 +32,11 @@ exports.getChatToken = async (req, res) => {
     const token = await createChatToken(user._id, {
       institute: user.institute?.toString() || null,
       role: user.role,
-      // مالك الدار وحده يكتم أو يطرد من المحادثات الجماعية — تعتمده قواعد
-      // Firestore مباشرةً فلا يكفي إخفاء الأزرار في التطبيق
-      owner: user.role === 'super_admin'
+      // مالك الدار — تعتمده قواعد Firestore مباشرةً فلا يكفي إخفاء الأزرار
+      owner: user.role === 'super_admin',
+      // حلقات الشيخ: بها تسمح له القواعد بالكتم والطرد داخل حلقاته فقط.
+      // نحدّها بـ 20 لأن حجم claims الرمز المخصّص محدود (~1KB).
+      groups: groupIds.slice(0, 20)
     });
 
     res.status(200).json({

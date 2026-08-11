@@ -31,16 +31,24 @@ class ChatService {
   bool get isReady => _ready;
   bool get isManager => role == 'admin' || role == 'super_admin';
 
-  /// مالك الدار (منشئها) — وحده يكتم أو يطرد من المحادثات الجماعية.
-  /// قواعد Firestore تفرض ذلك أيضاً، فإخفاء الأزرار وحده ليس حماية.
+  /// مالك الدار (منشئها)
   bool get isOwner => role == 'super_admin';
 
   /// من ينشئ محادثة جماعية: المدير والمشرف والشيخ.
   /// (المحادثة الثنائية متاحة لكل الأعضاء بلا قيد)
   bool get canCreateGroup => isManager || role == 'teacher';
 
-  /// من يكتم أو يطرد عضواً من مجموعة: مالك الدار فقط
-  bool get canModerate => isOwner;
+  /// من يكتم أو يطرد أو يضيف عضواً في غرفة بعينها:
+  ///  - المالك والمشرف: في كل الغرف
+  ///  - الشيخ: في غرف حلقاته هو فقط
+  /// قواعد Firestore تفرض الشيء نفسه، فإخفاء الأزرار وحده ليس حماية.
+  bool canModerate(ChatRoom? room) {
+    if (isManager) return true;
+    if (role != 'teacher' || room == null) return false;
+    return room.type == 'circle' &&
+        room.groupId != null &&
+        myGroupIds.contains(room.groupId);
+  }
 
   CollectionReference<Map<String, dynamic>> get _chats => _db.collection('chats');
 

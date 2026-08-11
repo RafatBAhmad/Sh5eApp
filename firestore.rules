@@ -5,10 +5,15 @@ rules_version = '2';
 // institute, role, owner). العضوية تُدار في وثيقة الغرفة نفسها.
 //
 // خريطة الصلاحيات المقصودة:
-//   مالك الدار (super_admin) : كل شيء — بما فيه الكتم والطرد وحذف المجموعة
-//   المشرف (admin) والشيخ     : إنشاء المجموعات وتعديل إعداداتها وإضافة أعضاء
-//                               — بلا كتم وبلا طرد
-//   الطالب وولي الأمر        : محادثات ثنائية فقط + الكتابة حيث يُسمح له
+//   مالك الدار (super_admin) والمشرف (admin) : كل شيء في كل الغرف —
+//        الكتم والطرد وإضافة الأعضاء وحذف المجموعة
+//   الشيخ : ينشئ مجموعات، ويكتم/يطرد/يضيف داخل حلقاته هو فقط
+//           (غرفة نوعها circle وgroupId ضمن حلقاته في الرمز المخصّص)
+//   الطالب وولي الأمر : محادثات ثنائية + الكتابة حيث يُسمح له، ولا شيء غير ذلك
+//
+// لا أحد ينضم لمجموعة من تلقاء نفسه: تغيير قائمة الأعضاء محصور بمن يملك
+// صلاحية الإشراف على تلك الغرفة، والقراءة أصلاً مشروطة بالعضوية فلا تظهر
+// الغرفة لغير أعضائها.
 //
 // القواعد هنا هي خط الدفاع الحقيقي — إخفاء الأزرار في التطبيق وحده لا يكفي.
 service cloud.firestore {
@@ -20,17 +25,29 @@ service cloud.firestore {
     }
     function isMember(c) { return request.auth.uid in c.members; }
 
-    // مالك الدار — وحده يكتم ويطرد
+    // مالك الدار
     function isOwner() {
       return request.auth.token.get('owner', false) == true
         || request.auth.token.get('role', '') == 'super_admin';
     }
-    // من يجوز له إنشاء محادثة جماعية وتعديل إعداداتها
-    function canManageGroups() {
+    // إدارة الدار: المالك والمشرف — إشراف كامل على كل الغرف
+    function isManager() {
+      return request.auth.token.get('role', '') in ['super_admin', 'admin'];
+    }
+    // شيخ هذه الحلقة تحديداً — إشراف داخل حلقاته فقط
+    function isCircleTeacher(c) {
+      return request.auth.token.get('role', '') == 'teacher'
+        && c.get('type', '') == 'circle'
+        && c.get('groupId', '') in request.auth.token.get('groups', []);
+    }
+    // من يكتم ويطرد ويضيف أعضاء في هذه الغرفة
+    function canModerate(c) { return isManager() || isCircleTeacher(c); }
+    // من يجوز له إنشاء محادثة جماعية
+    function canCreateGroup() {
       return request.auth.token.get('role', '')
         in ['super_admin', 'admin', 'teacher'];
     }
-    // مشرف الغرفة نفسها (منشئها) — إعدادات فقط، لا كتم ولا طرد
+    // مشرف الغرفة نفسها (منشئها) — إعدادات فقط، لا كتم ولا طرد ولا إضافة
     function isRoomAdmin(c) {
       return request.auth.uid in c.get('admins', []);
     }
@@ -51,6 +68,7 @@ service cloud.firestore {
     }
 
     match /chats/{chatId} {
+      // لا تظهر الغرفة أصلاً لغير أعضائها
       allow read: if signedIn() && request.auth.uid in resource.data.members;
 
       // الثنائية (طرفان فقط) متاحة للجميع؛ الجماعية للمدير والمشرف والشيخ
@@ -60,24 +78,21 @@ service cloud.firestore {
         && (
           (request.resource.data.get('type', '') == 'private'
             && request.resource.data.members.size() == 2)
-          || canManageGroups()
+          || canCreateGroup()
         );
 
       allow update: if signedIn() && (
-        // ١) مالك الدار: كل شيء (كتم، طرد، إعدادات)
-        isOwner()
+        // ١) الإشراف الكامل: المالك والمشرف في كل الغرف، والشيخ في حلقاته
+        //    — الكتم والطرد وإضافة الأعضاء والإعدادات.
+        canModerate(resource.data)
 
-        // ٢) مشرف الغرفة أو المشرف/الشيخ: الإعدادات وإضافة أعضاء فقط —
-        //    يمنع تعديل قائمة المكتومين، ويمنع إخراج أي عضو موجود.
-        || ((isRoomAdmin(resource.data) || canManageGroups())
+        // ٢) منشئ المجموعة بلا صلاحية إشراف (شيخ أنشأ مجموعة مخصّصة مثلاً):
+        //    الإعدادات فقط — لا كتم، ولا إضافة عضو، ولا إخراج عضو.
+        || (isRoomAdmin(resource.data)
             && request.auth.uid in resource.data.members
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['name', 'description', 'readOnly', 'members',
-                           'memberNames', 'memberRoles', 'admins',
-                           'lastMessage', 'lastMessageAt', 'lastReadAt'])
-            && request.resource.data.get('mutedMembers', [])
-                 == resource.data.get('mutedMembers', [])
-            && request.resource.data.members.hasAll(resource.data.members))
+                 .hasOnly(['name', 'description', 'readOnly',
+                           'lastMessage', 'lastMessageAt', 'lastReadAt']))
 
         // ٣) عضو عادي: آخر رسالة وإيصال القراءة فقط
         || (request.auth.uid in resource.data.members
@@ -85,7 +100,7 @@ service cloud.firestore {
                  .hasOnly(['lastMessage', 'lastMessageAt', 'lastReadAt']))
 
         // ٤) الخروج الذاتي: قائمة الأعضاء الجديدة = القديمة ناقص المستخدم
-        //    نفسه فقط — فلا يستطيع إخراج غيره بهذا المسار.
+        //    نفسه فقط — فلا يستطيع إخراج غيره ولا إدخال نفسه بهذا المسار.
         || (request.auth.uid in resource.data.members
             && request.resource.data.members
                  == resource.data.members.removeAll([request.auth.uid])
@@ -93,9 +108,9 @@ service cloud.firestore {
                  .hasOnly(['members', 'admins']))
       );
 
-      // الحذف: مالك الدار، أو منشئ المجموعة، أو أي طرف في محادثة ثنائية
+      // الحذف: الإشراف على الغرفة، أو منشئ المجموعة، أو طرف في محادثة ثنائية
       allow delete: if signedIn() && (
-        isOwner()
+        canModerate(resource.data)
         || isRoomAdmin(resource.data)
         || (resource.data.get('type', '') == 'private'
             && request.auth.uid in resource.data.members)
@@ -121,7 +136,7 @@ service cloud.firestore {
 
         allow delete: if signedIn()
           && (resource.data.senderId == request.auth.uid
-              || isOwner()
+              || canModerate(room(chatId))
               || isRoomAdmin(room(chatId)));
       }
     }

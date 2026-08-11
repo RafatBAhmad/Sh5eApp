@@ -45,8 +45,9 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
   bool _isAdmin(ChatRoom r) =>
       _chat.isManager || r.admins.contains(_chat.myUid);
 
-  /// الكتم والطرد: مالك الدار (منشئها) وحده — وقواعد Firestore تفرضه أيضاً
-  bool get _canModerate => _chat.canModerate;
+  /// الكتم والطرد: المالك والمشرف في كل الغرف، والشيخ في حلقاته فقط
+  /// (وقواعد Firestore تفرض الشيء نفسه)
+  bool _canModerate(ChatRoom r) => _chat.canModerate(r);
 
   Future<void> _editDescription(ChatRoom r) async {
     final c = TextEditingController(text: r.description ?? '');
@@ -143,6 +144,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
 
           final isPrivate = r.type == 'private';
           final admin = _isAdmin(r);
+          final moderator = _canModerate(r);
           final title = r.displayName(_chat.myUid ?? '');
 
           return ListView(
@@ -318,8 +320,8 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
                               ),
                             ],
                           ),
-                          // الكتم والطرد لمالك الدار فقط (ولا تطبَّق على نفسه)
-                          trailing: (_canModerate && !isMe && !isPrivate)
+                          // الكتم والطرد لمن يملك الإشراف على هذه الغرفة
+                          trailing: (moderator && !isMe && !isPrivate)
                               ? PopupMenuButton<String>(
                                   tooltip: 'إجراءات',
                                   onSelected: (v) {
