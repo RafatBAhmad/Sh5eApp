@@ -50,7 +50,7 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
         }
         if (members.isNotEmpty) await _chat.ensureGeneralRoom(members);
       }
-      // محادثات الحلقات (حلقات المستخدم)
+      // محادثات الحلقات (حلقات الشيخ، أو كل الحلقات للمدير/المشرف)
       final g = await api.get('/groups', requiresAuth: true);
       for (final group in (g['data'] as List? ?? [])) {
         final gid = '${group['_id']}';
@@ -80,7 +80,10 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
       appBar: AppBar(
         title: const Text('المحادثات'),
         actions: [
-          if (_ok && (_chat.isManager || _chat.myGroupIds.isNotEmpty))
+          // تحديث الغرف التلقائية: المدير والمشرف والشيخ فقط.
+          // كان الطالب يراه أيضاً فيُنشئ غرفة حلقته ويصير مشرفها — وهو
+          // ما مكّنه من الكتم والطرد.
+          if (_ok && _chat.canCreateGroup)
             IconButton(
               tooltip: 'تحديث الغرف',
               icon: _syncing

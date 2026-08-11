@@ -57,6 +57,7 @@ class DeveloperProvider with ChangeNotifier {
     required String phoneNumber,
     String role = 'student',
     String? instituteId,
+    String? password,
   }) async {
     try {
       final response = await _apiService.post(
@@ -66,6 +67,7 @@ class DeveloperProvider with ChangeNotifier {
           'phoneNumber': phoneNumber,
           'role': role,
           if (instituteId != null) 'instituteId': instituteId,
+          if (password != null && password.isNotEmpty) 'password': password,
         },
         requiresAuth: true,
       );

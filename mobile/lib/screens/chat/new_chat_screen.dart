@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../services/api_service.dart';
 import '../../services/chat_service.dart';
 import '../../utils/constants.dart';
 import '../../widgets/common.dart';
@@ -37,9 +36,9 @@ class _NewChatScreenState extends State<NewChatScreen> {
 
   Future<void> _load() async {
     try {
-      final res = await ApiService()
-          .get('/users', requiresAuth: true, queryParams: {'limit': '500'});
-      _members = List<Map<String, dynamic>>.from(res['data'] ?? [])
+      // الخادم يقرّر من يجوز مراسلته حسب الدور والحلقة — الطالب يرى
+      // أعضاء حلقته فقط، والشيخ طلاب حلقاته، والمدير/المشرف الجميع.
+      _members = (await _chat.directory())
           .where((u) => '${u['_id']}' != _chat.myUid)
           .toList();
     } catch (_) {}
@@ -114,44 +113,54 @@ class _NewChatScreenState extends State<NewChatScreen> {
                   ),
                 ),
                 Expanded(
-                  child: ListView.builder(
-                    itemCount: list.length,
-                    itemBuilder: (context, i) {
-                      final u = list[i];
-                      final id = '${u['_id']}';
-                      final sel = _selected.contains(id);
-                      return ListTile(
-                        leading: AppAvatar(
-                            name: '${u['name'] ?? ''}',
-                            imageData: u['avatar'],
-                            radius: 20),
-                        title: Text('${u['name'] ?? ''}'),
-                        subtitle: Text(AppConstants.roleName(
-                            '${u['role'] ?? 'student'}')),
-                        trailing: _groupMode
-                            ? Checkbox(
-                                value: sel,
-                                onChanged: (v) => setState(() {
-                                  if (v == true) {
-                                    _selected.add(id);
-                                  } else {
-                                    _selected.remove(id);
-                                  }
-                                }),
-                              )
-                            : const Icon(Icons.chevron_left),
-                        onTap: _groupMode
-                            ? () => setState(() {
-                                  if (sel) {
-                                    _selected.remove(id);
-                                  } else {
-                                    _selected.add(id);
-                                  }
-                                })
-                            : () => _openPrivate(u),
-                      );
-                    },
-                  ),
+                  child: list.isEmpty
+                      ? EmptyState(
+                          icon: Icons.person_search_outlined,
+                          message: _search.isNotEmpty
+                              ? 'لا نتائج للبحث'
+                              : _chat.canCreateGroup
+                                  ? 'لا يوجد أعضاء لمراسلتهم بعد'
+                                  : 'تظهر هنا أسماء أعضاء حلقتك.\n'
+                                      'إن لم تكن مسنداً لحلقة بعد، راجع إدارة الدار.',
+                        )
+                      : ListView.builder(
+                          itemCount: list.length,
+                          itemBuilder: (context, i) {
+                            final u = list[i];
+                            final id = '${u['_id']}';
+                            final sel = _selected.contains(id);
+                            return ListTile(
+                              leading: AppAvatar(
+                                  name: '${u['name'] ?? ''}',
+                                  imageData: u['avatar'],
+                                  radius: 20),
+                              title: Text('${u['name'] ?? ''}'),
+                              subtitle: Text(AppConstants.roleName(
+                                  '${u['role'] ?? 'student'}')),
+                              trailing: _groupMode
+                                  ? Checkbox(
+                                      value: sel,
+                                      onChanged: (v) => setState(() {
+                                        if (v == true) {
+                                          _selected.add(id);
+                                        } else {
+                                          _selected.remove(id);
+                                        }
+                                      }),
+                                    )
+                                  : const Icon(Icons.chevron_left),
+                              onTap: _groupMode
+                                  ? () => setState(() {
+                                        if (sel) {
+                                          _selected.remove(id);
+                                        } else {
+                                          _selected.add(id);
+                                        }
+                                      })
+                                  : () => _openPrivate(u),
+                            );
+                          },
+                        ),
                 ),
               ],
             ),

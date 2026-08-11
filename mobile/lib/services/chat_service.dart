@@ -31,9 +31,16 @@ class ChatService {
   bool get isReady => _ready;
   bool get isManager => role == 'admin' || role == 'super_admin';
 
+  /// مالك الدار (منشئها) — وحده يكتم أو يطرد من المحادثات الجماعية.
+  /// قواعد Firestore تفرض ذلك أيضاً، فإخفاء الأزرار وحده ليس حماية.
+  bool get isOwner => role == 'super_admin';
+
   /// من ينشئ محادثة جماعية: المدير والمشرف والشيخ.
   /// (المحادثة الثنائية متاحة لكل الأعضاء بلا قيد)
   bool get canCreateGroup => isManager || role == 'teacher';
+
+  /// من يكتم أو يطرد عضواً من مجموعة: مالك الدار فقط
+  bool get canModerate => isOwner;
 
   CollectionReference<Map<String, dynamic>> get _chats => _db.collection('chats');
 
@@ -256,84 +263,105 @@ class ChatService {
     return id;
   }
 
-  /// ضمان وجود المحادثة العامة للدار (كل الأعضاء) — يستدعيها المدير
+  /// ضمان وجود المحادثة العامة للدار (كل الأعضاء) — يستدعيها المدير.
+  /// تُنشأ بوضع «إعلانات فقط»: يكتب فيها المدير والمشرف والشيخ، والطلاب
+  /// يقرأون — فلا تتحوّل محادثة الدار كلها إلى مساحة مفتوحة للطلاب.
+  /// (يستطيع مالك الدار تعطيل هذا الوضع من قائمة الغرفة)
   Future<String> ensureGeneralRoom(Map<String, String> allMembers) async {
     final id = 'general_$instituteId';
-    final ref = _chats.doc(id);
-    final snap = await ref.get();
-    final memberIds = allMembers.keys.toList();
-    if (!snap.exists) {
-      await ref.set({
+    return _ensureRoom(
+      id,
+      base: {
         'type': 'general',
         'name': 'محادثة الدار العامة',
         'instituteId': instituteId,
-        'members': memberIds,
-        'memberNames': allMembers,
-        'admins': [myUid],
-        'mutedMembers': [],
-        'readOnly': false,
-        'lastMessage': null,
-        'lastMessageAt': FieldValue.serverTimestamp(),
-      });
-    } else {
-      // تحديث قائمة الأعضاء (أعضاء جدد) — المشرف فقط تسمح له القواعد
-      await ref.update({'members': memberIds, 'memberNames': allMembers});
-    }
-    return id;
+        'readOnly': true,
+      },
+      members: allMembers,
+    );
   }
 
   /// ضمان وجود محادثة حلقة (الشيخ + طلابها) — يستدعيها الشيخ/المدير
   Future<String> ensureCircleRoom(
       String groupId, String groupName, Map<String, String> members) async {
-    final id = 'circle_$groupId';
-    final ref = _chats.doc(id);
-    final snap = await ref.get();
-    final memberIds = members.keys.toList();
-    if (!memberIds.contains(myUid)) {
-      memberIds.add(myUid!);
-      members[myUid!] = myName ?? '';
-    }
-    if (!snap.exists) {
-      await ref.set({
+    return _ensureRoom(
+      'circle_$groupId',
+      base: {
         'type': 'circle',
         'name': 'حلقة $groupName',
         'instituteId': instituteId,
         'groupId': groupId,
-        'members': memberIds,
+        'readOnly': false,
+      },
+      members: Map<String, String>.from(members),
+    );
+  }
+
+  /// إنشاء غرفة تلقائية أو تحديث أعضائها.
+  /// عند التحديث **نضيف فقط** ولا نحذف أحداً: قواعد Firestore تمنع إخراج
+  /// عضو إلا لمالك الدار، فالاستبدال الكامل كان يفشل عند المشرف والشيخ.
+  Future<String> _ensureRoom(
+    String id, {
+    required Map<String, dynamic> base,
+    required Map<String, String> members,
+  }) async {
+    final ref = _chats.doc(id);
+    final snap = await ref.get();
+    members[myUid!] = myName ?? '';
+
+    if (!snap.exists) {
+      await ref.set({
+        ...base,
+        'members': members.keys.toList(),
         'memberNames': members,
         'admins': [myUid],
-        'mutedMembers': [],
-        'readOnly': false,
+        'mutedMembers': <String>[],
         'lastMessage': null,
         'lastMessageAt': FieldValue.serverTimestamp(),
       });
-    } else {
-      await ref.update({'members': memberIds, 'memberNames': members});
+      return id;
     }
+
+    final data = snap.data() ?? const {};
+    final existing = List<String>.from(data['members'] ?? const []);
+    final names = <String, String>{
+      ...((data['memberNames'] ?? const {}) as Map)
+          .map((k, v) => MapEntry(k.toString(), (v ?? '').toString())),
+      ...members,
+    };
+    final merged = {...existing, ...members.keys}.toList();
+    // لا عضو جديد → لا كتابة (نتفادى رفضاً بلا داعٍ من قواعد الأمان)
+    if (merged.length == existing.length) return id;
+    await ref.update({'members': merged, 'memberNames': names});
     return id;
   }
 
-  /// إنشاء مجموعة مخصّصة (المدير/المشرف)
+  /// إنشاء مجموعة مخصّصة (المدير/المشرف/الشيخ — تفرضه قواعد Firestore أيضاً)
   Future<String> createCustomGroup(
       String name, Map<String, String> members) async {
-    final memberIds = members.keys.toList();
-    if (!memberIds.contains(myUid)) {
-      memberIds.add(myUid!);
-      members[myUid!] = myName ?? '';
-    }
+    members[myUid!] = myName ?? '';
     final ref = await _chats.add({
       'type': 'custom',
       'name': name,
       'instituteId': instituteId,
-      'members': memberIds,
+      'members': members.keys.toList(),
       'memberNames': members,
       'admins': [myUid],
-      'mutedMembers': [],
+      'createdBy': myUid,
+      'mutedMembers': <String>[],
       'readOnly': false,
       'lastMessage': null,
       'lastMessageAt': FieldValue.serverTimestamp(),
     });
     return ref.id;
+  }
+
+  /// جهات المراسلة المسموحة — يحسبها الخادم حسب الدور والحلقة:
+  /// الطالب يرى أعضاء حلقته فقط، والشيخ طلاب حلقاته، والمدير الجميع.
+  Future<List<Map<String, dynamic>>> directory() async {
+    final res = await _api.get('/chat/directory', requiresAuth: true);
+    if (res['success'] != true) return const [];
+    return List<Map<String, dynamic>>.from(res['data'] ?? const []);
   }
 
   // ===== إدارة الغرفة (المشرف/مالك الغرفة) =====

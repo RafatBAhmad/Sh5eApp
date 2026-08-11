@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../models/chat_models.dart';
-import '../../services/api_service.dart';
 import '../../services/chat_service.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
@@ -31,22 +30,23 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
 
   Future<void> _loadRoles() async {
     try {
-      final res = await ApiService()
-          .get('/users', requiresAuth: true, queryParams: {'limit': '500'});
-      if (res['success'] == true && mounted) {
-        final map = <String, String>{};
-        for (final u in (res['data'] as List? ?? [])) {
-          map['${u['_id']}'] = '${u['role'] ?? ''}';
-        }
-        setState(() => _roles = map);
-      }
+      // دليل المراسلة متاح لكل الأدوار (بخلاف /users المقصور على الإدارة)
+      final list = await _chat.directory();
+      if (!mounted) return;
+      setState(() => _roles = {
+            for (final u in list) '${u['_id']}': '${u['role'] ?? ''}',
+          });
     } catch (_) {
       // الأدوار تحسين تجميلي — نتجاهل فشلها
     }
   }
 
+  /// صلاحية إعدادات الغرفة (الوصف، الحذف): منشئ الغرفة أو إدارة الدار
   bool _isAdmin(ChatRoom r) =>
       _chat.isManager || r.admins.contains(_chat.myUid);
+
+  /// الكتم والطرد: مالك الدار (منشئها) وحده — وقواعد Firestore تفرضه أيضاً
+  bool get _canModerate => _chat.canModerate;
 
   Future<void> _editDescription(ChatRoom r) async {
     final c = TextEditingController(text: r.description ?? '');
@@ -318,8 +318,8 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
                               ),
                             ],
                           ),
-                          // أدوات المشرف على الأعضاء (لا تطبَّق على نفسه)
-                          trailing: (admin && !isMe && !isPrivate)
+                          // الكتم والطرد لمالك الدار فقط (ولا تطبَّق على نفسه)
+                          trailing: (_canModerate && !isMe && !isPrivate)
                               ? PopupMenuButton<String>(
                                   tooltip: 'إجراءات',
                                   onSelected: (v) {

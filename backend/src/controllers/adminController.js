@@ -129,7 +129,7 @@ exports.getInstitutes = async (req, res) => {
 // @route   POST /api/admin/users
 exports.createUser = async (req, res) => {
   try {
-    const { name, phoneNumber, role, instituteId } = req.body;
+    const { name, phoneNumber, role, instituteId, password } = req.body;
 
     const existing = await User.findOne({ phoneNumber });
     if (existing) {
@@ -151,6 +151,9 @@ exports.createUser = async (req, res) => {
       user = await User.create({
         name: name.trim(),
         phoneNumber,
+        // كلمة سر اختيارية: بها يدخل المستخدم مباشرة، وبدونها يدخل
+        // برقمه ورمز تحقق يصله بالرسائل ثم يعيّن كلمة سره بنفسه
+        ...(password ? { password } : {}),
         role: role || 'student',
         institute: instituteId || null,
         memberships: instituteId
@@ -174,13 +177,16 @@ exports.createUser = async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: 'تم إنشاء الحساب — يستطيع الدخول برقم هاتفه ورمز التحقق',
+      message: password
+        ? 'تم إنشاء الحساب — يدخل برقم هاتفه وكلمة السر التي عيّنتها'
+        : 'تم إنشاء الحساب — يدخل برقم هاتفه ورمز التحقق ثم يعيّن كلمة سره',
       data: {
         id: user._id,
         name: user.name,
         phoneNumber: user.phoneNumber,
         role: user.role,
-        institute: user.institute
+        institute: user.institute,
+        hasPassword: !!password
       }
     });
   } catch (error) {

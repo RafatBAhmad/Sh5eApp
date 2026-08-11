@@ -49,8 +49,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     return true;
   }
 
+  /// إعدادات الغرفة (وضع الإعلانات) — منشئ الغرفة أو إدارة الدار
   bool get _isRoomAdmin =>
       _chat.isManager || (_room?.admins.contains(_chat.myUid) ?? false);
+
+  /// الكتم — مالك الدار وحده (تفرضه قواعد Firestore أيضاً)
+  bool get _canModerate => _chat.canModerate;
 
   Future<void> _sendText() async {
     final t = _textC.text.trim();
@@ -212,7 +216,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
             ListTile(
               leading: const Icon(Icons.group_outlined),
-              title: Text(_isRoomAdmin ? 'الأعضاء والكتم' : 'الأعضاء'),
+              title: Text(_canModerate ? 'الأعضاء والكتم' : 'الأعضاء'),
               onTap: () {
                 Navigator.pop(context);
                 _showMembers(r);
@@ -267,8 +271,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             return ListTile(
               leading: AppAvatar(name: r.memberNames[uid] ?? '', radius: 16),
               title: Text(r.memberNames[uid] ?? uid),
-              trailing: uid == _chat.myUid
-                  ? null
+              // الكتم لمالك الدار وحده — كان الزر يظهر لكل عضو
+              trailing: (uid == _chat.myUid || !_canModerate)
+                  ? (muted
+                      ? const Icon(Icons.volume_off,
+                          size: 18, color: Colors.red)
+                      : null)
                   : TextButton(
                       onPressed: () {
                         Navigator.pop(context);

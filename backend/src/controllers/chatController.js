@@ -31,7 +31,10 @@ exports.getChatToken = async (req, res) => {
 
     const token = await createChatToken(user._id, {
       institute: user.institute?.toString() || null,
-      role: user.role
+      role: user.role,
+      // مالك الدار وحده يكتم أو يطرد من المحادثات الجماعية — تعتمده قواعد
+      // Firestore مباشرةً فلا يكفي إخفاء الأزرار في التطبيق
+      owner: user.role === 'super_admin'
     });
 
     res.status(200).json({
@@ -55,6 +58,86 @@ exports.getChatToken = async (req, res) => {
     }
     logger.error('Error in getChatToken:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في تهيئة المحادثات' });
+  }
+};
+
+/**
+ * من يستطيع هذا المستخدم مراسلته داخل داره — يُحسب على الخادم لا على العميل:
+ *  - المدير والمشرف: كل أعضاء الدار
+ *  - الشيخ: طلاب حلقاته + إدارة الدار
+ *  - الطالب/ولي الأمر: أعضاء حلقته فقط (شيخ الحلقة وزملاؤه)
+ *
+ * الطالب بلا حلقة لا يرى أحداً — وهذا مقصود: لا يجوز أن يتصفّح كل أعضاء الدار.
+ */
+const chatDirectoryFor = async (user) => {
+  const institute = user.institute;
+  if (!institute) return [];
+  const role = user.role;
+
+  if (['super_admin', 'admin'].includes(role)) {
+    return User.find(User.memberQuery(institute));
+  }
+
+  if (role === 'teacher') {
+    const groups = await Group.find({ institute, teacher: user._id }).select('_id');
+    const groupIds = groups.map((g) => g._id);
+    return User.find({
+      isActive: true,
+      memberships: {
+        $elemMatch: {
+          institute,
+          $or: [
+            { group: { $in: groupIds } },
+            { role: { $in: ['super_admin', 'admin'] } }
+          ]
+        }
+      }
+    });
+  }
+
+  // طالب أو ولي أمر: حلقته فقط
+  const membership = user.membershipFor ? user.membershipFor(institute) : null;
+  const groupId = membership?.group;
+  if (!groupId) return [];
+
+  const group = await Group.findById(groupId).select('teacher');
+  const or = [{ memberships: { $elemMatch: { institute, group: groupId } } }];
+  if (group?.teacher) or.push({ _id: group.teacher });
+
+  return User.find({ isActive: true, $or: or });
+};
+
+// @desc    قائمة من يجوز للمستخدم مراسلته (مُقيَّدة بدوره وحلقته)
+// @route   GET /api/chat/directory
+// @access  Private (institute members)
+exports.getDirectory = async (req, res) => {
+  try {
+    const user = req.user;
+    const institute = user.institute;
+
+    const members = await chatDirectoryFor(user);
+    const myId = user._id.toString();
+
+    const data = members
+      .filter((m) => m._id.toString() !== myId)
+      .map((m) => {
+        const membership = (m.memberships || []).find(
+          (x) => x.institute?.toString() === institute?.toString()
+        );
+        return {
+          _id: m._id,
+          name: m.name,
+          avatar: m.avatar || null,
+          role: membership?.role || 'student',
+          group: membership?.group || null
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+
+    res.status(200).json({ success: true, count: data.length, data });
+  } catch (error) {
+    logger.error('Error in getDirectory:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب جهات المراسلة' });
   }
 };
 
