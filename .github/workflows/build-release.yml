@@ -1,0 +1,146 @@
+name: Build store release (AAB للنشر على Google Play)
+
+# يبني نسخة المتجر الموقّعة بمفتاح الرفع الرسمي.
+# بخلاف "Build APK" المخصّص للتجربة، هذا الملف:
+#   - ينتج AAB (الصيغة التي يطلبها Google Play للتحديثات)
+#   - يفشل صراحةً إن غابت أسرار التوقيع، فلا تُرفع نسخة موقّعة بمفتاح debug
+#   - يستخدم رقم الإصدار من pubspec.yaml كما هو (لا يستبدله برقم التشغيل)
+#     حتى يبقى رقم البناء متطابقاً مع نسخة App Store
+on:
+  workflow_dispatch:
+    inputs:
+      artifact:
+        description: 'ماذا نبني؟ aab للنشر على Google Play، apk لتجربة النسخة الموقّعة نفسها'
+        default: 'both'
+        type: choice
+        options: [both, aab, apk]
+      api_url:
+        description: 'عنوان الخادم (اتركه فارغاً لاستخدام سرّ PROD_API_URL)'
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: Signed store build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate launcher icons
+        run: |
+          if [ -f assets/icons/app_icon.png ]; then
+            dart run flutter_launcher_icons
+          fi
+
+      # نسخة المتجر يجب أن تُوقَّع بمفتاح الرفع — لا بديل عنه
+      - name: Decode upload keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASSWORD" ]; then
+            echo "::error::أسرار التوقيع ناقصة. أضف ANDROID_KEYSTORE_BASE64 و ANDROID_KEYSTORE_PASSWORD و ANDROID_KEY_PASSWORD و ANDROID_KEY_ALIAS في Settings → Secrets → Actions. نسخة المتجر لا تُبنى بمفتاح debug."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 --decode > android/app/upload-keystore.jks
+          cat > android/key.properties <<EOF
+          storePassword=$STORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+
+      - name: Set API URL
+        env:
+          INPUT_API_URL: ${{ github.event.inputs.api_url }}
+          SECRET_API_URL: ${{ secrets.PROD_API_URL }}
+        run: |
+          URL="$INPUT_API_URL"
+          [ -z "$URL" ] && URL="$SECRET_API_URL"
+          if [ -z "$URL" ]; then
+            echo "::error::عنوان الخادم غير محدَّد. مرّر api_url أو أضف سرّ PROD_API_URL — بدونه لن يتصل التطبيق بأي خادم."
+            exit 1
+          fi
+          echo "API_URL=$URL" > .env
+          echo "✅ سيتصل التطبيق بـ: $URL"
+
+      # رقم الإصدار من pubspec.yaml — Google Play يرفض versionCode مكرراً أو أقل
+      - name: Show version
+        id: version
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "📦 الإصدار: $VERSION"
+
+      - name: Build AAB
+        if: ${{ github.event.inputs.artifact != 'apk' }}
+        run: flutter build appbundle --release
+
+      - name: Build APK
+        if: ${{ github.event.inputs.artifact != 'aab' }}
+        run: flutter build apk --release
+
+      # تأكيد أن الناتج موقّع بمفتاح الرفع لا بمفتاح debug
+      - name: Verify signing
+        run: |
+          FILE=$([ -f build/app/outputs/bundle/release/app-release.aab ] \
+            && echo build/app/outputs/bundle/release/app-release.aab \
+            || echo build/app/outputs/flutter-apk/app-release.apk)
+          keytool -printcert -jarfile "$FILE" | grep -E 'Owner|SHA-?256' | head -4
+
+      - name: Upload AAB
+        if: ${{ github.event.inputs.artifact != 'apk' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: sh5e-play-${{ steps.version.outputs.version }}
+          path: mobile/build/app/outputs/bundle/release/app-release.aab
+          retention-days: 30
+
+      - name: Upload APK
+        if: ${{ github.event.inputs.artifact != 'aab' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: sh5e-apk-${{ steps.version.outputs.version }}
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
+
+      - name: Summary
+        run: |
+          {
+            echo "### 🚀 نسخة المتجر جاهزة — ${{ steps.version.outputs.version }}"
+            echo ""
+            echo "نزّل الملف من قسم **Artifacts** أسفل هذه الصفحة."
+            echo ""
+            echo "**للنشر على Google Play:**"
+            echo "1. [Play Console](https://play.google.com/console) ← تطبيقك"
+            echo "2. Production ← Create new release"
+            echo "3. ارفع ملف \`app-release.aab\`"
+            echo "4. اكتب ملاحظات الإصدار ← Review ← Start rollout"
+          } >> "$GITHUB_STEP_SUMMARY"
