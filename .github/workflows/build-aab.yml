@@ -114,9 +114,11 @@ jobs:
             echo "✅ سيتصل التطبيق بـ: $URL"
           fi
 
-      # رقم البناء (versionCode) يُشتق من رقم التشغيل — Play يتطلب قيمة أعلى دائماً
+      # رقم البناء (versionCode) من pubspec.yaml — يبقى مطابقاً لرقم بناء
+      # نسخة App Store، ويتحكّم به المطوّر بدل رقم تشغيل عشوائي قد يقلّ
+      # عن آخر versionCode مرفوع فيرفضه Play.
       - name: Build signed App Bundle
-        run: flutter build appbundle --release --build-number=${{ github.run_number }}
+        run: flutter build appbundle --release
 
       - name: Upload AAB as workflow artifact
         uses: actions/upload-artifact@v4

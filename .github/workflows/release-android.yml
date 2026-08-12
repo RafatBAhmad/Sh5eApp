@@ -135,9 +135,10 @@ jobs:
           fi
           echo "build_name_arg=$BUILD_NAME_ARG" >> "$GITHUB_OUTPUT"
 
-      # رقم البناء (versionCode) يتزايد تلقائياً مع كل تشغيل — Play يتطلب قيمة أعلى دائماً
+      # رقم البناء (versionCode) من pubspec.yaml — يبقى مطابقاً لرقم بناء
+      # نسخة App Store. ارفع `version:` في pubspec.yaml قبل كل إصدار.
       - name: Build signed App Bundle
-        run: flutter build appbundle --release --build-number=${{ github.run_number }} ${{ steps.args.outputs.build_name_arg }}
+        run: flutter build appbundle --release ${{ steps.args.outputs.build_name_arg }}
 
       - name: Upload AAB as workflow artifact
         uses: actions/upload-artifact@v4
