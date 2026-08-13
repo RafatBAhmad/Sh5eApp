@@ -148,6 +148,84 @@ class DeveloperProvider with ChangeNotifier {
     }
   }
 
+  // ===== إدارة الحسابات (تجميد / حذف مؤجَّل / حذف نهائي) =====
+
+  List<Map<String, dynamic>> _accounts = [];
+  bool _accountsLoading = false;
+  String _accountsSearch = '';
+
+  List<Map<String, dynamic>> get accounts => _accounts;
+  bool get accountsLoading => _accountsLoading;
+  String get accountsSearch => _accountsSearch;
+
+  Future<void> fetchAccounts({String? search}) async {
+    _accountsSearch = search ?? _accountsSearch;
+    _accountsLoading = true;
+    notifyListeners();
+    try {
+      final response = await _apiService.get(
+        '/admin/accounts',
+        requiresAuth: true,
+        queryParams: {
+          'limit': '50',
+          if (_accountsSearch.isNotEmpty) 'search': _accountsSearch,
+        },
+      );
+      if (response['success'] == true) {
+        _accounts = List<Map<String, dynamic>>.from(response['data'] ?? const []);
+      }
+    } catch (_) {
+      // نُبقي القائمة السابقة ونُظهر حالة عدم التحميل
+    } finally {
+      _accountsLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// إجراء على حساب: freeze / unfreeze / request-deletion / cancel-deletion
+  Future<String?> _accountAction(String userId, String action) async {
+    try {
+      final response = await _apiService.post(
+        '/admin/accounts/$userId/$action',
+        const {},
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        await fetchAccounts();
+        return null;
+      }
+      return response['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في تنفيذ الإجراء';
+    }
+  }
+
+  Future<String?> freezeAccount(String id) => _accountAction(id, 'freeze');
+  Future<String?> unfreezeAccount(String id) => _accountAction(id, 'unfreeze');
+  Future<String?> scheduleAccountDeletion(String id) =>
+      _accountAction(id, 'request-deletion');
+  Future<String?> cancelAccountDeletion(String id) =>
+      _accountAction(id, 'cancel-deletion');
+
+  /// حذف نهائي فوري — لا رجعة فيه
+  Future<String?> deleteAccountNow(String id) async {
+    try {
+      final response =
+          await _apiService.delete('/admin/accounts/$id', requiresAuth: true);
+      if (response['success'] == true) {
+        await fetchAccounts();
+        return null;
+      }
+      return response['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في حذف الحساب';
+    }
+  }
+
   // ===== الباقات والتجميد والحذف المؤجَّل =====
 
   /// إجراء بسيط على دار: freeze / unfreeze / request-deletion / cancel-deletion

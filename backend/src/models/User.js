@@ -106,6 +106,17 @@ const userSchema = new mongoose.Schema({
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User'
+  },
+  // حذف مؤجَّل من لوحة المطوّر: الحساب يُجمَّد فوراً ويُحذف نهائياً في
+  // scheduledFor (مهلة قابلة للإلغاء). null = لا طلب حذف.
+  deletion: {
+    requestedAt: { type: Date, default: null },
+    scheduledFor: { type: Date, default: null },
+    requestedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null
+    }
   }
 }, {
   timestamps: true
@@ -118,6 +129,7 @@ userSchema.index({ 'memberships.group': 1 });
 userSchema.index({ group: 1 });
 userSchema.index({ parentId: 1 });
 userSchema.index({ accountOwner: 1 });
+userSchema.index({ 'deletion.scheduledFor': 1 });
 // رقم الهاتف فريد لكنه متفرّق (الملفات الفرعية بلا رقم)
 userSchema.index({ phoneNumber: 1 }, { unique: true, sparse: true });
 

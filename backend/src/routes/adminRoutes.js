@@ -10,7 +10,12 @@ const {
   setSubscription,
   getPendingInstitutes,
   approveInstitute,
-  rejectInstitute
+  rejectInstitute,
+  listAccounts,
+  setAccountFrozen,
+  requestAccountDeletion,
+  cancelAccountDeletion,
+  deleteAccountNow
 } = require('../controllers/adminController');
 const {
   getSettings,
@@ -115,5 +120,18 @@ router.post('/institutes/:id/request-deletion',
   [param('id').isMongoId()], validate, requestDeletion);
 router.post('/institutes/:id/cancel-deletion',
   [param('id').isMongoId()], validate, cancelDeletion);
+
+// ===== إدارة الحسابات: تجميد، حذف مؤجَّل 30 يوماً، حذف نهائي فوري =====
+router.get('/accounts', listAccounts);
+router.post('/accounts/:id/freeze',
+  [param('id').isMongoId()], validate, setAccountFrozen(true));
+router.post('/accounts/:id/unfreeze',
+  [param('id').isMongoId()], validate, setAccountFrozen(false));
+router.post('/accounts/:id/request-deletion',
+  [param('id').isMongoId()], validate, requestAccountDeletion);
+router.post('/accounts/:id/cancel-deletion',
+  [param('id').isMongoId()], validate, cancelAccountDeletion);
+router.delete('/accounts/:id',
+  [param('id').isMongoId()], validate, deleteAccountNow);
 
 module.exports = router;
