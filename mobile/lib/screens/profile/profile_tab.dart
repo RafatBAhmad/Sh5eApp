@@ -745,7 +745,7 @@ class _ProfileTabState extends State<ProfileTab> {
         const SizedBox(height: 16),
         Center(
           child: Text(
-            'تطبيق شيخي — الإصدار 1.1.4',
+            'تطبيق شيخي — الإصدار 1.1.5',
             style: TextStyle(fontSize: 12, color: Colors.grey[500]),
           ),
         ),

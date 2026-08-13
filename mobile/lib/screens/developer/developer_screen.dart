@@ -30,7 +30,7 @@ class _DeveloperScreenState extends State<DeveloperScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 6,
+      length: 7,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('لوحة المطوّر'),
@@ -44,6 +44,7 @@ class _DeveloperScreenState extends State<DeveloperScreen> {
               Tab(text: 'الدور والاشتراكات', icon: Icon(Icons.mosque_outlined, size: 20)),
               Tab(text: 'الأسعار', icon: Icon(Icons.price_change_outlined, size: 20)),
               Tab(text: 'إنشاء حساب', icon: Icon(Icons.person_add_outlined, size: 20)),
+              Tab(text: 'الحسابات', icon: Icon(Icons.manage_accounts_outlined, size: 20)),
               Tab(text: 'إشعار عام', icon: Icon(Icons.campaign_outlined, size: 20)),
             ],
           ),
@@ -55,6 +56,7 @@ class _DeveloperScreenState extends State<DeveloperScreen> {
             _InstitutesTab(),
             _PricingTab(),
             _CreateAccountTab(),
+            _AccountsTab(),
             _BroadcastTab(),
           ],
         ),
@@ -379,7 +381,7 @@ class _InstitutesTab extends StatelessWidget {
         return;
 
       case 'activate':
-        final plan = await _pickPlan(context, name);
+        final plan = await _pickPlan(context, inst);
         if (plan == null) return;
         err = await provider.activatePlan(instituteId: id, plan: plan);
         break;
@@ -428,20 +430,42 @@ class _InstitutesTab extends StatelessWidget {
     );
   }
 
-  /// اختيار الباقة المراد تفعيلها
-  Future<String?> _pickPlan(BuildContext context, String instName) async {
+  /// اختيار الباقة المراد تفعيلها — مع فاتورة كل باقة محسوبة على عدد
+  /// طلاب هذه الدار (سعر الطالب × عدد الطلاب) قبل الضغط.
+  Future<String?> _pickPlan(
+      BuildContext context, Map<String, dynamic> inst) async {
+    final quotes = (inst['quotes'] as Map?) ?? const {};
+    final students = inst['studentsCount'] ?? 0;
+
     return showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: Text('تفعيل باقة لـ «$instName»'),
-        children: const [
-          ('monthly', 'شهرية (شهر)', Icons.calendar_view_month),
-          ('semiannual', 'نصف سنوية (6 أشهر)', Icons.date_range),
-          ('yearly', 'سنوية (12 شهراً)', Icons.calendar_today),
-          ('free', 'مجانية (منحة)', Icons.card_giftcard),
-        ]
-            .map((e) => _PlanOption(value: e.$1, label: e.$2, icon: e.$3))
-            .toList(),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('تفعيل باقة لـ «${inst['name'] ?? ''}»'),
+            const SizedBox(height: 4),
+            Text('$students طالباً نشِطاً — الفاتورة تُحسب عليهم',
+                style: TextStyle(fontSize: 13, color: Colors.grey[600])),
+          ],
+        ),
+        children: [
+          ...[
+            ('monthly', 'شهرية (شهر)', Icons.calendar_view_month),
+            ('semiannual', 'نصف سنوية (6 أشهر)', Icons.date_range),
+            ('yearly', 'سنوية (12 شهراً)', Icons.calendar_today),
+          ].map((e) => _PlanOption(
+                value: e.$1,
+                label: e.$2,
+                icon: e.$3,
+                quote: quotes[e.$1] as Map?,
+              )),
+          const _PlanOption(
+            value: 'free',
+            label: 'مجانية (منحة) — بلا تاريخ انتهاء',
+            icon: Icons.card_giftcard,
+          ),
+        ],
       ),
     );
   }
@@ -479,6 +503,13 @@ class _InstitutesTab extends StatelessWidget {
                         .titleLarge
                         ?.copyWith(fontWeight: FontWeight.bold),
                     textAlign: TextAlign.center),
+                const SizedBox(height: 12),
+
+                // ===== الفاتورة المحسوبة على طلاب هذه الدار =====
+                _BillingBreakdown(
+                  students: inst['studentsCount'] ?? 0,
+                  quotes: (inst['quotes'] as Map?) ?? const {},
+                ),
                 const SizedBox(height: 16),
                 SegmentedButton<String>(
                   segments: const [
@@ -725,15 +756,29 @@ class _CreateAccountTabState extends State<_CreateAccountTab> {
             const SizedBox(height: 12),
             DropdownButtonFormField<String?>(
               value: _instituteId,
+              isExpanded: true,
               decoration: const InputDecoration(
                 labelText: 'الدار (اختياري)',
                 prefixIcon: Icon(Icons.mosque_outlined),
+                helperText: 'اتركها «بدون دار» وينضم لاحقاً برمز الدعوة',
               ),
               items: [
                 const DropdownMenuItem<String?>(
                     value: null, child: Text('بدون دار')),
-                ...institutes.map((i) => DropdownMenuItem<String?>(
-                    value: i['_id'], child: Text(i['name'] ?? ''))),
+                // اسم الدار ومالكها — الأسماء وحدها تتشابه بين الدور
+                ...institutes.map((i) {
+                  final owner = (i['owner'] as Map?) ?? const {};
+                  final ownerName = '${owner['name'] ?? ''}';
+                  return DropdownMenuItem<String?>(
+                    value: i['_id'],
+                    child: Text(
+                      ownerName.isEmpty
+                          ? '${i['name'] ?? ''}'
+                          : '${i['name'] ?? ''} — $ownerName',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  );
+                }),
               ],
               onChanged: (v) => setState(() => _instituteId = v),
             ),
@@ -1095,18 +1140,54 @@ class _PlanOption extends StatelessWidget {
   final String value;
   final String label;
   final IconData icon;
-  const _PlanOption(
-      {required this.value, required this.label, required this.icon});
+  /// تفاصيل فاتورة هذه الباقة كما يحسبها الخادم (سعر الطالب × عدد الطلاب)
+  final Map? quote;
+  const _PlanOption({
+    required this.value,
+    required this.label,
+    required this.icon,
+    this.quote,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final q = quote;
+    final per = q?['pricePerStudent'];
+    final students = q?['students'] ?? 0;
+    final total = q?['total'];
+    final currency = '${q?['currency'] ?? ''}';
+
     return SimpleDialogOption(
       onPressed: () => Navigator.pop(context, value),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: AppTheme.primaryColor, size: 20),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(icon, color: AppTheme.primaryColor, size: 20),
+          ),
           const SizedBox(width: 10),
-          Text(label, style: const TextStyle(fontSize: 15)),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: const TextStyle(fontSize: 15)),
+                if (q != null && per != null) ...[
+                  const SizedBox(height: 2),
+                  Text('$per $currency للطالب × $students طالباً',
+                      style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                  Text('الإجمالي: $total $currency',
+                      style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryColor)),
+                  if (q['minimumApplied'] == true)
+                    const Text('(طُبِّق الحد الأدنى)',
+                        style: TextStyle(fontSize: 11, color: Colors.orange)),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -1356,4 +1437,384 @@ class _PricingTabState extends State<_PricingTab> {
           ],
         ),
       );
+}
+
+// ---------- إدارة الحسابات ----------
+/// تجميد حساب فوراً، أو جدولة حذفه بعد 30 يوماً (قابلة للإلغاء)، أو حذفه
+/// نهائياً الآن. الحذف يشمل الملفات الفرعية والدور المملوكة وكل البيانات.
+class _AccountsTab extends StatefulWidget {
+  const _AccountsTab();
+
+  @override
+  State<_AccountsTab> createState() => _AccountsTabState();
+}
+
+class _AccountsTabState extends State<_AccountsTab> {
+  final _searchController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => context.read<DeveloperProvider>().fetchAccounts());
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  String _fmt(dynamic iso) {
+    final d = DateTime.tryParse('${iso ?? ''}')?.toLocal();
+    return d == null ? '—' : intl.DateFormat('yyyy/MM/dd').format(d);
+  }
+
+  Future<void> _act(
+      Map<String, dynamic> user, String action) async {
+    final provider = context.read<DeveloperProvider>();
+    final id = '${user['_id']}';
+    final name = '${user['name'] ?? ''}';
+    final owned = List<String>.from(user['ownedInstitutes'] ?? const []);
+    final profiles = user['profilesCount'] ?? 0;
+    String? err;
+
+    switch (action) {
+      case 'freeze':
+        if (!await _ask('تجميد الحساب',
+            'لن يستطيع «$name» الدخول حتى تفكّ التجميد. بياناته تبقى كما هي.')) {
+          return;
+        }
+        err = await provider.freezeAccount(id);
+        break;
+
+      case 'unfreeze':
+        err = await provider.unfreezeAccount(id);
+        break;
+
+      case 'schedule-delete':
+        if (!await _ask(
+            'حذف بعد 30 يوماً',
+            'سيُجمَّد حساب «$name» فوراً ويُحذف نهائياً بعد 30 يوماً '
+                'مع كل بياناته. يمكنك إلغاء الطلب خلال المهلة.')) {
+          return;
+        }
+        err = await provider.scheduleAccountDeletion(id);
+        break;
+
+      case 'cancel-delete':
+        err = await provider.cancelAccountDeletion(id);
+        break;
+
+      case 'delete-now':
+        final extra = StringBuffer();
+        if (profiles is num && profiles > 0) {
+          extra.write('\n• $profiles ملفاً فرعياً');
+        }
+        if (owned.isNotEmpty) {
+          extra.write('\n• ${owned.length == 1 ? 'دار' : '${owned.length} دور'}: '
+              '${owned.join('، ')} — بكل بياناتها وأعضائها');
+        }
+        if (!await _ask(
+            'حذف نهائي فوري',
+            'سيُحذف حساب «$name» وكل بياناته الآن ولا يمكن التراجع.'
+                '${extra.isEmpty ? '' : '\n\nسيُحذف أيضاً:$extra'}')) {
+          return;
+        }
+        err = await provider.deleteAccountNow(id);
+        break;
+
+      default:
+        return;
+    }
+
+    if (!mounted) return;
+    showAppSnackBar(context, err ?? 'تم تنفيذ الإجراء', isError: err != null);
+  }
+
+  Future<bool> _ask(String title, String message) => showConfirmDialog(
+        context,
+        title: title,
+        message: message,
+        confirmText: 'تأكيد',
+        isDestructive: true,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          child: TextField(
+            controller: _searchController,
+            decoration: InputDecoration(
+              isDense: true,
+              prefixIcon: const Icon(Icons.search),
+              hintText: 'بحث بالاسم أو رقم الهاتف',
+              suffixIcon: _searchController.text.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        _searchController.clear();
+                        context.read<DeveloperProvider>().fetchAccounts(search: '');
+                        setState(() {});
+                      },
+                    ),
+            ),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (v) => context
+                .read<DeveloperProvider>()
+                .fetchAccounts(search: v.trim()),
+          ),
+        ),
+        Expanded(
+          child: Consumer<DeveloperProvider>(
+            builder: (context, provider, child) {
+              if (provider.accountsLoading && provider.accounts.isEmpty) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (provider.accounts.isEmpty) {
+                return const EmptyState(
+                  icon: Icons.person_search_outlined,
+                  message: 'لا حسابات مطابقة',
+                );
+              }
+              return RefreshIndicator(
+                onRefresh: provider.fetchAccounts,
+                child: ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(8),
+                  itemCount: provider.accounts.length,
+                  itemBuilder: (context, i) {
+                    final u = provider.accounts[i];
+                    final active = u['isActive'] == true;
+                    final scheduled = u['deletionScheduledFor'];
+                    final owned = List<String>.from(
+                        u['ownedInstitutes'] ?? const []);
+                    final memberships =
+                        List<Map<String, dynamic>>.from(
+                            (u['institutes'] as List? ?? const [])
+                                .map((e) => Map<String, dynamic>.from(e)));
+                    final isDev = u['isPlatformAdmin'] == true;
+
+                    return Card(
+                      child: ListTile(
+                        isThreeLine: true,
+                        leading: CircleAvatar(
+                          backgroundColor: (scheduled != null
+                                  ? Colors.red
+                                  : active
+                                      ? AppTheme.primaryColor
+                                      : Colors.orange)
+                              .withValues(alpha: 0.12),
+                          child: Icon(
+                            scheduled != null
+                                ? Icons.delete_forever
+                                : active
+                                    ? Icons.person
+                                    : Icons.lock_outline,
+                            color: scheduled != null
+                                ? Colors.red
+                                : active
+                                    ? AppTheme.primaryColor
+                                    : Colors.orange,
+                          ),
+                        ),
+                        title: Row(
+                          children: [
+                            Flexible(
+                              child: Text('${u['name'] ?? ''}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold),
+                                  overflow: TextOverflow.ellipsis),
+                            ),
+                            if (isDev)
+                              const Padding(
+                                padding: EdgeInsets.only(right: 6),
+                                child: Icon(Icons.verified_user,
+                                    size: 15, color: AppTheme.accentColor),
+                              ),
+                          ],
+                        ),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${u['phoneNumber'] ?? '—'}',
+                                textDirection: TextDirection.ltr,
+                                style: const TextStyle(fontSize: 12)),
+                            if (memberships.isNotEmpty)
+                              Text(
+                                memberships
+                                    .map((m) =>
+                                        '${m['name']} (${AppConstants.roleName('${m['role']}')})')
+                                    .join('، '),
+                                style: const TextStyle(fontSize: 11),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            if (owned.isNotEmpty)
+                              Text('يملك: ${owned.join('، ')}',
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppTheme.secondaryColor)),
+                            if (scheduled != null)
+                              Text('⚠️ حذف نهائي بتاريخ ${_fmt(scheduled)}',
+                                  style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.red,
+                                      fontWeight: FontWeight.bold))
+                            else if (!active)
+                              const Text('مجمَّد',
+                                  style: TextStyle(
+                                      fontSize: 12, color: Colors.orange)),
+                          ],
+                        ),
+                        trailing: isDev
+                            ? null
+                            : PopupMenuButton<String>(
+                                tooltip: 'إجراءات الحساب',
+                                onSelected: (v) => _act(u, v),
+                                itemBuilder: (_) => [
+                                  if (scheduled == null)
+                                    PopupMenuItem(
+                                      value: active ? 'freeze' : 'unfreeze',
+                                      child: Row(children: [
+                                        Icon(
+                                            active
+                                                ? Icons.lock_outline
+                                                : Icons.lock_open,
+                                            size: 20,
+                                            color: active
+                                                ? Colors.orange
+                                                : Colors.green),
+                                        const SizedBox(width: 8),
+                                        Text(active
+                                            ? 'تجميد الحساب'
+                                            : 'فك التجميد'),
+                                      ]),
+                                    ),
+                                  if (scheduled == null)
+                                    const PopupMenuItem(
+                                      value: 'schedule-delete',
+                                      child: Row(children: [
+                                        Icon(Icons.schedule,
+                                            size: 20, color: Colors.orange),
+                                        SizedBox(width: 8),
+                                        Text('حذف بعد 30 يوماً'),
+                                      ]),
+                                    )
+                                  else
+                                    const PopupMenuItem(
+                                      value: 'cancel-delete',
+                                      child: Row(children: [
+                                        Icon(Icons.restore_from_trash,
+                                            size: 20, color: Colors.green),
+                                        SizedBox(width: 8),
+                                        Text('إلغاء طلب الحذف'),
+                                      ]),
+                                    ),
+                                  const PopupMenuItem(
+                                    value: 'delete-now',
+                                    child: Row(children: [
+                                      Icon(Icons.delete_forever,
+                                          size: 20, color: Colors.red),
+                                      SizedBox(width: 8),
+                                      Text('حذف نهائي الآن',
+                                          style:
+                                              TextStyle(color: Colors.red)),
+                                    ]),
+                                  ),
+                                ],
+                              ),
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------- تفصيل الفاتورة لدار بعينها ----------
+/// «عدد الطلاب × سعر الطالب = الإجمالي» لكل باقة، بالأسعار التي ضبطتها
+/// في تبويب الأسعار — تُحسب على الخادم فلا يتكرّر المنطق في مكانين.
+class _BillingBreakdown extends StatelessWidget {
+  final Object students;
+  final Map quotes;
+  const _BillingBreakdown({required this.students, required this.quotes});
+
+  static const _labels = {
+    'monthly': 'شهرية',
+    'semiannual': 'نصف سنوية',
+    'yearly': 'سنوية',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _labels.entries
+        .where((e) => quotes[e.key] is Map)
+        .map((e) => MapEntry(e.value, quotes[e.key] as Map))
+        .where((e) => e.value['enabled'] != false)
+        .toList();
+
+    if (rows.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.primaryColor.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.people_outline,
+                  size: 18, color: AppTheme.primaryColor),
+              const SizedBox(width: 6),
+              Text('$students طالباً نشِطاً',
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+            ],
+          ),
+          const Divider(height: 16),
+          ...rows.map((e) {
+            final q = e.value;
+            final per = q['pricePerStudent'] ?? 0;
+            final cur = '${q['currency'] ?? ''}';
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text('${e.key}  ($per $cur للطالب)',
+                        style: const TextStyle(fontSize: 13)),
+                  ),
+                  Text('${q['total'] ?? 0} $cur',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryColor)),
+                ],
+              ),
+            );
+          }),
+          if (rows.any((e) => e.value['minimumApplied'] == true))
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text('بعض الباقات طُبِّق عليها الحد الأدنى للفاتورة',
+                  style: TextStyle(fontSize: 11, color: Colors.orange)),
+            ),
+        ],
+      ),
+    );
+  }
 }

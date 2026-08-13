@@ -5,6 +5,8 @@ const Recitation = require('../models/Recitation');
 const Certificate = require('../models/Certificate');
 const PlatformSettings = require('../models/PlatformSettings');
 const { notify } = require('../utils/notify');
+const { isPlatformAdmin } = require('../utils/platformAdmin');
+const { deleteAccount: deleteAccountData } = require('../services/accountDeletion');
 const logger = require('../utils/logger');
 
 /**
@@ -96,18 +98,31 @@ exports.getInstitutes = async (req, res) => {
     // أسعار الباقات لحساب الفاتورة التقديرية لكل دار
     const settings = await PlatformSettings.get();
 
+    const minimum = settings.minimumCharge || 0;
+
     const data = institutes.map((inst) => {
       const students = studentMap[inst._id.toString()] || 0;
+      // فاتورة كل باقة مفصّلة: سعر الطالب × عدد الطلاب (بحدٍّ أدنى)
       const quotes = {};
       for (const key of ['monthly', 'semiannual', 'yearly']) {
         const per = settings.pricing?.[key]?.pricePerStudent || 0;
-        quotes[key] = Math.max(per * students, settings.minimumCharge || 0);
+        const raw = per * students;
+        quotes[key] = {
+          pricePerStudent: per,
+          students,
+          total: Math.max(raw, minimum),
+          minimumApplied: raw < minimum,
+          currency: settings.pricing?.[key]?.currency || 'ILS',
+          label: settings.pricing?.[key]?.label || key,
+          enabled: settings.pricing?.[key]?.enabled !== false
+        };
       }
       return {
         ...inst,
         membersCount: countMap[inst._id.toString()] || 0,
         studentsCount: students,
         quotes,
+        minimumCharge: minimum,
         currency: settings.pricing?.monthly?.currency || 'ILS'
       };
     });
@@ -427,5 +442,240 @@ exports.rejectInstitute = async (req, res) => {
   } catch (error) {
     logger.error('Error in rejectInstitute:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في الرفض' });
+  }
+};
+
+// ============================================================
+//  إدارة الحسابات من لوحة المطوّر
+//  تجميد فوري، أو حذف مؤجَّل 30 يوماً قابل للإلغاء، أو حذف نهائي فوري.
+// ============================================================
+
+/** لا يجوز لمطوّر المنصة أن يجمّد/يحذف نفسه أو مطوّراً آخر */
+const guardTarget = (req, target) => {
+  if (!target) return 'الحساب غير موجود';
+  if (target._id.toString() === req.user._id.toString()) {
+    return 'لا يمكنك تنفيذ هذا الإجراء على حسابك أنت';
+  }
+  if (isPlatformAdmin(target)) {
+    return 'هذا حساب مطوّر منصة — أزل رقمه من PLATFORM_ADMIN_PHONES أولاً';
+  }
+  return null;
+};
+
+// @desc    قائمة الحسابات مع بحث (اسم أو رقم)
+// @route   GET /api/admin/accounts?search=&page=&limit=
+exports.listAccounts = async (req, res) => {
+  try {
+    const { search, page, limit } = req.query;
+    const pageNumber = Math.max(parseInt(page) || 1, 1);
+    const limitNumber = Math.min(Math.max(parseInt(limit) || 30, 1), 100);
+
+    // الحسابات الرئيسية فقط — الملفات الفرعية تُدار من داخل حساب مالكها
+    const query = { accountOwner: null };
+    if (search && search.trim()) {
+      const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query.$or = [
+        { name: { $regex: escaped, $options: 'i' } },
+        { phoneNumber: { $regex: escaped } }
+      ];
+    }
+
+    const [total, users] = await Promise.all([
+      User.countDocuments(query),
+      User.find(query)
+        .select('name phoneNumber isActive deletion memberships createdAt lastLogin')
+        .populate('memberships.institute', 'name')
+        .sort({ createdAt: -1 })
+        .skip((pageNumber - 1) * limitNumber)
+        .limit(limitNumber)
+        .lean()
+    ]);
+
+    const ids = users.map((u) => u._id);
+    const [profileCounts, ownedInstitutes] = await Promise.all([
+      User.aggregate([
+        { $match: { accountOwner: { $in: ids } } },
+        { $group: { _id: '$accountOwner', count: { $sum: 1 } } }
+      ]),
+      Institute.find({ owner: { $in: ids } }).select('name owner').lean()
+    ]);
+    const profileMap = Object.fromEntries(
+      profileCounts.map((p) => [p._id.toString(), p.count])
+    );
+    const ownedMap = ownedInstitutes.reduce((acc, i) => {
+      (acc[i.owner.toString()] = acc[i.owner.toString()] || []).push(i.name);
+      return acc;
+    }, {});
+
+    const data = users.map((u) => ({
+      _id: u._id,
+      name: u.name,
+      phoneNumber: u.phoneNumber,
+      isActive: u.isActive,
+      isPlatformAdmin: isPlatformAdmin(u),
+      profilesCount: profileMap[u._id.toString()] || 0,
+      // الدور التي يملكها هذا الحساب — حذفه يحذفها معه
+      ownedInstitutes: ownedMap[u._id.toString()] || [],
+      institutes: (u.memberships || [])
+        .map((m) => ({ name: m.institute?.name || '—', role: m.role })),
+      deletionScheduledFor: u.deletion?.scheduledFor || null,
+      createdAt: u.createdAt,
+      lastLogin: u.lastLogin || null
+    }));
+
+    res.status(200).json({
+      success: true,
+      count: data.length,
+      data,
+      pagination: {
+        page: pageNumber,
+        limit: limitNumber,
+        total,
+        pages: Math.ceil(total / limitNumber)
+      }
+    });
+  } catch (error) {
+    logger.error('Error in listAccounts:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب الحسابات' });
+  }
+};
+
+// @desc    تجميد حساب / فك تجميده (يمنع الدخول فوراً بلا حذف بيانات)
+// @route   POST /api/admin/accounts/:id/freeze   |  /unfreeze
+exports.setAccountFrozen = (frozen) => async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id);
+    const err = guardTarget(req, user);
+    if (err) {
+      return res.status(user ? 400 : 404).json({ success: false, message: err });
+    }
+
+    user.isActive = !frozen;
+    // فك التجميد يدوياً يُلغي أي طلب حذف معلّق
+    if (!frozen) {
+      user.deletion = { requestedAt: null, scheduledFor: null, requestedBy: null };
+    }
+    await user.save();
+
+    // الملفات الفرعية تتبع حساب مالكها
+    await User.updateMany(
+      { accountOwner: user._id },
+      { $set: { isActive: !frozen } }
+    );
+
+    logger.warn(
+      `Platform admin ${req.user.phoneNumber} ${frozen ? 'froze' : 'unfroze'} account ${user._id}`
+    );
+
+    res.status(200).json({
+      success: true,
+      message: frozen ? 'تم تجميد الحساب' : 'تم فك تجميد الحساب',
+      data: { id: user._id, isActive: user.isActive }
+    });
+  } catch (error) {
+    logger.error('Error in setAccountFrozen:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تنفيذ الإجراء' });
+  }
+};
+
+// @desc    جدولة حذف حساب بعد مهلة (يُجمَّد فوراً ويُحذف تلقائياً بعدها)
+// @route   POST /api/admin/accounts/:id/request-deletion
+exports.requestAccountDeletion = async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id);
+    const err = guardTarget(req, user);
+    if (err) {
+      return res.status(user ? 400 : 404).json({ success: false, message: err });
+    }
+
+    const settings = await PlatformSettings.get();
+    const days = settings.deletionGraceDays || 30;
+    const scheduledFor = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+
+    user.isActive = false; // مجمَّد طوال المهلة
+    user.deletion = {
+      requestedAt: new Date(),
+      scheduledFor,
+      requestedBy: req.user._id
+    };
+    await user.save();
+    await User.updateMany(
+      { accountOwner: user._id },
+      { $set: { isActive: false } }
+    );
+
+    logger.warn(
+      `Account ${user._id} scheduled for deletion at ${scheduledFor.toISOString()}`
+    );
+
+    res.status(200).json({
+      success: true,
+      message: `تم تجميد الحساب وسيُحذف نهائياً بعد ${days} يوماً`,
+      data: { id: user._id, scheduledFor }
+    });
+  } catch (error) {
+    logger.error('Error in requestAccountDeletion:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جدولة الحذف' });
+  }
+};
+
+// @desc    إلغاء طلب حذف حساب وإعادة تفعيله
+// @route   POST /api/admin/accounts/:id/cancel-deletion
+exports.cancelAccountDeletion = async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'الحساب غير موجود' });
+    }
+    if (!user.deletion?.scheduledFor) {
+      return res.status(400).json({
+        success: false,
+        message: 'لا يوجد طلب حذف معلّق على هذا الحساب'
+      });
+    }
+
+    user.deletion = { requestedAt: null, scheduledFor: null, requestedBy: null };
+    user.isActive = true;
+    await user.save();
+    await User.updateMany(
+      { accountOwner: user._id },
+      { $set: { isActive: true } }
+    );
+
+    res.status(200).json({
+      success: true,
+      message: 'أُلغي طلب الحذف وأُعيد تفعيل الحساب'
+    });
+  } catch (error) {
+    logger.error('Error in cancelAccountDeletion:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في إلغاء الطلب' });
+  }
+};
+
+// @desc    حذف حساب نهائياً وفوراً مع كل بياناته
+// @route   DELETE /api/admin/accounts/:id
+exports.deleteAccountNow = async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id).select('name phoneNumber');
+    const err = guardTarget(req, user);
+    if (err) {
+      return res.status(user ? 400 : 404).json({ success: false, message: err });
+    }
+
+    // نفس منطق حذف المستخدم لحسابه بنفسه — مصدر واحد للحقيقة
+    const result = await deleteAccountData(user._id);
+
+    logger.warn(
+      `Platform admin ${req.user.phoneNumber} permanently deleted account ${req.params.id}`
+    );
+
+    res.status(200).json({
+      success: true,
+      message: `تم حذف حساب «${user.name}» وكل بياناته نهائياً`,
+      data: result
+    });
+  } catch (error) {
+    logger.error('Error in deleteAccountNow:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في حذف الحساب' });
   }
 };

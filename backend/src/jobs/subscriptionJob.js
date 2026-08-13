@@ -3,7 +3,7 @@ const PlatformSettings = require('../models/PlatformSettings');
 const User = require('../models/User');
 const logger = require('../utils/logger');
 const { notify } = require('../utils/notify');
-const { purgeInstitute } = require('../services/accountDeletion');
+const { purgeInstitute, deleteAccount } = require('../services/accountDeletion');
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -140,18 +140,44 @@ async function purgeScheduledDeletions() {
   return due.length;
 }
 
+/**
+ * ٥) الحسابات المجدولة للحذف وانقضت مهلتها → حذف نهائي لها ولبياناتها.
+ * (يُجدولها مطوّر المنصة من لوحة التحكم، والمهلة قابلة للإلغاء خلالها)
+ */
+async function purgeScheduledAccounts() {
+  const now = new Date();
+  const due = await User.find({
+    'deletion.scheduledFor': { $ne: null, $lte: now }
+  }).select('_id name').lean();
+
+  let purged = 0;
+  for (const user of due) {
+    try {
+      await deleteAccount(user._id);
+      purged += 1;
+    } catch (error) {
+      logger.error(`Failed to purge account ${user._id}:`, {
+        error: error.message
+      });
+    }
+  }
+  return purged;
+}
+
 /** تشغيل دورة كاملة — تُستدعى من المؤقّت أو يدوياً في الاختبارات */
 async function runSubscriptionCycle() {
   try {
     const settings = await PlatformSettings.get();
-    const [notified, graced, suspended, purged] = [
+    const [notified, graced, suspended, purged, accounts] = [
       await notifyExpiringSoon(settings),
       await startGracePeriods(settings),
       await suspendAfterGrace(),
-      await purgeScheduledDeletions()
+      await purgeScheduledDeletions(),
+      await purgeScheduledAccounts()
     ];
-    if (notified || graced || suspended || purged) {
-      logger.info('Subscription cycle done', { notified, graced, suspended, purged });
+    if (notified || graced || suspended || purged || accounts) {
+      logger.info('Subscription cycle done',
+        { notified, graced, suspended, purged, accounts });
     }
   } catch (error) {
     logger.error('Subscription cycle failed:', { error: error.message });
@@ -182,5 +208,6 @@ module.exports = {
   notifyExpiringSoon,
   startGracePeriods,
   suspendAfterGrace,
-  purgeScheduledDeletions
+  purgeScheduledDeletions,
+  purgeScheduledAccounts
 };
