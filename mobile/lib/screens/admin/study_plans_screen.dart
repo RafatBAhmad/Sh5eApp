@@ -9,7 +9,11 @@ import '../../widgets/common.dart';
 /// إدارة الخطط الدراسية العامة للدار (المدير/المشرف):
 /// إنشاء خطط أسبوعية/شهرية/فصلية وتعميمها حسب نوع فصل الطالب.
 class StudyPlansScreen extends StatefulWidget {
-  const StudyPlansScreen({super.key});
+  /// عند تمريره تُعرض خطط هذه الحلقة بدل خطط الدار العامة
+  final String? groupId;
+  final String? groupName;
+
+  const StudyPlansScreen({super.key, this.groupId, this.groupName});
 
   @override
   State<StudyPlansScreen> createState() => _StudyPlansScreenState();
@@ -19,15 +23,18 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(
-        (_) => context.read<StudyPlanProvider>().fetchPlans());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final provider = context.read<StudyPlanProvider>();
+      provider.setGroup(widget.groupId);
+      provider.fetchPlans();
+    });
   }
 
   Future<void> _createPlan() async {
     final created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => const _PlanForm(),
+      builder: (_) => _PlanForm(groupId: widget.groupId),
     );
     if (created == true && mounted) {
       showAppSnackBar(context, 'تم إنشاء الخطة');
@@ -54,7 +61,11 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.warmBackground,
-      appBar: AppBar(title: const Text('الخطط الدراسية')),
+      appBar: AppBar(
+        title: Text(widget.groupId == null
+            ? 'الخطط الدراسية'
+            : 'خطة ${widget.groupName ?? 'الحلقة'}'),
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _createPlan,
         icon: const Icon(Icons.add),
@@ -69,7 +80,7 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
             return const EmptyState(
               icon: Icons.assignment_outlined,
               message: 'لا خطط بعد.\nأنشئ خطة أسبوعية أو شهرية أو فصلية '
-                  'وتُعمَّم على الطلاب حسب نوع فصلهم.',
+                  'تُطبَّق على الطلاب.',
             );
           }
           return RefreshIndicator(
@@ -174,7 +185,9 @@ class _PlanCard extends StatelessWidget {
 
 /// نموذج إنشاء خطة عامة
 class _PlanForm extends StatefulWidget {
-  const _PlanForm();
+  /// عند تمريره تُنشأ الخطة لهذه الحلقة بدل الدار كلها
+  final String? groupId;
+  const _PlanForm({this.groupId});
 
   @override
   State<_PlanForm> createState() => _PlanFormState();
@@ -211,6 +224,7 @@ class _PlanFormState extends State<_PlanForm> {
     final ok = await provider.createPlan(
       title: _titleC.text.trim(),
       period: _period,
+      scope: widget.groupId == null ? 'institute' : 'group',
       semesterKind: _kind,
       pages: int.tryParse(_pagesC.text.trim()),
       parts: int.tryParse(_partsC.text.trim()),

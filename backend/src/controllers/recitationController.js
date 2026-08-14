@@ -32,12 +32,32 @@ const findScopedRecitation = (id, user) => {
 // @access  Private (super_admin, admin, teacher)
 exports.createRecitation = async (req, res) => {
   try {
-    const { studentId, teacherId, parts, passages, scheduledDate, scheduledTime, notes } = req.body;
+    const {
+      studentId, teacherId, parts, passages,
+      scheduledDate, scheduledTime, notes,
+      kind, reviewRange
+    } = req.body;
 
-    // يجب تحديد محتوى التسميع: أجزاء أو مقاطع (سورة/آيات)
+    const sessionKind = ['block_review', 'cumulative_review'].includes(kind)
+      ? kind
+      : 'memorization';
+    const isReview = sessionKind !== 'memorization';
+
+    // جلسة السرد يكفيها نطاقها؛ وجلسة الحفظ تحتاج أجزاء أو مقاطع
     const hasParts = Array.isArray(parts) && parts.length > 0;
     const hasPassages = Array.isArray(passages) && passages.length > 0;
-    if (!hasParts && !hasPassages) {
+    if (isReview) {
+      const from = Number(reviewRange?.from);
+      const to = Number(reviewRange?.to);
+      const valid = Number.isInteger(from) && Number.isInteger(to) &&
+        from >= 1 && to <= 30 && from <= to;
+      if (!valid) {
+        return res.status(400).json({
+          success: false,
+          message: 'حدد نطاق السرد: من جزء إلى جزء (بين 1 و30)'
+        });
+      }
+    } else if (!hasParts && !hasPassages) {
       return res.status(400).json({
         success: false,
         message: 'حدد محتوى التسميع: أجزاء أو مقاطع (سورة من آية إلى آية)'
@@ -96,6 +116,10 @@ exports.createRecitation = async (req, res) => {
         scheduledDate: scheduledDateNormalized,
         scheduledTime,
         notes,
+        kind: sessionKind,
+        reviewRange: isReview
+          ? { from: Number(reviewRange.from), to: Number(reviewRange.to) }
+          : { from: null, to: null },
         status: 'scheduled'
       });
     } catch (error) {

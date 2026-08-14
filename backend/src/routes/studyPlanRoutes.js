@@ -24,15 +24,19 @@ router.get(
   getStudentPlan
 );
 
-// إنشاء/تعديل: المدير والمشرف والشيخ (الشيخ للخطط الفردية لطلابه فقط —
-// يتحقّق منه الـ controller)
+// إنشاء/تعديل: المدير والمشرف والشيخ.
+// الشيخ يضع خطة حلقته وخططاً فردية لطلابه — يتحقّق منه الـ controller.
 router.post(
   '/',
   authorize('super_admin', 'admin', 'teacher'),
   [
     body('title').trim().notEmpty().withMessage('العنوان مطلوب'),
     body('period').isIn(['weekly', 'monthly', 'term'])
-      .withMessage('نوع الخطة غير صحيح')
+      .withMessage('نوع الخطة غير صحيح'),
+    body('scope').optional().isIn(['institute', 'group', 'student'])
+      .withMessage('نطاق الخطة غير صحيح'),
+    body('group').optional().isMongoId().withMessage('معرف الحلقة غير صحيح'),
+    body('student').optional().isMongoId().withMessage('معرف الطالب غير صحيح')
   ],
   validate,
   createPlan

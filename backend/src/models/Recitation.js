@@ -26,6 +26,20 @@ const recitationSchema = new mongoose.Schema({
     ref: 'User',
     required: true
   },
+  // نوع الجلسة في مسار الحفظ:
+  //   memorization      = تسميع بناء (آيات/صفحات أو جزء لأول مرة)
+  //   block_review      = سرد كتلة خماسية في جلسة واحدة
+  //   cumulative_review = سرد تراكمي من الجزء الأول
+  kind: {
+    type: String,
+    enum: ['memorization', 'block_review', 'cumulative_review'],
+    default: 'memorization'
+  },
+  // نطاق السرد (لجلسات block_review و cumulative_review)
+  reviewRange: {
+    from: { type: Number, min: 1, max: 30, default: null },
+    to: { type: Number, min: 1, max: 30, default: null }
+  },
   // الأجزاء (للتسميع بالجزء) — اختياري
   parts: [{
     partNumber: {
@@ -110,6 +124,7 @@ const recitationSchema = new mongoose.Schema({
 
 // Indexes for better query performance
 recitationSchema.index({ student: 1, status: 1 });
+recitationSchema.index({ student: 1, kind: 1, status: 1 });
 recitationSchema.index({ teacher: 1, scheduledDate: 1 });
 recitationSchema.index({ institute: 1, status: 1 });
 recitationSchema.index({ certificateStatus: 1 });

@@ -108,6 +108,11 @@ class RecitationProvider with ChangeNotifier {
     required DateTime scheduledDate,
     required String scheduledTime,
     String? notes,
+    /// نوع الجلسة: memorization أو block_review أو cumulative_review
+    String kind = 'memorization',
+    /// نطاق السرد (لجلسات السرد فقط)
+    int? reviewFrom,
+    int? reviewTo,
   }) async {
     _error = null;
 
@@ -120,6 +125,9 @@ class RecitationProvider with ChangeNotifier {
           if (partNumbers.isNotEmpty)
             'parts': partNumbers.map((n) => {'partNumber': n}).toList(),
           if (passages.isNotEmpty) 'passages': passages,
+          if (kind != 'memorization') 'kind': kind,
+          if (reviewFrom != null && reviewTo != null)
+            'reviewRange': {'from': reviewFrom, 'to': reviewTo},
           'scheduledDate':
               scheduledDate.toIso8601String().substring(0, 10),
           'scheduledTime': scheduledTime,

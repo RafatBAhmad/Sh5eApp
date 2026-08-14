@@ -2,6 +2,7 @@ const StudyPlan = require('../models/StudyPlan');
 const User = require('../models/User');
 const Institute = require('../models/Institute');
 const Recitation = require('../models/Recitation');
+const Group = require('../models/Group');
 const logger = require('../utils/logger');
 const { canViewStudent } = require('../utils/studentScope');
 
@@ -36,7 +37,18 @@ const pickPlanFields = (body) => {
 // @access  Private (institute members — الطلاب يرون العامة أيضاً)
 exports.listPlans = async (req, res) => {
   try {
-    const filter = { institute: req.user.institute, scope: 'institute' };
+    // scope=group&group=<id> لخطط حلقة بعينها، وإلا خطط الدار العامة
+    const scope = req.query.scope === 'group' ? 'group' : 'institute';
+    const filter = { institute: req.user.institute, scope };
+    if (scope === 'group') {
+      if (!req.query.group) {
+        return res.status(400).json({
+          success: false,
+          message: 'حدد الحلقة (group) لعرض خططها'
+        });
+      }
+      filter.group = req.query.group;
+    }
     if (req.query.period) filter.period = req.query.period;
     if (req.query.active !== undefined) filter.isActive = req.query.active === 'true';
 
@@ -86,6 +98,32 @@ exports.createPlan = async (req, res) => {
       }
       fields.student = studentId;
       fields.semesterKind = 'any';
+    } else if (fields.scope === 'group') {
+      // خطة حلقة كاملة: يضعها شيخها أو إدارة الدار
+      const groupId = req.body.group;
+      if (!groupId) {
+        return res.status(400).json({
+          success: false,
+          message: 'حدد الحلقة للخطة'
+        });
+      }
+      const group = await Group.findOne({
+        _id: groupId,
+        institute: req.user.institute
+      }).select('teacher');
+      if (!group) {
+        return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
+      }
+      if (req.user.role === 'teacher' &&
+          group.teacher.toString() !== req.user._id.toString()) {
+        return res.status(403).json({
+          success: false,
+          message: 'يمكنك وضع خطة لحلقتك أنت فقط'
+        });
+      }
+      fields.group = groupId;
+      fields.student = null;
+      fields.semesterKind = 'any';
     } else {
       // الخطط العامة للمدير/المشرف فقط
       if (!['super_admin', 'admin'].includes(req.user.role)) {
@@ -95,6 +133,7 @@ exports.createPlan = async (req, res) => {
         });
       }
       fields.student = null;
+      fields.group = null;
     }
 
     if (fields.startDate && fields.endDate && fields.endDate <= fields.startDate) {
@@ -208,13 +247,23 @@ exports.getStudentPlan = async (req, res) => {
     const juzMemorized = passed[0]?.total || 0;
     const semesterKind = juzMemorized >= threshold ? 'atOrAbove' : 'below';
 
-    const [individual, general] = await Promise.all([
+    const studentGroup = student.membershipFor(req.user.institute)?.group || null;
+
+    const [individual, groupPlans, general] = await Promise.all([
       StudyPlan.find({
         institute: req.user.institute,
         scope: 'student',
         student: studentId,
         isActive: true
       }).sort({ createdAt: -1 }).lean(),
+      studentGroup
+        ? StudyPlan.find({
+            institute: req.user.institute,
+            scope: 'group',
+            group: studentGroup,
+            isActive: true
+          }).sort({ period: 1 }).lean()
+        : Promise.resolve([]),
       StudyPlan.find({
         institute: req.user.institute,
         scope: 'institute',
@@ -230,9 +279,12 @@ exports.getStudentPlan = async (req, res) => {
         juzMemorized,
         threshold,
         semesterKind,
-        // الفردية تتجاوز العامة عند وجودها
-        effective: individual.length > 0 ? 'individual' : 'general',
+        // الأولوية: فردية ← حلقة ← دار
+        effective: individual.length > 0
+          ? 'individual'
+          : (groupPlans.length > 0 ? 'group' : 'general'),
         individualPlans: individual,
+        groupPlans,
         generalPlans: general
       }
     });

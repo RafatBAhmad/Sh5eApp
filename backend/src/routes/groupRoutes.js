@@ -39,11 +39,14 @@ router
 router
   .route('/:id')
   .get(mongoIdValidation, validate, getGroup)
+  // الشيخ يضبط مواعيد حلقته وتواريخ فصلها؛ والحدود مفروضة في updateGroup
   .put(
-    authorize('super_admin', 'admin'),
+    authorize('super_admin', 'admin', 'teacher'),
     [
       param('id').isMongoId(),
-      body('teacherId').optional().isMongoId()
+      body('teacherId').optional().isMongoId(),
+      body('term.startDate').optional({ nullable: true }).isISO8601(),
+      body('term.endDate').optional({ nullable: true }).isISO8601()
     ],
     validate,
     updateGroup

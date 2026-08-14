@@ -65,6 +65,7 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
           final semester = report['semester'] ?? {};
           final curve = List<Map<String, dynamic>>.from(report['curve'] ?? []);
           final pace = (report['pace'] as Map?) ?? const {};
+          final sard = (report['sard'] as Map?) ?? const {};
           // شبكة الأجزاء تُظهر المحفوظ كله: المسمَّع + السابق
           final partsPassed = List<int>.from(
               memorization['partsAll'] ?? memorization['partsPassed'] ?? []);
@@ -249,6 +250,13 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
                           ],
                         ),
                       ),
+                    ),
+
+                  // مسار السرد: المطلوب الآن والمحطات المنجزة
+                  if (sard.isNotEmpty)
+                    FadeInUp(
+                      delay: const Duration(milliseconds: 142),
+                      child: _SardCard(sard: sard),
                     ),
 
                   // وتيرة الحفظ وفترات الفتور
@@ -1124,4 +1132,167 @@ class _PaceChip extends StatelessWidget {
           ],
         ),
       );
+}
+
+/// مسار السرد التدريجي.
+/// القاعدة: يسمّع حتى يُتمّ جزءاً فيسرده، وكل خمسة أجزاء يسردها في جلسة
+/// واحدة، وكل عشرة يسرد ما قبلها تراكمياً من الجزء الأول.
+class _SardCard extends StatelessWidget {
+  final Map sard;
+  const _SardCard({required this.sard});
+
+  @override
+  Widget build(BuildContext context) {
+    final milestones = List<Map<String, dynamic>>.from(
+        (sard['milestones'] as List? ?? const [])
+            .map((e) => Map<String, dynamic>.from(e)));
+    final blocked = sard['isBlocked'] == true;
+    final blockedBy = sard['blockedBy'] as Map?;
+    final upTo = sard['memorizedUpTo'] ?? 0;
+    final nextMilestone = sard['nextMilestone'];
+    final toNext = sard['partsToNextMilestone'];
+
+    return GlassCard(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _SectionTitle(
+              icon: Icons.route_outlined, title: 'مسار السرد'),
+          const SizedBox(height: 12),
+
+          // ===== المطلوب الآن =====
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: (blocked ? Colors.orange : AppTheme.primaryColor)
+                  .withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  blocked ? Icons.pending_actions : Icons.play_circle_outline,
+                  color: blocked ? Colors.orange : AppTheme.primaryColor,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(blocked ? 'مطلوب الآن — سردٌ مستحق' : 'الخطوة التالية',
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: blocked
+                                  ? Colors.orange[800]
+                                  : Colors.grey[700])),
+                      Text('${sard['nextAction'] ?? ''}',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 14)),
+                      if (blocked && blockedBy != null)
+                        Text(
+                          'لا ينتقل للجزء التالي قبل اجتياز هذا السرد',
+                          style: TextStyle(
+                              fontSize: 11, color: Colors.grey[600]),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // ===== شريط التقدّم نحو المحطة القادمة =====
+          Row(
+            children: [
+              Expanded(
+                child: Text('أتمّ $upTo جزءاً متتالياً',
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.bold)),
+              ),
+              if (nextMilestone != null && toNext != null && toNext > 0)
+                Text('باقٍ $toNext للمحطة $nextMilestone',
+                    style: TextStyle(fontSize: 11, color: Colors.grey[600])),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: (upTo is num ? upTo : 0) / 30,
+              minHeight: 8,
+              backgroundColor: Colors.grey[300],
+              valueColor: const AlwaysStoppedAnimation<Color>(
+                  AppTheme.primaryColor),
+            ),
+          ),
+
+          // ===== المحطات =====
+          if (milestones.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text('محطات السرد (${sard['completedCount'] ?? 0}/${milestones.length})',
+                style: const TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            ...milestones.map((m) {
+              final done = m['completed'] == true;
+              final isCumulative = m['type'] == 'cumulative_review';
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  children: [
+                    Icon(
+                      done
+                          ? Icons.check_circle
+                          : Icons.radio_button_unchecked,
+                      size: 18,
+                      color: done ? Colors.green : Colors.grey,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${m['label']}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: done ? Colors.grey[700] : Colors.black87,
+                          fontWeight:
+                              done ? FontWeight.normal : FontWeight.w600,
+                          decoration:
+                              done ? TextDecoration.lineThrough : null,
+                        ),
+                      ),
+                    ),
+                    if (isCumulative)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppTheme.secondaryColor
+                              .withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Text('تراكمي',
+                            style: TextStyle(
+                                fontSize: 9,
+                                color: AppTheme.secondaryColor,
+                                fontWeight: FontWeight.bold)),
+                      ),
+                  ],
+                ),
+              );
+            }),
+          ] else
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text(
+                'أول محطة سرد عند إتمام 5 أجزاء متتالية',
+                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

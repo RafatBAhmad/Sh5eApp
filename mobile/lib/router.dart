@@ -210,7 +210,11 @@ GoRouter createRouter(AuthProvider authProvider) {
       ),
       GoRoute(
         path: '/study-plans',
-        builder: (context, state) => const StudyPlansScreen(),
+        // ?group=<id>&name=<اسم> لعرض خطط حلقة بعينها
+        builder: (context, state) => StudyPlansScreen(
+          groupId: state.uri.queryParameters['group'],
+          groupName: state.uri.queryParameters['name'],
+        ),
       ),
       GoRoute(
         path: '/student-plan/:id',
