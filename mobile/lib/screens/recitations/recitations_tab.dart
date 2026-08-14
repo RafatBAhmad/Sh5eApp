@@ -181,7 +181,10 @@ class _RecitationCard extends StatelessWidget {
             const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         leading: CircleAvatar(
           backgroundColor: _statusColor.withOpacity(0.12),
-          child: Icon(Icons.menu_book, color: _statusColor),
+          child: Icon(
+            recitation.isReview ? Icons.route_outlined : Icons.menu_book,
+            color: _statusColor,
+          ),
         ),
         title: Text(
           recitation.studentName,

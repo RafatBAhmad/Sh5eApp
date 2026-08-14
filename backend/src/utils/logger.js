@@ -64,6 +64,9 @@ const logger = winston.createLogger({
   level: process.env.LOG_LEVEL || 'info',
   format: logFormat,
   transports,
+  // في الاختبارات: سجلّ صامت (يكتبه winston مباشرة على stdout فلا يكتمه
+  // jest --silent) — بدونه يغرق سبب فشل الاختبار تحت آلاف الأسطر
+  silent: process.env.NODE_ENV === 'test' && process.env.LOG_LEVEL !== 'debug',
 });
 
 module.exports = logger;
