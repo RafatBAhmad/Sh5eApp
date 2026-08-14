@@ -254,3 +254,59 @@ describe('Group visibility for students', () => {
     expect(res.body.data.map((g) => g.name)).toEqual(['حلقة الفجر']);
   });
 });
+
+/** حذف الحلقة: المدير والمشرف لأي حلقة، والشيخ لحلقته فقط */
+describe('Circle deletion permissions', () => {
+  let fx;
+  let mine;
+  let other;
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+
+    const a = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة الشيخ أحمد', teacherId: fx.teacher.id });
+    mine = a.body.data._id || a.body.data.id;
+
+    // حلقة يشرف عليها مدير الدار لا الشيخ
+    const b = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة أخرى', teacherId: fx.owner.id });
+    other = b.body.data._id || b.body.data.id;
+  });
+
+  it('lets the teacher delete their own circle', async () => {
+    const res = await request(app)
+      .delete(`/api/groups/${mine}`)
+      .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('blocks the teacher from deleting someone else circle', async () => {
+    const res = await request(app)
+      .delete(`/api/groups/${other}`)
+      .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('lets the institute owner delete any circle', async () => {
+    const res = await request(app)
+      .delete(`/api/groups/${mine}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('blocks a student from deleting a circle', async () => {
+    const res = await request(app)
+      .delete(`/api/groups/${mine}`)
+      .set('Authorization', `Bearer ${fx.student.token}`);
+
+    expect(res.statusCode).toBe(403);
+  });
+});

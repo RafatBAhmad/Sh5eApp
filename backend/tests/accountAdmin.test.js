@@ -181,21 +181,29 @@ describe('Platform admin account management', () => {
   });
 
   describe('فاتورة الدار في قائمة الدور', () => {
-    it('returns per-plan price per student, count and total', async () => {
+    it('returns per-plan member price, count, months and total', async () => {
       await createInstituteFixture();
 
       await auth(request(app).put('/api/admin/settings')).send({
-        pricing: { monthly: { pricePerStudent: 5, currency: 'ILS' } },
+        pricing: {
+          monthly: { pricePerMember: 5, currency: 'ILS' },
+          semiannual: { pricePerMember: 5 },
+          yearly: { pricePerMember: 5 }
+        },
         minimumCharge: 0
       }).then((r) => expect(r.statusCode).toBe(200));
 
       const res = await auth(request(app).get('/api/admin/institutes'));
       const inst = res.body.data.find((i) => i.name === 'دار الاختبار');
 
+      // الدار فيها مدير وشيخ وطالب — الفوترة على الأعضاء كلهم
       expect(inst.studentsCount).toBe(1);
-      expect(inst.quotes.monthly.pricePerStudent).toBe(5);
-      expect(inst.quotes.monthly.students).toBe(1);
-      expect(inst.quotes.monthly.total).toBe(5);
+      expect(inst.membersCount).toBe(3);
+      expect(inst.quotes.monthly.pricePerMember).toBe(5);
+      expect(inst.quotes.monthly.members).toBe(3);
+      expect(inst.quotes.monthly.months).toBe(1);
+      expect(inst.quotes.monthly.total).toBe(15);
+      expect(inst.quotes.yearly.total).toBe(5 * 3 * 12);
     });
   });
 });

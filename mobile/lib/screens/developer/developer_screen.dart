@@ -431,11 +431,11 @@ class _InstitutesTab extends StatelessWidget {
   }
 
   /// اختيار الباقة المراد تفعيلها — مع فاتورة كل باقة محسوبة على عدد
-  /// طلاب هذه الدار (سعر الطالب × عدد الطلاب) قبل الضغط.
+  /// أعضاء هذه الدار (الأعضاء × سعر العضو شهرياً × أشهر الباقة).
   Future<String?> _pickPlan(
       BuildContext context, Map<String, dynamic> inst) async {
     final quotes = (inst['quotes'] as Map?) ?? const {};
-    final students = inst['studentsCount'] ?? 0;
+    final members = inst['membersCount'] ?? 0;
 
     return showDialog<String>(
       context: context,
@@ -445,7 +445,7 @@ class _InstitutesTab extends StatelessWidget {
           children: [
             Text('تفعيل باقة لـ «${inst['name'] ?? ''}»'),
             const SizedBox(height: 4),
-            Text('$students طالباً نشِطاً — الفاتورة تُحسب عليهم',
+            Text('$members عضواً في الدار — الفاتورة تُحسب عليهم جميعاً',
                 style: TextStyle(fontSize: 13, color: Colors.grey[600])),
           ],
         ),
@@ -507,7 +507,7 @@ class _InstitutesTab extends StatelessWidget {
 
                 // ===== الفاتورة المحسوبة على طلاب هذه الدار =====
                 _BillingBreakdown(
-                  students: inst['studentsCount'] ?? 0,
+                  members: inst['membersCount'] ?? 0,
                   quotes: (inst['quotes'] as Map?) ?? const {},
                 ),
                 const SizedBox(height: 16),
@@ -1140,7 +1140,7 @@ class _PlanOption extends StatelessWidget {
   final String value;
   final String label;
   final IconData icon;
-  /// تفاصيل فاتورة هذه الباقة كما يحسبها الخادم (سعر الطالب × عدد الطلاب)
+  /// تفاصيل الفاتورة كما يحسبها الخادم (الأعضاء × سعر العضو × الأشهر)
   final Map? quote;
   const _PlanOption({
     required this.value,
@@ -1152,8 +1152,9 @@ class _PlanOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final q = quote;
-    final per = q?['pricePerStudent'];
-    final students = q?['students'] ?? 0;
+    final per = q?['pricePerMember'];
+    final members = q?['members'] ?? 0;
+    final months = q?['months'] ?? 1;
     final total = q?['total'];
     final currency = '${q?['currency'] ?? ''}';
 
@@ -1174,7 +1175,9 @@ class _PlanOption extends StatelessWidget {
                 Text(label, style: const TextStyle(fontSize: 15)),
                 if (q != null && per != null) ...[
                   const SizedBox(height: 2),
-                  Text('$per $currency للطالب × $students طالباً',
+                  Text(
+                      '$per $currency للعضو/شهر × $members عضواً'
+                      '${months == 1 ? '' : ' × $months أشهر'}',
                       style: TextStyle(fontSize: 12, color: Colors.grey[600])),
                   Text('الإجمالي: $total $currency',
                       style: const TextStyle(
@@ -1260,7 +1263,7 @@ class _PricingTabState extends State<_PricingTab> {
       final pricing = (s['pricing'] ?? const {}) as Map;
       for (final key in _priceC.keys) {
         final p = (pricing[key] ?? const {}) as Map;
-        _priceC[key]!.text = '${p['pricePerStudent'] ?? 0}';
+        _priceC[key]!.text = '${p['pricePerMember'] ?? 0}';
         _currencyC[key]!.text = '${p['currency'] ?? 'ILS'}';
         _enabled[key] = p['enabled'] != false;
       }
@@ -1281,7 +1284,7 @@ class _PricingTabState extends State<_PricingTab> {
       'pricing': {
         for (final key in _priceC.keys)
           key: {
-            'pricePerStudent': num.tryParse(_priceC[key]!.text.trim()) ?? 0,
+            'pricePerMember': num.tryParse(_priceC[key]!.text.trim()) ?? 0,
             'currency': _currencyC[key]!.text.trim(),
             'label': _labels[key],
             'enabled': _enabled[key],
@@ -1309,11 +1312,15 @@ class _PricingTabState extends State<_PricingTab> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
-          const Text('السعر لكل طالب',
+          const Text('السعر لكل عضو شهرياً',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           const SizedBox(height: 4),
-          Text('السعر هو للطالب الواحد لكامل مدة الباقة. الفاتورة = عدد '
-              'الطلاب النشِطين × السعر.',
+          Text('السعر هو للعضو الواحد **في الشهر**، والعضو يشمل مدير الدار '
+              'والمشرف والشيخ وولي الأمر والطالب.\n'
+              'الفاتورة = عدد الأعضاء × السعر × أشهر الباقة '
+              '(شهرية ١، نصف سنوية ٦، سنوية ١٢).\n'
+              'اجعل الأسعار الثلاثة متساوية، أو اخفض سعر الباقات الطويلة '
+              'لمنح خصم.',
               style: TextStyle(fontSize: 12, color: Colors.grey[600])),
           const SizedBox(height: 12),
 
@@ -1348,7 +1355,7 @@ class _PricingTabState extends State<_PricingTab> {
                                 FilteringTextInputFormatter.digitsOnly
                               ],
                               decoration: const InputDecoration(
-                                  labelText: 'سعر الطالب', isDense: true),
+                                  labelText: 'سعر العضو/شهر', isDense: true),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -1742,12 +1749,12 @@ class _AccountsTabState extends State<_AccountsTab> {
 }
 
 // ---------- تفصيل الفاتورة لدار بعينها ----------
-/// «عدد الطلاب × سعر الطالب = الإجمالي» لكل باقة، بالأسعار التي ضبطتها
+/// «الأعضاء × سعر العضو شهرياً × الأشهر = الإجمالي» لكل باقة، بالأسعار
 /// في تبويب الأسعار — تُحسب على الخادم فلا يتكرّر المنطق في مكانين.
 class _BillingBreakdown extends StatelessWidget {
-  final Object students;
+  final Object members;
   final Map quotes;
-  const _BillingBreakdown({required this.students, required this.quotes});
+  const _BillingBreakdown({required this.members, required this.quotes});
 
   static const _labels = {
     'monthly': 'شهرية',
@@ -1781,14 +1788,15 @@ class _BillingBreakdown extends StatelessWidget {
               const Icon(Icons.people_outline,
                   size: 18, color: AppTheme.primaryColor),
               const SizedBox(width: 6),
-              Text('$students طالباً نشِطاً',
+              Text('$members عضواً في الدار',
                   style: const TextStyle(fontWeight: FontWeight.bold)),
             ],
           ),
           const Divider(height: 16),
           ...rows.map((e) {
             final q = e.value;
-            final per = q['pricePerStudent'] ?? 0;
+            final per = q['pricePerMember'] ?? 0;
+            final months = q['months'] ?? 1;
             final cur = '${q['currency'] ?? ''}';
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 3),
@@ -1796,7 +1804,9 @@ class _BillingBreakdown extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
-                    child: Text('${e.key}  ($per $cur للطالب)',
+                    child: Text(
+                        '${e.key}  ($per $cur/عضو'
+                        '${months == 1 ? '' : ' × $months'})',
                         style: const TextStyle(fontSize: 13)),
                   ),
                   Text('${q['total'] ?? 0} $cur',

@@ -37,12 +37,12 @@ describe('Subscriptions & platform settings', () => {
         .put('/api/admin/settings')
         .set('Authorization', `Bearer ${admin.token}`)
         .send({
-          pricing: { monthly: { pricePerStudent: 2, currency: 'ILS' } },
+          pricing: { monthly: { pricePerMember: 2, currency: 'ILS' } },
           trialDays: 14
         });
 
       expect(upd.statusCode).toBe(200);
-      expect(upd.body.data.pricing.monthly.pricePerStudent).toBe(2);
+      expect(upd.body.data.pricing.monthly.pricePerMember).toBe(2);
       expect(upd.body.data.trialDays).toBe(14);
     });
 
@@ -50,7 +50,7 @@ describe('Subscriptions & platform settings', () => {
       const res = await request(app)
         .put('/api/admin/settings')
         .set('Authorization', `Bearer ${admin.token}`)
-        .send({ pricing: { monthly: { pricePerStudent: -5 } } });
+        .send({ pricing: { monthly: { pricePerMember: -5 } } });
 
       expect(res.statusCode).toBe(400);
     });
@@ -276,24 +276,55 @@ describe('Subscriptions & platform settings', () => {
     });
   });
 
-  describe('الفوترة لكل طالب', () => {
-    it('quote = students × pricePerStudent, respecting the minimum', async () => {
-      const fixture = await createInstituteFixture();
-      await request(app)
+  describe('الفوترة لكل عضو', () => {
+    // الفاتورة = الأعضاء × سعر العضو شهرياً × أشهر الباقة
+    const setPrice = (token, perMember, minimum = 0) =>
+      request(app)
         .put('/api/admin/settings')
-        .set('Authorization', `Bearer ${admin.token}`)
+        .set('Authorization', `Bearer ${token}`)
         .send({
-          pricing: { monthly: { pricePerStudent: 3 } },
-          minimumCharge: 0
+          pricing: {
+            monthly: { pricePerMember: perMember },
+            semiannual: { pricePerMember: perMember },
+            yearly: { pricePerMember: perMember }
+          },
+          minimumCharge: minimum
         });
+
+    it('counts every member, not just students', async () => {
+      const fixture = await createInstituteFixture();
+      await setPrice(admin.token, 3);
 
       const res = await request(app)
         .get('/api/institutes/me/subscription')
         .set('Authorization', `Bearer ${fixture.owner.token}`);
 
+      // الدار فيها مدير وشيخ وطالب = ثلاثة أعضاء
+      expect(res.body.data.activeMembers).toBe(3);
       const q = res.body.data.quotes.monthly;
-      expect(q.pricePerStudent).toBe(3);
-      expect(q.total).toBe(3 * res.body.data.activeStudents);
+      expect(q.pricePerMember).toBe(3);
+      expect(q.members).toBe(3);
+      expect(q.total).toBe(3 * 3);
+    });
+
+    it('multiplies by the plan months (1 / 6 / 12)', async () => {
+      const fixture = await createInstituteFixture();
+      await setPrice(admin.token, 5);
+
+      const res = await request(app)
+        .get('/api/institutes/me/subscription')
+        .set('Authorization', `Bearer ${fixture.owner.token}`);
+
+      const members = res.body.data.activeMembers;
+      const { monthly, semiannual, yearly } = res.body.data.quotes;
+
+      expect(monthly.months).toBe(1);
+      expect(semiannual.months).toBe(6);
+      expect(yearly.months).toBe(12);
+
+      expect(monthly.total).toBe(5 * members);
+      expect(semiannual.total).toBe(5 * members * 6);
+      expect(yearly.total).toBe(5 * members * 12);
     });
 
     it('applies the minimum charge for very small institutes', async () => {
@@ -302,7 +333,7 @@ describe('Subscriptions & platform settings', () => {
         .put('/api/admin/settings')
         .set('Authorization', `Bearer ${admin.token}`)
         .send({
-          pricing: { monthly: { pricePerStudent: 1 } },
+          pricing: { monthly: { pricePerMember: 1 } },
           minimumCharge: 500
         });
 
@@ -331,7 +362,7 @@ describe('Subscriptions & platform settings', () => {
       expect(res.body.data.subscription.plan).toBe('yearly');
       expect(res.body.data.subscription.daysRemaining).toBeGreaterThan(300);
       expect(res.body.data.quotes).toBeDefined();
-      expect(res.body.data.activeStudents).toBeGreaterThanOrEqual(0);
+      expect(res.body.data.activeMembers).toBeGreaterThanOrEqual(0);
       expect(res.body.data.contactWhatsapp).toBeTruthy();
     });
   });

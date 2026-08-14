@@ -48,7 +48,14 @@ router
     validate,
     updateGroup
   )
-  .delete(authorize('super_admin', 'admin'), mongoIdValidation, validate, deleteGroup);
+  // الحذف: المدير والمشرف لأي حلقة، والشيخ لحلقته هو فقط
+  // (الفحص داخل deleteGroup لأن الملكية لا تُعرف من الدور وحده)
+  .delete(
+    authorize('super_admin', 'admin', 'teacher'),
+    mongoIdValidation,
+    validate,
+    deleteGroup
+  );
 
 router.post(
   '/:id/students',
