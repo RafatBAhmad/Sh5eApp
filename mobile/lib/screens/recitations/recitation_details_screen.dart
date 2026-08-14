@@ -64,6 +64,76 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
     return user.isTeacher && _recitation!.teacherId == user.id;
   }
 
+  /// من يملك تصحيح نتيجة مسجَّلة: نفس من يملك تسجيلها (الشيخ المكلّف أو الإدارة)
+  bool get _canAmend {
+    final user = context.read<AuthProvider>().user;
+    if (user == null || _recitation == null) return false;
+    final hasResult = _recitation!.status == 'completed' ||
+        _recitation!.status == 'failed';
+    if (!hasResult) return false;
+    if (user.canManage) return true;
+    return user.isTeacher && _recitation!.teacherId == user.id;
+  }
+
+  /// تعديل نتيجة سُجّلت بالخطأ (تُزامَن الشهادة مع النتيجة الجديدة)
+  Future<void> _amendResult() async {
+    final r = _recitation!;
+    final edited = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => _ResultSheet(
+        initialPassed: r.result?.passed ?? true,
+        initialGrade: r.result?.grade,
+        initialScore: r.result?.score?.toDouble(),
+        initialNotes: r.result?.notes,
+        title: 'تعديل النتيجة',
+        submitLabel: 'حفظ التعديل',
+      ),
+    );
+    if (edited == null || !mounted) return;
+
+    final provider = context.read<RecitationProvider>();
+    final ok = await provider.amendRecitationResult(
+      recitationId: widget.recitationId,
+      passed: edited['passed'],
+      grade: edited['grade'],
+      score: edited['score'],
+      notes: edited['notes'],
+    );
+
+    if (!mounted) return;
+    if (ok) {
+      showAppSnackBar(context, 'تم تعديل النتيجة');
+      _load();
+    } else {
+      showAppSnackBar(context, provider.error ?? 'حدث خطأ', isError: true);
+    }
+  }
+
+  /// التراجع الكامل: تُلغى النتيجة وتُحذف الشهادة ويعود الموعد «مجدولاً»
+  Future<void> _clearResult() async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'إلغاء النتيجة',
+      message: 'ستُحذف النتيجة والشهادة المرتبطة بها إن وُجدت، ويعود الموعد '
+          'إلى «مجدول» لتسجيل النتيجة من جديد. متابعة؟',
+      confirmText: 'إلغاء النتيجة',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    final provider = context.read<RecitationProvider>();
+    final ok = await provider.clearRecitationResult(widget.recitationId);
+
+    if (!mounted) return;
+    if (ok) {
+      showAppSnackBar(context, 'أُلغيت النتيجة — الموعد صار مجدولاً');
+      _load();
+    } else {
+      showAppSnackBar(context, provider.error ?? 'حدث خطأ', isError: true);
+    }
+  }
+
   Future<void> _cancel() async {
     final confirmed = await showConfirmDialog(
       context,
@@ -165,7 +235,34 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
           : _error != null
               ? ErrorRetry(message: _error!, onRetry: _load)
               : _buildDetails(),
-      bottomNavigationBar: _canAct
+      bottomNavigationBar: _canAmend
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _amendResult,
+                        icon: const Icon(Icons.edit_note),
+                        label: const Text('تعديل النتيجة'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.red),
+                        onPressed: _clearResult,
+                        icon: const Icon(Icons.undo),
+                        label: const Text('تراجع'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : _canAct
           ? SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(12),
@@ -367,19 +464,37 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
-/// نموذج تسجيل النتيجة (bottom sheet)
+/// نموذج تسجيل النتيجة (bottom sheet).
+/// يُستخدم لتسجيل نتيجة جديدة، ولتعديل نتيجة مسجَّلة عبر القيم المبدئية.
 class _ResultSheet extends StatefulWidget {
-  const _ResultSheet();
+  final bool initialPassed;
+  final String? initialGrade;
+  final double? initialScore;
+  final String? initialNotes;
+  final String title;
+  final String submitLabel;
+
+  const _ResultSheet({
+    this.initialPassed = true,
+    this.initialGrade,
+    this.initialScore,
+    this.initialNotes,
+    this.title = 'تسجيل نتيجة التسميع',
+    this.submitLabel = 'حفظ النتيجة',
+  });
 
   @override
   State<_ResultSheet> createState() => _ResultSheetState();
 }
 
 class _ResultSheetState extends State<_ResultSheet> {
-  bool _passed = true;
-  String _grade = 'excellent';
-  double _score = 90;
-  final _notesController = TextEditingController();
+  late bool _passed = widget.initialPassed;
+  late String _grade = (widget.initialGrade?.isNotEmpty ?? false)
+      ? widget.initialGrade!
+      : 'excellent';
+  late double _score = widget.initialScore ?? 90;
+  late final _notesController =
+      TextEditingController(text: widget.initialNotes ?? '');
 
   @override
   void dispose() {
@@ -400,7 +515,7 @@ class _ResultSheetState extends State<_ResultSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'تسجيل نتيجة التسميع',
+              widget.title,
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
@@ -475,9 +590,10 @@ class _ResultSheetState extends State<_ResultSheet> {
                   'notes': _notesController.text.trim(),
                 });
               },
-              child: const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text('حفظ النتيجة', style: TextStyle(fontSize: 16)),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(widget.submitLabel,
+                    style: const TextStyle(fontSize: 16)),
               ),
             ),
           ],

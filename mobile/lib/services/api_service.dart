@@ -310,6 +310,29 @@ static String get baseUrl {
     });
   }
 
+  /// PATCH Request — تعديل جزئي لمورد قائم
+  Future<Map<String, dynamic>> patch(
+    String endpoint,
+    Map<String, dynamic> data, {
+    bool requiresAuth = false,
+  }) async {
+    return _handleApiCall(() async {
+      return _executeRequestWithRetry(
+        () async {
+          final headers = await _getHeaders(requiresAuth: requiresAuth);
+          return await http
+              .patch(
+                Uri.parse('$baseUrl$endpoint'),
+                headers: headers,
+                body: json.encode(data),
+              )
+              .timeout(const Duration(seconds: 30));
+        },
+        requiresAuth: requiresAuth,
+      );
+    });
+  }
+
   /// DELETE Request
   Future<Map<String, dynamic>> delete(
     String endpoint, {

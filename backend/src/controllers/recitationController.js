@@ -492,3 +492,163 @@ exports.deleteRecitation = async (req, res) => {
     });
   }
 };
+
+// ============================================================
+//  تصحيح نتيجة تسميع سُجّلت بالخطأ
+//  الأصل أن النتيجة تُسجَّل مرة واحدة، لكن الخطأ البشري وارد:
+//  «سجّلت للطالب نجاحاً في جزء وهو لم يسمّعه». فنُتيح تعديلها أو إلغاءها
+//  للشيخ المكلّف والإدارة، مع مزامنة الشهادة تبعاً للنتيجة الجديدة.
+// ============================================================
+
+/** الشيخ المكلّف أو الإدارة فقط */
+const canEditResult = (req, recitation) =>
+  req.user.role !== 'teacher' ||
+  recitation.teacher.toString() === req.user._id.toString();
+
+/** حذف شهادة التسميع إن وُجدت (عند الإلغاء أو التحوّل إلى رسوب) */
+const dropCertificate = async (recitationId, session) =>
+  Certificate.deleteMany({ recitation: recitationId }, session ? { session } : {});
+
+// @desc    تعديل نتيجة مسجَّلة (تصحيح خطأ)
+// @route   PATCH /api/recitations/:id/result
+// @access  Private (الشيخ المكلّف، المشرف، مدير الدار)
+exports.amendRecitationResult = async (req, res) => {
+  try {
+    const { passed, grade, score, notes, mistakes } = req.body;
+
+    const recitation = await findScopedRecitation(req.params.id, req.user)
+      .populate('student', 'name');
+    if (!recitation) {
+      return res.status(404).json({ success: false, message: 'موعد التسميع غير موجود' });
+    }
+    if (!canEditResult(req, recitation)) {
+      return res.status(403).json({
+        success: false,
+        message: 'يمكن للشيخ المكلف أو الإدارة فقط تعديل هذه النتيجة'
+      });
+    }
+    if (!['completed', 'failed'].includes(recitation.status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'لا توجد نتيجة مسجَّلة لتعديلها — سجّل النتيجة أولاً'
+      });
+    }
+
+    const nowPassed = passed !== undefined ? !!passed : recitation.result?.passed;
+    let certificateNumber = null;
+
+    await withTransaction(async (session) => {
+      recitation.result = {
+        ...(recitation.result?.toObject?.() ?? recitation.result ?? {}),
+        passed: nowPassed,
+        ...(grade !== undefined ? { grade } : {}),
+        ...(score !== undefined ? { score } : {}),
+        ...(notes !== undefined ? { notes } : {}),
+        ...(mistakes !== undefined ? { mistakes } : {}),
+        completedAt: recitation.result?.completedAt || new Date()
+      };
+      recitation.status = nowPassed ? 'completed' : 'failed';
+
+      // الشهادة تتبع النتيجة: تُحذف عند الرسوب وتُنشأ عند النجاح
+      await dropCertificate(recitation._id, session);
+      if (nowPassed) {
+        recitation.certificateRequested = true;
+        recitation.certificateRequestedAt = new Date();
+        recitation.certificateStatus = 'requested';
+        certificateNumber =
+          `CERT-${Date.now()}-${recitation.student._id.toString().slice(-6)}`;
+        await Certificate.create([{
+          student: recitation.student._id,
+          institute: recitation.institute,
+          recitation: recitation._id,
+          certificateNumber,
+          partsCompleted: recitation.parts,
+          status: 'requested'
+        }], session ? { session } : {});
+      } else {
+        recitation.certificateRequested = false;
+        recitation.certificateRequestedAt = null;
+        recitation.certificateStatus = 'not_requested';
+      }
+
+      await recitation.save(session ? { session } : {});
+    });
+
+    logger.warn(
+      `Recitation ${recitation._id} result amended by ${req.user._id} → ` +
+      `${nowPassed ? 'passed' : 'failed'}`
+    );
+
+    notify({
+      recipient: recitation.student._id,
+      sender: req.user._id,
+      type: 'result_published',
+      title: 'تعديل نتيجة تسميع',
+      message: nowPassed
+        ? 'صُحّحت نتيجة تسميعك إلى: ناجح'
+        : 'صُحّحت نتيجة تسميعك إلى: لم ينجح',
+      data: { recitationId: recitation._id.toString() }
+    }).catch(() => {});
+
+    res.status(200).json({
+      success: true,
+      message: 'تم تعديل النتيجة',
+      data: { recitation, certificateNumber }
+    });
+  } catch (error) {
+    logger.error('Error in amendRecitationResult:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تعديل النتيجة' });
+  }
+};
+
+// @desc    إلغاء نتيجة مسجَّلة وإرجاع الموعد كما كان (تراجع كامل)
+// @route   DELETE /api/recitations/:id/result
+// @access  Private (الشيخ المكلّف، المشرف، مدير الدار)
+exports.clearRecitationResult = async (req, res) => {
+  try {
+    const recitation = await findScopedRecitation(req.params.id, req.user);
+    if (!recitation) {
+      return res.status(404).json({ success: false, message: 'موعد التسميع غير موجود' });
+    }
+    if (!canEditResult(req, recitation)) {
+      return res.status(403).json({
+        success: false,
+        message: 'يمكن للشيخ المكلف أو الإدارة فقط إلغاء هذه النتيجة'
+      });
+    }
+    if (!['completed', 'failed'].includes(recitation.status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'لا توجد نتيجة مسجَّلة لإلغائها'
+      });
+    }
+
+    await withTransaction(async (session) => {
+      await dropCertificate(recitation._id, session);
+      recitation.result = {
+        passed: null,
+        grade: null,
+        score: null,
+        notes: '',
+        mistakes: [],
+        completedAt: null
+      };
+      recitation.status = 'scheduled';
+      recitation.certificateRequested = false;
+      recitation.certificateRequestedAt = null;
+      recitation.certificateStatus = 'not_requested';
+      await recitation.save(session ? { session } : {});
+    });
+
+    logger.warn(`Recitation ${recitation._id} result cleared by ${req.user._id}`);
+
+    res.status(200).json({
+      success: true,
+      message: 'أُلغيت النتيجة وعاد الموعد إلى «مجدول»',
+      data: { id: recitation._id, status: recitation.status }
+    });
+  } catch (error) {
+    logger.error('Error in clearRecitationResult:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في إلغاء النتيجة' });
+  }
+};

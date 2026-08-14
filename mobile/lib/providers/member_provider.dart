@@ -200,6 +200,31 @@ class MemberProvider with ChangeNotifier {
   }
 
   /// إزالة عضو من الدار
+  /// تسجيل المحفوظ السابق لطالب (قبل انضمامه للتطبيق).
+  /// تُعيد null عند النجاح ونص الخطأ عند الفشل.
+  Future<String?> setPriorMemorization(
+    String studentId,
+    List<int> parts, {
+    String? note,
+  }) async {
+    try {
+      final response = await _apiService.put(
+        '/users/$studentId/prior-memorization',
+        {'parts': parts, if (note != null) 'note': note},
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        await fetchMembers(role: _roleFilter);
+        return null;
+      }
+      return response['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في حفظ المحفوظ السابق';
+    }
+  }
+
   Future<bool> removeMember(String userId) async {
     _error = null;
 

@@ -70,6 +70,19 @@ const userSchema = new mongoose.Schema({
     semesterOverride: {
       months: { type: Number, default: null },
       sessions: { type: Number, default: null }
+    },
+    // المحفوظ قبل الانضمام للتطبيق: الدار قائمة على أرض الواقع قبل
+    // استخدام التطبيق، فللطالب رصيد حفظ سابق لا تسميعات مسجَّلة له.
+    // يُحتسب ضمن نسبة الحفظ ويُميَّز في التقرير عن المسمَّع داخل التطبيق.
+    priorMemorization: {
+      parts: [{ type: Number, min: 1, max: 30 }],
+      note: { type: String, trim: true, default: '' },
+      recordedAt: { type: Date, default: null },
+      recordedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+        default: null
+      }
     }
   }],
   parentId: {
