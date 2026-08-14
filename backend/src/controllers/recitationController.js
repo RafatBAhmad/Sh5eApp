@@ -22,6 +22,23 @@ const formatDateArabic = (date) => {
   });
 };
 
+// جلسة سرد (كتلة أو تراكمي) لا جلسة حفظ
+const isReviewSession = (recitation) =>
+  ['block_review', 'cumulative_review'].includes(recitation.kind);
+
+// وصف محتوى الجلسة للإشعارات
+const sessionContentLabel = (recitation) => {
+  if (!isReviewSession(recitation)) {
+    return `${recitation.parts?.length || 0} جزء`;
+  }
+  const from = recitation.reviewRange?.from;
+  const to = recitation.reviewRange?.to;
+  const range = from === to ? `الجزء ${from}` : `الأجزاء ${from}–${to}`;
+  return recitation.kind === 'cumulative_review'
+    ? `سرد تراكمي من الجزء 1 إلى ${to}`
+    : `سرد ${range}`;
+};
+
 // Load a recitation scoped to the caller's institute (IDOR-safe)
 const findScopedRecitation = (id, user) => {
   return Recitation.findOne({ _id: id, institute: user.institute });
@@ -313,6 +330,8 @@ exports.updateRecitationResult = async (req, res) => {
     }
 
     let certificateNumber = null;
+    // جلسة السرد مراجعة لمحفوظ سابق — لا شهادة جديدة لها
+    const review = isReviewSession(recitation);
 
     await withTransaction(async (session) => {
       recitation.result = {
@@ -325,7 +344,7 @@ exports.updateRecitationResult = async (req, res) => {
       };
       recitation.status = passed ? 'completed' : 'failed';
 
-      if (passed) {
+      if (passed && !review) {
         recitation.certificateRequested = true;
         recitation.certificateRequestedAt = new Date();
         recitation.certificateStatus = 'requested';
@@ -350,14 +369,16 @@ exports.updateRecitationResult = async (req, res) => {
       recipient: recitation.student._id,
       sender: req.user._id,
       type: 'result_published',
-      title: passed ? 'نجحت في التسميع!' : 'نتيجة التسميع',
+      title: passed
+        ? (review ? 'اجتزت السرد!' : 'نجحت في التسميع!')
+        : (review ? 'نتيجة السرد' : 'نتيجة التسميع'),
       message: passed
-        ? `مبارك! لقد نجحت في تسميع ${recitation.parts.length} جزء`
-        : 'للأسف لم تنجح في التسميع هذه المرة، يرجى المراجعة والمحاولة مرة أخرى',
+        ? `مبارك! ${review ? 'اجتزت' : 'لقد نجحت في تسميع'} ${sessionContentLabel(recitation)}`
+        : `للأسف لم تنجح في ${review ? 'السرد' : 'التسميع'} هذه المرة، يرجى المراجعة والمحاولة مرة أخرى`,
       data: { recitationId: recitation._id.toString() }
     });
 
-    if (passed) {
+    if (passed && !review) {
       const admins = await User.find(
         User.memberQuery(recitation.institute, ['admin', 'super_admin'])
       ).select('_id');
@@ -383,8 +404,8 @@ exports.updateRecitationResult = async (req, res) => {
         type: 'result_published',
         title: 'نتيجة تسميع ابنك/ابنتك',
         message: passed
-          ? `مبارك! ${recitation.student.name} نجح في التسميع`
-          : `${recitation.student.name} لم ينجح في التسميع هذه المرة`,
+          ? `مبارك! ${recitation.student.name} نجح في ${review ? 'السرد' : 'التسميع'}`
+          : `${recitation.student.name} لم ينجح في ${review ? 'السرد' : 'التسميع'} هذه المرة`,
         data: { recitationId: recitation._id.toString(), studentId: recitation.student._id.toString() }
       });
     }
@@ -574,8 +595,9 @@ exports.amendRecitationResult = async (req, res) => {
       recitation.status = nowPassed ? 'completed' : 'failed';
 
       // الشهادة تتبع النتيجة: تُحذف عند الرسوب وتُنشأ عند النجاح
+      // (جلسات السرد مراجعة لمحفوظ سابق فلا شهادة لها)
       await dropCertificate(recitation._id, session);
-      if (nowPassed) {
+      if (nowPassed && !isReviewSession(recitation)) {
         recitation.certificateRequested = true;
         recitation.certificateRequestedAt = new Date();
         recitation.certificateStatus = 'requested';

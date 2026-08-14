@@ -13,6 +13,13 @@ class Recitation {
   final String? certificateStatus;
   final String? notes;
 
+  /// نوع الجلسة: memorization (حفظ) أو block_review أو cumulative_review (سرد)
+  final String kind;
+
+  /// نطاق السرد بالأجزاء (لجلسات السرد فقط)
+  final int? reviewFrom;
+  final int? reviewTo;
+
   Recitation({
     required this.id,
     required this.studentId,
@@ -27,6 +34,9 @@ class Recitation {
     this.result,
     this.certificateStatus,
     this.notes,
+    this.kind = 'memorization',
+    this.reviewFrom,
+    this.reviewTo,
   });
 
   factory Recitation.fromJson(Map<String, dynamic> json) {
@@ -50,7 +60,25 @@ class Recitation {
       result: json['result'] != null ? Result.fromJson(json['result']) : null,
       certificateStatus: json['certificateStatus'],
       notes: json['notes'],
+      kind: json['kind'] ?? 'memorization',
+      reviewFrom: json['reviewRange']?['from'],
+      reviewTo: json['reviewRange']?['to'],
     );
+  }
+
+  bool get isReview =>
+      kind == 'block_review' || kind == 'cumulative_review';
+
+  /// اسم نوع الجلسة كما يظهر للمستخدم
+  String get kindLabel {
+    switch (kind) {
+      case 'block_review':
+        return 'سرد كتلة';
+      case 'cumulative_review':
+        return 'سرد تراكمي';
+      default:
+        return 'تسميع حفظ';
+    }
   }
 
   String get statusArabic {
@@ -72,6 +100,10 @@ class Recitation {
 
   /// وصف محتوى التسميع (أجزاء أو مقاطع سورة/آيات)
   String get contentLabel {
+    if (isReview && reviewFrom != null && reviewTo != null) {
+      if (reviewFrom == reviewTo) return '$kindLabel: الجزء $reviewFrom';
+      return '$kindLabel: الأجزاء $reviewFrom–$reviewTo';
+    }
     if (passages.isNotEmpty) {
       return passages.map((p) => p.label).join('، ');
     }
