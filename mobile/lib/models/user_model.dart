@@ -33,6 +33,9 @@ class User {
   final String? instituteLogo;
   final String? groupId;
   final String? groupName;
+  /// أجزاء حفظها الطالب قبل الانضمام للتطبيق (سجّلتها الإدارة)
+  final List<int>? priorParts;
+  final String? priorNote;
   final String? avatar;
   final String? whatsapp;
   final String? parentId;
@@ -61,6 +64,8 @@ class User {
     this.instituteLogo,
     this.groupId,
     this.groupName,
+    this.priorParts,
+    this.priorNote,
     this.avatar,
     this.whatsapp,
     this.parentId,
@@ -107,6 +112,11 @@ class User {
       instituteLogo: refLogo(json['institute']),
       groupId: refId(json['group']),
       groupName: refName(json['group']),
+      priorParts: (json['priorParts'] as List?)
+          ?.map((e) => int.tryParse('$e') ?? 0)
+          .where((e) => e > 0)
+          .toList(),
+      priorNote: json['priorNote'],
       avatar: json['avatar'],
       whatsapp: json['whatsapp'],
       parentId: refId(json['parentId']),

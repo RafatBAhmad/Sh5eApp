@@ -184,6 +184,68 @@ class RecitationProvider with ChangeNotifier {
     }
   }
 
+  /// تعديل نتيجة مسجَّلة (تصحيح خطأ) — الشهادة تُزامَن مع النتيجة الجديدة
+  Future<bool> amendRecitationResult({
+    required String recitationId,
+    required bool passed,
+    String? grade,
+    int? score,
+    String? notes,
+  }) async {
+    _error = null;
+    try {
+      final response = await _apiService.patch(
+        '/recitations/$recitationId/result',
+        {
+          'passed': passed,
+          if (grade != null) 'grade': grade,
+          if (score != null) 'score': score,
+          if (notes != null) 'notes': notes,
+        },
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        await fetchRecitations(status: _statusFilter, refresh: true);
+        return true;
+      }
+      _error = response['message'] ?? 'حدث خطأ';
+      notifyListeners();
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (_) {
+      _error = 'حدث خطأ في تعديل النتيجة';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// إلغاء النتيجة كلياً وإرجاع الموعد إلى «مجدول» (تراجع كامل)
+  Future<bool> clearRecitationResult(String recitationId) async {
+    _error = null;
+    try {
+      final response = await _apiService
+          .delete('/recitations/$recitationId/result', requiresAuth: true);
+      if (response['success'] == true) {
+        await fetchRecitations(status: _statusFilter, refresh: true);
+        return true;
+      }
+      _error = response['message'] ?? 'حدث خطأ';
+      notifyListeners();
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } catch (_) {
+      _error = 'حدث خطأ في إلغاء النتيجة';
+      notifyListeners();
+      return false;
+    }
+  }
+
   /// إلغاء أو إعادة جدولة تسميع
   Future<bool> updateRecitation({
     required String recitationId,

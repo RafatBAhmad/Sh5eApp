@@ -4,6 +4,7 @@ const { body, param } = require('express-validator');
 const validate = require('../middlewares/validate');
 const {
   getUsers,
+  setPriorMemorization,
   createUser,
   getUser,
   updateUser,
@@ -81,6 +82,19 @@ router.put(
   mongoIdValidation,
   validate,
   updateStudentSemester
+);
+
+// المحفوظ قبل الانضمام للتطبيق (رصيد الطالب السابق)
+router.put(
+  '/:id/prior-memorization',
+  authorize('super_admin', 'admin', 'teacher'),
+  [
+    param('id').isMongoId().withMessage('معرف غير صحيح'),
+    body('parts').isArray({ max: 30 }).withMessage('أرسل قائمة الأجزاء'),
+    body('note').optional().trim().isLength({ max: 300 })
+  ],
+  validate,
+  setPriorMemorization
 );
 
 module.exports = router;

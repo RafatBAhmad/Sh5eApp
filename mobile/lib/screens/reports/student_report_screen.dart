@@ -64,9 +64,14 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
           final behavior = report['behavior'] ?? {};
           final semester = report['semester'] ?? {};
           final curve = List<Map<String, dynamic>>.from(report['curve'] ?? []);
-          final partsPassed = List<int>.from(memorization['partsPassed'] ?? []);
-          final passedCount =
-              (memorization['partsPassedCount'] ?? partsPassed.length) as int;
+          final pace = (report['pace'] as Map?) ?? const {};
+          // شبكة الأجزاء تُظهر المحفوظ كله: المسمَّع + السابق
+          final partsPassed = List<int>.from(
+              memorization['partsAll'] ?? memorization['partsPassed'] ?? []);
+          final priorParts = List<int>.from(memorization['priorParts'] ?? []);
+          final passedCount = (memorization['totalMemorized'] ??
+              memorization['partsPassedCount'] ??
+              partsPassed.length) as int;
           final progress = (memorization['progressPercent'] ?? 0).toDouble();
 
           return Stack(
@@ -204,6 +209,53 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
                           ],
                         ),
                       ),
+                    ),
+
+                  // المحفوظ السابق — رصيد ما قبل التطبيق
+                  if (priorParts.isNotEmpty)
+                    FadeInUp(
+                      delay: const Duration(milliseconds: 140),
+                      child: GlassCard(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.history_edu_outlined,
+                                color: AppTheme.secondaryColor),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${priorParts.length} جزءاً محفوظاً قبل الانضمام',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold),
+                                  ),
+                                  Text(
+                                    '${memorization['partsPassedCount'] ?? 0} جزءاً '
+                                    'مسمَّعاً داخل التطبيق',
+                                    style: TextStyle(
+                                        fontSize: 12, color: Colors.grey[600]),
+                                  ),
+                                  if ('${memorization['priorNote'] ?? ''}'.isNotEmpty)
+                                    Text('${memorization['priorNote']}',
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            fontStyle: FontStyle.italic,
+                                            color: Colors.grey[600])),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                  // وتيرة الحفظ وفترات الفتور
+                  if (pace.isNotEmpty)
+                    FadeInUp(
+                      delay: const Duration(milliseconds: 145),
+                      child: _PaceCard(pace: pace),
                     ),
 
                   // منحنى التقدم في الحفظ عبر الزمن
@@ -851,4 +903,225 @@ class _MiniStat extends StatelessWidget {
       ],
     );
   }
+}
+
+/// وتيرة الحفظ: كم جزءاً شهرياً، سرعة الإنجاز، وفترات الفتور.
+/// «فترة فتور» = انقطاع بين إنجازين أطول من العتبة التي يرسلها الخادم.
+class _PaceCard extends StatelessWidget {
+  final Map pace;
+  const _PaceCard({required this.pace});
+
+  static const _monthNames = [
+    'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+    'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
+  ];
+
+  String _monthLabel(Map m) {
+    final n = (m['monthNumber'] ?? 0) as int;
+    return (n >= 1 && n <= 12) ? _monthNames[n - 1] : '${m['month']}';
+  }
+
+  String _fmtDate(dynamic iso) {
+    final d = DateTime.tryParse('${iso ?? ''}')?.toLocal();
+    if (d == null) return '—';
+    return '${d.year}/${d.month.toString().padLeft(2, '0')}/'
+        '${d.day.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final months = List<Map<String, dynamic>>.from(
+        (pace['months'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e)));
+    final gaps = List<Map<String, dynamic>>.from(
+        (pace['gaps'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e)));
+    final currentSlump = (pace['currentSlumpDays'] ?? 0) as int;
+    final threshold = (pace['slumpThresholdDays'] ?? 30) as int;
+    final maxParts = months.fold<int>(
+        0, (mx, m) => ((m['parts'] ?? 0) as int) > mx ? (m['parts'] as int) : mx);
+
+    return GlassCard(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _SectionTitle(
+              icon: Icons.speed_outlined, title: 'وتيرة الحفظ'),
+          const SizedBox(height: 12),
+
+          // ===== مؤشرات السرعة =====
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (pace['partsPerMonth'] != null)
+                _PaceChip(
+                  icon: Icons.trending_up,
+                  label: '${pace['partsPerMonth']} جزء/شهر',
+                  color: AppTheme.primaryColor,
+                ),
+              if (pace['avgDaysBetweenParts'] != null)
+                _PaceChip(
+                  icon: Icons.timer_outlined,
+                  label: 'كل ${pace['avgDaysBetweenParts']} يوماً جزء',
+                  color: Colors.blueGrey,
+                ),
+              if (pace['bestMonth'] != null)
+                _PaceChip(
+                  icon: Icons.emoji_events_outlined,
+                  label: 'أفضل شهر: ${pace['bestMonth']['parts']} أجزاء',
+                  color: Colors.amber[800]!,
+                ),
+              _PaceChip(
+                icon: Icons.calendar_month_outlined,
+                label: '${pace['productiveMonths'] ?? 0} شهراً منتجاً',
+                color: Colors.teal,
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // ===== أعمدة الأجزاء شهرياً (آخر 12 شهراً) =====
+          if (months.isNotEmpty) ...[
+            SizedBox(
+              height: 90,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: months.map((m) {
+                  final parts = (m['parts'] ?? 0) as int;
+                  final h = maxParts == 0 ? 0.0 : (parts / maxParts) * 60.0;
+                  return Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (parts > 0)
+                          Text('$parts',
+                              style: const TextStyle(
+                                  fontSize: 9, fontWeight: FontWeight.bold)),
+                        Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                          height: h < 3 ? 3 : h,
+                          decoration: BoxDecoration(
+                            color: parts == 0
+                                ? Colors.grey[300]
+                                : AppTheme.primaryColor,
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(_monthLabel(m).substring(0, 3),
+                            style: TextStyle(
+                                fontSize: 8, color: Colors.grey[600])),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text('الأجزاء المُنجَزة شهرياً — آخر 12 شهراً',
+                style: TextStyle(fontSize: 11, color: Colors.grey[600])),
+          ],
+
+          // ===== فترات الفتور =====
+          const SizedBox(height: 14),
+          if (currentSlump > 0)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.orange.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.warning_amber_rounded,
+                      color: Colors.orange, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'فتور حالي: مضى $currentSlump يوماً بلا جزء جديد',
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (pace['daysSinceLastPass'] != null)
+            Row(
+              children: [
+                const Icon(Icons.check_circle_outline,
+                    color: Colors.green, size: 18),
+                const SizedBox(width: 6),
+                Text('آخر إنجاز قبل ${pace['daysSinceLastPass']} يوماً',
+                    style: const TextStyle(fontSize: 12)),
+              ],
+            ),
+
+          if (gaps.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text('فترات فتور سابقة (${gaps.length}) — انقطاع $threshold يوماً فأكثر',
+                style: const TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            ...gaps.take(5).map((g) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(
+                            color: Colors.orange, shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${g['days']} يوماً — من ${_fmtDate(g['from'])} '
+                          'إلى ${_fmtDate(g['to'])}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                )),
+          ] else if (currentSlump == 0 && (pace['longestGapDays'] ?? 0) == 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('لا فترات فتور — وتيرة منتظمة 👏',
+                  style: TextStyle(fontSize: 12, color: Colors.green[700])),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PaceChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  const _PaceChip(
+      {required this.icon, required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 5),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 11.5,
+                    color: color,
+                    fontWeight: FontWeight.bold)),
+          ],
+        ),
+      );
 }

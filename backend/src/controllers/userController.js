@@ -146,6 +146,13 @@ exports.getUsers = async (req, res) => {
         dues: role === 'student'
           ? { amount: m?.dues?.amount || 0, frozen: !!m?.dues?.frozen, note: m?.dues?.note || '' }
           : undefined,
+        // المحفوظ قبل الانضمام للتطبيق (للطلاب)
+        priorParts: role === 'student'
+          ? (m?.priorMemorization?.parts || [])
+          : undefined,
+        priorNote: role === 'student'
+          ? (m?.priorMemorization?.note || '')
+          : undefined,
         // اسم ولي الأمر للطالب
         parentName: u.parentId?.name || null,
         parentId: u.parentId?._id || u.parentId || null,
@@ -541,5 +548,86 @@ exports.deactivateUser = async (req, res) => {
   } catch (error) {
     logger.error('Error in deactivateUser:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في إزالة العضو' });
+  }
+};
+
+// @desc    تسجيل المحفوظ السابق لطالب (قبل انضمامه للتطبيق)
+// @route   PUT /api/users/:id/prior-memorization
+// @access  Private (super_admin, admin, teacher لطلاب حلقاته)
+//
+// الدار تعمل على أرض الواقع قبل التطبيق، فالطالب ينضم ومعه رصيد حفظ
+// لا تسميعات مسجَّلة له. هنا نُثبّت رصيده كي تعكس النِّسب واقعه.
+exports.setPriorMemorization = async (req, res) => {
+  try {
+    const { parts, note } = req.body;
+
+    if (!Array.isArray(parts)) {
+      return res.status(400).json({
+        success: false,
+        message: 'أرسل قائمة أرقام الأجزاء المحفوظة (parts)'
+      });
+    }
+
+    // أرقام أجزاء صحيحة وفريدة ومرتّبة
+    const clean = [...new Set(
+      parts.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 30)
+    )].sort((a, b) => a - b);
+    if (clean.length !== parts.length) {
+      return res.status(400).json({
+        success: false,
+        message: 'أرقام الأجزاء يجب أن تكون بين 1 و30 وبلا تكرار'
+      });
+    }
+
+    const user = await User.findOne({
+      _id: req.params.id,
+      ...User.memberQuery(req.user.institute, 'student')
+    });
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'الطالب غير موجود' });
+    }
+
+    const membership = membershipOf(user, req.user.institute);
+    if (!membership) {
+      return res.status(404).json({ success: false, message: 'العضوية غير موجودة' });
+    }
+
+    // الشيخ لا يعدّل إلا طلاب حلقاته
+    if (req.user.role === 'teacher') {
+      const myGroups = await Group.find({
+        institute: req.user.institute,
+        teacher: req.user._id
+      }).select('_id').lean();
+      const ids = myGroups.map((g) => g._id.toString());
+      if (!membership.group || !ids.includes(membership.group.toString())) {
+        return res.status(403).json({
+          success: false,
+          message: 'يمكنك تعديل طلاب حلقاتك فقط'
+        });
+      }
+    }
+
+    membership.priorMemorization = {
+      parts: clean,
+      note: (note ?? '').toString().trim().slice(0, 300),
+      recordedAt: new Date(),
+      recordedBy: req.user._id
+    };
+    await user.save();
+
+    logger.info(
+      `Prior memorization set for student ${user._id}: ${clean.length} parts`
+    );
+
+    res.status(200).json({
+      success: true,
+      message: clean.length === 0
+        ? 'تم مسح المحفوظ السابق'
+        : `تم تسجيل ${clean.length} جزءاً محفوظاً سابقاً`,
+      data: { id: user._id, priorMemorization: membership.priorMemorization }
+    });
+  } catch (error) {
+    logger.error('Error in setPriorMemorization:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تسجيل المحفوظ السابق' });
   }
 };

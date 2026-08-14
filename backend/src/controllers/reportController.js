@@ -12,6 +12,121 @@ const { resolveSemester } = require('../utils/semester');
 // @desc    Student progress report: parts passed, scores, attendance
 // @route   GET /api/reports/students/:id
 // @access  Private (admins/teachers; students & parents for themselves/children)
+const DAY = 24 * 60 * 60 * 1000;
+/** فجوة أطول من هذه المدة بين تسميعين ناجحين تُعدّ «فترة فتور» */
+const SLUMP_DAYS = 30;
+
+/**
+ * تحليل وتيرة الحفظ من التسميعات المكتملة:
+ *  - منحنى شهري: كم جزءاً أنجز الطالب في كل شهر (وتراكمياً)
+ *  - سرعة: متوسط الأيام بين إنجازين، وأجزاء في الشهر
+ *  - فترات الفتور: الفجوات الطويلة بين إنجازين، وطول الفجوة الحالية
+ *  - أفضل شهر، وعدد الأشهر المنتجة
+ *
+ * @param {Array} recitations تسميعات الطالب مرتّبة زمنياً (completed/failed)
+ * @param {number} priorCount أجزاء محفوظة قبل التطبيق (تُضاف كأساس للمنحنى)
+ */
+function buildPaceAnalysis(recitations, priorCount = 0) {
+  const passed = recitations
+    .filter((r) => r.status === 'completed' && r.parts?.length)
+    .sort((a, b) => new Date(a.scheduledDate) - new Date(b.scheduledDate));
+
+  // كل جزء يُحسب مرة واحدة عند أول إنجاز له
+  const seen = new Set();
+  const events = [];
+  for (const r of passed) {
+    const fresh = r.parts.filter((p) => !seen.has(p.partNumber));
+    fresh.forEach((p) => seen.add(p.partNumber));
+    if (fresh.length) {
+      events.push({ date: new Date(r.scheduledDate), parts: fresh.length });
+    }
+  }
+
+  // ===== المنحنى الشهري (آخر 12 شهراً) =====
+  const byMonth = new Map();
+  for (const e of events) {
+    const key = `${e.date.getUTCFullYear()}-${String(e.date.getUTCMonth() + 1).padStart(2, '0')}`;
+    byMonth.set(key, (byMonth.get(key) || 0) + e.parts);
+  }
+  const months = [];
+  const cursor = new Date();
+  cursor.setUTCDate(1);
+  cursor.setUTCHours(0, 0, 0, 0);
+  cursor.setUTCMonth(cursor.getUTCMonth() - 11);
+  for (let i = 0; i < 12; i += 1) {
+    const key = `${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth() + 1).padStart(2, '0')}`;
+    months.push({
+      month: key,
+      parts: byMonth.get(key) || 0,
+      year: cursor.getUTCFullYear(),
+      monthNumber: cursor.getUTCMonth() + 1
+    });
+    cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+  }
+  // تراكمي يبدأ من الرصيد السابق + ما أُنجز قبل نافذة الاثني عشر شهراً
+  const withinWindow = months.reduce((sum, m) => sum + m.parts, 0);
+  let running = priorCount + (seen.size - withinWindow);
+  for (const m of months) {
+    running += m.parts;
+    m.cumulative = running;
+  }
+
+  // ===== الفجوات وفترات الفتور =====
+  const gaps = [];
+  for (let i = 1; i < events.length; i += 1) {
+    const days = Math.round((events[i].date - events[i - 1].date) / DAY);
+    if (days >= SLUMP_DAYS) {
+      gaps.push({
+        from: events[i - 1].date,
+        to: events[i].date,
+        days
+      });
+    }
+  }
+
+  const last = events.length ? events[events.length - 1].date : null;
+  const daysSinceLast = last
+    ? Math.max(0, Math.round((Date.now() - last.getTime()) / DAY))
+    : null;
+  // الفتور الحالي: انقطاع مستمر منذ آخر إنجاز
+  const currentSlumpDays =
+    daysSinceLast !== null && daysSinceLast >= SLUMP_DAYS ? daysSinceLast : 0;
+
+  // ===== السرعة =====
+  const first = events.length ? events[0].date : null;
+  const spanDays = first && last
+    ? Math.max(1, Math.round((last - first) / DAY))
+    : 0;
+  const partsInApp = seen.size;
+  const avgDaysBetween = events.length > 1
+    ? Number((spanDays / (events.length - 1)).toFixed(1))
+    : null;
+  const partsPerMonth = spanDays > 0
+    ? Number(((partsInApp / spanDays) * 30).toFixed(2))
+    : null;
+
+  const productiveMonths = months.filter((m) => m.parts > 0).length;
+  const best = months.reduce(
+    (b, m) => (m.parts > (b?.parts ?? -1) ? m : b), null);
+
+  return {
+    months,
+    slumpThresholdDays: SLUMP_DAYS,
+    gaps,
+    longestGapDays: gaps.reduce((mx, g) => Math.max(mx, g.days), 0),
+    currentSlumpDays,
+    daysSinceLastPass: daysSinceLast,
+    lastPassAt: last,
+    firstPassAt: first,
+    avgDaysBetweenParts: avgDaysBetween,
+    partsPerMonth,
+    productiveMonths,
+    bestMonth: best && best.parts > 0
+      ? { month: best.month, parts: best.parts }
+      : null
+  };
+}
+
 exports.getStudentProgress = async (req, res) => {
   try {
     const studentId = req.params.id;
@@ -48,6 +163,12 @@ exports.getStudentProgress = async (req, res) => {
         .sort({ date: 1 })
         .lean()
     ]);
+
+    // المحفوظ قبل الانضمام للتطبيق (رصيد سابق سجّلته الإدارة)
+    const membershipForPrior = student.membershipFor(req.user.institute);
+    const priorParts = [...new Set(
+      (membershipForPrior?.priorMemorization?.parts || []).map(Number)
+    )].sort((a, b) => a - b);
 
     // Unique parts the student has passed
     const passedParts = new Set();
@@ -122,6 +243,12 @@ exports.getStudentProgress = async (req, res) => {
       semester.timeProgressPercent = Number((fraction * 100).toFixed(1));
     }
 
+    // المجموع الفعلي للمحفوظ = المسمَّع + السابق (بلا تكرار)
+    const allMemorized = [...new Set([...passedParts, ...priorParts])]
+      .sort((a, b) => a - b);
+
+    const pace = buildPaceAnalysis(recitations, priorParts.length);
+
     res.status(200).json({
       success: true,
       data: {
@@ -131,11 +258,21 @@ exports.getStudentProgress = async (req, res) => {
           group: student.membershipFor(req.user.institute)?.group || null
         },
         memorization: {
+          // المسمَّع داخل التطبيق
           partsPassed: [...passedParts].sort((a, b) => a - b),
           partsPassedCount: passedParts.size,
+          // المحفوظ قبل الانضمام (لا تسميعات له في التطبيق)
+          priorParts,
+          priorPartsCount: priorParts.length,
+          priorNote: membershipForPrior?.priorMemorization?.note || '',
+          // المجموع الفعلي = الاثنان بلا تكرار — هو أساس النسبة
+          totalMemorized: allMemorized.length,
+          partsAll: allMemorized,
           totalParts: 30,
-          progressPercent: Number(((passedParts.size / 30) * 100).toFixed(1))
+          progressPercent: Number(((allMemorized.length / 30) * 100).toFixed(1))
         },
+        // تحليل الوتيرة: منحنى شهري، سرعة الحفظ، وفترات الفتور
+        pace,
         recitations: {
           total: recitations.length,
           passed: passedCount,
@@ -500,6 +637,70 @@ exports.getInstituteOverview = async (req, res) => {
       { $project: { name: '$student.name', partsCount: 1 } }
     ]);
 
+    // ===== وتيرة الدار: أجزاء منجَزة شهرياً وطلاب متعثرون =====
+    const twelveMonthsAgo = new Date();
+    twelveMonthsAgo.setUTCMonth(twelveMonthsAgo.getUTCMonth() - 11);
+    twelveMonthsAgo.setUTCDate(1);
+    twelveMonthsAgo.setUTCHours(0, 0, 0, 0);
+
+    const partsByMonth = await Recitation.aggregate([
+      {
+        $match: {
+          institute: instituteId,
+          status: 'completed',
+          scheduledDate: { $gte: twelveMonthsAgo }
+        }
+      },
+      {
+        $group: {
+          _id: {
+            year: { $year: '$scheduledDate' },
+            month: { $month: '$scheduledDate' }
+          },
+          parts: { $sum: { $size: { $ifNull: ['$parts', []] } } },
+          students: { $addToSet: '$student' }
+        }
+      }
+    ]);
+    const partsMap = Object.fromEntries(partsByMonth.map((m) => [
+      `${m._id.year}-${String(m._id.month).padStart(2, '0')}`,
+      { parts: m.parts, activeStudents: m.students.length }
+    ]));
+
+    const paceMonths = [];
+    const cursor = new Date(twelveMonthsAgo);
+    for (let i = 0; i < 12; i += 1) {
+      const key =
+        `${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth() + 1).padStart(2, '0')}`;
+      paceMonths.push({
+        month: key,
+        year: cursor.getUTCFullYear(),
+        monthNumber: cursor.getUTCMonth() + 1,
+        parts: partsMap[key]?.parts || 0,
+        activeStudents: partsMap[key]?.activeStudents || 0
+      });
+      cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+    }
+
+    // طلاب متعثرون: بلا تسميع ناجح منذ 30 يوماً فأكثر (أو منذ انضمامهم)
+    const slumpSince = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const students = await User.find(
+      User.memberQuery(instituteId, 'student')
+    ).select('name').lean();
+
+    const recentPass = await Recitation.aggregate([
+      {
+        $match: {
+          institute: instituteId,
+          status: 'completed',
+          scheduledDate: { $gte: slumpSince }
+        }
+      },
+      { $group: { _id: '$student' } }
+    ]);
+    const activeIds = new Set(recentPass.map((r) => r._id.toString()));
+    const stalled = students.filter((s) => !activeIds.has(s._id.toString()));
+
     res.status(200).json({
       success: true,
       data: {
@@ -510,7 +711,27 @@ exports.getInstituteOverview = async (req, res) => {
           passed: m.passed,
           passRate: Number(((m.passed / m.total) * 100).toFixed(1))
         })),
-        topStudents
+        topStudents,
+        // منحنى إنجاز الدار: كم جزءاً أُنجز كل شهر وكم طالباً كان نشِطاً
+        pace: {
+          months: paceMonths,
+          totalPartsThisYear: paceMonths.reduce((a, m) => a + m.parts, 0),
+          bestMonth: paceMonths.reduce(
+            (b, m) => (m.parts > (b?.parts ?? -1) ? m : b), null)
+        },
+        // من لم يُنجز جزءاً منذ 30 يوماً — مؤشّر فتور يحتاج متابعة
+        slump: {
+          thresholdDays: 30,
+          count: stalled.length,
+          totalStudents: students.length,
+          percent: students.length
+            ? Number(((stalled.length / students.length) * 100).toFixed(1))
+            : 0,
+          students: stalled.slice(0, 20).map((s) => ({
+            id: s._id,
+            name: s.name
+          }))
+        }
       }
     });
   } catch (error) {

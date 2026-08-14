@@ -7,6 +7,8 @@ const {
   getRecitations,
   getRecitation,
   updateRecitationResult,
+  amendRecitationResult,
+  clearRecitationResult,
   updateRecitation,
   deleteRecitation
 } = require('../controllers/recitationController');
@@ -153,6 +155,24 @@ router
     updateResultValidation,
     validate,
     updateRecitationResult
+  )
+  // تصحيح نتيجة سُجّلت بالخطأ (تعديلها أو التراجع عنها كلياً)
+  .patch(
+    authorize('super_admin', 'admin', 'teacher'),
+    [
+      param('id').isMongoId(),
+      body('passed').optional().isBoolean(),
+      body('score').optional({ nullable: true }).isInt({ min: 0, max: 100 }),
+      body('notes').optional().trim().isLength({ max: 500 })
+    ],
+    validate,
+    amendRecitationResult
+  )
+  .delete(
+    authorize('super_admin', 'admin', 'teacher'),
+    mongoIdValidation,
+    validate,
+    clearRecitationResult
   );
 
 module.exports = router;

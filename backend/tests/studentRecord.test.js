@@ -1,0 +1,257 @@
+const request = require('supertest');
+const app = require('../src/server');
+const User = require('../src/models/User');
+const Certificate = require('../src/models/Certificate');
+const Recitation = require('../src/models/Recitation');
+const { createInstituteFixture } = require('./helpers');
+
+/** تصحيح ملف الطالب: التراجع عن نتيجة، وتسجيل المحفوظ السابق */
+describe('Correcting a student record', () => {
+  let fx;
+  let recitationId;
+
+  const tomorrow = () => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return d.toISOString().slice(0, 10);
+  };
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+
+    const booked = await request(app)
+      .post('/api/recitations')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({
+        studentId: fx.student.id,
+        teacherId: fx.teacher.id,
+        parts: [5],
+        scheduledDate: tomorrow(),
+        scheduledTime: '10:00'
+      });
+    recitationId = booked.body.data._id || booked.body.data.id;
+
+    // سُجّلت نتيجة نجاح بالخطأ
+    await request(app)
+      .put(`/api/recitations/${recitationId}/result`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ passed: true, grade: 'excellent', score: 95 });
+  });
+
+  describe('التراجع عن النتيجة', () => {
+    it('clears the result, deletes the certificate and reschedules', async () => {
+      expect(await Certificate.countDocuments({ recitation: recitationId })).toBe(1);
+
+      const res = await request(app)
+        .delete(`/api/recitations/${recitationId}/result`)
+        .set('Authorization', `Bearer ${fx.owner.token}`);
+
+      expect(res.statusCode).toBe(200);
+      const r = await Recitation.findById(recitationId);
+      expect(r.status).toBe('scheduled');
+      expect(r.result.passed).toBeNull();
+      expect(r.certificateStatus).toBe('not_requested');
+      expect(await Certificate.countDocuments({ recitation: recitationId })).toBe(0);
+    });
+
+    it('drops the part from the student progress after undoing', async () => {
+      const before = await request(app)
+        .get(`/api/reports/student/${fx.student.id}`)
+        .set('Authorization', `Bearer ${fx.owner.token}`);
+      expect(before.body.data.memorization.partsPassed).toContain(5);
+
+      await request(app)
+        .delete(`/api/recitations/${recitationId}/result`)
+        .set('Authorization', `Bearer ${fx.owner.token}`);
+
+      const after = await request(app)
+        .get(`/api/reports/student/${fx.student.id}`)
+        .set('Authorization', `Bearer ${fx.owner.token}`);
+      expect(after.body.data.memorization.partsPassed).not.toContain(5);
+    });
+
+    it('lets the assigned teacher undo their own entry', async () => {
+      const res = await request(app)
+        .delete(`/api/recitations/${recitationId}/result`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+      expect(res.statusCode).toBe(200);
+    });
+
+    it('refuses when there is no recorded result', async () => {
+      await request(app)
+        .delete(`/api/recitations/${recitationId}/result`)
+        .set('Authorization', `Bearer ${fx.owner.token}`);
+
+      const again = await request(app)
+        .delete(`/api/recitations/${recitationId}/result`)
+        .set('Authorization', `Bearer ${fx.owner.token}`);
+
+      expect(again.statusCode).toBe(400);
+    });
+  });
+
+  describe('تعديل النتيجة', () => {
+    it('flips pass to fail and removes the certificate', async () => {
+      const res = await request(app)
+        .patch(`/api/recitations/${recitationId}/result`)
+        .set('Authorization', `Bearer ${fx.owner.token}`)
+        .send({ passed: false, grade: 'fail', score: 40 });
+
+      expect(res.statusCode).toBe(200);
+      const r = await Recitation.findById(recitationId);
+      expect(r.status).toBe('failed');
+      expect(r.result.passed).toBe(false);
+      expect(await Certificate.countDocuments({ recitation: recitationId })).toBe(0);
+    });
+
+    it('keeps a single certificate when it stays a pass', async () => {
+      await request(app)
+        .patch(`/api/recitations/${recitationId}/result`)
+        .set('Authorization', `Bearer ${fx.owner.token}`)
+        .send({ passed: true, grade: 'good', score: 75 });
+
+      const r = await Recitation.findById(recitationId);
+      expect(r.result.grade).toBe('good');
+      expect(r.result.score).toBe(75);
+      expect(await Certificate.countDocuments({ recitation: recitationId })).toBe(1);
+    });
+
+    it('blocks a student from amending their own result', async () => {
+      const res = await request(app)
+        .patch(`/api/recitations/${recitationId}/result`)
+        .set('Authorization', `Bearer ${fx.student.token}`)
+        .send({ passed: false });
+
+      expect(res.statusCode).toBe(403);
+    });
+  });
+});
+
+/** المحفوظ قبل الانضمام للتطبيق */
+describe('Prior memorization', () => {
+  let fx;
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+  });
+
+  it('counts toward the memorization percentage', async () => {
+    const res = await request(app)
+      .put(`/api/users/${fx.student.id}/prior-memorization`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ parts: [30, 29, 28], note: 'حفظ في دار سابقة' });
+
+    expect(res.statusCode).toBe(200);
+
+    const report = await request(app)
+      .get(`/api/reports/student/${fx.student.id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    const m = report.body.data.memorization;
+    expect(m.priorParts).toEqual([28, 29, 30]);
+    expect(m.priorPartsCount).toBe(3);
+    expect(m.partsPassedCount).toBe(0); // لا تسميعات داخل التطبيق
+    expect(m.totalMemorized).toBe(3);
+    expect(m.progressPercent).toBe(10); // 3 من 30
+    expect(m.priorNote).toBe('حفظ في دار سابقة');
+  });
+
+  it('never double counts a part memorized both before and in the app', async () => {
+    await request(app)
+      .put(`/api/users/${fx.student.id}/prior-memorization`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ parts: [1, 2] });
+
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    const booked = await request(app)
+      .post('/api/recitations')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({
+        studentId: fx.student.id,
+        teacherId: fx.teacher.id,
+        parts: [2, 3],
+        scheduledDate: d.toISOString().slice(0, 10),
+        scheduledTime: '11:00'
+      });
+    await request(app)
+      .put(`/api/recitations/${booked.body.data._id}/result`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ passed: true, grade: 'excellent' });
+
+    const report = await request(app)
+      .get(`/api/reports/student/${fx.student.id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    // 1 سابق + 2 (مشترك) + 3 مسمَّع = ثلاثة أجزاء لا أربعة
+    expect(report.body.data.memorization.totalMemorized).toBe(3);
+    expect(report.body.data.memorization.partsAll).toEqual([1, 2, 3]);
+  });
+
+  it('rejects part numbers outside 1..30', async () => {
+    const res = await request(app)
+      .put(`/api/users/${fx.student.id}/prior-memorization`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ parts: [0, 31] });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('clears the record with an empty list', async () => {
+    await request(app)
+      .put(`/api/users/${fx.student.id}/prior-memorization`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ parts: [5] });
+
+    await request(app)
+      .put(`/api/users/${fx.student.id}/prior-memorization`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ parts: [] });
+
+    const user = await User.findById(fx.student.id);
+    const membership = user.membershipFor(fx.institute._id || fx.institute.id);
+    expect(membership.priorMemorization.parts).toEqual([]);
+  });
+
+  it('is closed to students', async () => {
+    const res = await request(app)
+      .put(`/api/users/${fx.student.id}/prior-memorization`)
+      .set('Authorization', `Bearer ${fx.student.token}`)
+      .send({ parts: [1] });
+
+    expect(res.statusCode).toBe(403);
+  });
+});
+
+/** تحليل الوتيرة وفترات الفتور */
+describe('Pace analysis', () => {
+  it('reports pace fields on the student report', async () => {
+    const fx = await createInstituteFixture();
+
+    const res = await request(app)
+      .get(`/api/reports/student/${fx.student.id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    const pace = res.body.data.pace;
+    expect(pace).toBeDefined();
+    expect(pace.months).toHaveLength(12);
+    expect(pace.slumpThresholdDays).toBe(30);
+    expect(pace.gaps).toEqual([]);
+    expect(pace.currentSlumpDays).toBe(0);
+  });
+
+  it('reports institute pace and stalled students', async () => {
+    const fx = await createInstituteFixture();
+
+    const res = await request(app)
+      .get('/api/reports/overview')
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.pace.months).toHaveLength(12);
+    // الطالب بلا تسميع ناجح → متعثّر
+    expect(res.body.data.slump.count).toBe(1);
+    expect(res.body.data.slump.totalStudents).toBe(1);
+  });
+});
