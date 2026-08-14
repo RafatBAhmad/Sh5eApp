@@ -56,7 +56,7 @@ describe('Correcting a student record', () => {
 
     it('drops the part from the student progress after undoing', async () => {
       const before = await request(app)
-        .get(`/api/reports/student/${fx.student.id}`)
+        .get(`/api/reports/students/${fx.student.id}`)
         .set('Authorization', `Bearer ${fx.owner.token}`);
       expect(before.body.data.memorization.partsPassed).toContain(5);
 
@@ -65,7 +65,7 @@ describe('Correcting a student record', () => {
         .set('Authorization', `Bearer ${fx.owner.token}`);
 
       const after = await request(app)
-        .get(`/api/reports/student/${fx.student.id}`)
+        .get(`/api/reports/students/${fx.student.id}`)
         .set('Authorization', `Bearer ${fx.owner.token}`);
       expect(after.body.data.memorization.partsPassed).not.toContain(5);
     });
@@ -145,7 +145,7 @@ describe('Prior memorization', () => {
     expect(res.statusCode).toBe(200);
 
     const report = await request(app)
-      .get(`/api/reports/student/${fx.student.id}`)
+      .get(`/api/reports/students/${fx.student.id}`)
       .set('Authorization', `Bearer ${fx.owner.token}`);
 
     const m = report.body.data.memorization;
@@ -181,7 +181,7 @@ describe('Prior memorization', () => {
       .send({ passed: true, grade: 'excellent' });
 
     const report = await request(app)
-      .get(`/api/reports/student/${fx.student.id}`)
+      .get(`/api/reports/students/${fx.student.id}`)
       .set('Authorization', `Bearer ${fx.owner.token}`);
 
     // 1 سابق + 2 (مشترك) + 3 مسمَّع = ثلاثة أجزاء لا أربعة
@@ -230,7 +230,7 @@ describe('Pace analysis', () => {
     const fx = await createInstituteFixture();
 
     const res = await request(app)
-      .get(`/api/reports/student/${fx.student.id}`)
+      .get(`/api/reports/students/${fx.student.id}`)
       .set('Authorization', `Bearer ${fx.owner.token}`);
 
     const pace = res.body.data.pace;
@@ -253,5 +253,111 @@ describe('Pace analysis', () => {
     // الطالب بلا تسميع ناجح → متعثّر
     expect(res.body.data.slump.count).toBe(1);
     expect(res.body.data.slump.totalStudents).toBe(1);
+  });
+});
+
+/** جلسات السرد: الحجز بالنوع والنطاق، ثم أثرها على مسار السرد */
+describe('Sard sessions', () => {
+  const tomorrow = () => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return d.toISOString().slice(0, 10);
+  };
+
+  const book = (fx, body) =>
+    request(app)
+      .post('/api/recitations')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({
+        studentId: fx.student.id,
+        teacherId: fx.teacher.id,
+        scheduledDate: tomorrow(),
+        scheduledTime: '10:00',
+        ...body
+      });
+
+  const sardOf = async (fx) => {
+    const res = await request(app)
+      .get(`/api/reports/students/${fx.student.id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+    return res.body.data.sard;
+  };
+
+  it('books a review session with a range and no parts', async () => {
+    const fx = await createInstituteFixture();
+
+    const res = await book(fx, {
+      kind: 'block_review',
+      reviewRange: { from: 1, to: 5 }
+    });
+
+    expect(res.statusCode).toBe(201);
+    expect(res.body.data.kind).toBe('block_review');
+    expect(res.body.data.reviewRange.from).toBe(1);
+    expect(res.body.data.reviewRange.to).toBe(5);
+    expect(res.body.data.parts).toHaveLength(0);
+  });
+
+  it('rejects a review session without a valid range', async () => {
+    const fx = await createInstituteFixture();
+
+    const res = await book(fx, {
+      kind: 'block_review',
+      reviewRange: { from: 5, to: 1 }
+    });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('blocks the student at five until the block review passes', async () => {
+    const fx = await createInstituteFixture();
+
+    // خمسة أجزاء محفوظة سابقاً → المحطة الأولى مستحقة
+    await request(app)
+      .put(`/api/users/${fx.student.id}/prior-memorization`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ parts: [1, 2, 3, 4, 5] });
+
+    const blocked = await sardOf(fx);
+    expect(blocked.memorizedUpTo).toBe(5);
+    expect(blocked.isBlocked).toBe(true);
+    expect(blocked.blockedBy.type).toBe('block_review');
+    expect(blocked.blockedBy.from).toBe(1);
+    expect(blocked.blockedBy.to).toBe(5);
+
+    // سرد الأجزاء الخمسة في جلسة واحدة ونجاحه يفكّ الحجب
+    const booked = await book(fx, {
+      kind: 'block_review',
+      reviewRange: { from: 1, to: 5 }
+    });
+    await request(app)
+      .put(`/api/recitations/${booked.body.data._id}/result`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ passed: true, grade: 'excellent' });
+
+    const after = await sardOf(fx);
+    expect(after.isBlocked).toBe(false);
+    expect(after.nextJuz).toBe(6);
+    expect(after.completedCount).toBe(1);
+  });
+
+  it('does not issue a certificate for a review session', async () => {
+    const fx = await createInstituteFixture();
+
+    const booked = await book(fx, {
+      kind: 'cumulative_review',
+      reviewRange: { from: 1, to: 10 }
+    });
+    const id = booked.body.data._id;
+
+    await request(app)
+      .put(`/api/recitations/${id}/result`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ passed: true, grade: 'excellent' });
+
+    expect(await Certificate.countDocuments({ recitation: id })).toBe(0);
+    const r = await Recitation.findById(id);
+    expect(r.status).toBe('completed');
+    expect(r.certificateStatus).toBe('not_requested');
   });
 });
