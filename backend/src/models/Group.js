@@ -37,6 +37,11 @@ const groupSchema = new mongoose.Schema({
     months: { type: Number, default: null },
     sessions: { type: Number, default: null }
   },
+  // بداية ونهاية فصل هذه الحلقة — يضبطهما شيخها، وتتجاوز تواريخ الدار
+  term: {
+    startDate: { type: Date, default: null },
+    endDate: { type: Date, default: null }
+  },
   isActive: {
     type: Boolean,
     default: true

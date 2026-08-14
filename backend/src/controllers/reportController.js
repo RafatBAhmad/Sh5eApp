@@ -6,6 +6,7 @@ const User = require('../models/User');
 const Institute = require('../models/Institute');
 const Group = require('../models/Group');
 const logger = require('../utils/logger');
+const { sardStatus } = require('../utils/sardPlan');
 const { scopedStudentIds, canViewStudent } = require('../utils/studentScope');
 const { resolveSemester } = require('../utils/semester');
 
@@ -151,7 +152,7 @@ exports.getStudentProgress = async (req, res) => {
 
     const [recitations, attendanceAgg, behaviorRecords] = await Promise.all([
       Recitation.find({ student: studentId, status: { $in: ['completed', 'failed'] } })
-        .select('parts status result scheduledDate')
+        .select('parts status result scheduledDate kind reviewRange')
         .sort({ scheduledDate: 1 })
         .lean(),
       Attendance.aggregate([
@@ -249,6 +250,21 @@ exports.getStudentProgress = async (req, res) => {
 
     const pace = buildPaceAnalysis(recitations, priorParts.length);
 
+    // مسار السرد التدريجي: سرد الجزء، ثم كل خمسة، ثم تراكمي كل عشرة
+    const passedReviews = recitations
+      .filter((r) => r.status === 'completed' &&
+        ['block_review', 'cumulative_review'].includes(r.kind) &&
+        r.reviewRange?.from && r.reviewRange?.to)
+      .map((r) => ({
+        kind: r.kind,
+        from: r.reviewRange.from,
+        to: r.reviewRange.to
+      }));
+    const sard = sardStatus({
+      memorizedParts: allMemorized,
+      reviews: passedReviews
+    });
+
     res.status(200).json({
       success: true,
       data: {
@@ -273,6 +289,8 @@ exports.getStudentProgress = async (req, res) => {
         },
         // تحليل الوتيرة: منحنى شهري، سرعة الحفظ، وفترات الفتور
         pace,
+        // مسار السرد: ما أنجزه من محطات وما هو مطلوب منه الآن
+        sard,
         recitations: {
           total: recitations.length,
           passed: passedCount,

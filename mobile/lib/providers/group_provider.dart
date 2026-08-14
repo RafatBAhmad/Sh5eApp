@@ -145,6 +145,43 @@ class GroupProvider with ChangeNotifier {
     }
   }
 
+  /// تعديل إعدادات الحلقة — الشيخ يضبط المواعيد وتواريخ الفصل والوصف
+  /// (الخادم يفرض حدود ما يجوز له تعديله).
+  Future<String?> updateGroupSettings(
+    String groupId, {
+    List<Map<String, dynamic>>? schedule,
+    DateTime? termStart,
+    DateTime? termEnd,
+    bool clearTerm = false,
+    String? description,
+  }) async {
+    try {
+      final body = <String, dynamic>{
+        if (schedule != null) 'schedule': schedule,
+        if (description != null) 'description': description,
+        if (clearTerm || termStart != null || termEnd != null)
+          'term': {
+            'startDate': clearTerm ? null : termStart?.toIso8601String(),
+            'endDate': clearTerm ? null : termEnd?.toIso8601String(),
+          },
+      };
+      final response = await _apiService.put(
+        '/groups/$groupId',
+        body,
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        await fetchGroupDetails(groupId);
+        return null;
+      }
+      return response['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في تعديل إعدادات الحلقة';
+    }
+  }
+
   Future<bool> deleteGroup(String groupId) async {
     try {
       final response =

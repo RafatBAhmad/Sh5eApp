@@ -21,6 +21,17 @@ class GroupDetailsScreen extends StatefulWidget {
   State<GroupDetailsScreen> createState() => _GroupDetailsScreenState();
 }
 
+/// أيام الأسبوع كما يخزّنها الخادم مع أسمائها العربية
+const _weekDays = [
+  ('sunday', 'الأحد'),
+  ('monday', 'الاثنين'),
+  ('tuesday', 'الثلاثاء'),
+  ('wednesday', 'الأربعاء'),
+  ('thursday', 'الخميس'),
+  ('friday', 'الجمعة'),
+  ('saturday', 'السبت'),
+];
+
 class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
   @override
   void initState() {
@@ -48,6 +59,167 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
         showAppSnackBar(context, 'تعذّر فتح المحادثة: $e', isError: true);
       }
     }
+  }
+
+  String _fmtDate(DateTime d) =>
+      '${d.year}/${d.month.toString().padLeft(2, '0')}/'
+      '${d.day.toString().padLeft(2, '0')}';
+
+  /// ضبط مواعيد دوام الحلقة (أيام وساعات) — تظهر لكل أعضاء الحلقة
+  Future<void> _editSchedule(Group group) async {
+    // نسخة قابلة للتعديل: يوم → (بداية، نهاية)
+    final picked = <String, (String?, String?)>{
+      for (final e in group.schedule)
+        e.day: (e.startTime, e.endTime),
+    };
+
+    Future<String?> pickTime(BuildContext ctx, String? current) async {
+      final parts = (current ?? '').split(':');
+      final initial = parts.length == 2
+          ? TimeOfDay(
+              hour: int.tryParse(parts[0]) ?? 16,
+              minute: int.tryParse(parts[1]) ?? 0)
+          : const TimeOfDay(hour: 16, minute: 0);
+      final t = await showTimePicker(context: ctx, initialTime: initial);
+      if (t == null) return current;
+      return '${t.hour.toString().padLeft(2, '0')}:'
+          '${t.minute.toString().padLeft(2, '0')}';
+    }
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('مواعيد دوام الحلقة',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(ctx)
+                        .textTheme
+                        .titleLarge
+                        ?.copyWith(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text('اختر أيام اللقاء وساعاته — تظهر لكل أعضاء الحلقة',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                const SizedBox(height: 12),
+                ..._weekDays.map((d) {
+                  final on = picked.containsKey(d.$1);
+                  final times = picked[d.$1];
+                  return Column(
+                    children: [
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        title: Text(d.$2),
+                        value: on,
+                        onChanged: (v) => setSheet(() {
+                          if (v == true) {
+                            picked[d.$1] = ('16:00', '17:30');
+                          } else {
+                            picked.remove(d.$1);
+                          }
+                        }),
+                      ),
+                      if (on)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 32, bottom: 6),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  icon: const Icon(Icons.schedule, size: 16),
+                                  label: Text('من ${times?.$1 ?? '—'}'),
+                                  onPressed: () async {
+                                    final t =
+                                        await pickTime(ctx, times?.$1);
+                                    setSheet(() =>
+                                        picked[d.$1] = (t, times?.$2));
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  icon: const Icon(Icons.schedule, size: 16),
+                                  label: Text('إلى ${times?.$2 ?? '—'}'),
+                                  onPressed: () async {
+                                    final t =
+                                        await pickTime(ctx, times?.$2);
+                                    setSheet(() =>
+                                        picked[d.$1] = (times?.$1, t));
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  );
+                }),
+                const SizedBox(height: 12),
+                ElevatedButton(
+                  onPressed: () => Navigator.pop(sheetContext, true),
+                  child: const Padding(
+                    padding: EdgeInsets.all(10),
+                    child: Text('حفظ المواعيد'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (saved != true || !mounted) return;
+
+    final schedule = picked.entries
+        .map((e) => {
+              'day': e.key,
+              if (e.value.$1 != null) 'startTime': e.value.$1,
+              if (e.value.$2 != null) 'endTime': e.value.$2,
+            })
+        .toList();
+
+    final provider = context.read<GroupProvider>();
+    final err = await provider.updateGroupSettings(widget.groupId,
+        schedule: schedule);
+    if (!mounted) return;
+    showAppSnackBar(context, err ?? 'تم حفظ المواعيد', isError: err != null);
+  }
+
+  /// ضبط بداية فصل الحلقة ونهايته (تتجاوز تواريخ الدار)
+  Future<void> _editTerm(Group group) async {
+    final now = DateTime.now();
+    final start = await showDatePicker(
+      context: context,
+      initialDate: group.termStart ?? now,
+      firstDate: DateTime(now.year - 1),
+      lastDate: DateTime(now.year + 3),
+      helpText: 'بداية الفصل',
+    );
+    if (start == null || !mounted) return;
+
+    final end = await showDatePicker(
+      context: context,
+      initialDate: group.termEnd ?? start.add(const Duration(days: 120)),
+      firstDate: start,
+      lastDate: DateTime(now.year + 3),
+      helpText: 'نهاية الفصل',
+    );
+    if (end == null || !mounted) return;
+
+    final provider = context.read<GroupProvider>();
+    final err = await provider.updateGroupSettings(widget.groupId,
+        termStart: start, termEnd: end);
+    if (!mounted) return;
+    showAppSnackBar(context, err ?? 'تم حفظ تواريخ الفصل', isError: err != null);
   }
 
   /// حذف الحلقة نهائياً — المدير والمشرف لأي حلقة، والشيخ لحلقته هو فقط
@@ -327,6 +499,66 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
+
+                // ===== إعدادات الحلقة (لشيخها وللإدارة) =====
+                if (canManage ||
+                    (auth.user?.isTeacher == true &&
+                        group.teacherId == auth.user?.id)) ...[
+                  Card(
+                    child: Column(
+                      children: [
+                        ListTile(
+                          leading: const Icon(Icons.schedule,
+                              color: AppTheme.primaryColor),
+                          title: const Text('مواعيد الدوام',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: Text(
+                            group.schedule.isEmpty
+                                ? 'لم تُضبط بعد — تظهر لكل أعضاء الحلقة'
+                                : group.schedule
+                                    .map((e) =>
+                                        '${e.dayArabic}${e.startTime != null ? ' ${e.startTime}' : ''}')
+                                    .join('، '),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          trailing: const Icon(Icons.edit_outlined, size: 18),
+                          onTap: () => _editSchedule(group),
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: const Icon(Icons.date_range,
+                              color: AppTheme.primaryColor),
+                          title: const Text('الفصل الدراسي',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: Text(
+                            (group.termStart == null || group.termEnd == null)
+                                ? 'لم يُحدَّد — تُستخدم تواريخ الدار'
+                                : 'من ${_fmtDate(group.termStart!)} '
+                                    'إلى ${_fmtDate(group.termEnd!)}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          trailing: const Icon(Icons.edit_outlined, size: 18),
+                          onTap: () => _editTerm(group),
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: const Icon(Icons.assignment_outlined,
+                              color: AppTheme.primaryColor),
+                          title: const Text('خطة الحلقة',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: const Text(
+                              'خطة عامة لكل طلاب الحلقة + خطط فردية',
+                              style: TextStyle(fontSize: 12)),
+                          trailing: const Icon(Icons.chevron_left),
+                          onTap: () => context.push(
+                              '/study-plans?group=${widget.groupId}'
+                              '&name=${Uri.encodeComponent(group.name)}'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                ],
 
                 // ===== محادثة الحلقة (تلقائية — كل من في الحلقة عضو فيها) =====
                 Card(

@@ -6,7 +6,10 @@ const mongoose = require('mongoose');
  * نوعان:
  *  - عامة (scope='institute'): يعمّمها المدير/المشرف على الدار، وتُطبَّق على
  *    الطلاب حسب نوع فصلهم الدراسي (semesterKind).
- *  - فردية (scope='student'): مخصّصة لطالب واحد، وتتجاوز الخطة العامة.
+ *  - حلقة (scope='group'): يضعها شيخ الحلقة لطلابها، وتتجاوز خطة الدار.
+ *  - فردية (scope='student'): مخصّصة لطالب واحد، وتتجاوز ما قبلها.
+ *
+ * الأولوية عند التطبيق: فردية ← حلقة ← دار.
  *
  * الأهداف تُوصف بعدد صفحات/أجزاء أو بسور محدّدة خلال مدة الخطة.
  */
@@ -27,8 +30,15 @@ const studyPlanSchema = new mongoose.Schema({
   // نطاق التطبيق: الدار كاملة (حسب نوع الفصل) أو طالب بعينه
   scope: {
     type: String,
-    enum: ['institute', 'student'],
+    enum: ['institute', 'group', 'student'],
     default: 'institute'
+  },
+  // للخطط على مستوى حلقة بعينها (يضعها شيخها)
+  group: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Group',
+    default: null,
+    index: true
   },
   // للخطط العامة: نوع الفصل الذي تنطبق عليه.
   // below = أقل من حدّ الأجزاء، atOrAbove = الحدّ فأكثر، any = الجميع.
@@ -66,5 +76,7 @@ const studyPlanSchema = new mongoose.Schema({
 studyPlanSchema.index({ institute: 1, student: 1, isActive: 1 });
 // الخطط العامة حسب نوع الفصل
 studyPlanSchema.index({ institute: 1, scope: 1, semesterKind: 1, isActive: 1 });
+// خطط الحلقة
+studyPlanSchema.index({ institute: 1, group: 1, isActive: 1 });
 
 module.exports = mongoose.model('StudyPlan', studyPlanSchema);

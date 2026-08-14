@@ -28,12 +28,23 @@ class StudyPlanProvider with ChangeNotifier {
   };
 
   /// الخطط العامة للدار
+  /// الحلقة التي نعرض خططها (null = خطط الدار العامة)
+  String? _groupId;
+  String? get groupId => _groupId;
+  void setGroup(String? id) => _groupId = id;
+
   Future<void> fetchPlans() async {
     _isLoading = true;
     _error = null;
     notifyListeners();
     try {
-      final res = await _api.get('/study-plans', requiresAuth: true);
+      final res = await _api.get(
+        '/study-plans',
+        requiresAuth: true,
+        queryParams: _groupId == null
+            ? null
+            : {'scope': 'group', 'group': _groupId!},
+      );
       if (res['success'] == true) {
         _plans = (res['data'] as List)
             .map((e) => Map<String, dynamic>.from(e as Map))
@@ -86,6 +97,7 @@ class StudyPlanProvider with ChangeNotifier {
         'title': title,
         'period': period,
         'scope': scope,
+        if (scope == 'group' && _groupId != null) 'group': _groupId,
         'semesterKind': semesterKind,
         if (studentId != null) 'student': studentId,
         'targets': {
@@ -99,7 +111,7 @@ class StudyPlanProvider with ChangeNotifier {
         'endDate': endDate?.toIso8601String(),
       }, requiresAuth: true);
       if (res['success'] == true) {
-        if (scope == 'institute') await fetchPlans();
+        if (scope == 'institute' || scope == 'group') await fetchPlans();
         return true;
       }
       _error = res['message']?.toString();

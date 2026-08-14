@@ -41,6 +41,19 @@ const createRecitationValidation = [
     .trim()
     .isLength({ max: 100 })
     .withMessage('اسم الجزء طويل جداً'),
+  // نوع الجلسة: حفظ أو سرد كتلة أو سرد تراكمي
+  body('kind')
+    .optional()
+    .isIn(['memorization', 'block_review', 'cumulative_review'])
+    .withMessage('نوع الجلسة غير صحيح'),
+  body('reviewRange.from')
+    .optional()
+    .isInt({ min: 1, max: 30 })
+    .withMessage('بداية نطاق السرد غير صحيحة'),
+  body('reviewRange.to')
+    .optional()
+    .isInt({ min: 1, max: 30 })
+    .withMessage('نهاية نطاق السرد غير صحيحة'),
   // مقاطع محددة: سورة من آية إلى آية
   body('passages')
     .optional()

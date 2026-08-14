@@ -152,14 +152,52 @@ exports.getGroup = async (req, res) => {
 
 // @desc    Update group
 // @route   PUT /api/groups/:id
-// @access  Private (super_admin, admin)
+// @access  Private — المدير والمشرف لكل شيء، والشيخ لحلقته في حدود
+//          مواعيد الدوام وتواريخ الفصل والوصف
 exports.updateGroup = async (req, res) => {
   try {
-    const { name, description, teacherId, schedule, maxStudents, isActive, semesterOverride } = req.body;
+    const { name, description, teacherId, schedule, maxStudents, isActive, semesterOverride, term } = req.body;
 
     const group = await Group.findOne({ _id: req.params.id, institute: req.user.institute });
     if (!group) {
       return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
+    }
+
+    // الشيخ يضبط حلقته هو: المواعيد وتواريخ الفصل والوصف — لا الشيخ
+    // ولا السعة ولا التفعيل، فتلك قرارات إدارة الدار.
+    const isOwnTeacher = req.user.role === 'teacher' &&
+      group.teacher.toString() === req.user._id.toString();
+    if (req.user.role === 'teacher') {
+      if (!isOwnTeacher) {
+        return res.status(403).json({
+          success: false,
+          message: 'يمكنك تعديل حلقتك أنت فقط'
+        });
+      }
+      const forbidden = ['teacherId', 'maxStudents', 'isActive', 'semesterOverride']
+        .filter((f) => req.body[f] !== undefined);
+      if (forbidden.length) {
+        return res.status(403).json({
+          success: false,
+          message: 'الشيخ يعدّل مواعيد الدوام وتواريخ الفصل والوصف فقط'
+        });
+      }
+    }
+
+    // تواريخ فصل الحلقة (تتجاوز تواريخ الدار)
+    if (term !== undefined) {
+      const start = term?.startDate ? new Date(term.startDate) : null;
+      const end = term?.endDate ? new Date(term.endDate) : null;
+      if ((start && isNaN(start)) || (end && isNaN(end))) {
+        return res.status(400).json({ success: false, message: 'تاريخ غير صحيح' });
+      }
+      if (start && end && start > end) {
+        return res.status(400).json({
+          success: false,
+          message: 'بداية الفصل يجب أن تسبق نهايته'
+        });
+      }
+      group.term = { startDate: start, endDate: end };
     }
 
     if (semesterOverride !== undefined) {

@@ -31,6 +31,9 @@ class Group {
   final List<User> students;
   /// معرّف محادثة الحلقة التلقائية (circle_<groupId>) — يرسله الخادم
   final String? chatId;
+  /// بداية ونهاية فصل الحلقة (يضبطهما شيخها، وتتجاوز تواريخ الدار)
+  final DateTime? termStart;
+  final DateTime? termEnd;
 
   Group({
     required this.id,
@@ -43,6 +46,8 @@ class Group {
     this.studentsCount = 0,
     this.students = const [],
     this.chatId,
+    this.termStart,
+    this.termEnd,
   });
 
   factory Group.fromJson(Map<String, dynamic> json) {
@@ -66,6 +71,8 @@ class Group {
               .toList() ??
           [],
       chatId: json['chatId'],
+      termStart: DateTime.tryParse('${(json['term'] ?? const {})['startDate'] ?? ''}'),
+      termEnd: DateTime.tryParse('${(json['term'] ?? const {})['endDate'] ?? ''}'),
     );
   }
 }
