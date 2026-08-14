@@ -12,29 +12,32 @@ const platformSettingsSchema = new mongoose.Schema({
     unique: true,
     immutable: true
   },
-  // التسعير لكل طالب نشِط: pricePerStudent هو سعر الطالب الواحد لكامل مدة
-  // الباقة (لا شهرياً)، فالإجمالي = عدد الطلاب النشِطين × pricePerStudent.
+  // التسعير لكل **عضو** في الدار (المدير والمشرف والشيخ وولي الأمر والطالب):
+  // pricePerMember هو سعر العضو الواحد **شهرياً**، والإجمالي =
+  //   عدد الأعضاء النشِطين × pricePerMember × عدد أشهر الباقة
+  // (شهرية = 1، نصف سنوية = 6، سنوية = 12 — انظر PLAN_MONTHS أدناه).
+  // لكل باقة سعرها الخاص فيمكن منح خصم للباقات الطويلة بخفض سعر شهرها.
   pricing: {
     monthly: {
-      pricePerStudent: { type: Number, default: 0, min: 0 },
+      pricePerMember: { type: Number, default: 0, min: 0 },
       currency: { type: String, default: 'ILS', trim: true },
       label: { type: String, default: 'شهرية', trim: true },
       enabled: { type: Boolean, default: true }
     },
     semiannual: {
-      pricePerStudent: { type: Number, default: 0, min: 0 },
+      pricePerMember: { type: Number, default: 0, min: 0 },
       currency: { type: String, default: 'ILS', trim: true },
       label: { type: String, default: 'نصف سنوية (6 أشهر)', trim: true },
       enabled: { type: Boolean, default: true }
     },
     yearly: {
-      pricePerStudent: { type: Number, default: 0, min: 0 },
+      pricePerMember: { type: Number, default: 0, min: 0 },
       currency: { type: String, default: 'ILS', trim: true },
       label: { type: String, default: 'سنوية', trim: true },
       enabled: { type: Boolean, default: true }
     }
   },
-  // حد أدنى للفاتورة مهما قلّ عدد الطلاب (0 = بلا حد أدنى)
+  // حد أدنى للفاتورة مهما قلّ عدد الأعضاء (0 = بلا حد أدنى)
   minimumCharge: { type: Number, default: 0, min: 0 },
   // مدة التجربة المجانية بالأيام (تُمنح عند الموافقة على الدار)
   trialDays: { type: Number, default: 7, min: 0 },
@@ -60,4 +63,9 @@ platformSettingsSchema.statics.get = async function () {
   return doc;
 };
 
-module.exports = mongoose.model('PlatformSettings', platformSettingsSchema);
+const PlatformSettings = mongoose.model('PlatformSettings', platformSettingsSchema);
+
+/** عدد أشهر كل باقة — ثابت لا يُضبط من اللوحة */
+PlatformSettings.PLAN_MONTHS = { monthly: 1, semiannual: 6, yearly: 12 };
+
+module.exports = PlatformSettings;

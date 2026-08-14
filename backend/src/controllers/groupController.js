@@ -293,12 +293,21 @@ exports.removeStudent = async (req, res) => {
 
 // @desc    Delete (deactivate) a group
 // @route   DELETE /api/groups/:id
-// @access  Private (super_admin, admin)
+// @access  Private — المدير والمشرف لأي حلقة، والشيخ لحلقته هو فقط
 exports.deleteGroup = async (req, res) => {
   try {
     const group = await Group.findOne({ _id: req.params.id, institute: req.user.institute });
     if (!group) {
       return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
+    }
+
+    // الشيخ لا يحذف إلا حلقة يشرف عليها هو
+    if (req.user.role === 'teacher' &&
+        group.teacher.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'لا تملك صلاحية حذف حلقة لست شيخها'
+      });
     }
 
     group.isActive = false;

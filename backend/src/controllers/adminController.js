@@ -84,7 +84,7 @@ exports.getInstitutes = async (req, res) => {
     ]);
     const countMap = Object.fromEntries(counts.map((c) => [c._id.toString(), c.count]));
 
-    // عدد الطلاب النشِطين لكل دار — أساس الفوترة بالطالب
+    // عدد الطلاب وحدهم — للعرض فقط (الفوترة على كل الأعضاء)
     const studentCounts = await User.aggregate([
       { $match: { isActive: true, 'memberships.0': { $exists: true } } },
       { $unwind: '$memberships' },
@@ -102,14 +102,17 @@ exports.getInstitutes = async (req, res) => {
 
     const data = institutes.map((inst) => {
       const students = studentMap[inst._id.toString()] || 0;
-      // فاتورة كل باقة مفصّلة: سعر الطالب × عدد الطلاب (بحدٍّ أدنى)
+      const members = countMap[inst._id.toString()] || 0;
+      // فاتورة كل باقة: الأعضاء × سعر العضو شهرياً × أشهر الباقة (بحدٍّ أدنى)
       const quotes = {};
       for (const key of ['monthly', 'semiannual', 'yearly']) {
-        const per = settings.pricing?.[key]?.pricePerStudent || 0;
-        const raw = per * students;
+        const per = settings.pricing?.[key]?.pricePerMember || 0;
+        const months = PlatformSettings.PLAN_MONTHS[key];
+        const raw = per * members * months;
         quotes[key] = {
-          pricePerStudent: per,
-          students,
+          pricePerMember: per,
+          members,
+          months,
           total: Math.max(raw, minimum),
           minimumApplied: raw < minimum,
           currency: settings.pricing?.[key]?.currency || 'ILS',

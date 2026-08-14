@@ -6,26 +6,32 @@ const { notify } = require('../utils/notify');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** عدد الطلاب النشِطين في الدار — أساس احتساب الفاتورة */
-const activeStudentsCount = (instituteId) =>
-  User.countDocuments({ isActive: true, ...User.memberQuery(instituteId, 'student') });
+/**
+ * عدد أعضاء الدار النشِطين — أساس احتساب الفاتورة.
+ * يشمل كل الأدوار: مدير الدار والمشرف والشيخ وولي الأمر والطالب.
+ */
+const activeMembersCount = (instituteId) =>
+  User.countDocuments({ isActive: true, ...User.memberQuery(instituteId) });
 
 /**
- * يحسب فاتورة كل باقة لعدد طلاب معيّن.
- * الإجمالي = الطلاب × سعر الطالب للباقة، بحد أدنى minimumCharge.
+ * فاتورة كل باقة لعدد أعضاء معيّن:
+ *   الإجمالي = الأعضاء × سعر العضو شهرياً × عدد أشهر الباقة
+ * بحد أدنى minimumCharge.
  */
-const quoteForStudents = (settings, students) => {
+const quoteForMembers = (settings, members) => {
   const out = {};
   for (const key of ['monthly', 'semiannual', 'yearly']) {
     const p = settings.pricing?.[key] || {};
-    const perStudent = p.pricePerStudent || 0;
-    const raw = perStudent * students;
+    const perMember = p.pricePerMember || 0;
+    const months = PlatformSettings.PLAN_MONTHS[key];
+    const raw = perMember * members * months;
     out[key] = {
       label: p.label,
       currency: p.currency,
       enabled: p.enabled !== false,
-      pricePerStudent: perStudent,
-      students,
+      pricePerMember: perMember,
+      members,
+      months,
       total: Math.max(raw, settings.minimumCharge || 0),
       // نُعلم الواجهة أن الحد الأدنى هو ما رفع القيمة
       minimumApplied: raw < (settings.minimumCharge || 0)
@@ -69,15 +75,15 @@ exports.updateSettings = async (req, res) => {
       for (const key of ['monthly', 'semiannual', 'yearly']) {
         const incoming = req.body.pricing[key];
         if (!incoming) continue;
-        if (incoming.pricePerStudent !== undefined) {
-          const p = Number(incoming.pricePerStudent);
+        if (incoming.pricePerMember !== undefined) {
+          const p = Number(incoming.pricePerMember);
           if (!Number.isFinite(p) || p < 0) {
             return res.status(400).json({
               success: false,
               message: `سعر غير صحيح للباقة ${key}`
             });
           }
-          settings.pricing[key].pricePerStudent = p;
+          settings.pricing[key].pricePerMember = p;
         }
         if (incoming.currency !== undefined) {
           settings.pricing[key].currency = String(incoming.currency).trim();
@@ -177,14 +183,14 @@ exports.activatePlan = async (req, res) => {
     institute.subscription.suspendReason = null;
     // نُثبّت عدد الطلاب وسعر الطالب لحظة التفعيل (سجلّ للفوترة)
     const settings = await PlatformSettings.get();
-    const students = await activeStudentsCount(institute._id);
-    const perStudent = settings.pricing?.[plan]?.pricePerStudent || 0;
-    institute.subscription.studentsAtActivation = students;
-    institute.subscription.pricePerStudent = perStudent;
+    const members = await activeMembersCount(institute._id);
+    const quote = quoteForMembers(settings, members)[plan];
+    institute.subscription.membersAtActivation = members;
+    institute.subscription.pricePerMember = quote?.pricePerMember || 0;
     // المبلغ: ما أدخله المطوّر، وإلا المحسوب تلقائياً
     institute.subscription.amountPaid = amountPaid !== undefined
       ? Math.max(0, Number(amountPaid) || 0)
-      : Math.max(perStudent * students, settings.minimumCharge || 0);
+      : (quote?.total || 0);
     if (notes !== undefined) institute.subscription.notes = notes;
 
     // التفعيل يُلغي أي طلب حذف معلّق
@@ -399,16 +405,16 @@ exports.getMySubscription = async (req, res) => {
       return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
     }
     const settings = await PlatformSettings.get();
-    const students = await activeStudentsCount(institute._id);
+    const members = await activeMembersCount(institute._id);
 
     res.status(200).json({
       success: true,
       data: {
         institute: { id: institute._id, name: institute.name },
         subscription: institute.subscriptionSummary(),
-        activeStudents: students,
-        // فاتورة كل باقة محسوبة على عدد طلاب الدار الحالي
-        quotes: quoteForStudents(settings, students),
+        activeMembers: members,
+        // فاتورة كل باقة محسوبة على عدد أعضاء الدار الحالي
+        quotes: quoteForMembers(settings, members),
         minimumCharge: settings.minimumCharge || 0,
         contactWhatsapp: settings.contactWhatsapp,
         graceHours: settings.graceHours

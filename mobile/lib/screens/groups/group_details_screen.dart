@@ -50,6 +50,30 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
     }
   }
 
+  /// حذف الحلقة نهائياً — المدير والمشرف لأي حلقة، والشيخ لحلقته هو فقط
+  Future<void> _deleteGroup(String name) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'حذف الحلقة',
+      message: 'ستُحذف حلقة «$name» ومحادثتها، ويُفصل طلابها عنها '
+          '(حساباتهم وسجلّاتهم تبقى). لا يمكن التراجع.',
+      confirmText: 'حذف الحلقة',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    final provider = context.read<GroupProvider>();
+    final ok = await provider.deleteGroup(widget.groupId);
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).pop();
+      showAppSnackBar(context, 'تم حذف الحلقة');
+    } else {
+      showAppSnackBar(context, provider.error ?? 'تعذّر حذف الحلقة',
+          isError: true);
+    }
+  }
+
   /// إلغاء لقاء الحلقة في تاريخ محدد → إشعار طلاب الحلقة
   Future<void> _cancelSession() async {
     final now = DateTime.now();
@@ -226,6 +250,22 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                 );
               },
             ),
+          // الحذف: المدير والمشرف لأي حلقة، والشيخ لحلقته هو فقط
+          Consumer<GroupProvider>(
+            builder: (context, provider, child) {
+              final group = provider.selectedGroup;
+              if (group == null) return const SizedBox.shrink();
+              final isOwnCircle = group.teacherId == auth.user?.id;
+              if (!canManage && !(auth.user?.isTeacher == true && isOwnCircle)) {
+                return const SizedBox.shrink();
+              }
+              return IconButton(
+                tooltip: 'حذف الحلقة',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () => _deleteGroup(group.name),
+              );
+            },
+          ),
         ],
       ),
       body: Consumer<GroupProvider>(

@@ -111,7 +111,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     final d = _data!;
     final sub = (d['subscription'] ?? const {}) as Map;
     final quotes = (d['quotes'] ?? const {}) as Map;
-    final activeStudents = d['activeStudents'] ?? 0;
+    final activeMembers = d['activeMembers'] ?? 0;
     final whatsapp = '${d['contactWhatsapp'] ?? ''}';
     final (color, icon, statusText) = _statusVisual(sub);
     // سياسة App Store تمنع عرض الأسعار أو التوجيه لدفع خارج التطبيق.
@@ -247,15 +247,16 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             ],
           ),
         ),
-        // عدد الطلاب الذي تُحسب عليه الفاتورة
+        // عدد الأعضاء الذي تُحسب عليه الفاتورة
         Card(
           color: AppTheme.primaryColor.withValues(alpha: 0.07),
           child: ListTile(
             leading: const Icon(Icons.people_outline,
                 color: AppTheme.primaryColor),
-            title: Text('$activeStudents طالباً نشِطاً'),
+            title: Text('$activeMembers عضواً في دارك'),
             subtitle: const Text(
-                'الفاتورة تُحسب على عدد الطلاب النشِطين في دارك',
+                'الفاتورة تُحسب على كل الأعضاء: المدير والمشرف والشيخ '
+                'وولي الأمر والطالب',
                 style: TextStyle(fontSize: 12)),
           ),
         ),
@@ -264,7 +265,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
         ...['monthly', 'semiannual', 'yearly'].map((key) {
           final p = (quotes[key] ?? const {}) as Map;
           if (p['enabled'] == false) return const SizedBox.shrink();
-          final per = p['pricePerStudent'] ?? 0;
+          final per = p['pricePerMember'] ?? 0;
+          final months = p['months'] ?? 1;
           final total = p['total'] ?? 0;
           final cur = p['currency'] ?? '';
           return Card(
@@ -277,7 +279,9 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('$per $cur للطالب × $activeStudents',
+                  Text(
+                      '$per $cur للعضو/شهر × $activeMembers عضواً'
+                      '${months == 1 ? '' : ' × $months أشهر'}',
                       style: const TextStyle(fontSize: 12)),
                   Text('الإجمالي: $total $cur',
                       style: const TextStyle(
@@ -299,7 +303,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                         message: 'السلام عليكم، أرغب بتفعيل الباقة '
                             '"${p['label'] ?? _planNames[key]}" '
                             'لدار «${d['institute']?['name'] ?? ''}» '
-                            '($activeStudents طالباً — ${p['total'] ?? 0} ${p['currency'] ?? ''}).',
+                            '($activeMembers عضواً — ${p['total'] ?? 0} ${p['currency'] ?? ''}).',
                       ),
                     ),
             ),
