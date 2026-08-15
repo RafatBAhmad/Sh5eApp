@@ -344,15 +344,24 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'محتوى التسميع',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                  Text(
+                    r.isReview ? 'محتوى الجلسة (${r.kindLabel})' : 'محتوى التسميع',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
+                      if (r.isReview && r.reviewFrom != null && r.reviewTo != null)
+                        Chip(
+                          avatar: const Icon(Icons.route_outlined, size: 16),
+                          label: Text(r.reviewFrom == r.reviewTo
+                              ? 'سرد الجزء ${r.reviewFrom}'
+                              : 'سرد الأجزاء ${r.reviewFrom}–${r.reviewTo}'),
+                          backgroundColor: Colors.orange.withOpacity(0.12),
+                          side: BorderSide.none,
+                        ),
                       ...r.parts.map((p) => Chip(
                             label: Text(p.partName.isNotEmpty
                                 ? p.partName

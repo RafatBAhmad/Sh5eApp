@@ -115,6 +115,24 @@ class ReportProvider with ChangeNotifier {
     } catch (_) {}
   }
 
+  /// حالة مسار السرد لطالب — قراءة فقط بلا مساس بحالة التقرير المشتركة،
+  /// تستخدمها شاشة الحجز لاقتراح السرد المستحق. تُرجع null عند أي خطأ.
+  Future<Map<String, dynamic>?> fetchStudentSard(String studentId) async {
+    try {
+      final response = await _apiService.get(
+        '/reports/students/$studentId',
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        final sard = response['data']?['sard'];
+        if (sard is Map) return Map<String, dynamic>.from(sard);
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// تقرير تقدم طالب
   Future<void> fetchStudentReport(String studentId) async {
     _isLoading = true;

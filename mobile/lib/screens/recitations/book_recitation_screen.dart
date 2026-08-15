@@ -7,6 +7,7 @@ import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../providers/recitation_provider.dart';
+import '../../providers/report_provider.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -29,6 +30,15 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
   final Set<int> _selectedParts = {};
   bool _submitting = false;
 
+  // نوع الجلسة: memorization (حفظ) أو block_review أو cumulative_review (سرد)
+  String _kind = 'memorization';
+  int _reviewFrom = 1;
+  int _reviewTo = 5;
+
+  // حالة مسار السرد للطالب المختار — لاقتراح السرد المستحق
+  Map<String, dynamic>? _sard;
+  bool _loadingSard = false;
+
   // وضع محتوى التسميع: أجزاء أو مقاطع (سورة/آيات)
   bool _passagesMode = false;
   final List<Map<String, dynamic>> _passages = [];
@@ -39,6 +49,58 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
   List<User> _students = [];
   List<User> _teachers = [];
   bool _loadingMembers = true;
+
+  bool get _isReview => _kind != 'memorization';
+
+  /// السرد المستحق على الطالب الآن (يمنع الانتقال للجزء التالي قبل اجتيازه)
+  Map? get _dueSard {
+    if (_sard?['isBlocked'] != true) return null;
+    final due = _sard?['blockedBy'];
+    return due is Map ? due : null;
+  }
+
+  Future<void> _loadSard() async {
+    final student = _selectedStudent;
+    if (student == null) {
+      setState(() => _sard = null);
+      return;
+    }
+    setState(() {
+      _sard = null;
+      _loadingSard = true;
+    });
+    final sard = await context.read<ReportProvider>().fetchStudentSard(student.id);
+    if (!mounted) return;
+    setState(() {
+      _sard = sard;
+      _loadingSard = false;
+    });
+  }
+
+  /// يملأ الشاشة بالسرد المستحق مباشرة
+  void _applyDueSard() {
+    final due = _dueSard;
+    if (due == null) return;
+    setState(() {
+      _kind = due['type'] == 'cumulative_review'
+          ? 'cumulative_review'
+          : 'block_review';
+      _reviewFrom = (due['from'] as num?)?.toInt() ?? 1;
+      _reviewTo = (due['to'] as num?)?.toInt() ?? _reviewFrom;
+    });
+  }
+
+  void _changeKind(String kind) {
+    setState(() {
+      _kind = kind;
+      if (kind == 'cumulative_review') {
+        // السرد التراكمي يبدأ دائماً من الجزء الأول
+        _reviewFrom = 1;
+        if (_reviewTo < 1) _reviewTo = 10;
+      }
+      if (_reviewTo < _reviewFrom) _reviewTo = _reviewFrom;
+    });
+  }
 
   void _addPassage() {
     final surah = _surahController.text.trim();
@@ -115,12 +177,17 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
       showAppSnackBar(context, 'اختر الشيخ', isError: true);
       return;
     }
-    if (_passagesMode && _passages.isEmpty) {
+    if (_isReview) {
+      if (_reviewFrom > _reviewTo) {
+        showAppSnackBar(context, 'نطاق السرد غير صحيح: «من» أكبر من «إلى»',
+            isError: true);
+        return;
+      }
+    } else if (_passagesMode && _passages.isEmpty) {
       showAppSnackBar(context, 'أضف مقطعاً واحداً على الأقل (سورة/آيات)',
           isError: true);
       return;
-    }
-    if (!_passagesMode && _selectedParts.isEmpty) {
+    } else if (!_passagesMode && _selectedParts.isEmpty) {
       showAppSnackBar(context, 'اختر جزءاً واحداً على الأقل', isError: true);
       return;
     }
@@ -131,11 +198,16 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
     final success = await provider.createRecitation(
       studentId: _selectedStudent!.id,
       teacherId: _selectedTeacher!.id,
-      partNumbers: _passagesMode ? const [] : (_selectedParts.toList()..sort()),
-      passages: _passagesMode ? _passages : const [],
+      partNumbers: (_isReview || _passagesMode)
+          ? const []
+          : (_selectedParts.toList()..sort()),
+      passages: (_isReview || !_passagesMode) ? const [] : _passages,
       scheduledDate: _selectedDate,
       scheduledTime: _timeString,
       notes: _notesController.text.trim(),
+      kind: _kind,
+      reviewFrom: _isReview ? _reviewFrom : null,
+      reviewTo: _isReview ? _reviewTo : null,
     );
 
     if (!mounted) return;
@@ -173,8 +245,10 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
                               child: Text(s.name),
                             ))
                         .toList(),
-                    onChanged: (value) =>
-                        setState(() => _selectedStudent = value),
+                    onChanged: (value) {
+                      setState(() => _selectedStudent = value);
+                      _loadSard();
+                    },
                   ),
                   const SizedBox(height: 16),
 
@@ -239,110 +313,210 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
                   ),
                   const SizedBox(height: 20),
 
-                  // محتوى التسميع: أجزاء أو مقاطع (سورة/آيات)
+                  // نوع الجلسة: تسميع حفظ أم سرد (كتلة/تراكمي)
                   Text(
-                    'محتوى التسميع',
+                    'نوع الجلسة',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
                   ),
                   const SizedBox(height: 8),
-                  SegmentedButton<bool>(
+                  SegmentedButton<String>(
                     segments: const [
-                      ButtonSegment(value: false, label: Text('أجزاء')),
                       ButtonSegment(
-                          value: true, label: Text('سورة / آيات')),
+                        value: 'memorization',
+                        label: Text('حفظ'),
+                        icon: Icon(Icons.menu_book_outlined, size: 16),
+                      ),
+                      ButtonSegment(
+                        value: 'block_review',
+                        label: Text('سرد كتلة'),
+                        icon: Icon(Icons.layers_outlined, size: 16),
+                      ),
+                      ButtonSegment(
+                        value: 'cumulative_review',
+                        label: Text('سرد تراكمي'),
+                        icon: Icon(Icons.all_inclusive, size: 16),
+                      ),
                     ],
-                    selected: {_passagesMode},
-                    onSelectionChanged: (s) =>
-                        setState(() => _passagesMode = s.first),
+                    selected: {_kind},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (s) => _changeKind(s.first),
                   ),
-                  const SizedBox(height: 12),
 
-                  if (!_passagesMode) ...[
-                    Text('الأجزاء المراد تسميعها (${_selectedParts.length})',
-                        style: TextStyle(color: Colors.grey[700])),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: List.generate(30, (i) {
-                        final partNumber = i + 1;
-                        final selected = _selectedParts.contains(partNumber);
-                        return FilterChip(
-                          label: Text('$partNumber'),
-                          tooltip: AppConstants.juzNames[partNumber],
-                          selected: selected,
-                          onSelected: (value) {
-                            setState(() {
-                              if (value) {
-                                _selectedParts.add(partNumber);
-                              } else {
-                                _selectedParts.remove(partNumber);
-                              }
-                            });
-                          },
-                          selectedColor: AppTheme.primaryColor.withOpacity(0.2),
-                          checkmarkColor: AppTheme.primaryColor,
-                        );
-                      }),
+                  // السرد المستحق على الطالب — يقترحه بضغطة واحدة
+                  if (_loadingSard)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12),
+                      child: LinearProgressIndicator(minHeight: 2),
+                    )
+                  else if (_dueSard != null)
+                    _DueSardBanner(due: _dueSard!, onApply: _applyDueSard),
+                  const SizedBox(height: 16),
+
+                  if (_isReview) ...[
+                    Text(
+                      'نطاق السرد',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
                     ),
-                  ] else ...[
-                    // إدخال مقطع: سورة + من آية + إلى آية
+                    const SizedBox(height: 8),
                     Row(
                       children: [
                         Expanded(
-                          flex: 3,
-                          child: TextField(
-                            controller: _surahController,
+                          child: DropdownButtonFormField<int>(
+                            value: _reviewFrom,
                             decoration: const InputDecoration(
-                              labelText: 'السورة',
-                              hintText: 'البقرة',
-                              isDense: true,
-                            ),
+                                labelText: 'من الجزء', isDense: true),
+                            items: List.generate(30, (i) => i + 1)
+                                .map((n) => DropdownMenuItem(
+                                    value: n, child: Text('$n')))
+                                .toList(),
+                            // السرد التراكمي يبدأ دائماً من الجزء الأول
+                            onChanged: _kind == 'cumulative_review'
+                                ? null
+                                : (v) => setState(() {
+                                      _reviewFrom = v ?? 1;
+                                      if (_reviewTo < _reviewFrom) {
+                                        _reviewTo = _reviewFrom;
+                                      }
+                                    }),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 12),
                         Expanded(
-                          child: TextField(
-                            controller: _fromAyahController,
-                            keyboardType: TextInputType.number,
+                          child: DropdownButtonFormField<int>(
+                            value: _reviewTo,
                             decoration: const InputDecoration(
-                                labelText: 'من', isDense: true),
+                                labelText: 'إلى الجزء', isDense: true),
+                            items: List.generate(30, (i) => i + 1)
+                                .map((n) => DropdownMenuItem(
+                                    value: n, child: Text('$n')))
+                                .toList(),
+                            onChanged: (v) => setState(() {
+                              _reviewTo = v ?? _reviewFrom;
+                              if (_reviewTo < _reviewFrom) {
+                                _reviewFrom = _reviewTo;
+                              }
+                            }),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _toAyahController,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                                labelText: 'إلى', isDense: true),
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.add_circle,
-                              color: AppTheme.primaryColor),
-                          onPressed: _addPassage,
                         ),
                       ],
                     ),
                     const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: _passages.asMap().entries.map((e) {
-                        final p = e.value;
-                        final range = (p['fromAyah'] != null)
-                            ? ' ${p['fromAyah']}${p['toAyah'] != null ? '-${p['toAyah']}' : ''}'
-                            : '';
-                        return Chip(
-                          label: Text('${p['surah']}$range'),
-                          onDeleted: () =>
-                              setState(() => _passages.removeAt(e.key)),
-                        );
-                      }).toList(),
+                    Text(
+                      _kind == 'cumulative_review'
+                          ? 'سرد تراكمي: يسرد الطالب من الجزء 1 إلى $_reviewTo في جلسة واحدة.'
+                          : 'سرد كتلة: يسرد الطالب الأجزاء $_reviewFrom–$_reviewTo في جلسة واحدة.',
+                      style: TextStyle(fontSize: 12, color: Colors.grey[700]),
                     ),
+                  ] else ...[
+                    // محتوى التسميع: أجزاء أو مقاطع (سورة/آيات)
+                    Text(
+                      'محتوى التسميع',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
+                    ),
+                    const SizedBox(height: 8),
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(value: false, label: Text('أجزاء')),
+                        ButtonSegment(
+                            value: true, label: Text('سورة / آيات')),
+                      ],
+                      selected: {_passagesMode},
+                      onSelectionChanged: (s) =>
+                          setState(() => _passagesMode = s.first),
+                    ),
+                    const SizedBox(height: 12),
+
+                    if (!_passagesMode) ...[
+                      Text('الأجزاء المراد تسميعها (${_selectedParts.length})',
+                          style: TextStyle(color: Colors.grey[700])),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: List.generate(30, (i) {
+                          final partNumber = i + 1;
+                          final selected = _selectedParts.contains(partNumber);
+                          return FilterChip(
+                            label: Text('$partNumber'),
+                            tooltip: AppConstants.juzNames[partNumber],
+                            selected: selected,
+                            onSelected: (value) {
+                              setState(() {
+                                if (value) {
+                                  _selectedParts.add(partNumber);
+                                } else {
+                                  _selectedParts.remove(partNumber);
+                                }
+                              });
+                            },
+                            selectedColor: AppTheme.primaryColor.withOpacity(0.2),
+                            checkmarkColor: AppTheme.primaryColor,
+                          );
+                        }),
+                      ),
+                    ] else ...[
+                      // إدخال مقطع: سورة + من آية + إلى آية
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: TextField(
+                              controller: _surahController,
+                              decoration: const InputDecoration(
+                                labelText: 'السورة',
+                                hintText: 'البقرة',
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _fromAyahController,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                  labelText: 'من', isDense: true),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _toAyahController,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                  labelText: 'إلى', isDense: true),
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.add_circle,
+                                color: AppTheme.primaryColor),
+                            onPressed: _addPassage,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _passages.asMap().entries.map((e) {
+                          final p = e.value;
+                          final range = (p['fromAyah'] != null)
+                              ? ' ${p['fromAyah']}${p['toAyah'] != null ? '-${p['toAyah']}' : ''}'
+                              : '';
+                          return Chip(
+                            label: Text('${p['surah']}$range'),
+                            onDeleted: () =>
+                                setState(() => _passages.removeAt(e.key)),
+                          );
+                        }).toList(),
+                      ),
+                    ],
                   ],
                   const SizedBox(height: 20),
 
@@ -379,6 +553,44 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
                 ],
               ),
             ),
+    );
+  }
+}
+
+/// تنبيه بالسرد المستحق على الطالب — لا ينتقل للجزء التالي قبل اجتيازه
+class _DueSardBanner extends StatelessWidget {
+  final Map due;
+  final VoidCallback onApply;
+  const _DueSardBanner({required this.due, required this.onApply});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.orange.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.pending_actions, color: Colors.orange, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('سردٌ مستحق على الطالب',
+                    style: TextStyle(fontSize: 11, color: Colors.orange[800])),
+                Text('${due['label'] ?? ''}',
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.bold)),
+              ],
+            ),
+          ),
+          TextButton(onPressed: onApply, child: const Text('احجزه')),
+        ],
+      ),
     );
   }
 }
