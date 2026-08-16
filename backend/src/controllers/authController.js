@@ -329,9 +329,13 @@ exports.getMe = async (req, res) => {
 
     // أبناؤه المرتبطون به — ولاية الأمر ليست حكراً على دور «ولي أمر»،
     // فالمشرف أو الشيخ قد يكون ولي أمر ابنه في الدار نفسها
-    const children = await User.find({ parentId: user._id, isActive: true })
-      .select('name')
-      .lean();
+    // محصورون بالدار النشطة — الحساب قد يكون عضواً في أكثر من دار
+    const children = user.institute
+      ? await User.find({
+          parentId: user._id,
+          ...User.memberQuery(user.institute, 'student')
+        }).select('name').lean()
+      : [];
 
     // المستحقات المالية وحالة التجميد للعضوية النشطة (لعرض تنبيه للطالب)
     const activeMembership = user.membershipFor

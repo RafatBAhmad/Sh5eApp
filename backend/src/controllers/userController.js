@@ -123,8 +123,11 @@ exports.getUsers = async (req, res) => {
     const parentIds = users.map((u) => u._id);
     let childrenByParent = {};
     if (parentIds.length > 0) {
-      const children = await User.find({ parentId: { $in: parentIds } })
-        .select('name parentId');
+      // محصورون بأبناء هذه الدار — الحساب قد يكون عضواً في أكثر من دار
+      const children = await User.find({
+        parentId: { $in: parentIds },
+        ...User.memberQuery(instituteId, 'student')
+      }).select('name parentId');
       childrenByParent = children.reduce((acc, c) => {
         const pid = c.parentId.toString();
         (acc[pid] = acc[pid] || []).push(c.name);

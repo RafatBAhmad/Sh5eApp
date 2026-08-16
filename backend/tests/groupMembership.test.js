@@ -260,3 +260,107 @@ describe('Archiving sessions and deleting delivered certificates', () => {
     expect(await Recitation.countDocuments({ _id: recitationId })).toBe(1);
   });
 });
+
+/** حدود ما عالجه المراجع: نطاق الحذف، عزل الدور، والإخفاء الجماعي للشيخ */
+describe('Scoping guards', () => {
+  const tomorrow = () => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return d.toISOString().slice(0, 10);
+  };
+
+  it('leaves other institutes untouched when a circle is deleted', async () => {
+    const fx = await createInstituteFixture();
+    const instituteId = (fx.institute._id || fx.institute.id).toString();
+
+    const a = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة أولى', teacherId: fx.teacher.id });
+    const first = a.body.data._id || a.body.data.id;
+    const b = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة ثانية', teacherId: fx.teacher.id });
+    const second = b.body.data._id || b.body.data.id;
+
+    for (const g of [first, second]) {
+      await request(app)
+        .post(`/api/groups/${g}/students`)
+        .set('Authorization', `Bearer ${fx.owner.token}`)
+        .send({ studentIds: [fx.student.id] });
+    }
+
+    await request(app)
+      .delete(`/api/groups/${first}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    const student = await User.findById(fx.student.id);
+    expect(student.groupIdsFor(instituteId)).toEqual([second.toString()]);
+    expect(student.membershipFor(instituteId).group.toString())
+      .toBe(second.toString());
+  });
+
+  it('does not enroll an admin as a circle member', async () => {
+    const fx = await createInstituteFixture();
+    const g = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة', teacherId: fx.teacher.id });
+    const groupId = g.body.data._id || g.body.data.id;
+
+    // مدير الدار ليس ممن ينتسب طالباً — لا يُضاف للحلقة
+    await request(app)
+      .post(`/api/groups/${groupId}/students`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ studentIds: [fx.owner.id] });
+
+    const view = await request(app)
+      .get(`/api/groups/${groupId}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+    expect(view.body.data.students.map((s) => s._id)).not.toContain(fx.owner.id);
+  });
+
+  it('limits the teacher bulk archive to their own sessions', async () => {
+    const fx = await createInstituteFixture();
+
+    // موعد للشيخ وآخر لمدير الدار كمُسمِّع
+    const forTeacher = await request(app)
+      .post('/api/recitations')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({
+        studentId: fx.student.id,
+        teacherId: fx.teacher.id,
+        parts: [1],
+        scheduledDate: tomorrow(),
+        scheduledTime: '10:00'
+      });
+    const forOwner = await request(app)
+      .post('/api/recitations')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({
+        studentId: fx.student.id,
+        teacherId: fx.owner.id,
+        parts: [2],
+        scheduledDate: tomorrow(),
+        scheduledTime: '12:00'
+      });
+
+    for (const r of [forTeacher, forOwner]) {
+      await request(app)
+        .put(`/api/recitations/${r.body.data._id}/result`)
+        .set('Authorization', `Bearer ${fx.owner.token}`)
+        .send({ passed: false, grade: 'fail' });
+    }
+
+    const res = await request(app)
+      .post('/api/recitations/archive')
+      .set('Authorization', `Bearer ${fx.teacher.token}`)
+      .send({ status: 'failed' });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.archived).toBe(1);
+    const ownerSession = await Recitation.findById(forOwner.body.data._id);
+    expect(ownerSession.archived).toBe(false);
+  });
+});

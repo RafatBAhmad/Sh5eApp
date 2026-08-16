@@ -317,7 +317,8 @@ exports.assignStudents = async (req, res) => {
     const result = await User.updateMany(
       {
         _id: { $in: studentIds },
-        ...User.memberQuery(req.user.institute, ['student', 'teacher', 'admin', 'super_admin'])
+        // الطالب، والشيخ الذي ينتسب طالباً لحلقة غيره
+        ...User.memberQuery(req.user.institute, ['student', 'teacher'])
       },
       { $addToSet: { 'memberships.$[m].groups': group._id } },
       { arrayFilters: [{ 'm.institute': req.user.institute }] }
@@ -423,36 +424,29 @@ exports.deleteGroup = async (req, res) => {
     group.isActive = false;
     await group.save();
 
-    // Detach members from the deactivated group (العضويات + اللقطة النشطة)
-    await User.updateMany(
-      { 'memberships.groups': group._id },
-      { $pull: { 'memberships.$[m].groups': group._id } },
-      { arrayFilters: [{ 'm.groups': group._id }] }
-    );
-    await User.updateMany(
-      { 'memberships.group': group._id },
-      { $set: { 'memberships.$[m].group': null } },
-      { arrayFilters: [{ 'm.group': group._id }] }
-    );
-    await User.updateMany({ group: group._id }, { $set: { group: null } });
-
-    // من بقيت له حلقات أخرى تصير أولاها هي الأساسية
-    const orphans = await User.find({
-      'memberships': { $elemMatch: { group: null, groups: { $ne: [] } } }
-    }).select('memberships institute group');
-    for (const u of orphans) {
-      let touched = false;
-      u.memberships.forEach((m) => {
-        if (!m.group && m.groups?.length) {
-          m.group = m.groups[0];
-          touched = true;
+    // فكّ ارتباط أعضاء هذه الحلقة وحدهم — نحصر البحث بأعضاء دارها
+    // (لا مسح شامل للمستخدمين)، ومن بقيت له حلقات تصير أولاها الأساسية
+    const members = await User.find({
+      memberships: {
+        $elemMatch: {
+          institute: group.institute,
+          $or: [{ group: group._id }, { groups: group._id }]
         }
-      });
-      if (touched) {
-        const active = u.membershipFor(u.institute);
-        if (active) u.group = active.group;
-        await u.save();
       }
+    }).select('memberships institute group');
+
+    const gid = group._id.toString();
+    for (const u of members) {
+      const m = u.memberships.find(
+        (x) => x.institute?.toString() === group.institute.toString()
+      );
+      if (!m) continue;
+      m.groups = (m.groups || []).filter((g) => g.toString() !== gid);
+      if (m.group?.toString() === gid) m.group = m.groups[0] || null;
+      if (u.institute?.toString() === group.institute.toString()) {
+        u.group = m.group;
+      }
+      await u.save();
     }
 
     // وتُحذف محادثة الحلقة معها
