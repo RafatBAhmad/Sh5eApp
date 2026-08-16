@@ -14,12 +14,18 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-# الملفات التي يُعاد توليدها محلياً — إسقاط تعديلاتها آمن
+# الملفات التي يُعاد توليدها محلياً — إسقاط تعديلاتها آمن.
+# لا نُدرج mobile/ios كاملاً: فيه ملفات تُحرَّر يدوياً (Podfile مثلاً)
+# وكان إسقاطها يمحو تعديلات حقيقية بلا إشعار.
 GENERATED=(
-  mobile/ios
+  mobile/ios/Runner.xcodeproj/project.pbxproj
+  mobile/ios/Flutter
+  mobile/ios/Podfile.lock
+  mobile/ios/Runner/Assets.xcassets
   mobile/pubspec.lock
   mobile/pubspec.yaml
-  mobile/android
+  mobile/android/app/src/main/res
+  mobile/android/local.properties
 )
 
 echo "🔄 جلب آخر نسخة من main…"
@@ -53,6 +59,13 @@ echo
 echo "✅ المستودع محدَّث:"
 echo "   $(git log --oneline -1)"
 echo "   $(grep '^version:' mobile/pubspec.yaml)"
+# أيقونات التطبيق مُودَعة في المستودع (iOS وأندرويد) بشعار الدار،
+# فلا حاجة لتوليدها قبل البناء — نطبع آخر تعديل عليها للاطمئنان.
+ICON=mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png
+if [ -f "$ICON" ]; then
+  echo "   الأيقونة: $(git log --oneline -1 -- "$ICON")"
+fi
+
 echo
 echo "لبناء iOS:"
 echo "   cd mobile && rm -rf ios/Pods ios/Podfile.lock"
