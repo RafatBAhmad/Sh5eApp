@@ -61,8 +61,11 @@ class _ProfileTabState extends State<ProfileTab> {
     }
 
     final developer = contact['developer'] as Map?;
+    final developerId = developer?['id']?.toString() ?? '';
+    final developerName = developer?['name']?.toString() ?? 'الدعم الفني';
     final whatsapp = contact['whatsapp']?.toString();
-    final chatAvailable = contact['chatAvailable'] == true && developer != null;
+    final chatAvailable =
+        contact['chatAvailable'] == true && developerId.isNotEmpty;
 
     if (!chatAvailable && (whatsapp == null || whatsapp.isEmpty)) {
       showAppSnackBar(context, 'لا توجد وسيلة تواصل مضبوطة بعد', isError: true);
@@ -88,7 +91,7 @@ class _ProfileTabState extends State<ProfileTab> {
                 leading: const Icon(Icons.forum_outlined,
                     color: AppTheme.primaryColor),
                 title: const Text('محادثة داخل التطبيق'),
-                subtitle: Text('${developer['name'] ?? 'المطوّر'}'),
+                subtitle: Text(developerName),
                 onTap: () => Navigator.pop(sheetContext, 'chat'),
               ),
             if (whatsapp != null && whatsapp.isNotEmpty)
@@ -128,8 +131,7 @@ class _ProfileTabState extends State<ProfileTab> {
       return;
     }
     try {
-      final id = await chat.openPrivate(
-          '${developer['id']}', '${developer['name'] ?? 'الدعم الفني'}');
+      final id = await chat.openPrivate(developerId, developerName);
       if (mounted) context.push('/chat/$id');
     } catch (e) {
       if (mounted) {
