@@ -297,15 +297,29 @@ exports.assignStudents = async (req, res) => {
       });
     }
 
+    // من يجوز ضمّه: طالب الدار، والشيخ الذي ينتسب طالباً لحلقة غيره.
+    // نحسم القائمة أولاً فلا يتسرّب غيرهم إلى أي من التحديثات التالية.
+    const eligible = await User.find({
+      _id: { $in: studentIds },
+      ...User.memberQuery(req.user.institute, ['student', 'teacher'])
+    }).select('_id');
+    const eligibleIds = eligible.map((u) => u._id);
+    if (eligibleIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'لا أحد ممن اخترتهم يصلح للانتساب إلى الحلقة'
+      });
+    }
+
     const currentCount = await User.countDocuments(
       User.inGroupQuery(group.institute, group._id)
     );
     // من كان منتسباً سلفاً لا يُحتسب مرتين في فحص السعة
     const already = await User.countDocuments({
-      _id: { $in: studentIds },
+      _id: { $in: eligibleIds },
       ...User.inGroupQuery(group.institute, group._id)
     });
-    if (currentCount + studentIds.length - already > group.maxStudents) {
+    if (currentCount + eligibleIds.length - already > group.maxStudents) {
       return res.status(400).json({
         success: false,
         message: `الحلقة تتسع لـ ${group.maxStudents} طالباً فقط`
@@ -315,25 +329,21 @@ exports.assignStudents = async (req, res) => {
     // الانتساب يُخزَّن في groups داخل عضوية هذه الدار (العضو قد يكون في
     // أكثر من حلقة)، وتبقى group الأساسية لأول حلقة ينتسب لها.
     const result = await User.updateMany(
-      {
-        _id: { $in: studentIds },
-        // الطالب، والشيخ الذي ينتسب طالباً لحلقة غيره
-        ...User.memberQuery(req.user.institute, ['student', 'teacher'])
-      },
+      { _id: { $in: eligibleIds } },
       { $addToSet: { 'memberships.$[m].groups': group._id } },
       { arrayFilters: [{ 'm.institute': req.user.institute }] }
     );
     // الحلقة الأساسية = أول حلقة (تُستخدم للتسميع والسلوك واللقطة النشطة)
     await User.updateMany(
       {
-        _id: { $in: studentIds },
+        _id: { $in: eligibleIds },
         memberships: { $elemMatch: { institute: req.user.institute, group: null } }
       },
       { $set: { 'memberships.$[m].group': group._id } },
       { arrayFilters: [{ 'm.institute': req.user.institute, 'm.group': null }] }
     );
     await User.updateMany(
-      { _id: { $in: studentIds }, institute: req.user.institute, group: null },
+      { _id: { $in: eligibleIds }, institute: req.user.institute, group: null },
       { $set: { group: group._id } }
     );
 

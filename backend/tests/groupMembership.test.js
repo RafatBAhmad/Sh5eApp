@@ -310,10 +310,11 @@ describe('Scoping guards', () => {
     const groupId = g.body.data._id || g.body.data.id;
 
     // مدير الدار ليس ممن ينتسب طالباً — لا يُضاف للحلقة
-    await request(app)
+    const res = await request(app)
       .post(`/api/groups/${groupId}/students`)
       .set('Authorization', `Bearer ${fx.owner.token}`)
       .send({ studentIds: [fx.owner.id] });
+    expect(res.statusCode).toBe(400);
 
     const view = await request(app)
       .get(`/api/groups/${groupId}`)
