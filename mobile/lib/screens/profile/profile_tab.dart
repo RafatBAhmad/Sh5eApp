@@ -5,8 +5,10 @@ import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../services/api_service.dart';
+import '../../services/chat_service.dart';
 import '../../utils/image_helper.dart';
 import '../../utils/theme.dart';
+import '../../utils/whatsapp.dart';
 import '../../widgets/common.dart';
 
 /// تبويب حسابي: بيانات المستخدم + بيانات الدار + رمز الدعوة + الخروج
@@ -38,6 +40,105 @@ class _ProfileTabState extends State<ProfileTab> {
 
   bool _uploadingAvatar = false;
   bool _uploadingLogo = false;
+
+  /// الدعم الفني: يختار المشرف/المدير بين محادثة داخل التطبيق مع المطوّر
+  /// أو محادثة واتساب معه
+  Future<void> _openSupport() async {
+    Map<String, dynamic>? contact;
+    try {
+      final response =
+          await ApiService().get('/support/contact', requiresAuth: true);
+      if (response['success'] == true) {
+        contact = Map<String, dynamic>.from(response['data']);
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
+    if (contact == null) {
+      showAppSnackBar(context, 'تعذّر جلب بيانات الدعم، حاول لاحقاً',
+          isError: true);
+      return;
+    }
+
+    final developer = contact['developer'] as Map?;
+    final developerId = developer?['id']?.toString() ?? '';
+    final developerName = developer?['name']?.toString() ?? 'الدعم الفني';
+    final whatsapp = contact['whatsapp']?.toString();
+    final chatAvailable =
+        contact['chatAvailable'] == true && developerId.isNotEmpty;
+
+    if (!chatAvailable && (whatsapp == null || whatsapp.isEmpty)) {
+      showAppSnackBar(context, 'لا توجد وسيلة تواصل مضبوطة بعد', isError: true);
+      return;
+    }
+
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              leading: Icon(Icons.support_agent,
+                  color: AppTheme.secondaryColor),
+              title: Text('الدعم الفني',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('اختر وسيلة التواصل مع مطوّر التطبيق'),
+            ),
+            const Divider(height: 1),
+            if (chatAvailable)
+              ListTile(
+                leading: const Icon(Icons.forum_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('محادثة داخل التطبيق'),
+                subtitle: Text(developerName),
+                onTap: () => Navigator.pop(sheetContext, 'chat'),
+              ),
+            if (whatsapp != null && whatsapp.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.chat, color: Color(0xFF25D366)),
+                title: const Text('محادثة واتساب'),
+                subtitle: const Text('تفتح واتساب برسالة جاهزة'),
+                onTap: () => Navigator.pop(sheetContext, 'whatsapp'),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    if (choice == null || !mounted) return;
+
+    if (choice == 'whatsapp') {
+      final auth = context.read<AuthProvider>();
+      final darName = _institute?['name'] ?? '';
+      await openWhatsApp(
+        context,
+        whatsapp,
+        message: 'السلام عليكم، أنا ${auth.user?.name ?? ''} '
+            '${darName.isNotEmpty ? 'من دار $darName' : ''} — '
+            'أحتاج دعماً فنياً في تطبيق شيخي.',
+      );
+      return;
+    }
+
+    // محادثة داخل التطبيق مع المطوّر
+    final chat = ChatService.instance;
+    if (!chat.isReady && !await chat.init()) {
+      if (mounted) {
+        showAppSnackBar(context, chat.initError ?? 'المحادثات غير متاحة',
+            isError: true);
+      }
+      return;
+    }
+    try {
+      final id = await chat.openPrivate(developerId, developerName);
+      if (mounted) context.push('/chat/$id');
+    } catch (e) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر فتح المحادثة: $e', isError: true);
+      }
+    }
+  }
 
   /// تعديل اسم الملف الحالي بسهولة من الإعدادات
   Future<void> _renameSelf() async {
@@ -660,6 +761,20 @@ class _ProfileTabState extends State<ProfileTab> {
               subtitle: const Text('إرسال إشعار للكل/حلقات/أفراد + الأرشيف'),
               trailing: const Icon(Icons.chevron_left),
               onTap: () => context.push('/broadcast'),
+            ),
+          ),
+
+        // الدعم الفني — لإدارة الدار وحدها (المشرف ومدير الدار)
+        if (user.canManage)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.support_agent,
+                  color: AppTheme.secondaryColor),
+              title: const Text('الدعم الفني',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: const Text('تواصل مع مطوّر التطبيق — محادثة أو واتساب'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: _openSupport,
             ),
           ),
 
