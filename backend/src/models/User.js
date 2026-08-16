@@ -54,11 +54,19 @@ const userSchema = new mongoose.Schema({
       enum: ['super_admin', 'admin', 'teacher', 'student', 'parent'],
       default: 'student'
     },
+    // الحلقة الأساسية (تُستخدم للتسميع والسلوك ولقطة الدار النشطة)
     group: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Group',
       default: null
     },
+    // كل حلقات العضو في هذه الدار — العضو قد ينتسب لأكثر من حلقة،
+    // والشيخ نفسه قد يكون طالباً في حلقة غيره. أول عنصر هو الأساسية.
+    // (السجلات القديمة قد تحمل group وحدها، فالقراءة تجمع الاثنين)
+    groups: [{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Group'
+    }],
     // المستحقات المالية وتجميد العضوية (على مستوى هذه الدار)
     dues: {
       amount: { type: Number, default: 0, min: 0 },
@@ -139,6 +147,7 @@ const userSchema = new mongoose.Schema({
 userSchema.index({ institute: 1, role: 1 });
 userSchema.index({ 'memberships.institute': 1, 'memberships.role': 1 });
 userSchema.index({ 'memberships.group': 1 });
+userSchema.index({ 'memberships.groups': 1 });
 userSchema.index({ group: 1 });
 userSchema.index({ parentId: 1 });
 userSchema.index({ accountOwner: 1 });
@@ -196,6 +205,58 @@ userSchema.statics.memberQuery = function(instituteId, roles = null) {
   const elem = { institute: instituteId };
   if (roles) elem.role = Array.isArray(roles) ? { $in: roles } : roles;
   return { memberships: { $elemMatch: elem }, isActive: true };
+};
+
+// كل حلقات العضو في دار: الأساسية + الإضافية بلا تكرار (نصوص)
+userSchema.methods.groupIdsFor = function(instituteId) {
+  const m = this.membershipFor(instituteId);
+  if (!m) return [];
+  const out = [];
+  if (m.group) out.push(m.group.toString());
+  (m.groups || []).forEach((g) => {
+    const id = g?.toString();
+    if (id && !out.includes(id)) out.push(id);
+  });
+  return out;
+};
+
+// هل العضو منتسب لهذه الحلقة في هذه الدار؟
+userSchema.methods.isInGroup = function(instituteId, groupId) {
+  if (!groupId) return false;
+  return this.groupIdsFor(instituteId).includes(groupId.toString());
+};
+
+// شرط mongoose: "منتسب للحلقة G" — يقرأ الحقلين معاً حتى لا تحتاج
+// السجلات القديمة (group وحدها) إلى ترحيل.
+// instituteId اختياري (يُترك فارغاً عند البحث بالحلقة وحدها).
+userSchema.statics.inGroupQuery = function(instituteId, groupId, roles = null) {
+  const elem = { $or: [{ group: groupId }, { groups: groupId }] };
+  if (instituteId) elem.institute = instituteId;
+  if (roles) elem.role = Array.isArray(roles) ? { $in: roles } : roles;
+  return { memberships: { $elemMatch: elem }, isActive: true };
+};
+
+// مراحل تجميع تُخرج حقل g لكل حلقة ينتسب لها العضو (بعد $unwind للعضويات)
+userSchema.statics.groupUnwindStages = function() {
+  return [
+    {
+      $addFields: {
+        _allGroups: {
+          $setUnion: [
+            { $ifNull: ['$memberships.groups', []] },
+            {
+              $cond: [
+                { $ne: ['$memberships.group', null] },
+                ['$memberships.group'],
+                []
+              ]
+            }
+          ]
+        }
+      }
+    },
+    { $unwind: '$_allGroups' }
+  ];
 };
 
 const User = mongoose.model('User', userSchema);

@@ -227,6 +227,11 @@ async function deleteAccount(ownerId) {
       } else {
         await Group.deleteOne({ _id: g._id });
         await User.updateMany(
+          { 'memberships.groups': g._id },
+          { $pull: { 'memberships.$[m].groups': g._id } },
+          { arrayFilters: [{ 'm.groups': g._id }] }
+        );
+        await User.updateMany(
           { 'memberships.group': g._id },
           { $set: { 'memberships.$[m].group': null } },
           { arrayFilters: [{ 'm.group': g._id }] }

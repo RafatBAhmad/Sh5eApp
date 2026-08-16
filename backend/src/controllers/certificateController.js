@@ -156,3 +156,44 @@ exports.updateCertificateStatus = async (req, res) => {
     res.status(500).json({ success: false, message: 'حدث خطأ في تحديث حالة الشهادة' });
   }
 };
+
+// @desc    حذف شهادة سُلّمت (تنظيف قائمة المطبعة — سجل التسميع يبقى)
+// @route   DELETE /api/certificates/:id
+// @access  Private (super_admin, admin)
+exports.deleteCertificate = async (req, res) => {
+  try {
+    const certificate = await Certificate.findOne({
+      _id: req.params.id,
+      institute: req.user.institute
+    });
+
+    if (!certificate) {
+      return res.status(404).json({ success: false, message: 'الشهادة غير موجودة' });
+    }
+
+    // لا تُحذف إلا بعد التسليم — قبل ذلك هي طلب طباعة قائم
+    if (certificate.status !== 'delivered') {
+      return res.status(400).json({
+        success: false,
+        message: 'لا تُحذف الشهادة إلا بعد تسليمها'
+      });
+    }
+
+    await certificate.deleteOne();
+
+    // سجل التسميع يبقى كما هو (الإحصائيات لا تتأثر)، وتُعلَّم شهادته مسلَّمة
+    await Recitation.updateOne(
+      { _id: certificate.recitation },
+      { certificateStatus: 'delivered' }
+    );
+
+    logger.warn(
+      `Certificate ${certificate.certificateNumber} deleted by ${req.user._id}`
+    );
+
+    res.status(200).json({ success: true, message: 'تم حذف الشهادة من القائمة' });
+  } catch (error) {
+    logger.error('Error in deleteCertificate:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في حذف الشهادة' });
+  }
+};

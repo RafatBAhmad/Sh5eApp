@@ -5,7 +5,8 @@ const validate = require('../middlewares/validate');
 const {
   getCertificates,
   getCertificate,
-  updateCertificateStatus
+  updateCertificateStatus,
+  deleteCertificate
 } = require('../controllers/certificateController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
@@ -30,6 +31,15 @@ router.put(
   ],
   validate,
   updateCertificateStatus
+);
+
+// حذف شهادة مسلَّمة لتنظيف القائمة (سجل التسميع وإحصاءاته تبقى)
+router.delete(
+  '/:id',
+  authorize('super_admin', 'admin'),
+  mongoIdValidation,
+  validate,
+  deleteCertificate
 );
 
 module.exports = router;

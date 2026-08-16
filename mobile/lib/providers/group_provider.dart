@@ -154,11 +154,16 @@ class GroupProvider with ChangeNotifier {
     DateTime? termEnd,
     bool clearTerm = false,
     String? description,
+    String? name,
+    String? image,
+    bool clearImage = false,
   }) async {
     try {
       final body = <String, dynamic>{
         if (schedule != null) 'schedule': schedule,
         if (description != null) 'description': description,
+        if (name != null) 'name': name,
+        if (clearImage) 'image': null else if (image != null) 'image': image,
         if (clearTerm || termStart != null || termEnd != null)
           'term': {
             'startDate': clearTerm ? null : termStart?.toIso8601String(),

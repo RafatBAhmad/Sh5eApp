@@ -149,10 +149,8 @@ exports.getAttendanceSheet = async (req, res) => {
     const sessionDate = normalizeDate(date || new Date());
 
     const [students, existingRecords] = await Promise.all([
-      User.find({
-        memberships: { $elemMatch: { group: groupId, role: 'student' } },
-        isActive: true
-      })
+      // كل منتسبي الحلقة (قد ينتسب العضو لأكثر من حلقة)
+      User.find(User.inGroupQuery(req.user.institute, groupId))
         .select('name avatar')
         .sort({ name: 1 })
         .lean(),

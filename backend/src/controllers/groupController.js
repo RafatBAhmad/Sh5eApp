@@ -9,17 +9,26 @@ const {
   roomId
 } = require('../services/chatRooms');
 
+// حد أقصى لطول صورة الحلقة (base64) — نفس حد الصور الشخصية
+const MAX_IMAGE_LEN = 800 * 1024;
+
+// هل هذا العضو شيخ هذه الحلقة؟
+const isCircleTeacher = (group, user) =>
+  group.teacher?.toString() === user._id.toString();
+
 // @desc    List institute groups
 // @route   GET /api/groups
 // @access  Private (institute members)
 exports.getGroups = async (req, res) => {
   try {
-    // الطالب وولي الأمر يريان حلقتهما فقط؛ الشيخ حلقاته؛ الإدارة الكل
+    // الطالب وولي الأمر يريان حلقاتهما فقط؛ الشيخ حلقاته؛ الإدارة الكل
     const filter = { institute: req.user.institute, isActive: true };
     if (['student', 'parent'].includes(req.user.role)) {
-      const mine = req.user.membershipFor(req.user.institute)?.group;
-      if (!mine) return res.status(200).json({ success: true, count: 0, data: [] });
-      filter._id = mine;
+      const mine = req.user.groupIdsFor(req.user.institute);
+      if (mine.length === 0) {
+        return res.status(200).json({ success: true, count: 0, data: [] });
+      }
+      filter._id = { $in: mine };
     }
 
     const groups = await Group.find(filter)
@@ -27,18 +36,13 @@ exports.getGroups = async (req, res) => {
       .sort({ name: 1 })
       .lean();
 
-    // Attach student counts in one query (عبر سجل العضويات)
+    // Attach student counts in one query (عبر سجل العضويات — كل حلقاتها)
     const counts = await User.aggregate([
       { $match: { isActive: true, 'memberships.institute': req.user.institute } },
       { $unwind: '$memberships' },
-      {
-        $match: {
-          'memberships.institute': req.user.institute,
-          'memberships.role': 'student',
-          'memberships.group': { $ne: null }
-        }
-      },
-      { $group: { _id: '$memberships.group', count: { $sum: 1 } } }
+      { $match: { 'memberships.institute': req.user.institute } },
+      ...User.groupUnwindStages(),
+      { $group: { _id: '$_allGroups', count: { $sum: 1 } } }
     ]);
     const countMap = Object.fromEntries(counts.map((c) => [c._id.toString(), c.count]));
 
@@ -108,10 +112,9 @@ exports.getGroup = async (req, res) => {
       return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
     }
 
-    // الطالب وولي الأمر لا يريان إلا حلقتهما
+    // الطالب وولي الأمر لا يريان إلا حلقاتهما
     if (['student', 'parent'].includes(req.user.role)) {
-      const mine = req.user.membershipFor(req.user.institute)?.group;
-      if (!mine || mine.toString() !== group._id.toString()) {
+      if (!req.user.isInGroup(req.user.institute, group._id)) {
         return res.status(403).json({
           success: false,
           message: 'لا تملك صلاحية عرض هذه الحلقة'
@@ -119,10 +122,13 @@ exports.getGroup = async (req, res) => {
       }
     }
 
-    const students = await User.find({
-      memberships: { $elemMatch: { group: group._id, role: 'student' } },
-      isActive: true
-    }).select('name phoneNumber avatar').sort({ name: 1 }).lean();
+    // أعضاء الحلقة: كل من ينتسب لها (طالباً كان أو شيخاً منتسباً لحلقة غيره)
+    const students = await User.find(
+      User.inGroupQuery(group.institute, group._id)
+    )
+      .select('name phoneNumber avatar memberships')
+      .sort({ name: 1 })
+      .lean();
 
     // أرقام الهواتف للإدارة وشيخ الحلقة فقط — الطالب يرى الأسماء
     // ويراسل عبر التطبيق، فلا حاجة لكشف أرقام زملائه.
@@ -133,13 +139,28 @@ exports.getGroup = async (req, res) => {
 
     const scrub = (u) => (showPhones ? u : { ...u, phoneNumber: undefined });
 
+    // دور كل عضو في هذه الدار — ليميّز التطبيق «شيخ منتسب» عن الطالب
+    const instituteId = group.institute.toString();
+    const withRole = students.map((u) => {
+      const m = (u.memberships || []).find(
+        (x) => x.institute?.toString() === instituteId
+      );
+      return scrub({
+        _id: u._id,
+        name: u.name,
+        phoneNumber: u.phoneNumber,
+        avatar: u.avatar || null,
+        role: m?.role || 'student'
+      });
+    });
+
     res.status(200).json({
       success: true,
       data: {
         ...group,
         teacher: group.teacher ? scrub(group.teacher) : null,
-        students: students.map(scrub),
-        studentsCount: students.length,
+        students: withRole,
+        studentsCount: withRole.length,
         // محادثة الحلقة التلقائية — يفتحها العضو مباشرة من شاشة الحلقة
         chatId: roomId(group._id)
       }
@@ -163,10 +184,9 @@ exports.updateGroup = async (req, res) => {
       return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
     }
 
-    // الشيخ يضبط حلقته هو: المواعيد وتواريخ الفصل والوصف — لا الشيخ
-    // ولا السعة ولا التفعيل، فتلك قرارات إدارة الدار.
-    const isOwnTeacher = req.user.role === 'teacher' &&
-      group.teacher.toString() === req.user._id.toString();
+    // الشيخ يضبط حلقته هو: الاسم والوصف والصورة والمواعيد وتواريخ الفصل —
+    // لا الشيخ ولا السعة ولا التفعيل، فتلك قرارات إدارة الدار.
+    const isOwnTeacher = req.user.role === 'teacher' && isCircleTeacher(group, req.user);
     if (req.user.role === 'teacher') {
       if (!isOwnTeacher) {
         return res.status(403).json({
@@ -179,9 +199,17 @@ exports.updateGroup = async (req, res) => {
       if (forbidden.length) {
         return res.status(403).json({
           success: false,
-          message: 'الشيخ يعدّل مواعيد الدوام وتواريخ الفصل والوصف فقط'
+          message: 'الشيخ يعدّل اسم الحلقة وصورتها ومواعيدها وتواريخ فصلها فقط'
         });
       }
+    }
+
+    if (req.body.image !== undefined) {
+      const image = req.body.image;
+      if (image !== null && String(image).length > MAX_IMAGE_LEN) {
+        return res.status(400).json({ success: false, message: 'حجم الصورة كبير جداً' });
+      }
+      group.image = image; // null لحذف الصورة
     }
 
     // تواريخ فصل الحلقة (تتجاوز تواريخ الدار)
@@ -241,9 +269,9 @@ exports.updateGroup = async (req, res) => {
   }
 };
 
-// @desc    Assign students to a group
+// @desc    Assign members to a group (طلاب، أو شيخ ينتسب لحلقة غيره)
 // @route   POST /api/groups/:id/students
-// @access  Private (super_admin, admin)
+// @access  Private — المدير والمشرف لأي حلقة، والشيخ لحلقته هو
 exports.assignStudents = async (req, res) => {
   try {
     const { studentIds } = req.body;
@@ -253,28 +281,58 @@ exports.assignStudents = async (req, res) => {
       return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
     }
 
-    const currentCount = await User.countDocuments({
-      memberships: { $elemMatch: { group: group._id, role: 'student' } },
-      isActive: true
+    // الشيخ يضم الطلاب إلى حلقته هو فقط
+    if (req.user.role === 'teacher' && !isCircleTeacher(group, req.user)) {
+      return res.status(403).json({
+        success: false,
+        message: 'يمكنك ضمّ الطلاب إلى حلقتك أنت فقط'
+      });
+    }
+
+    // شيخ الحلقة لا يُضاف طالباً في حلقته نفسها
+    if (studentIds.some((id) => id.toString() === group.teacher.toString())) {
+      return res.status(400).json({
+        success: false,
+        message: 'شيخ الحلقة لا يُسجَّل طالباً فيها — يمكنه الانتساب لحلقة غيره'
+      });
+    }
+
+    const currentCount = await User.countDocuments(
+      User.inGroupQuery(group.institute, group._id)
+    );
+    // من كان منتسباً سلفاً لا يُحتسب مرتين في فحص السعة
+    const already = await User.countDocuments({
+      _id: { $in: studentIds },
+      ...User.inGroupQuery(group.institute, group._id)
     });
-    if (currentCount + studentIds.length > group.maxStudents) {
+    if (currentCount + studentIds.length - already > group.maxStudents) {
       return res.status(400).json({
         success: false,
         message: `الحلقة تتسع لـ ${group.maxStudents} طالباً فقط`
       });
     }
 
-    // الحلقة تُخزَّن داخل عضوية هذه الدار تحديداً + مزامنة اللقطة النشطة
+    // الانتساب يُخزَّن في groups داخل عضوية هذه الدار (العضو قد يكون في
+    // أكثر من حلقة)، وتبقى group الأساسية لأول حلقة ينتسب لها.
     const result = await User.updateMany(
       {
         _id: { $in: studentIds },
-        ...User.memberQuery(req.user.institute, 'student')
+        ...User.memberQuery(req.user.institute, ['student', 'teacher', 'admin', 'super_admin'])
       },
-      { $set: { 'memberships.$[m].group': group._id } },
+      { $addToSet: { 'memberships.$[m].groups': group._id } },
       { arrayFilters: [{ 'm.institute': req.user.institute }] }
     );
+    // الحلقة الأساسية = أول حلقة (تُستخدم للتسميع والسلوك واللقطة النشطة)
     await User.updateMany(
-      { _id: { $in: studentIds }, institute: req.user.institute },
+      {
+        _id: { $in: studentIds },
+        memberships: { $elemMatch: { institute: req.user.institute, group: null } }
+      },
+      { $set: { 'memberships.$[m].group': group._id } },
+      { arrayFilters: [{ 'm.institute': req.user.institute, 'm.group': null }] }
+    );
+    await User.updateMany(
+      { _id: { $in: studentIds }, institute: req.user.institute, group: null },
       { $set: { group: group._id } }
     );
 
@@ -283,7 +341,7 @@ exports.assignStudents = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: `تم إسناد ${result.modifiedCount} طالباً إلى الحلقة`,
+      message: `تم ضمّ ${result.modifiedCount} عضواً إلى الحلقة`,
       data: { assigned: result.modifiedCount }
     });
   } catch (error) {
@@ -292,32 +350,46 @@ exports.assignStudents = async (req, res) => {
   }
 };
 
-// @desc    Remove a student from a group
+// @desc    Remove a member from a group
 // @route   DELETE /api/groups/:id/students/:studentId
-// @access  Private (super_admin, admin)
+// @access  Private — المدير والمشرف لأي حلقة، والشيخ لحلقته هو
 exports.removeStudent = async (req, res) => {
   try {
-    const result = await User.updateOne(
-      {
-        _id: req.params.studentId,
-        memberships: {
-          $elemMatch: { institute: req.user.institute, group: req.params.id }
-        }
-      },
-      { $set: { 'memberships.$[m].group': null } },
-      { arrayFilters: [{ 'm.institute': req.user.institute }] }
-    );
-    await User.updateOne(
-      { _id: req.params.studentId, institute: req.user.institute, group: req.params.id },
-      { $set: { group: null } }
-    );
+    const group = await Group.findOne({ _id: req.params.id, institute: req.user.institute });
+    if (!group) {
+      return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
+    }
 
-    if (result.matchedCount === 0) {
+    if (req.user.role === 'teacher' && !isCircleTeacher(group, req.user)) {
+      return res.status(403).json({
+        success: false,
+        message: 'يمكنك إخراج الطلاب من حلقتك أنت فقط'
+      });
+    }
+
+    const student = await User.findOne({
+      _id: req.params.studentId,
+      ...User.inGroupQuery(req.user.institute, group._id)
+    });
+    if (!student) {
       return res.status(404).json({ success: false, message: 'الطالب غير موجود في هذه الحلقة' });
     }
 
+    const membership = student.membershipFor(req.user.institute);
+    membership.groups = (membership.groups || []).filter(
+      (g) => g.toString() !== group._id.toString()
+    );
+    // إن كانت هذه هي الحلقة الأساسية → التالية تصير الأساسية (أو لا حلقة)
+    if (membership.group?.toString() === group._id.toString()) {
+      membership.group = membership.groups[0] || null;
+    }
+    if (student.institute?.toString() === req.user.institute.toString()) {
+      student.group = membership.group;
+    }
+    await student.save();
+
     // ومن يخرج من الحلقة يخرج من محادثتها
-    syncCircleRoomAsync(req.params.id);
+    syncCircleRoomAsync(group._id);
 
     res.status(200).json({
       success: true,
@@ -351,13 +423,37 @@ exports.deleteGroup = async (req, res) => {
     group.isActive = false;
     await group.save();
 
-    // Detach students from the deactivated group (العضويات + اللقطة النشطة)
+    // Detach members from the deactivated group (العضويات + اللقطة النشطة)
+    await User.updateMany(
+      { 'memberships.groups': group._id },
+      { $pull: { 'memberships.$[m].groups': group._id } },
+      { arrayFilters: [{ 'm.groups': group._id }] }
+    );
     await User.updateMany(
       { 'memberships.group': group._id },
       { $set: { 'memberships.$[m].group': null } },
       { arrayFilters: [{ 'm.group': group._id }] }
     );
     await User.updateMany({ group: group._id }, { $set: { group: null } });
+
+    // من بقيت له حلقات أخرى تصير أولاها هي الأساسية
+    const orphans = await User.find({
+      'memberships': { $elemMatch: { group: null, groups: { $ne: [] } } }
+    }).select('memberships institute group');
+    for (const u of orphans) {
+      let touched = false;
+      u.memberships.forEach((m) => {
+        if (!m.group && m.groups?.length) {
+          m.group = m.groups[0];
+          touched = true;
+        }
+      });
+      if (touched) {
+        const active = u.membershipFor(u.institute);
+        if (active) u.group = active.group;
+        await u.save();
+      }
+    }
 
     // وتُحذف محادثة الحلقة معها
     deleteCircleRoom(group._id).catch(() => {});
@@ -413,11 +509,10 @@ exports.cancelSession = async (req, res) => {
       throw e;
     }
 
-    // إشعار طلاب الحلقة حصراً (وأولياء أمورهم)
-    const students = await User.find({
-      memberships: { $elemMatch: { group: group._id, role: 'student' } },
-      isActive: true
-    }).select('_id parentId');
+    // إشعار أعضاء الحلقة حصراً (وأولياء أمورهم)
+    const students = await User.find(
+      User.inGroupQuery(group.institute, group._id)
+    ).select('_id parentId');
     const recipients = [];
     students.forEach((s) => {
       recipients.push(s._id);

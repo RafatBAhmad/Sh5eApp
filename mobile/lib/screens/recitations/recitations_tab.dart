@@ -52,38 +52,125 @@ class _RecitationsTabState extends State<RecitationsTab> {
     }
   }
 
+  /// الحالات التي يجوز إخفاؤها دفعة واحدة (المنتهية فقط)
+  static const _bulkStatuses = ['completed', 'failed', 'cancelled'];
+
+  String _statusLabel(String status) =>
+      _filters.firstWhere((f) => f.$1 == status, orElse: () => (status, status)).$2;
+
+  Widget _filterBar() {
+    return ListView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      children: _filters.map((filter) {
+        final selected = _statusFilter == filter.$1;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: FilterChip(
+            label: Text(filter.$2),
+            selected: selected,
+            onSelected: (_) {
+              setState(() => _statusFilter = filter.$1);
+              context
+                  .read<RecitationProvider>()
+                  .fetchRecitations(status: filter.$1, refresh: true);
+            },
+            selectedColor: AppTheme.primaryColor.withOpacity(0.15),
+            checkmarkColor: AppTheme.primaryColor,
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  /// إخفاء موعد واحد من القائمة — سجلّه وأثره في الإحصائيات يبقيان
+  Future<void> _hide(Recitation recitation) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إخفاء الموعد من القائمة'),
+        content: Text(
+          'سيختفي موعد ${recitation.studentName} من القائمة.\n'
+          'سجلّه وأثره في إحصائيات الطالب يبقيان كما هما.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('تراجع'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('إخفاء'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final provider = context.read<RecitationProvider>();
+    final err = await provider.archiveRecitation(recitation.id);
+    if (!mounted) return;
+    showAppSnackBar(context, err ?? 'أُخفي الموعد من القائمة',
+        isError: err != null);
+  }
+
+  /// إخفاء كل مواعيد الحالة المعروضة دفعة واحدة
+  Future<void> _hideAll(String status) async {
+    final label = _statusLabel(status);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('إخفاء كل «$label»'),
+        content: const Text(
+          'تختفي هذه المواعيد من القائمة، وتبقى سجلاتها وأثرها في '
+          'الإحصائيات كما هي.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('تراجع'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('إخفاء الكل'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final provider = context.read<RecitationProvider>();
+    final err = await provider.archiveByStatus(status);
+    if (!mounted) return;
+    showAppSnackBar(context, err ?? 'أُخفيت المواعيد من القائمة',
+        isError: err != null);
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final canBook = auth.user?.canManage == true || auth.user?.isTeacher == true;
+    // الإخفاء متاح لمن يحجز: الإدارة لكل المواعيد، والشيخ لمواعيده
+    final canHide = canBook;
 
     return Scaffold(
       body: Column(
         children: [
-          // شريط الفلاتر
+          // شريط الفلاتر + تنظيف القائمة من مواعيد الحالة المعروضة
           SizedBox(
             height: 56,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              children: _filters.map((filter) {
-                final selected = _statusFilter == filter.$1;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: FilterChip(
-                    label: Text(filter.$2),
-                    selected: selected,
-                    onSelected: (_) {
-                      setState(() => _statusFilter = filter.$1);
-                      context
-                          .read<RecitationProvider>()
-                          .fetchRecitations(status: filter.$1, refresh: true);
-                    },
-                    selectedColor: AppTheme.primaryColor.withOpacity(0.15),
-                    checkmarkColor: AppTheme.primaryColor,
+            child: Row(
+              children: [
+                Expanded(child: _filterBar()),
+                if (canHide && _bulkStatuses.contains(_statusFilter))
+                  IconButton(
+                    tooltip: 'إخفاء كل «${_statusLabel(_statusFilter!)}»',
+                    icon: const Icon(Icons.cleaning_services_outlined),
+                    onPressed: () => _hideAll(_statusFilter!),
                   ),
-                );
-              }).toList(),
+              ],
             ),
           ),
 
@@ -129,7 +216,10 @@ class _RecitationsTabState extends State<RecitationsTab> {
                         );
                       }
                       return _RecitationCard(
-                          recitation: provider.recitations[index]);
+                        recitation: provider.recitations[index],
+                        canHide: canHide,
+                        onHide: () => _hide(provider.recitations[index]),
+                      );
                     },
                   ),
                 );
@@ -151,8 +241,14 @@ class _RecitationsTabState extends State<RecitationsTab> {
 
 class _RecitationCard extends StatelessWidget {
   final Recitation recitation;
+  final bool canHide;
+  final VoidCallback onHide;
 
-  const _RecitationCard({required this.recitation});
+  const _RecitationCard({
+    required this.recitation,
+    this.canHide = false,
+    required this.onHide,
+  });
 
   Color get _statusColor {
     switch (recitation.status) {
@@ -198,6 +294,7 @@ class _RecitationCard extends StatelessWidget {
                 '$dateStr • ${recitation.scheduledTime} • الشيخ ${recitation.teacherName}'),
           ],
         ),
+        onLongPress: canHide ? onHide : null,
         trailing: Chip(
           label: Text(
             AppConstants.recitationStatusName(recitation.status),

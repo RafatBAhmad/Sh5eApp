@@ -49,6 +49,38 @@ class _CertificatesTabState extends State<CertificatesTab> {
     );
   }
 
+  /// حذف شهادة مسلَّمة بعد تأكيد — سجل التسميع لا يُمَس
+  Future<void> _deleteCertificate(Certificate certificate) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف الشهادة من القائمة'),
+        content: Text(
+          'ستُحذف شهادة ${certificate.studentName} من قائمة الشهادات.\n'
+          'سجل التسميع وإحصاءات الطالب تبقى كما هي.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('تراجع'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final provider = context.read<CertificateProvider>();
+    final err = await provider.deleteCertificate(certificate.id);
+    if (!mounted) return;
+    showAppSnackBar(context, err ?? 'تم حذف الشهادة من القائمة',
+        isError: err != null);
+  }
+
   Future<void> _showCertificateActions(Certificate certificate) async {
     final auth = context.read<AuthProvider>();
     final canManage = auth.user?.canManage == true;
@@ -116,6 +148,20 @@ class _CertificatesTabState extends State<CertificatesTab> {
                   },
                 ),
               ),
+              // الشهادة المسلَّمة انتهى دورها في القائمة — تُحذف لتخفيفها
+              if (certificate.status == 'delivered') ...[
+                const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.delete_outline, color: Colors.red),
+                  title: const Text('حذف من القائمة',
+                      style: TextStyle(color: Colors.red)),
+                  subtitle: const Text('سجل التسميع وإحصاءاته تبقى كما هي'),
+                  onTap: () async {
+                    Navigator.pop(sheetContext);
+                    await _deleteCertificate(certificate);
+                  },
+                ),
+              ],
             ],
           ],
         ),

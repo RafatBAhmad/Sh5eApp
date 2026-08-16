@@ -23,10 +23,8 @@ exports.getChatToken = async (req, res) => {
       }).select('_id');
       groupIds = groups.map((g) => g._id.toString());
     } else {
-      const membership = user.membershipFor
-        ? user.membershipFor(user.institute)
-        : null;
-      if (membership?.group) groupIds = [membership.group.toString()];
+      // العضو قد ينتسب لأكثر من حلقة — كلها تدخل محادثاتها
+      groupIds = user.groupIdsFor ? user.groupIdsFor(user.institute) : [];
     }
 
     const token = await createChatToken(user._id, {
@@ -81,30 +79,39 @@ const chatDirectoryFor = async (user) => {
   }
 
   if (role === 'teacher') {
-    const groups = await Group.find({ institute, teacher: user._id }).select('_id');
-    const groupIds = groups.map((g) => g._id);
-    return User.find({
-      isActive: true,
-      memberships: {
-        $elemMatch: {
-          institute,
-          $or: [
-            { group: { $in: groupIds } },
-            { role: { $in: ['super_admin', 'admin'] } }
-          ]
-        }
-      }
-    });
+    // حلقاته التي يشرف عليها + الحلقات التي انتسب إليها طالباً
+    const taught = await Group.find({ institute, teacher: user._id }).select('_id');
+    const enrolled = user.groupIdsFor ? user.groupIdsFor(institute) : [];
+    const groupIds = [
+      ...taught.map((g) => g._id.toString()),
+      ...enrolled
+    ].filter((id, i, all) => all.indexOf(id) === i);
+
+    const or = [
+      { memberships: { $elemMatch: { institute, group: { $in: groupIds } } } },
+      { memberships: { $elemMatch: { institute, groups: { $in: groupIds } } } },
+      { memberships: { $elemMatch: { institute, role: { $in: ['super_admin', 'admin'] } } } }
+    ];
+    // شيوخ الحلقات التي ينتسب إليها طالباً
+    if (enrolled.length) {
+      const enrolledGroups = await Group.find({ _id: { $in: enrolled } }).select('teacher');
+      const teacherIds = enrolledGroups.map((g) => g.teacher).filter(Boolean);
+      if (teacherIds.length) or.push({ _id: { $in: teacherIds } });
+    }
+    return User.find({ isActive: true, $or: or });
   }
 
-  // طالب أو ولي أمر: حلقته فقط
-  const membership = user.membershipFor ? user.membershipFor(institute) : null;
-  const groupId = membership?.group;
-  if (!groupId) return [];
+  // طالب أو ولي أمر: أعضاء حلقاته وشيوخها
+  const groupIds = user.groupIdsFor ? user.groupIdsFor(institute) : [];
+  if (groupIds.length === 0) return [];
 
-  const group = await Group.findById(groupId).select('teacher');
-  const or = [{ memberships: { $elemMatch: { institute, group: groupId } } }];
-  if (group?.teacher) or.push({ _id: group.teacher });
+  const groups = await Group.find({ _id: { $in: groupIds } }).select('teacher');
+  const teacherIds = groups.map((g) => g.teacher).filter(Boolean);
+  const or = [
+    { memberships: { $elemMatch: { institute, group: { $in: groupIds } } } },
+    { memberships: { $elemMatch: { institute, groups: { $in: groupIds } } } }
+  ];
+  if (teacherIds.length) or.push({ _id: { $in: teacherIds } });
 
   return User.find({ isActive: true, $or: or });
 };

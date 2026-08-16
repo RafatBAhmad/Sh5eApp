@@ -83,14 +83,16 @@ exports.getUsers = async (req, res) => {
         institute: instituteId,
         teacher: req.user._id
       }).select('_id');
-      elem.group = { $in: myGroups.map((g) => g._id) };
+      const ids = myGroups.map((g) => g._id);
+      elem.$or = [{ group: { $in: ids } }, { groups: { $in: ids } }];
     }
     if (roleFilter) {
       // يدعم قيمة واحدة أو عدة أدوار مفصولة بفواصل (مثل: teacher,admin,super_admin)
       const roles = String(roleFilter).split(',').map((r) => r.trim()).filter(Boolean);
       elem.role = roles.length > 1 ? { $in: roles } : roles[0];
     }
-    if (groupId) elem.group = groupId;
+    // العضو قد ينتسب لأكثر من حلقة — نطابق الأساسية والإضافية معاً
+    if (groupId) elem.$or = [{ group: groupId }, { groups: groupId }];
 
     const query = { memberships: { $elemMatch: elem }, isActive: true };
     if (search) {
@@ -109,16 +111,16 @@ exports.getUsers = async (req, res) => {
       User.find(query)
         .select('name phoneNumber avatar whatsapp memberships parentId createdAt')
         .populate('memberships.group', 'name')
+        .populate('memberships.groups', 'name')
         .populate('parentId', 'name')
         .sort({ name: 1 })
         .skip((pageNumber - 1) * limitNumber)
         .limit(limitNumber)
     ]);
 
-    // أبناء أولياء الأمور في هذه الصفحة (طالب ← ولي واحد، ولي ← عدة طلاب)
-    const parentIds = users
-      .filter((u) => (membershipOf(u, instituteId)?.role) === 'parent')
-      .map((u) => u._id);
+    // الأبناء المرتبطون بأي عضو في هذه الصفحة — ولاية الأمر ليست حكراً على
+    // دور «ولي أمر»: قد يكون المشرف أو الشيخ أو مدير الدار ولي أمر طالب
+    const parentIds = users.map((u) => u._id);
     let childrenByParent = {};
     if (parentIds.length > 0) {
       const children = await User.find({ parentId: { $in: parentIds } })
@@ -142,6 +144,8 @@ exports.getUsers = async (req, res) => {
         whatsapp: u.whatsapp || null,
         role,
         group: m?.group || null,
+        // كل حلقات العضو (قد ينتسب لأكثر من حلقة)
+        groups: (m?.groups?.length ? m.groups : (m?.group ? [m.group] : [])),
         // المستحقات المالية وحالة التجميد (للطلاب)
         dues: role === 'student'
           ? { amount: m?.dues?.amount || 0, frozen: !!m?.dues?.frozen, note: m?.dues?.note || '' }
@@ -156,10 +160,8 @@ exports.getUsers = async (req, res) => {
         // اسم ولي الأمر للطالب
         parentName: u.parentId?.name || null,
         parentId: u.parentId?._id || u.parentId || null,
-        // أسماء الأبناء لولي الأمر
-        children: role === 'parent'
-          ? (childrenByParent[u._id.toString()] || [])
-          : undefined,
+        // أسماء الأبناء المرتبطين بهذا العضو (أياً كان دوره)
+        children: childrenByParent[u._id.toString()] || [],
         createdAt: u.createdAt
       };
     });
@@ -209,7 +211,8 @@ exports.createUser = async (req, res) => {
     const membership = {
       institute: req.user.institute,
       role: targetRole,
-      group: groupId || null
+      group: groupId || null,
+      groups: groupId ? [groupId] : []
     };
 
     const existing = await User.findOne({ phoneNumber });
@@ -272,6 +275,7 @@ exports.getUser = async (req, res) => {
     })
       .select('name phoneNumber avatar parentId isActive createdAt memberships')
       .populate('memberships.group', 'name')
+      .populate('memberships.groups', 'name')
       .populate('parentId', 'name phoneNumber');
 
     if (!user) {
@@ -290,6 +294,7 @@ exports.getUser = async (req, res) => {
         parentId: user.parentId,
         role: m?.role || 'student',
         group: m?.group || null,
+        groups: (m?.groups?.length ? m.groups : (m?.group ? [m.group] : [])),
         createdAt: user.createdAt
       }
     });
@@ -304,7 +309,7 @@ exports.getUser = async (req, res) => {
 // @access  Private (super_admin, admin)
 exports.updateUser = async (req, res) => {
   try {
-    const { name, groupId, parentId } = req.body;
+    const { name, groupId, groupIds, parentId } = req.body;
 
     const user = await User.findOne({
       _id: req.params.id,
@@ -318,16 +323,25 @@ exports.updateUser = async (req, res) => {
 
     if (name) user.name = name.trim();
 
-    if (groupId !== undefined) {
-      if (groupId) {
-        const group = await Group.findOne({ _id: groupId, institute: req.user.institute });
-        if (!group) {
+    // حلقات العضو: groupIds لقائمة كاملة (قد ينتسب لأكثر من حلقة)،
+    // و groupId للحلقة الواحدة (توافقاً مع النداءات القديمة)
+    const wantedGroups = groupIds !== undefined
+      ? (Array.isArray(groupIds) ? groupIds : [])
+      : (groupId !== undefined ? (groupId ? [groupId] : []) : null);
+
+    if (wantedGroups !== null) {
+      const unique = [...new Set(wantedGroups.map(String))];
+      if (unique.length > 0) {
+        const found = await Group.find({
+          _id: { $in: unique },
+          institute: req.user.institute
+        }).select('_id');
+        if (found.length !== unique.length) {
           return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
         }
-        membership.group = groupId;
-      } else {
-        membership.group = null;
       }
+      membership.groups = unique;
+      membership.group = unique[0] || null;
       // مزامنة اللقطة النشطة إن كانت هذه الدار هي النشطة
       if (user.institute?.toString() === req.user.institute.toString()) {
         user.group = membership.group;
@@ -336,12 +350,17 @@ exports.updateUser = async (req, res) => {
 
     if (parentId !== undefined) {
       if (parentId) {
+        // ولاية الأمر ليست حكراً على دور «ولي أمر»: قد يكون المشرف أو
+        // الشيخ أو مدير الدار ولي أمر ابنه في الدار نفسها
         const parent = await User.findOne({
           _id: parentId,
-          ...User.memberQuery(req.user.institute, 'parent')
+          ...User.memberQuery(req.user.institute)
         });
         if (!parent) {
           return res.status(404).json({ success: false, message: 'ولي الأمر غير موجود' });
+        }
+        if (parent._id.toString() === user._id.toString()) {
+          return res.status(400).json({ success: false, message: 'لا يكون العضو ولي أمر نفسه' });
         }
         user.parentId = parentId;
       } else {

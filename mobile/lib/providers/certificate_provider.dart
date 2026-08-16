@@ -92,6 +92,27 @@ class CertificateProvider with ChangeNotifier {
     }
   }
 
+  /// حذف شهادة مسلَّمة من القائمة — سجل التسميع وإحصاءاته تبقى كما هي.
+  /// تُعيد null عند النجاح ونص الخطأ عند الفشل.
+  Future<String?> deleteCertificate(String certificateId) async {
+    _error = null;
+    try {
+      final response = await _apiService
+          .delete('/certificates/$certificateId', requiresAuth: true);
+      if (response['success'] == true) {
+        _certificates.removeWhere((c) => c.id == certificateId);
+        notifyListeners();
+        await fetchCertificates(status: _statusFilter);
+        return null;
+      }
+      return response['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في حذف الشهادة';
+    }
+  }
+
   void clearError() {
     _error = null;
     notifyListeners();

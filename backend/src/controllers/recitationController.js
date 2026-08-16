@@ -197,9 +197,14 @@ exports.createRecitation = async (req, res) => {
 // @access  Private
 exports.getRecitations = async (req, res) => {
   try {
-    const { status, studentId, teacherId, startDate, endDate, page, limit } = req.query;
+    const {
+      status, studentId, teacherId, startDate, endDate, page, limit, archived
+    } = req.query;
 
     const query = { institute: req.user.institute };
+
+    // المخفيّة لا تظهر في القائمة إلا بطلب صريح (?archived=true)
+    query.archived = archived === 'true' ? true : { $ne: true };
 
     // Role-based scoping: students see their own, parents see their children's,
     // teachers see their own sessions; admins see everything in the institute.
@@ -696,5 +701,77 @@ exports.clearRecitationResult = async (req, res) => {
   } catch (error) {
     logger.error('Error in clearRecitationResult:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في إلغاء النتيجة' });
+  }
+};
+
+// @desc    إخفاء موعد من القوائم أو إعادته (السجل يبقى وتُحتسب الإحصائيات)
+// @route   PATCH /api/recitations/:id/archive
+// @access  Private (الشيخ المكلّف، المشرف، مدير الدار)
+exports.archiveRecitation = async (req, res) => {
+  try {
+    const archived = req.body.archived === undefined ? true : !!req.body.archived;
+
+    const recitation = await findScopedRecitation(req.params.id, req.user);
+    if (!recitation) {
+      return res.status(404).json({ success: false, message: 'موعد التسميع غير موجود' });
+    }
+    if (!canEditResult(req, recitation)) {
+      return res.status(403).json({
+        success: false,
+        message: 'يمكن للشيخ المكلف أو الإدارة فقط إخفاء هذا الموعد'
+      });
+    }
+
+    recitation.archived = archived;
+    recitation.archivedAt = archived ? new Date() : null;
+    recitation.archivedBy = archived ? req.user._id : null;
+    await recitation.save();
+
+    res.status(200).json({
+      success: true,
+      message: archived
+        ? 'أُخفي الموعد من القائمة — أثره باقٍ في الإحصائيات'
+        : 'أُعيد الموعد إلى القائمة',
+      data: { archived: recitation.archived }
+    });
+  } catch (error) {
+    logger.error('Error in archiveRecitation:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في إخفاء الموعد' });
+  }
+};
+
+// @desc    إخفاء كل مواعيد حالة معيّنة دفعة واحدة (تنظيف القائمة)
+// @route   POST /api/recitations/archive
+// @access  Private (المشرف، مدير الدار — والشيخ لمواعيده هو)
+exports.archiveRecitationsBulk = async (req, res) => {
+  try {
+    const { status } = req.body;
+    const allowed = ['completed', 'failed', 'cancelled', 'rescheduled'];
+    if (!allowed.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'الإخفاء الجماعي متاح للمكتملة والراسبة والملغاة فقط'
+      });
+    }
+
+    const query = {
+      institute: req.user.institute,
+      status,
+      archived: { $ne: true }
+    };
+    if (req.user.role === 'teacher') query.teacher = req.user._id;
+
+    const result = await Recitation.updateMany(query, {
+      $set: { archived: true, archivedAt: new Date(), archivedBy: req.user._id }
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `أُخفي ${result.modifiedCount} موعداً — أثرها باقٍ في الإحصائيات`,
+      data: { archived: result.modifiedCount }
+    });
+  } catch (error) {
+    logger.error('Error in archiveRecitationsBulk:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في إخفاء المواعيد' });
   }
 };

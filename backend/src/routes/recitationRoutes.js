@@ -9,6 +9,8 @@ const {
   updateRecitationResult,
   amendRecitationResult,
   clearRecitationResult,
+  archiveRecitation,
+  archiveRecitationsBulk,
   updateRecitation,
   deleteRecitation
 } = require('../controllers/recitationController');
@@ -187,5 +189,22 @@ router
     validate,
     clearRecitationResult
   );
+
+// إخفاء المواعيد من القوائم دون حذف سجلّها (الإحصائيات لا تتأثر)
+router.patch(
+  '/:id/archive',
+  authorize('super_admin', 'admin', 'teacher'),
+  [...mongoIdValidation, body('archived').optional().isBoolean()],
+  validate,
+  archiveRecitation
+);
+
+router.post(
+  '/archive',
+  authorize('super_admin', 'admin', 'teacher'),
+  [body('status').isString().withMessage('حدد الحالة المراد إخفاؤها')],
+  validate,
+  archiveRecitationsBulk
+);
 
 module.exports = router;

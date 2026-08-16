@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/group_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../providers/report_provider.dart';
 import '../../services/chat_service.dart';
@@ -325,7 +326,25 @@ class _MembersScreenState extends State<MembersScreen> {
                   _manageDues(member);
                 },
               ),
-            // تعيين ولي أمر للطالب (المشرف والمدير فقط)
+            // حلقات العضو — الطالب قد يكون في أكثر من حلقة، والشيخ قد
+            // ينتسب طالباً لحلقة غيره
+            if (canManage &&
+                (member.role == 'student' || member.role == 'teacher'))
+              ListTile(
+                leading: const Icon(Icons.groups_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('حلقاته'),
+                subtitle: Text(
+                  member.groupIds.isEmpty
+                      ? 'بلا حلقة'
+                      : '${member.groupIds.length} حلقة',
+                ),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _editGroups(member);
+                },
+              ),
+            // ربط ولي أمر — لأي عضو، فالمشرف أو الشيخ قد يكون ولي أمر ابنه
             if (member.role == 'student' && canManage)
               ListTile(
                 leading: const Icon(Icons.family_restroom),
@@ -420,7 +439,10 @@ class _MembersScreenState extends State<MembersScreen> {
   /// فتح تقرير التقدم. إن كان العضو وليّ أمر نحلّه إلى أبنائه:
   /// ابن واحد → نفتح تقريره مباشرة، عدّة أبناء → شاشة اختيار.
   Future<void> _openProgressReport(User member) async {
-    if (member.role != 'parent') {
+    // الطالب له تقريره هو. وغيره: إن كانت له أبناء مرتبطون فُتحت قائمتهم
+    // (ولاية الأمر ليست حكراً على دور «ولي أمر»)
+    if (member.role == 'student' ||
+        (member.role != 'parent' && member.children.isEmpty)) {
       context.push(
           '/reports/student/${member.id}?name=${Uri.encodeComponent(member.name)}');
       return;
@@ -617,6 +639,96 @@ class _MembersScreenState extends State<MembersScreen> {
     );
   }
 
+  /// ضبط حلقات العضو — يجوز أن ينتسب لأكثر من حلقة، والشيخ قد يكون
+  /// طالباً في حلقة غير حلقته
+  Future<void> _editGroups(User member) async {
+    final groupProvider = context.read<GroupProvider>();
+    if (groupProvider.groups.isEmpty) await groupProvider.fetchGroups();
+    if (!mounted) return;
+
+    final all = groupProvider.groups
+        .where((g) => !(member.role == 'teacher' && g.teacherId == member.id))
+        .toList();
+    if (all.isEmpty) {
+      showAppSnackBar(context, 'لا توجد حلقات في الدار بعد', isError: true);
+      return;
+    }
+
+    final selected = member.groupIds.toSet();
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    Text('حلقات ${member.name}',
+                        style: Theme.of(ctx)
+                            .textTheme
+                            .titleLarge
+                            ?.copyWith(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 4),
+                    Text(
+                      member.role == 'teacher'
+                          ? 'حلقات ينتسب إليها طالباً — لا حلقته التي يشرف عليها'
+                          : 'يجوز أن ينتسب الطالب لأكثر من حلقة',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: all
+                      .map((g) => CheckboxListTile(
+                            title: Text(g.name),
+                            subtitle: Text('الشيخ ${g.teacherName}',
+                                style: const TextStyle(fontSize: 12)),
+                            value: selected.contains(g.id),
+                            onChanged: (v) => setSheet(() {
+                              if (v == true) {
+                                selected.add(g.id);
+                              } else {
+                                selected.remove(g.id);
+                              }
+                            }),
+                          ))
+                      .toList(),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => Navigator.pop(sheetContext, true),
+                    child: const Padding(
+                      padding: EdgeInsets.all(10),
+                      child: Text('حفظ'),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (saved != true || !mounted) return;
+    final provider = context.read<MemberProvider>();
+    final err = await provider.setGroups(member.id, selected.toList());
+    if (!mounted) return;
+    showAppSnackBar(context, err ?? 'تم تحديث حلقات العضو', isError: err != null);
+  }
+
   /// اختيار ولي أمر من قائمة أولياء الأمور في الدار وربطه بالطالب
   Future<void> _assignParent(User student) async {
     final provider = context.read<MemberProvider>();
@@ -628,7 +740,7 @@ class _MembersScreenState extends State<MembersScreen> {
     if (parents.isEmpty) {
       showAppSnackBar(
         context,
-        'لا يوجد أولياء أمور في الدار. أضف ولي أمر أولاً من قائمة الأعضاء.',
+        'لا يوجد أعضاء يصلحون ولي أمر في الدار بعد.',
         isError: true,
       );
       return;
