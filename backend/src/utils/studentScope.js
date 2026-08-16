@@ -11,20 +11,26 @@ async function scopedStudentIds(req) {
   const instituteId = req.user.institute;
   const role = req.user.role;
 
+  // أبناء المستخدم — ولاية الأمر ليست حكراً على دور «ولي أمر»، فالشيخ
+  // والمشرف قد يكون ولي أمر ابنه، ويرى تقريره أياً كانت حلقته
+  const myChildren = async () => {
+    const children = await User.find({
+      parentId: req.user._id,
+      ...User.memberQuery(instituteId, 'student')
+    }).select('_id');
+    return children.map((c) => c._id);
+  };
+
   if (role === 'super_admin' || role === 'admin') {
     return { all: true, ids: null };
   }
 
   if (role === 'student') {
-    return { all: false, ids: [req.user._id] };
+    return { all: false, ids: [req.user._id, ...(await myChildren())] };
   }
 
   if (role === 'parent') {
-    const children = await User.find({
-      parentId: req.user._id,
-      ...User.memberQuery(instituteId, 'student')
-    }).select('_id');
-    return { all: false, ids: children.map((c) => c._id) };
+    return { all: false, ids: await myChildren() };
   }
 
   if (role === 'teacher') {
@@ -34,18 +40,22 @@ async function scopedStudentIds(req) {
       teacher: req.user._id
     }).select('_id');
     const groupIds = groups.map((g) => g._id.toString());
-    if (groupIds.length === 0) return { all: false, ids: [] };
+    if (groupIds.length === 0) return { all: false, ids: await myChildren() };
 
-    // طلاب هذه الحلقات (عبر عضويتهم في الدار)
+    // طلاب هذه الحلقات — الطالب قد ينتسب لأكثر من حلقة
     const students = await User.find(
       User.memberQuery(instituteId, 'student')
     ).select('memberships');
     const ids = students
-      .filter((s) => {
-        const m = s.membershipFor(instituteId);
-        return m && m.group && groupIds.includes(m.group.toString());
-      })
+      .filter((s) =>
+        s.groupIdsFor(instituteId).some((g) => groupIds.includes(g)))
       .map((s) => s._id);
+    // + أبناؤه هو ولو كانوا في حلقة غيره
+    const children = await myChildren();
+    const seen = new Set(ids.map((id) => id.toString()));
+    children.forEach((c) => {
+      if (!seen.has(c.toString())) ids.push(c);
+    });
     return { all: false, ids };
   }
 

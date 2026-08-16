@@ -257,8 +257,9 @@ class _DashboardTabState extends State<DashboardTab> {
                 ),
               ),
             ),
-            // تقرير تقدم الأبناء (لولي الأمر)
-            if (user.isParent)
+            // تقرير تقدم الأبناء — لولي الأمر ولكل من ارتبط به أبناء
+            // (فالمشرف أو الشيخ قد يكون ولي أمر ابنه في الدار)
+            if (user.isParent || user.hasChildren)
               FadeInUp(
                 delay: const Duration(milliseconds: 135),
                 child: Card(

@@ -38,10 +38,11 @@ async function syncCircleRoom(groupId) {
       .lean();
     if (!group) return;
 
-    const students = await User.find({
-      memberships: { $elemMatch: { group: group._id, role: 'student' } },
-      isActive: true
-    }).select('name').lean();
+    // كل المنتسبين للحلقة (الطالب قد يكون في أكثر من حلقة، وقد ينتسب
+    // شيخٌ لحلقة غيره طالباً) — عدا شيخها فله دوره الخاص أدناه
+    const students = await User.find(
+      User.inGroupQuery(group.institute, group._id)
+    ).select('name').lean();
 
     const memberNames = {};
     const memberRoles = {};

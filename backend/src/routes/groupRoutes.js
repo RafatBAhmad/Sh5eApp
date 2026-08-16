@@ -46,7 +46,8 @@ router
       param('id').isMongoId(),
       body('teacherId').optional().isMongoId(),
       body('term.startDate').optional({ nullable: true }).isISO8601(),
-      body('term.endDate').optional({ nullable: true }).isISO8601()
+      body('term.endDate').optional({ nullable: true }).isISO8601(),
+      body('image').optional({ nullable: true }).isString()
     ],
     validate,
     updateGroup
@@ -60,9 +61,11 @@ router
     deleteGroup
   );
 
+// ضمّ الأعضاء وإخراجهم: المدير والمشرف لأي حلقة، والشيخ لحلقته هو
+// (فحص الملكية داخل الكنترولر)
 router.post(
   '/:id/students',
-  authorize('super_admin', 'admin'),
+  authorize('super_admin', 'admin', 'teacher'),
   [
     ...mongoIdValidation,
     body('studentIds').isArray({ min: 1 }).withMessage('يجب تحديد طالب واحد على الأقل'),
@@ -74,7 +77,7 @@ router.post(
 
 router.delete(
   '/:id/students/:studentId',
-  authorize('super_admin', 'admin'),
+  authorize('super_admin', 'admin', 'teacher'),
   [
     param('id').isMongoId(),
     param('studentId').isMongoId()

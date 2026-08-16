@@ -31,6 +31,8 @@ class Group {
   final List<User> students;
   /// معرّف محادثة الحلقة التلقائية (circle_<groupId>) — يرسله الخادم
   final String? chatId;
+  /// صورة الحلقة (data URI أو رابط)
+  final String? image;
   /// بداية ونهاية فصل الحلقة (يضبطهما شيخها، وتتجاوز تواريخ الدار)
   final DateTime? termStart;
   final DateTime? termEnd;
@@ -46,6 +48,7 @@ class Group {
     this.studentsCount = 0,
     this.students = const [],
     this.chatId,
+    this.image,
     this.termStart,
     this.termEnd,
   });
@@ -71,6 +74,7 @@ class Group {
               .toList() ??
           [],
       chatId: json['chatId'],
+      image: json['image'],
       termStart: DateTime.tryParse('${(json['term'] ?? const {})['startDate'] ?? ''}'),
       termEnd: DateTime.tryParse('${(json['term'] ?? const {})['endDate'] ?? ''}'),
     );

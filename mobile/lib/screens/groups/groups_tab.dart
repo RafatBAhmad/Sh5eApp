@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/group_provider.dart';
 import '../../providers/member_provider.dart';
+import '../../utils/image_helper.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -124,6 +125,14 @@ class _GroupsTabState extends State<GroupsTab> {
     );
   }
 
+  /// صورة الحلقة كـ ImageProvider (Data URI أو رابط)
+  ImageProvider? _groupImage(String? image) {
+    if (image == null || image.isEmpty) return null;
+    if (image.startsWith('http')) return NetworkImage(image);
+    final bytes = ImageHelper.decode(image);
+    return bytes == null ? null : MemoryImage(bytes);
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -164,8 +173,11 @@ class _GroupsTabState extends State<GroupsTab> {
                   child: ListTile(
                     leading: CircleAvatar(
                       backgroundColor: AppTheme.accentColor.withOpacity(0.1),
-                      child: const Icon(Icons.groups,
-                          color: AppTheme.accentColor),
+                      backgroundImage: _groupImage(group.image),
+                      child: group.image == null
+                          ? const Icon(Icons.groups,
+                              color: AppTheme.accentColor)
+                          : null,
                     ),
                     title: Text(group.name,
                         style:

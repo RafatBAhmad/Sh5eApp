@@ -20,6 +20,12 @@ class MemberProvider with ChangeNotifier {
   List<User> get students => _members.where((m) => m.role == 'student').toList();
   List<User> get teachers => _members.where((m) => m.role == 'teacher').toList();
 
+  /// من يصلح للانتساب إلى حلقة: الطلاب، والمشايخ (فالشيخ قد ينتسب
+  /// طالباً لحلقة غيره) — لا أولياء الأمور
+  List<User> get circleCandidates => _members
+      .where((m) => m.role == 'student' || m.role == 'teacher')
+      .toList();
+
   /// المرشّحون لتولّي حلقة كشيخ: المعلّمون + المشرفون + مدير الدار
   List<User> get sheikhCandidates => _members
       .where((m) =>
@@ -154,13 +160,17 @@ class MemberProvider with ChangeNotifier {
     }
   }
 
-  /// جلب أولياء الأمور فقط (دون التأثير على قائمة الأعضاء المعروضة)
+  /// جلب من يصلحون أولياء أمور — ولاية الأمر ليست حكراً على دور «ولي أمر»،
+  /// فقد يكون المشرف أو الشيخ أو مدير الدار ولي أمر ابنه في الدار
   Future<List<User>> fetchParents() async {
     try {
       final response = await _apiService.get(
         '/users',
         requiresAuth: true,
-        queryParams: {'limit': '100', 'role': 'parent'},
+        queryParams: {
+          'limit': '100',
+          'role': 'parent,teacher,admin,super_admin',
+        },
       );
       if (response['success'] == true) {
         final List<dynamic> data = response['data'];
@@ -196,6 +206,26 @@ class MemberProvider with ChangeNotifier {
       _error = 'حدث خطأ في تعيين ولي الأمر';
       notifyListeners();
       return false;
+    }
+  }
+
+  /// ضبط حلقات العضو دفعة واحدة (قد ينتسب لأكثر من حلقة)
+  Future<String?> setGroups(String userId, List<String> groupIds) async {
+    try {
+      final response = await _apiService.put(
+        '/users/$userId',
+        {'groupIds': groupIds},
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        await fetchMembers(role: _roleFilter);
+        return null;
+      }
+      return response['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في تعديل حلقات العضو';
     }
   }
 

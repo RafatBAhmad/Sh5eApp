@@ -109,6 +109,17 @@ const recitationSchema = new mongoose.Schema({
   certificateRequestedAt: {
     type: Date
   },
+  // إخفاء من القوائم دون حذف السجل — الإحصائيات والتقارير تبقى كما هي
+  archived: {
+    type: Boolean,
+    default: false
+  },
+  archivedAt: { type: Date, default: null },
+  archivedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
   certificateStatus: {
     type: String,
     enum: ['not_requested', 'requested', 'printing', 'printed', 'delivered'],
@@ -128,6 +139,7 @@ recitationSchema.index({ student: 1, kind: 1, status: 1 });
 recitationSchema.index({ teacher: 1, scheduledDate: 1 });
 recitationSchema.index({ institute: 1, status: 1 });
 recitationSchema.index({ certificateStatus: 1 });
+recitationSchema.index({ institute: 1, archived: 1, scheduledDate: -1 });
 recitationSchema.index({ scheduledDate: 1 });
 
 // Atomic conflict prevention: a teacher/student cannot have two active

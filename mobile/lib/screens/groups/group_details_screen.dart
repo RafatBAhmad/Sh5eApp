@@ -8,6 +8,7 @@ import '../../providers/group_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../services/api_service.dart';
 import '../../services/chat_service.dart';
+import '../../utils/image_helper.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -65,6 +66,90 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
   String _fmtDate(DateTime d) =>
       '${d.year}/${d.month.toString().padLeft(2, '0')}/'
       '${d.day.toString().padLeft(2, '0')}';
+
+  /// صورة الحلقة كـ ImageProvider (Data URI أو رابط)
+  ImageProvider? _imageProvider(String? image) {
+    if (image == null || image.isEmpty) return null;
+    if (image.startsWith('http')) return NetworkImage(image);
+    final bytes = ImageHelper.decode(image);
+    return bytes == null ? null : MemoryImage(bytes);
+  }
+
+  /// تعديل اسم الحلقة
+  Future<void> _renameGroup(Group group) async {
+    final controller = TextEditingController(text: group.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('اسم الحلقة'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 60,
+          decoration: const InputDecoration(hintText: 'مثال: حلقة النور'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('تراجع'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty || !mounted) return;
+
+    final provider = context.read<GroupProvider>();
+    final err = await provider.updateGroupSettings(widget.groupId, name: name);
+    if (!mounted) return;
+    if (err == null) await provider.fetchGroups();
+    if (!mounted) return;
+    showAppSnackBar(context, err ?? 'تم تغيير اسم الحلقة', isError: err != null);
+  }
+
+  /// اختيار صورة للحلقة أو حذفها
+  Future<void> _editImage(Group group) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('اختيار صورة من المعرض'),
+              onTap: () => Navigator.pop(ctx, 'pick'),
+            ),
+            if (group.image != null)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.red),
+                title: const Text('حذف الصورة',
+                    style: TextStyle(color: Colors.red)),
+                onTap: () => Navigator.pop(ctx, 'clear'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+
+    final provider = context.read<GroupProvider>();
+    String? err;
+    if (choice == 'clear') {
+      err = await provider.updateGroupSettings(widget.groupId, clearImage: true);
+    } else {
+      final dataUri = await ImageHelper.pickAsDataUri();
+      if (dataUri == null || !mounted) return;
+      err = await provider.updateGroupSettings(widget.groupId, image: dataUri);
+    }
+    if (!mounted) return;
+    if (err == null) await provider.fetchGroups();
+    if (!mounted) return;
+    showAppSnackBar(context, err ?? 'تم تحديث صورة الحلقة', isError: err != null);
+  }
 
   /// ضبط مواعيد دوام الحلقة (أيام وساعات) — تظهر لكل أعضاء الحلقة
   Future<void> _editSchedule(Group group) async {
@@ -301,17 +386,18 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
 
   Future<void> _assignStudents() async {
     final memberProvider = context.read<MemberProvider>();
-    await memberProvider.fetchMembers(role: 'student');
+    // بلا فلترة بالدور: الشيخ قد ينتسب طالباً لحلقة غيره
+    await memberProvider.fetchMembers();
     if (!mounted) return;
 
     final group = context.read<GroupProvider>().selectedGroup;
     final currentIds = group?.students.map((s) => s.id).toSet() ?? {};
-    final candidates = memberProvider.students
-        .where((s) => !currentIds.contains(s.id))
+    final candidates = memberProvider.circleCandidates
+        .where((s) => !currentIds.contains(s.id) && s.id != group?.teacherId)
         .toList();
 
     if (candidates.isEmpty) {
-      showAppSnackBar(context, 'لا يوجد طلاب متاحون للإسناد', isError: true);
+      showAppSnackBar(context, 'لا يوجد أعضاء متاحون للإسناد', isError: true);
       return;
     }
 
@@ -328,7 +414,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Text(
-                  'إسناد طلاب للحلقة (${selected.length})',
+                  'ضمّ أعضاء إلى الحلقة (${selected.length})',
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
@@ -509,6 +595,40 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                     child: Column(
                       children: [
                         ListTile(
+                          leading: const Icon(Icons.drive_file_rename_outline,
+                              color: AppTheme.primaryColor),
+                          title: const Text('اسم الحلقة',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: Text(group.name,
+                              style: const TextStyle(fontSize: 12)),
+                          trailing: const Icon(Icons.edit_outlined, size: 18),
+                          onTap: () => _renameGroup(group),
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: CircleAvatar(
+                            radius: 16,
+                            backgroundColor:
+                                AppTheme.primaryColor.withOpacity(0.1),
+                            backgroundImage: _imageProvider(group.image),
+                            child: group.image == null
+                                ? const Icon(Icons.photo_camera_outlined,
+                                    size: 16, color: AppTheme.primaryColor)
+                                : null,
+                          ),
+                          title: const Text('صورة الحلقة',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: Text(
+                            group.image == null
+                                ? 'لم تُضَف بعد'
+                                : 'اضغط لتغييرها أو حذفها',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          trailing: const Icon(Icons.edit_outlined, size: 18),
+                          onTap: () => _editImage(group),
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
                           leading: const Icon(Icons.schedule,
                               color: AppTheme.primaryColor),
                           title: const Text('مواعيد الدوام',
@@ -618,11 +738,13 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                           .titleMedium
                           ?.copyWith(fontWeight: FontWeight.bold),
                     ),
-                    if (canManage)
+                    if (canManage ||
+                        (auth.user?.isTeacher == true &&
+                            group.teacherId == auth.user?.id))
                       TextButton.icon(
                         onPressed: _assignStudents,
                         icon: const Icon(Icons.person_add_alt, size: 20),
-                        label: const Text('إسناد طلاب'),
+                        label: const Text('ضمّ أعضاء'),
                       ),
                   ],
                 ),
@@ -650,8 +772,13 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                         subtitle: student.id == ChatService.instance.myUid
                             ? const Text('أنت',
                                 style: TextStyle(fontSize: 12))
-                            : null,
-                        trailing: canManage
+                            : (student.role == 'teacher'
+                                ? const Text('شيخ منتسب للحلقة',
+                                    style: TextStyle(fontSize: 12))
+                                : null),
+                        trailing: (canManage ||
+                                (auth.user?.isTeacher == true &&
+                                    group.teacherId == auth.user?.id))
                             ? IconButton(
                                 tooltip: 'إخراج من الحلقة',
                                 icon: const Icon(

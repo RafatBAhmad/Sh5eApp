@@ -327,6 +327,16 @@ exports.getMe = async (req, res) => {
     // هل يملك المستخدم مطبعة؟ (يظهر له مدخل لوحة المطبعة)
     const ownsPress = !!(await Press.exists({ owner: user._id }));
 
+    // أبناؤه المرتبطون به — ولاية الأمر ليست حكراً على دور «ولي أمر»،
+    // فالمشرف أو الشيخ قد يكون ولي أمر ابنه في الدار نفسها
+    // محصورون بالدار النشطة — الحساب قد يكون عضواً في أكثر من دار
+    const children = user.institute
+      ? await User.find({
+          parentId: user._id,
+          ...User.memberQuery(user.institute, 'student')
+        }).select('name').lean()
+      : [];
+
     // المستحقات المالية وحالة التجميد للعضوية النشطة (لعرض تنبيه للطالب)
     const activeMembership = user.membershipFor
       ? user.membershipFor(user.institute)
@@ -348,6 +358,10 @@ exports.getMe = async (req, res) => {
         role: user.role,
         institute,
         group: user.group,
+        // كل حلقات العضو في داره النشطة (قد ينتسب لأكثر من حلقة)
+        groups: activeMembership?.groups?.length
+          ? activeMembership.groups
+          : (user.group ? [user.group] : []),
         avatar: user.avatar,
         whatsapp: user.whatsapp,
         needsOnboarding: !user.institute,
@@ -358,6 +372,8 @@ exports.getMe = async (req, res) => {
         isPlatformAdmin: isPlatformAdmin(user),
         ownsPress,
         dues,
+        children: children.map((c) => c.name),
+        childrenIds: children.map((c) => c._id),
         isSubProfile: !!user.accountOwner,
         hasPassword: !!user.password,
         memberships: user.memberships.map((m) => ({

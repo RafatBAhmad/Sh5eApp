@@ -349,9 +349,10 @@ exports.getChildren = async (req, res) => {
       ...User.memberQuery(req.user.institute, 'student')
     }).select('name phoneNumber avatar').lean();
 
-    // الشيخ: نحصر النتائج على أبنائه ضمن حلقاته فقط
+    // الشيخ: نحصر النتائج على طلاب حلقاته — إلا إن سأل عن أبنائه هو،
+    // فولاية الأمر ليست حكراً على دور «ولي أمر» ولا تُقيَّد بحلقاته
     let list = children;
-    if (role === 'teacher') {
+    if (role === 'teacher' && !isSelf) {
       const scope = await scopedStudentIds(req);
       if (!scope.all) {
         const allowed = new Set((scope.ids || []).map((id) => id.toString()));

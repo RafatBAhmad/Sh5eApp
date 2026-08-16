@@ -33,6 +33,8 @@ class User {
   final String? instituteLogo;
   final String? groupId;
   final String? groupName;
+  /// كل حلقات العضو في هذه الدار (قد ينتسب لأكثر من حلقة)
+  final List<String> groupIds;
   /// أجزاء حفظها الطالب قبل الانضمام للتطبيق (سجّلتها الإدارة)
   final List<int>? priorParts;
   final String? priorNote;
@@ -71,6 +73,7 @@ class User {
     this.parentId,
     this.parentName,
     this.children = const [],
+    this.groupIds = const [],
     this.needsOnboarding = false,
     this.isPlatformAdmin = false,
     this.ownsPress = false,
@@ -112,6 +115,11 @@ class User {
       instituteLogo: refLogo(json['institute']),
       groupId: refId(json['group']),
       groupName: refName(json['group']),
+      groupIds: (json['groups'] as List?)
+              ?.map((g) => (g is Map ? (g['_id'] ?? g['id']) : g).toString())
+              .where((g) => g.isNotEmpty)
+              .toList() ??
+          (refId(json['group']) != null ? [refId(json['group'])!] : const []),
       priorParts: (json['priorParts'] as List?)
           ?.map((e) => int.tryParse('$e') ?? 0)
           .where((e) => e > 0)
@@ -146,5 +154,7 @@ class User {
   bool get isTeacher => role == 'teacher';
   bool get isStudent => role == 'student';
   bool get isParent => role == 'parent';
+  /// ولي أمر فعلياً: بدوره أو بارتباط أبناء به مهما كان دوره
+  bool get hasChildren => children.isNotEmpty;
   bool get canManage => isAdmin;
 }

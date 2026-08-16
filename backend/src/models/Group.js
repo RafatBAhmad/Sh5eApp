@@ -42,6 +42,11 @@ const groupSchema = new mongoose.Schema({
     startDate: { type: Date, default: null },
     endDate: { type: Date, default: null }
   },
+  // صورة الحلقة (data URI مضغوطة أو رابط) — تظهر في قائمة الحلقات
+  image: {
+    type: String,
+    default: null
+  },
   isActive: {
     type: Boolean,
     default: true

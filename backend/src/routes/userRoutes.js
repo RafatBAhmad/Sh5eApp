@@ -45,7 +45,18 @@ router
 router
   .route('/:id')
   .get(authorize('super_admin', 'admin', 'teacher'), mongoIdValidation, validate, getUser)
-  .put(authorize('super_admin', 'admin'), mongoIdValidation, validate, updateUser)
+  .put(
+    authorize('super_admin', 'admin'),
+    [
+      ...mongoIdValidation,
+      body('groupIds').optional().isArray({ max: 20 }),
+      body('groupIds.*').optional().isMongoId(),
+      body('groupId').optional({ nullable: true }),
+      body('parentId').optional({ nullable: true })
+    ],
+    validate,
+    updateUser
+  )
   .delete(authorize('super_admin', 'admin'), mongoIdValidation, validate, deactivateUser);
 
 router.put(

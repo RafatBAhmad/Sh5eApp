@@ -293,6 +293,51 @@ class RecitationProvider with ChangeNotifier {
     }
   }
 
+  /// إخفاء موعد من القائمة (أو إعادته) — السجل يبقى وتُحتسب الإحصائيات.
+  /// تُعيد null عند النجاح ونص الخطأ عند الفشل.
+  Future<String?> archiveRecitation(String recitationId,
+      {bool archived = true}) async {
+    _error = null;
+    try {
+      final response = await _apiService.patch(
+        '/recitations/$recitationId/archive',
+        {'archived': archived},
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        _recitations.removeWhere((r) => r.id == recitationId);
+        notifyListeners();
+        return null;
+      }
+      return response['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في إخفاء الموعد';
+    }
+  }
+
+  /// إخفاء كل مواعيد حالة واحدة دفعة واحدة (تنظيف القائمة)
+  Future<String?> archiveByStatus(String status) async {
+    _error = null;
+    try {
+      final response = await _apiService.post(
+        '/recitations/archive',
+        {'status': status},
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        await fetchRecitations(status: _statusFilter, refresh: true);
+        return null;
+      }
+      return response['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في إخفاء المواعيد';
+    }
+  }
+
   void clearError() {
     _error = null;
     notifyListeners();
