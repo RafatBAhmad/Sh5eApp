@@ -86,7 +86,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         .map((entry) => {
               'studentId': entry['student']['_id'],
               'status': entry['status'],
-              if (entry['rating'] != null) 'rating': entry['rating'],
+              // نرسل المفتاح دائماً: null يعني «امسح التقييم»
+              'rating': entry['rating'],
               'memorization': {
                 'amount': '${entry['memorization']?['amount'] ?? ''}',
                 'grade': entry['memorization']?['grade'],
@@ -269,7 +270,6 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                         icon: Icons.menu_book_outlined,
                                         entry: entry,
                                         field: 'memorization',
-                                        onChanged: () => setState(() {}),
                                       ),
                                       const SizedBox(height: 6),
                                       _PortionRow(
@@ -277,7 +277,6 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                         icon: Icons.repeat,
                                         entry: entry,
                                         field: 'review',
-                                        onChanged: () => setState(() {}),
                                       ),
                                       const SizedBox(height: 10),
                                       Text('واجب الحلقة القادمة',
@@ -364,14 +363,14 @@ class _PortionRow extends StatelessWidget {
   final IconData icon;
   final Map<String, dynamic> entry;
   final String field;
-  final VoidCallback onChanged;
 
+  // الكتابة تُحدِّث خريطة الكشف مباشرةً، وهي نفسها التي يقرأها الحفظ،
+  // فلا حاجة لإعادة بناء الواجهة عند كل حرف.
   const _PortionRow({
     required this.label,
     required this.icon,
     required this.entry,
     required this.field,
-    required this.onChanged,
   });
 
   @override

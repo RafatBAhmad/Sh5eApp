@@ -192,7 +192,11 @@ exports.getAttendanceSheet = async (req, res) => {
         $match: {
           group: group._id,
           date: { $lt: sessionDate },
-          'nextAssignment.memorization': { $ne: '' }
+          // يكفي أن يكون أحد الواجبين محدَّداً — قد تكون الجلسة مراجعة فقط
+          $or: [
+            { 'nextAssignment.memorization': { $nin: ['', null] } },
+            { 'nextAssignment.review': { $nin: ['', null] } }
+          ]
         }
       },
       { $sort: { date: -1 } },

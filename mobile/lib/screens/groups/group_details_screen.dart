@@ -205,6 +205,8 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                 ..._weekDays.map((d) {
                   final on = picked.containsKey(d.$1);
                   final times = picked[d.$1];
+                  final fromLabel = formatTime12(times?.$1);
+                  final toLabel = formatTime12(times?.$2);
                   return Column(
                     children: [
                       CheckboxListTile(
@@ -228,7 +230,8 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                               Expanded(
                                 child: OutlinedButton.icon(
                                   icon: const Icon(Icons.schedule, size: 16),
-                                  label: Text('من ${formatTime12(times?.$1) == '' ? '—' : formatTime12(times?.$1)}'),
+                                  label: Text(
+                                      'من ${fromLabel.isEmpty ? '—' : fromLabel}'),
                                   onPressed: () async {
                                     final t =
                                         await pickTime(ctx, times?.$1);
@@ -241,7 +244,8 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                               Expanded(
                                 child: OutlinedButton.icon(
                                   icon: const Icon(Icons.schedule, size: 16),
-                                  label: Text('إلى ${formatTime12(times?.$2) == '' ? '—' : formatTime12(times?.$2)}'),
+                                  label: Text(
+                                      'إلى ${toLabel.isEmpty ? '—' : toLabel}'),
                                   onPressed: () async {
                                     final t =
                                         await pickTime(ctx, times?.$2);

@@ -244,6 +244,24 @@ describe('Session work and next assignment', () => {
     expect(row.dueFromLastSession.review).toBe('جزء عمّ');
   });
 
+  it('shows a review-only assignment from the previous session', async () => {
+    // جلسة مراجعة خالصة: الشيخ حدّد المراجعة فقط وترك الحفظ فارغاً
+    await record({
+      date: dayAgo(2),
+      record: { nextReview: 'من البقرة إلى النساء' }
+    });
+
+    const sheet = await request(app)
+      .get('/api/attendance/sheet')
+      .query({ groupId: group, date: dayAgo(0) })
+      .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+    const row = sheet.body.data.students[0];
+    expect(row.dueFromLastSession).not.toBeNull();
+    expect(row.dueFromLastSession.memorization).toBe('');
+    expect(row.dueFromLastSession.review).toBe('من البقرة إلى النساء');
+  });
+
   it('returns nothing when no assignment was set', async () => {
     const res = await request(app)
       .get('/api/attendance/my-assignment')
