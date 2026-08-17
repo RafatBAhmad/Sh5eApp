@@ -7,6 +7,7 @@ import '../../models/recitation_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/recitation_provider.dart';
 import '../../services/api_service.dart';
+import '../../utils/time_format.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -173,6 +174,10 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
     final time = await showTimePicker(
       context: context,
       initialTime: const TimeOfDay(hour: 10, minute: 0),
+      builder: (ctx, child) => MediaQuery(
+        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: false),
+        child: child!,
+      ),
     );
     if (time == null || !mounted) return;
 
@@ -321,7 +326,7 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
                   _InfoRow(
                       icon: Icons.calendar_today_outlined,
                       label: 'التاريخ',
-                      value: '$dateStr — ${r.scheduledTime}'),
+                      value: '$dateStr — ${formatTime12(r.scheduledTime)}'),
                   _InfoRow(
                     icon: Icons.flag_outlined,
                     label: 'الحالة',

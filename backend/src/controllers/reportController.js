@@ -7,7 +7,11 @@ const Institute = require('../models/Institute');
 const Group = require('../models/Group');
 const logger = require('../utils/logger');
 const { sardStatus } = require('../utils/sardPlan');
-const { scopedStudentIds, canViewStudent } = require('../utils/studentScope');
+const {
+  scopedStudentIds,
+  canViewStudent,
+  leaderboardStudentIds
+} = require('../utils/studentScope');
 const { resolveSemester } = require('../utils/semester');
 
 // @desc    Student progress report: parts passed, scores, attendance
@@ -393,8 +397,9 @@ exports.getStats = async (req, res) => {
       : new Date(to.getTime() - 30 * 24 * 60 * 60 * 1000);
     to.setHours(23, 59, 59, 999);
 
-    // الطلاب الذين يحق للمستخدم رؤيتهم
-    const scope = await scopedStudentIds(req);
+    // نطاق لوحات الترتيب: الإدارة كل الدار، والشيخ حلقاته،
+    // والطالب حلقته هو (لا كل الدار)، وولي الأمر أبناءه
+    const scope = await leaderboardStudentIds(req);
     // مطابقة الطلاب: كل الدار أو مجموعة محددة
     const studentMatch = scope.all
       ? {}
@@ -758,5 +763,150 @@ exports.getInstituteOverview = async (req, res) => {
   } catch (error) {
     logger.error('Error in getInstituteOverview:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب تقرير الدار' });
+  }
+};
+
+// @desc    جوائز الشهر: أوائل ثلاثة في الحفظ (المعدّل) والكمية والحضور
+// @route   GET /api/reports/awards
+// @access  Private (كل عضو — بنطاقه: الطالب حلقته، الإدارة الدار)
+exports.getMonthlyAwards = async (req, res) => {
+  try {
+    const instituteId = req.user.institute;
+
+    // الشهر الميلادي الجاري: من أول يوم فيه إلى الآن
+    const now = new Date();
+    const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const to = new Date();
+
+    const scope = await leaderboardStudentIds(req);
+    const studentMatch = scope.all
+      ? {}
+      : {
+          student: {
+            $in: (scope.ids || []).map(
+              (id) => new mongoose.Types.ObjectId(id.toString())
+            )
+          }
+        };
+
+    if (!scope.all && (scope.ids || []).length === 0) {
+      return res.status(200).json({
+        success: true,
+        data: { month: from, grade: [], quantity: [], attendance: [] }
+      });
+    }
+
+    const withUser = [
+      { $limit: 3 },
+      { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'u' } },
+      { $unwind: '$u' }
+    ];
+
+    const [grade, quantity, attendance] = await Promise.all([
+      // أفضل معدّل علامات (بثلاث جلسات على الأقل كي لا تفوز جلسة واحدة)
+      Recitation.aggregate([
+        {
+          $match: {
+            institute: instituteId,
+            status: 'completed',
+            'result.score': { $ne: null },
+            scheduledDate: { $gte: from, $lte: to },
+            ...studentMatch
+          }
+        },
+        {
+          $group: {
+            _id: '$student',
+            average: { $avg: '$result.score' },
+            sessions: { $sum: 1 }
+          }
+        },
+        { $match: { sessions: { $gte: 3 } } },
+        { $sort: { average: -1, sessions: -1 } },
+        ...withUser,
+        {
+          $project: {
+            name: '$u.name',
+            avatar: '$u.avatar',
+            sessions: 1,
+            value: { $round: ['$average', 1] }
+          }
+        }
+      ]),
+
+      // أكثر كمية حفظ: عدد الأجزاء المُجازة في الشهر
+      Recitation.aggregate([
+        {
+          $match: {
+            institute: instituteId,
+            status: 'completed',
+            scheduledDate: { $gte: from, $lte: to },
+            ...studentMatch
+          }
+        },
+        { $unwind: '$parts' },
+        { $group: { _id: '$student', parts: { $addToSet: '$parts.partNumber' } } },
+        { $project: { value: { $size: '$parts' } } },
+        { $sort: { value: -1 } },
+        ...withUser,
+        { $project: { name: '$u.name', avatar: '$u.avatar', value: 1 } }
+      ]),
+
+      // أفضل حضور: نسبة الحضور (بثلاث جلسات على الأقل)
+      Attendance.aggregate([
+        {
+          $match: {
+            institute: instituteId,
+            date: { $gte: from, $lte: to },
+            ...studentMatch
+          }
+        },
+        {
+          $group: {
+            _id: '$student',
+            total: { $sum: 1 },
+            present: {
+              $sum: { $cond: [{ $eq: ['$status', 'present'] }, 1, 0] }
+            }
+          }
+        },
+        { $match: { total: { $gte: 3 } } },
+        {
+          $project: {
+            total: 1,
+            present: 1,
+            rate: { $multiply: [{ $divide: ['$present', '$total'] }, 100] }
+          }
+        },
+        { $sort: { rate: -1, present: -1 } },
+        ...withUser,
+        {
+          $project: {
+            name: '$u.name',
+            avatar: '$u.avatar',
+            total: 1,
+            present: 1,
+            value: { $round: ['$rate', 0] }
+          }
+        }
+      ])
+    ]);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        month: from,
+        scope: scope.all ? 'institute' : 'circle',
+        // الأفضل في الحفظ (معدّل العلامات من 100)
+        grade,
+        // الأكثر حفظاً (عدد الأجزاء)
+        quantity,
+        // الأفضل حضوراً (نسبة مئوية)
+        attendance
+      }
+    });
+  } catch (error) {
+    logger.error('Error in getMonthlyAwards:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب جوائز الشهر' });
   }
 };

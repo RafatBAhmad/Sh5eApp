@@ -5,13 +5,17 @@ const validate = require('../middlewares/validate');
 const {
   markAttendance,
   getAttendance,
-  getAttendanceSheet
+  getAttendanceSheet,
+  getMyAssignment
 } = require('../controllers/attendanceController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
 router.use(protect, requireInstitute);
 
 router.get('/', getAttendance);
+
+// واجب الحلقة القادمة للعضو الحالي — قبل '/sheet' كي لا يبتلعه أي مسار عام
+router.get('/my-assignment', getMyAssignment);
 
 router.get(
   '/sheet',
@@ -35,7 +39,26 @@ router.post(
     body('records.*.status')
       .isIn(['present', 'absent', 'late', 'excused'])
       .withMessage('حالة الحضور غير صحيحة'),
-    body('records.*.notes').optional().trim().isLength({ max: 300 })
+    body('records.*.notes').optional().trim().isLength({ max: 300 }),
+    // تقييم الجلسة بالنجوم (1..5) — null لمسحه
+    body('records.*.rating')
+      .optional({ nullable: true })
+      .isInt({ min: 1, max: 5 })
+      .withMessage('التقييم من نجمة إلى خمس'),
+    // مقدار الحفظ والمراجعة في هذه الجلسة وعلامتاهما
+    body('records.*.memorization.amount').optional().trim().isLength({ max: 120 }),
+    body('records.*.memorization.grade')
+      .optional({ nullable: true })
+      .isFloat({ min: 0, max: 10 })
+      .withMessage('العلامة من 0 إلى 10'),
+    body('records.*.review.amount').optional().trim().isLength({ max: 120 }),
+    body('records.*.review.grade')
+      .optional({ nullable: true })
+      .isFloat({ min: 0, max: 10 })
+      .withMessage('العلامة من 0 إلى 10'),
+    // واجب الحلقة القادمة
+    body('records.*.nextMemorization').optional().trim().isLength({ max: 120 }),
+    body('records.*.nextReview').optional().trim().isLength({ max: 120 })
   ],
   validate,
   markAttendance

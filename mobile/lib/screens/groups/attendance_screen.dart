@@ -86,6 +86,18 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         .map((entry) => {
               'studentId': entry['student']['_id'],
               'status': entry['status'],
+              // نرسل المفتاح دائماً: null يعني «امسح التقييم»
+              'rating': entry['rating'],
+              'memorization': {
+                'amount': '${entry['memorization']?['amount'] ?? ''}',
+                'grade': entry['memorization']?['grade'],
+              },
+              'review': {
+                'amount': '${entry['review']?['amount'] ?? ''}',
+                'grade': entry['review']?['grade'],
+              },
+              'nextMemorization': '${entry['nextMemorization'] ?? ''}',
+              'nextReview': '${entry['nextReview'] ?? ''}',
             })
         .toList();
 
@@ -174,10 +186,23 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                   crossAxisAlignment:
                                       CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      student['name'] ?? '',
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w600),
+                                    Row(
+                                      children: [
+                                        AppAvatar(
+                                          name: '${student['name'] ?? ''}',
+                                          imageData: student['avatar'],
+                                          radius: 16,
+                                          viewable: true,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            student['name'] ?? '',
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w600),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                     const SizedBox(height: 8),
                                     Wrap(
@@ -200,6 +225,103 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                         );
                                       }).toList(),
                                     ),
+                                    // تقييم الشيخ للطالب في هذه الجلسة —
+                                    // يراه كل أعضاء الحلقة بجانب الاسم
+                                    Row(
+                                      children: [
+                                        const Text('التقييم:',
+                                            style: TextStyle(fontSize: 12)),
+                                        ...List.generate(5, (i) {
+                                          final value = i + 1;
+                                          final filled =
+                                              (entry['rating'] ?? 0) >= value;
+                                          return IconButton(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            padding: EdgeInsets.zero,
+                                            constraints: const BoxConstraints(
+                                                minWidth: 34, minHeight: 34),
+                                            icon: Icon(
+                                              filled
+                                                  ? Icons.star
+                                                  : Icons.star_border,
+                                              color: Colors.amber[700],
+                                              size: 22,
+                                            ),
+                                            onPressed: () => setState(() {
+                                              // الضغط على النجمة نفسها يمسح
+                                              entry['rating'] =
+                                                  entry['rating'] == value
+                                                      ? null
+                                                      : value;
+                                            }),
+                                          );
+                                        }),
+                                      ],
+                                    ),
+
+                                    // ما أنجزه في هذه الجلسة: حفظ ومراجعة
+                                    // بمقدارٍ وعلامة، ثم واجب الحلقة القادمة
+                                    if (entry['status'] != null &&
+                                        entry['status'] != 'absent') ...[
+                                      const Divider(height: 16),
+                                      _PortionRow(
+                                        label: 'الحفظ',
+                                        icon: Icons.menu_book_outlined,
+                                        entry: entry,
+                                        field: 'memorization',
+                                      ),
+                                      const SizedBox(height: 6),
+                                      _PortionRow(
+                                        label: 'المراجعة',
+                                        icon: Icons.repeat,
+                                        entry: entry,
+                                        field: 'review',
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Text('واجب الحلقة القادمة',
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: Colors.grey[700])),
+                                      const SizedBox(height: 4),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: _AssignmentField(
+                                              hint: 'حفظ: صفحة، سورة…',
+                                              initial:
+                                                  '${entry['nextMemorization'] ?? ''}',
+                                              onChanged: (v) =>
+                                                  entry['nextMemorization'] = v,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: _AssignmentField(
+                                              hint: 'مراجعة: جزء، حزب…',
+                                              initial:
+                                                  '${entry['nextReview'] ?? ''}',
+                                              onChanged: (v) =>
+                                                  entry['nextReview'] = v,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      if (entry['dueFromLastSession'] != null)
+                                        Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 6),
+                                          child: Text(
+                                            'واجب الحلقة الماضية: '
+                                            '${entry['dueFromLastSession']['memorization']}'
+                                            '${(entry['dueFromLastSession']['review'] ?? '').isNotEmpty ? ' • مراجعة: ${entry['dueFromLastSession']['review']}' : ''}',
+                                            style: TextStyle(
+                                                fontSize: 11,
+                                                color: Colors.grey[600]),
+                                          ),
+                                        ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -231,6 +353,97 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// سطر «مقدار + علامة» للحفظ أو للمراجعة داخل كشف الحضور
+class _PortionRow extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Map<String, dynamic> entry;
+  final String field;
+
+  // الكتابة تُحدِّث خريطة الكشف مباشرةً، وهي نفسها التي يقرأها الحفظ،
+  // فلا حاجة لإعادة بناء الواجهة عند كل حرف.
+  const _PortionRow({
+    required this.label,
+    required this.icon,
+    required this.entry,
+    required this.field,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final portion = (entry[field] as Map?) ?? {};
+    entry[field] = portion;
+
+    return Row(
+      children: [
+        Icon(icon, size: 16, color: AppTheme.primaryColor),
+        const SizedBox(width: 6),
+        SizedBox(width: 52, child: Text(label, style: const TextStyle(fontSize: 12))),
+        Expanded(
+          flex: 3,
+          child: TextFormField(
+            initialValue: '${portion['amount'] ?? ''}',
+            style: const TextStyle(fontSize: 13),
+            decoration: const InputDecoration(
+              hintText: 'المقدار',
+              isDense: true,
+              contentPadding:
+                  EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            ),
+            onChanged: (v) => portion['amount'] = v,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: TextFormField(
+            initialValue: portion['grade']?.toString() ?? '',
+            style: const TextStyle(fontSize: 13),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              hintText: 'من 10',
+              isDense: true,
+              contentPadding:
+                  EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            ),
+            onChanged: (v) {
+              final n = double.tryParse(v);
+              portion['grade'] = (n == null || n < 0 || n > 10) ? null : n;
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// حقل واجب الحلقة القادمة (حفظ أو مراجعة)
+class _AssignmentField extends StatelessWidget {
+  final String hint;
+  final String initial;
+  final ValueChanged<String> onChanged;
+
+  const _AssignmentField({
+    required this.hint,
+    required this.initial,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return TextFormField(
+      initialValue: initial,
+      style: const TextStyle(fontSize: 13),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: const TextStyle(fontSize: 12),
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      ),
+      onChanged: onChanged,
     );
   }
 }

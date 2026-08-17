@@ -6,7 +6,8 @@ const {
   getStudentProgress,
   getInstituteOverview,
   getStats,
-  getChildren
+  getChildren,
+  getMonthlyAwards
 } = require('../controllers/reportController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
@@ -16,6 +17,9 @@ router.get('/overview', authorize('super_admin', 'admin'), getInstituteOverview)
 
 // إحصائيات شاملة — متاحة لكل الأدوار (النتائج محصورة حسب الدور)
 router.get('/stats', getStats);
+
+// جوائز الشهر (أوائل ثلاثة في الحفظ والكمية والحضور) — كلٌّ بنطاقه
+router.get('/awards', getMonthlyAwards);
 
 router.get(
   '/students/:id',

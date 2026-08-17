@@ -976,7 +976,8 @@ class _MembersScreenState extends State<MembersScreen> {
                           leading: AppAvatar(
                               name: member.name,
                               imageData: member.avatar,
-                              radius: 22),
+                              radius: 22,
+                              viewable: true),
                           title: Row(
                             children: [
                               Flexible(

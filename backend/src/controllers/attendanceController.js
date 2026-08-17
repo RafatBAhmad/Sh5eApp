@@ -3,6 +3,15 @@ const Group = require('../models/Group');
 const User = require('../models/User');
 const logger = require('../utils/logger');
 
+// مقدار الحفظ/المراجعة وعلامته كما يرسلهما التطبيق — نص مقتضب وعلامة من 10
+const cleanPortion = (portion) => ({
+  amount: String(portion?.amount || '').trim().slice(0, 120),
+  grade: portion?.grade === null || portion?.grade === undefined ||
+    portion?.grade === ''
+    ? null
+    : Math.min(10, Math.max(0, Number(portion.grade)))
+});
+
 const normalizeDate = (dateInput) => {
   const d = new Date(dateInput);
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
@@ -33,9 +42,10 @@ exports.markAttendance = async (req, res) => {
 
     // Validate that all students are members of the institute
     const studentIds = records.map((r) => r.studentId);
+    // منتسبو هذه الحلقة — قد يكون بينهم شيخ انتسب طالباً لحلقة غيره
     const validStudents = await User.find({
       _id: { $in: studentIds },
-      ...User.memberQuery(req.user.institute, 'student')
+      ...User.inGroupQuery(req.user.institute, groupId)
     }).select('_id');
     const validIds = new Set(validStudents.map((s) => s._id.toString()));
 
@@ -48,6 +58,21 @@ exports.markAttendance = async (req, res) => {
             $set: {
               status: r.status,
               notes: r.notes,
+              // تقييم الجلسة بالنجوم (1..5) — null يمسح التقييم
+              rating: [1, 2, 3, 4, 5].includes(Number(r.rating))
+                ? Number(r.rating)
+                : null,
+              // ما أنجزه في الجلسة: حفظ ومراجعة، لكلٍّ مقداره وعلامته
+              session: {
+                memorization: cleanPortion(r.memorization),
+                review: cleanPortion(r.review)
+              },
+              // واجب الحلقة القادمة
+              nextAssignment: {
+                memorization:
+                  String(r.nextMemorization || '').trim().slice(0, 120),
+                review: String(r.nextReview || '').trim().slice(0, 120)
+              },
               institute: req.user.institute,
               markedBy: req.user._id
             }
@@ -161,11 +186,54 @@ exports.getAttendanceSheet = async (req, res) => {
       existingRecords.map((r) => [r.student.toString(), r])
     );
 
-    const sheet = students.map((s) => ({
-      student: s,
-      status: recordMap[s._id.toString()]?.status || null,
-      notes: recordMap[s._id.toString()]?.notes || null
-    }));
+    // واجب الجلسة السابقة لكل طالب — ليراه الشيخ وهو يقيّم اليوم
+    const previous = await Attendance.aggregate([
+      {
+        $match: {
+          group: group._id,
+          date: { $lt: sessionDate },
+          // يكفي أن يكون أحد الواجبين محدَّداً — قد تكون الجلسة مراجعة فقط
+          $or: [
+            { 'nextAssignment.memorization': { $nin: ['', null] } },
+            { 'nextAssignment.review': { $nin: ['', null] } }
+          ]
+        }
+      },
+      { $sort: { date: -1 } },
+      {
+        $group: {
+          _id: '$student',
+          date: { $first: '$date' },
+          assignment: { $first: '$nextAssignment' }
+        }
+      }
+    ]);
+    const previousMap = Object.fromEntries(
+      previous.map((p) => [p._id.toString(), p])
+    );
+
+    const sheet = students.map((s) => {
+      const record = recordMap[s._id.toString()];
+      const last = previousMap[s._id.toString()];
+      return {
+        student: s,
+        status: record?.status || null,
+        notes: record?.notes || null,
+        rating: record?.rating ?? null,
+        memorization: record?.session?.memorization || { amount: '', grade: null },
+        review: record?.session?.review || { amount: '', grade: null },
+        nextMemorization: record?.nextAssignment?.memorization || '',
+        nextReview: record?.nextAssignment?.review || '',
+        // واجب الحلقة الماضية (للاسترشاد عند التقييم)
+        dueFromLastSession: last
+          ? {
+              date: last.date,
+              memorization: last.assignment?.memorization || '',
+              review: last.assignment?.review || ''
+            }
+          : null
+      };
+    });
 
     res.status(200).json({
       success: true,
@@ -178,5 +246,55 @@ exports.getAttendanceSheet = async (req, res) => {
   } catch (error) {
     logger.error('Error in getAttendanceSheet:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب كشف الحضور' });
+  }
+};
+
+// @desc    واجب الحلقة القادمة للطالب الحالي (حفظ ومراجعة حدّدهما شيخه)
+// @route   GET /api/attendance/my-assignment
+// @access  Private (كل عضو — يخصّ نفسه)
+exports.getMyAssignment = async (req, res) => {
+  try {
+    // الواجب يخصّ حلقاته الحالية: من ترك حلقة لا يبقى واجب شيخها السابق
+    // معلّقاً في صفحته الرئيسية
+    const myGroups = req.user.groupIdsFor(req.user.institute);
+    if (!myGroups.length) {
+      return res.status(200).json({ success: true, data: null });
+    }
+
+    const record = await Attendance.findOne({
+      student: req.user._id,
+      institute: req.user.institute,
+      group: { $in: myGroups },
+      $or: [
+        { 'nextAssignment.memorization': { $nin: ['', null] } },
+        { 'nextAssignment.review': { $nin: ['', null] } }
+      ]
+    })
+      .sort({ date: -1 })
+      .populate('group', 'name')
+      .lean();
+
+    if (!record) {
+      return res.status(200).json({ success: true, data: null });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        date: record.date,
+        groupName: record.group?.name || '',
+        memorization: record.nextAssignment?.memorization || '',
+        review: record.nextAssignment?.review || '',
+        // ما أُنجز في الجلسة نفسها (للمقارنة)
+        lastSession: {
+          memorization: record.session?.memorization || { amount: '', grade: null },
+          review: record.session?.review || { amount: '', grade: null },
+          rating: record.rating ?? null
+        }
+      }
+    });
+  } catch (error) {
+    logger.error('Error in getMyAssignment:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب الواجب' });
   }
 };
