@@ -35,14 +35,15 @@ describe('Chat directory scoping', () => {
       .set('Authorization', `Bearer ${fx.owner.token}`);
 
     expect(res.statusCode).toBe(200);
-    expect(names(res)).toEqual(['الشيخ أحمد', 'الطالب محمد'].sort());
+    expect(names(res)).toEqual(
+      ['أحمد محمود سعيد الشيخ', 'محمد أديب عثمان الأحمد'].sort());
   });
 
   it('limits the teacher to their own students plus management', async () => {
     // طالب ثانٍ في الدار لكن خارج حلقة الشيخ
     const outsider = await loginUser({
       phoneNumber: '+966500000009',
-      name: 'طالب حلقة أخرى'
+      name: 'سالم طالب حلقة أخرى'
     });
     await request(app)
       .post('/api/institutes/join')
@@ -55,15 +56,15 @@ describe('Chat directory scoping', () => {
 
     expect(res.statusCode).toBe(200);
     const list = names(res);
-    expect(list).toContain('الطالب محمد'); // طالبه
-    expect(list).toContain('مدير الدار'); // الإدارة
+    expect(list).toContain('محمد أديب عثمان الأحمد'); // طالبه
+    expect(list).toContain('رأفت بشير أحمد المدير'); // الإدارة
     expect(list).not.toContain('طالب حلقة أخرى'); // ليس من حلقاته
   });
 
   it('limits the student to their own circle', async () => {
     const outsider = await loginUser({
       phoneNumber: '+966500000010',
-      name: 'طالب حلقة أخرى'
+      name: 'سالم طالب حلقة أخرى'
     });
     await request(app)
       .post('/api/institutes/join')
@@ -79,15 +80,15 @@ describe('Chat directory scoping', () => {
 
     expect(res.statusCode).toBe(200);
     const list = names(res);
-    expect(list).toContain('الشيخ أحمد'); // شيخ حلقته
+    expect(list).toContain('أحمد محمود سعيد الشيخ'); // شيخ حلقته
     expect(list).not.toContain('طالب حلقة أخرى');
-    expect(list).not.toContain('مدير الدار');
+    expect(list).not.toContain('رأفت بشير أحمد المدير');
   });
 
   it('returns nobody for a student who has no circle yet', async () => {
     const lone = await loginUser({
       phoneNumber: '+966500000011',
-      name: 'طالب بلا حلقة'
+      name: 'وحيد طالب بلا حلقة'
     });
     await request(app)
       .post('/api/institutes/join')
@@ -108,7 +109,7 @@ describe('Chat directory scoping', () => {
       .get('/api/chat/directory')
       .set('Authorization', `Bearer ${fx.owner.token}`);
 
-    expect(names(res)).not.toContain('مدير الدار');
+    expect(names(res)).not.toContain('رأفت بشير أحمد المدير');
   });
 });
 
@@ -203,8 +204,8 @@ describe('Group visibility for students', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.data.name).toBe('حلقة الفجر');
-    expect(res.body.data.teacher.name).toBe('الشيخ أحمد');
-    expect(res.body.data.students.map((s) => s.name)).toEqual(['الطالب محمد']);
+    expect(res.body.data.teacher.name).toBe('أحمد محمود سعيد الشيخ');
+    expect(res.body.data.students.map((s) => s.name)).toEqual(['محمد أديب عثمان الأحمد']);
     // معرّف محادثة الحلقة التلقائية
     expect(res.body.data.chatId).toBe(`circle_${groupId}`);
   });

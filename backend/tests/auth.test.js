@@ -59,7 +59,7 @@ describe('Auth API', () => {
 
       const res = await request(app)
         .post('/api/auth/verify-otp')
-        .send({ phoneNumber: '+966501234567', otp: '123456', name: 'بلا كلمة سر' });
+        .send({ phoneNumber: '+966501234567', otp: '123456', name: 'بلا كلمة سر مسجلة' });
 
       expect(res.statusCode).toBe(400);
       expect(res.body.code).toBe('PASSWORD_REQUIRED');
@@ -73,7 +73,7 @@ describe('Auth API', () => {
         .send({
           phoneNumber: '+966501234567',
           otp: '123456',
-          name: 'Hacker',
+          name: 'محاول رفع الصلاحية الخبيث',
           password: 'secret123',
           role: 'super_admin'
         });
