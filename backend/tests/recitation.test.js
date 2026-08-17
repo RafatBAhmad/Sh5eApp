@@ -48,7 +48,7 @@ describe('Recitation API', () => {
       await bookRecitation(fixture);
 
       // Another student, same teacher, same slot
-      const student2 = await loginUser({ phoneNumber: '+966500000030', name: 'طالب ٢' });
+      const student2 = await loginUser({ phoneNumber: '+966500000030', name: 'جمال عناد عبادي الثاني' });
       await request(app)
         .post('/api/institutes/join')
         .set('Authorization', `Bearer ${student2.token}`)
@@ -60,7 +60,7 @@ describe('Recitation API', () => {
 
     it('teacher can only book for himself', async () => {
       // Create a second teacher
-      const teacher2 = await loginUser({ phoneNumber: '+966500000031', name: 'شيخ ٢' });
+      const teacher2 = await loginUser({ phoneNumber: '+966500000031', name: 'مهند محمد خليل الثاني' });
       await request(app)
         .post('/api/institutes/join')
         .set('Authorization', `Bearer ${teacher2.token}`)
@@ -118,7 +118,7 @@ describe('Recitation API', () => {
       const booking = await bookRecitation(fixture);
 
       // Second institute owner
-      const ownerB = await loginUser({ phoneNumber: '+966500000032', name: 'مدير ب' });
+      const ownerB = await loginUser({ phoneNumber: '+966500000032', name: 'باسم ثاني مدير الدار' });
       const instBRes = await request(app)
         .post('/api/institutes')
         .set('Authorization', `Bearer ${ownerB.token}`)
@@ -174,7 +174,7 @@ describe('Recitation API', () => {
     it('another teacher cannot record the result', async () => {
       const booking = await bookRecitation(fixture);
 
-      const teacher2 = await loginUser({ phoneNumber: '+966500000033', name: 'شيخ آخر' });
+      const teacher2 = await loginUser({ phoneNumber: '+966500000033', name: 'يوسف كامل عمر بولاد' });
       await request(app)
         .post('/api/institutes/join')
         .set('Authorization', `Bearer ${teacher2.token}`)
@@ -345,7 +345,7 @@ describe('Groups & Attendance API', () => {
 
   it('teacher cannot mark attendance for another teacher\'s group', async () => {
     // Second teacher
-    const teacher2 = await loginUser({ phoneNumber: '+966500000040', name: 'شيخ ٢' });
+    const teacher2 = await loginUser({ phoneNumber: '+966500000040', name: 'مهند محمد خليل الثاني' });
     await request(app)
       .post('/api/institutes/join')
       .set('Authorization', `Bearer ${teacher2.token}`)

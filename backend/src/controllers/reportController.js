@@ -132,9 +132,11 @@ exports.getStudentProgress = async (req, res) => {
   try {
     const studentId = req.params.id;
 
+    // أي عضو في الدار له تقرير — فالشيخ أو المشرف قد ينتسب طالباً
+    // لحلقة غيره، ولا يصح أن يُحرم تقريره لأن دوره ليس «طالب»
     const student = await User.findOne({
       _id: studentId,
-      ...User.memberQuery(req.user.institute, 'student')
+      ...User.memberQuery(req.user.institute)
     }).select('name memberships parentId')
       .populate('memberships.group', 'name semesterOverride');
 

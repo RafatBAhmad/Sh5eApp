@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
+import '../../utils/arabic_name.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -44,25 +45,34 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
         isError: !ok);
   }
 
+  /// حوار الاسم — يفرض الاسم الرباعي بالعربية كما في التسجيل
   Future<String?> _promptName({required String title, String initial = ''}) {
     final controller = TextEditingController(text: initial);
+    final formKey = GlobalKey<FormState>();
     return showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'الاسم',
-            hintText: 'مثال: محمد',
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'الاسم الرباعي بالعربية',
+              hintText: 'مثال: محمد أديب عثمان الأحمد',
+            ),
+            validator: validateArabicFullName,
           ),
         ),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
           ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            onPressed: () {
+              if (formKey.currentState?.validate() != true) return;
+              Navigator.pop(ctx, normalizeArabicName(controller.text));
+            },
             child: const Text('حفظ'),
           ),
         ],

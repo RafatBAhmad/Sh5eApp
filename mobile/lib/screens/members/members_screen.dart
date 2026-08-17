@@ -454,13 +454,57 @@ class _MembersScreenState extends State<MembersScreen> {
   /// فتح تقرير التقدم. إن كان العضو وليّ أمر نحلّه إلى أبنائه:
   /// ابن واحد → نفتح تقريره مباشرة، عدّة أبناء → شاشة اختيار.
   Future<void> _openProgressReport(User member) async {
-    // الطالب له تقريره هو. وغيره: إن كانت له أبناء مرتبطون فُتحت قائمتهم
-    // (ولاية الأمر ليست حكراً على دور «ولي أمر»)
-    if (member.role == 'student' ||
-        (member.role != 'parent' && member.children.isEmpty)) {
+    // من له تقرير حفظ: الطالب، ومن انتسب لحلقة ولو كان شيخاً أو مشرفاً
+    final isLearner = member.role == 'student' || member.groupIds.isNotEmpty;
+    final hasChildren = member.children.isNotEmpty || member.role == 'parent';
+
+    if (isLearner && !hasChildren) {
       context.push(
           '/reports/student/${member.id}?name=${Uri.encodeComponent(member.name)}');
       return;
+    }
+
+    if (!isLearner && !hasChildren) {
+      // مدير الدار أو المشرف أو الشيخ غير المنتسب لحلقة: لا حفظ له يُقاس
+      showAppSnackBar(
+        context,
+        'لا يوجد تقرير حفظ لهذا العضو — ليس منتسباً لحلقة ولا مرتبطاً بأبناء',
+        isError: true,
+      );
+      return;
+    }
+
+    // منتسب لحلقة وله أبناء معاً: يختار أيّ التقريرين
+    if (isLearner && hasChildren) {
+      final choice = await showModalBottomSheet<String>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.person_outline,
+                    color: AppTheme.primaryColor),
+                title: Text('تقرير ${member.name}'),
+                subtitle: const Text('حفظه هو في حلقته'),
+                onTap: () => Navigator.pop(ctx, 'self'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.family_restroom,
+                    color: AppTheme.secondaryColor),
+                title: const Text('تقارير الأبناء'),
+                onTap: () => Navigator.pop(ctx, 'children'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (choice == null || !mounted) return;
+      if (choice == 'self') {
+        context.push(
+            '/reports/student/${member.id}?name=${Uri.encodeComponent(member.name)}');
+        return;
+      }
     }
 
     // ولي أمر — نجلب أبناءه

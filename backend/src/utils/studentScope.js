@@ -42,9 +42,10 @@ async function scopedStudentIds(req) {
     const groupIds = groups.map((g) => g._id.toString());
     if (groupIds.length === 0) return { all: false, ids: await myChildren() };
 
-    // طلاب هذه الحلقات — الطالب قد ينتسب لأكثر من حلقة
+    // منتسبو هذه الحلقات — قد ينتسب العضو لأكثر من حلقة، وقد يكون
+    // المنتسب شيخاً في حلقة غيره فلا نحصر البحث بدور «طالب»
     const students = await User.find(
-      User.memberQuery(instituteId, 'student')
+      User.memberQuery(instituteId)
     ).select('memberships');
     const ids = students
       .filter((s) =>
@@ -64,6 +65,8 @@ async function scopedStudentIds(req) {
 
 // هل يحق للمستخدم رؤية بيانات هذا الطالب؟
 async function canViewStudent(req, studentId) {
+  // تقرير المرء عن نفسه متاح دائماً أياً كان دوره
+  if (req.user._id.toString() === studentId.toString()) return true;
   const scope = await scopedStudentIds(req);
   if (scope.all) return true;
   return scope.ids.some((id) => id.toString() === studentId.toString());

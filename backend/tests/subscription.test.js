@@ -18,7 +18,7 @@ describe('Subscriptions & platform settings', () => {
   let admin;
 
   beforeEach(async () => {
-    admin = await loginUser({ phoneNumber: ADMIN_PHONE, name: 'مطوّر التطبيق' });
+    admin = await loginUser({ phoneNumber: ADMIN_PHONE, name: 'مطور تطبيق شيخي الأول' });
   });
 
   describe('إعدادات المنصة والأسعار', () => {

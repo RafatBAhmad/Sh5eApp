@@ -5,7 +5,7 @@ const { loginUser, createInstituteFixture, TEST_PASSWORD } = require('./helpers'
 
 describe('كلمة السر (Password auth)', () => {
   it('login with phone + password works after registration', async () => {
-    await loginUser({ phoneNumber: '+970591000001', name: 'مستخدم' });
+    await loginUser({ phoneNumber: '+970591000001', name: 'مستخدم عام بلا دور' });
 
     const res = await request(app)
       .post('/api/auth/login')
@@ -17,7 +17,7 @@ describe('كلمة السر (Password auth)', () => {
   });
 
   it('wrong password is rejected', async () => {
-    await loginUser({ phoneNumber: '+970591000002', name: 'مستخدم' });
+    await loginUser({ phoneNumber: '+970591000002', name: 'مستخدم عام بلا دور' });
 
     const res = await request(app)
       .post('/api/auth/login')
@@ -28,7 +28,7 @@ describe('كلمة السر (Password auth)', () => {
 
   it('admin-created account (no password) gets NEEDS_PASSWORD_SETUP then sets one via OTP', async () => {
     // مطوّر المنصة ينشئ حساباً بلا كلمة سر
-    const admin = await loginUser({ phoneNumber: '+970590000001', name: 'مطوّر' });
+    const admin = await loginUser({ phoneNumber: '+970590000001', name: 'مطور منصة شيخي الثاني' });
     await request(app)
       .post('/api/admin/users')
       .set('Authorization', `Bearer ${admin.token}`)
@@ -55,7 +55,7 @@ describe('كلمة السر (Password auth)', () => {
   });
 
   it('forgot password: OTP + newPassword resets it', async () => {
-    await loginUser({ phoneNumber: '+970591000004', name: 'ناسي' });
+    await loginUser({ phoneNumber: '+970591000004', name: 'ناسي كلمة سره القديمة' });
 
     const OTP = require('../src/models/OTP');
     await OTP.createForPhone('+970591000004', '123456');
@@ -123,7 +123,7 @@ describe('العضويات المتعددة (Multi-dar memberships)', () => {
     const fixture = await createInstituteFixture();
 
     // دار ثانية بمدير آخر
-    const ownerB = await loginUser({ phoneNumber: '+970591000010', name: 'مدير ب' });
+    const ownerB = await loginUser({ phoneNumber: '+970591000010', name: 'باسم ثاني مدير الدار' });
     const darB = await request(app)
       .post('/api/institutes')
       .set('Authorization', `Bearer ${ownerB.token}`)
@@ -192,7 +192,7 @@ describe('صلاحية رمز الدعوة (24 ساعة)', () => {
       { inviteCodeExpiresAt: new Date(Date.now() - 60 * 1000) }
     );
 
-    const joiner = await loginUser({ phoneNumber: '+970591000020', name: 'منضم' });
+    const joiner = await loginUser({ phoneNumber: '+970591000020', name: 'منضم جديد إلى الدار' });
     const expired = await request(app)
       .post('/api/institutes/join')
       .set('Authorization', `Bearer ${joiner.token}`)

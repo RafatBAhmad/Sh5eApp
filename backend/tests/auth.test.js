@@ -40,7 +40,7 @@ describe('Auth API', () => {
         .send({
           phoneNumber: '+966501234567',
           otp: '123456',
-          name: 'Test User',
+          name: 'مستخدم تجريبي أول اختبار',
           password: 'secret123'
         });
 
@@ -48,7 +48,7 @@ describe('Auth API', () => {
       expect(res.body.success).toBe(true);
       expect(res.body.data.accessToken).toBeTruthy();
       expect(res.body.data.refreshToken).toBeTruthy();
-      expect(res.body.data.user.name).toBe('Test User');
+      expect(res.body.data.user.name).toBe('مستخدم تجريبي أول اختبار');
       expect(res.body.data.user.role).toBe('student');
       expect(res.body.data.user.needsOnboarding).toBe(true);
       expect(res.body.data.user.hasPassword).toBe(true);
@@ -59,7 +59,7 @@ describe('Auth API', () => {
 
       const res = await request(app)
         .post('/api/auth/verify-otp')
-        .send({ phoneNumber: '+966501234567', otp: '123456', name: 'بلا كلمة سر' });
+        .send({ phoneNumber: '+966501234567', otp: '123456', name: 'بلا كلمة سر مسجلة' });
 
       expect(res.statusCode).toBe(400);
       expect(res.body.code).toBe('PASSWORD_REQUIRED');
@@ -73,7 +73,7 @@ describe('Auth API', () => {
         .send({
           phoneNumber: '+966501234567',
           otp: '123456',
-          name: 'Hacker',
+          name: 'محاول رفع الصلاحية الخبيث',
           password: 'secret123',
           role: 'super_admin'
         });
@@ -93,7 +93,7 @@ describe('Auth API', () => {
         .send({
           phoneNumber: '+966501234567',
           otp: '000000',
-          name: 'Test User'
+          name: 'مستخدم تجريبي أول اختبار'
         });
 
       expect(res.statusCode).toBe(400);
@@ -121,6 +121,46 @@ describe('Auth API', () => {
       expect(res.body.message).toContain('تجاوزت الحد الأقصى');
     });
 
+    it('rejects a name that is not a four-part Arabic name', async () => {
+      await OTP.createForPhone('+966501234599', '123456');
+      const three = await request(app)
+        .post('/api/auth/verify-otp')
+        .send({
+          phoneNumber: '+966501234599',
+          otp: '123456',
+          name: 'محمد أديب عثمان',
+          password: 'secret123'
+        });
+      expect(three.statusCode).toBe(400);
+      expect(three.body.code).toBe('INVALID_NAME');
+
+      await OTP.createForPhone('+966501234599', '123456');
+      const latin = await request(app)
+        .post('/api/auth/verify-otp')
+        .send({
+          phoneNumber: '+966501234599',
+          otp: '123456',
+          name: 'Mohammad Adeeb Othman Ahmad',
+          password: 'secret123'
+        });
+      expect(latin.statusCode).toBe(400);
+      expect(latin.body.code).toBe('INVALID_NAME');
+    });
+
+    it('stores the four-part name with squeezed spaces', async () => {
+      await OTP.createForPhone('+966501234598', '123456');
+      const res = await request(app)
+        .post('/api/auth/verify-otp')
+        .send({
+          phoneNumber: '+966501234598',
+          otp: '123456',
+          name: '  محمد   أديب  عثمان   الأحمد ',
+          password: 'secret123'
+        });
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.user.name).toBe('محمد أديب عثمان الأحمد');
+    });
+
     it('should require a name for new users', async () => {
       await OTP.createForPhone('+966501234567', '123456');
 
@@ -135,14 +175,14 @@ describe('Auth API', () => {
 
   describe('GET /api/auth/me', () => {
     it('should return user data with valid token', async () => {
-      const { token } = await loginUser({ phoneNumber: '+966501234567', name: 'Test User' });
+      const { token } = await loginUser({ phoneNumber: '+966501234567', name: 'مستخدم تجريبي أول اختبار' });
 
       const res = await request(app)
         .get('/api/auth/me')
         .set('Authorization', `Bearer ${token}`);
 
       expect(res.statusCode).toBe(200);
-      expect(res.body.data.name).toBe('Test User');
+      expect(res.body.data.name).toBe('مستخدم تجريبي أول اختبار');
       expect(res.body.data.needsOnboarding).toBe(true);
     });
 
@@ -154,7 +194,7 @@ describe('Auth API', () => {
 
   describe('POST /api/auth/refresh-token', () => {
     it('should rotate refresh token', async () => {
-      const { refreshToken } = await loginUser({ phoneNumber: '+966501234567', name: 'Test User' });
+      const { refreshToken } = await loginUser({ phoneNumber: '+966501234567', name: 'مستخدم تجريبي أول اختبار' });
 
       const res = await request(app)
         .post('/api/auth/refresh-token')

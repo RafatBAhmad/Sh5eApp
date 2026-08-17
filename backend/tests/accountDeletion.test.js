@@ -19,7 +19,7 @@ describe('Self-service account deletion', () => {
     it('lists profiles and shows no owned institutes for a plain user', async () => {
       const user = await loginUser({
         phoneNumber: '+970591111101',
-        name: 'مستخدم عادي'
+        name: 'مستخدم عادي بلا صلاحية'
       });
 
       const res = await request(app)
@@ -27,7 +27,7 @@ describe('Self-service account deletion', () => {
         .set('Authorization', `Bearer ${user.token}`);
 
       expect(res.statusCode).toBe(200);
-      expect(res.body.data.profiles).toEqual(['مستخدم عادي']);
+      expect(res.body.data.profiles).toEqual(['مستخدم عادي بلا صلاحية']);
       expect(res.body.data.ownedInstitutes).toEqual([]);
       expect(res.body.data.requiresPassword).toBe(true);
       expect(res.body.data.confirmWord).toBe('حذف');
@@ -51,7 +51,7 @@ describe('Self-service account deletion', () => {
     it('rejects a wrong confirmation word', async () => {
       const user = await loginUser({
         phoneNumber: '+970591111102',
-        name: 'مستخدم'
+        name: 'مستخدم عام بلا دور'
       });
 
       const res = await request(app)
@@ -66,7 +66,7 @@ describe('Self-service account deletion', () => {
     it('rejects a wrong password', async () => {
       const user = await loginUser({
         phoneNumber: '+970591111103',
-        name: 'مستخدم'
+        name: 'مستخدم عام بلا دور'
       });
 
       const res = await request(app)
@@ -91,13 +91,13 @@ describe('Self-service account deletion', () => {
     it('removes the user, their profiles and their sessions', async () => {
       const user = await loginUser({
         phoneNumber: '+970591111104',
-        name: 'صاحب الحساب'
+        name: 'صاحب الحساب الأول الكريم'
       });
 
       await request(app)
         .post('/api/auth/profiles')
         .set('Authorization', `Bearer ${user.token}`)
-        .send({ name: 'ابني عبدالله' });
+        .send({ name: 'عبدالله رأفت بشير أحمد' });
 
       expect(await User.countDocuments({ accountOwner: user.user.id })).toBe(1);
 
@@ -123,15 +123,15 @@ describe('Self-service account deletion', () => {
 
     it('lets the same phone number register again afterwards', async () => {
       const phone = '+970591111105';
-      const first = await loginUser({ phoneNumber: phone, name: 'الأول' });
+      const first = await loginUser({ phoneNumber: phone, name: 'أحمد سالم أول العابد' });
 
       await request(app)
         .post('/api/auth/delete-account')
         .set('Authorization', `Bearer ${first.token}`)
         .send({ confirm: 'حذف', password: TEST_PASSWORD });
 
-      const second = await loginUser({ phoneNumber: phone, name: 'الثاني' });
-      expect(second.user.name).toBe('الثاني');
+      const second = await loginUser({ phoneNumber: phone, name: 'خالد سالم ثاني العابد' });
+      expect(second.user.name).toBe('خالد سالم ثاني العابد');
       expect(second.user.id).not.toBe(first.user.id);
     });
 

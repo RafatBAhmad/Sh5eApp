@@ -8,6 +8,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/recitation_provider.dart';
 import '../../providers/report_provider.dart';
 import '../../services/api_service.dart';
+import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/ui_kit.dart';
@@ -61,6 +62,76 @@ class _DashboardTabState extends State<DashboardTab> {
         });
       }
     } catch (_) {}
+  }
+
+  /// قائمة سريعة لملفات الحساب من الشاشة الرئيسية: اضغط صورتك أو اسمك
+  /// فتظهر بقية الملفات لتبدّل بينها بضغطة، مع مدخل لإضافة ملف جديد.
+  Future<void> _openProfileSwitcher() async {
+    final auth = context.read<AuthProvider>();
+    await auth.loadProfiles();
+    if (!mounted) return;
+
+    final profiles = auth.profiles;
+    final activeId = auth.user?.id;
+
+    await showModalBottomSheet(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('ملفات الحساب',
+                  style:
+                      TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+            const Divider(height: 1),
+            ...profiles.map((p) {
+              final isActive = '${p['id']}' == activeId;
+              return ListTile(
+                leading: AppAvatar(
+                    name: '${p['name']}',
+                    imageData: p['avatar'],
+                    radius: 18),
+                title: Text('${p['name']}'),
+                subtitle: Text(
+                  '${AppConstants.roleName('${p['role']}')}'
+                  '${p['instituteName'] != null ? ' — ${p['instituteName']}' : ''}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                trailing: isActive
+                    ? const Icon(Icons.check_circle,
+                        color: AppTheme.primaryColor)
+                    : const Icon(Icons.swap_horiz),
+                onTap: isActive
+                    ? null
+                    : () async {
+                        Navigator.pop(sheetContext);
+                        await auth.switchProfile(
+                            p['isOwner'] == true ? null : '${p['id']}');
+                        if (!mounted) return;
+                        showAppSnackBar(context, 'تم التبديل إلى ${p['name']}');
+                        _loadData();
+                      },
+              );
+            }),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.person_add_alt,
+                  color: AppTheme.primaryColor),
+              title: const Text('إضافة ملف جديد'),
+              subtitle: const Text('لأخ أو ابن يشترك معك في الحساب نفسه',
+                  style: TextStyle(fontSize: 12)),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                context.push('/profiles');
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// ولي الأمر يفتح تقرير تقدم أبنائه:
@@ -152,28 +223,46 @@ class _DashboardTabState extends State<DashboardTab> {
                       padding: const EdgeInsets.all(18),
                       child: Row(
                         children: [
-                          AppAvatar(
-                              name: user.name,
-                              imageData: user.avatar,
-                              radius: 28),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                          // الصورة والاسم: ضغطة تفتح ملفات الحساب للتبديل
+                          InkWell(
+                            borderRadius: BorderRadius.circular(40),
+                            onTap: _openProfileSwitcher,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text('مرحباً، ${user.name}',
-                                    style: const TextStyle(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white)),
-                                Text(
-                                  '${user.roleArabic}${user.instituteName != null ? ' — ${user.instituteName}' : ''}',
-                                  style: TextStyle(
-                                      color:
-                                          Colors.white.withValues(alpha: 0.85),
-                                      fontSize: 13),
+                                AppAvatar(
+                                    name: user.name,
+                                    imageData: user.avatar,
+                                    radius: 28),
+                                const Padding(
+                                  padding: EdgeInsets.only(right: 2),
+                                  child: Icon(Icons.expand_more,
+                                      color: Colors.white70, size: 18),
                                 ),
                               ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: InkWell(
+                              onTap: _openProfileSwitcher,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('مرحباً، ${user.name}',
+                                      style: const TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                          color: Colors.white)),
+                                  Text(
+                                    '${user.roleArabic}${user.instituteName != null ? ' — ${user.instituteName}' : ''}',
+                                    style: TextStyle(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.85),
+                                        fontSize: 13),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                           if (user.instituteLogo != null &&
@@ -257,6 +346,26 @@ class _DashboardTabState extends State<DashboardTab> {
                 ),
               ),
             ),
+            // تقريري أنا — لكل منتسب لحلقة ولو كان شيخاً أو مشرفاً
+            if (!user.isStudent && user.groupIds.isNotEmpty)
+              FadeInUp(
+                delay: const Duration(milliseconds: 130),
+                child: Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.menu_book_outlined,
+                        color: AppTheme.primaryColor),
+                    title: const Text('تقرير حفظي',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: const Text('حفظك في الحلقة التي انتسبت إليها',
+                        style: TextStyle(fontSize: 12)),
+                    trailing: const Icon(Icons.chevron_left),
+                    onTap: () => context.push(
+                        '/reports/student/${user.id}'
+                        '?name=${Uri.encodeComponent(user.name)}'),
+                  ),
+                ),
+              ),
+
             // تقرير تقدم الأبناء — لولي الأمر ولكل من ارتبط به أبناء
             // (فالمشرف أو الشيخ قد يكون ولي أمر ابنه في الدار)
             if (user.isParent || user.hasChildren)

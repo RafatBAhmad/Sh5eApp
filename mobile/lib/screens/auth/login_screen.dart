@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
+import '../../utils/arabic_name.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -29,6 +30,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordController = TextEditingController();
   final _otpController = TextEditingController();
   final _nameController = TextEditingController();
+  // ملفات إضافية تحت الحساب نفسه (اختيارية) — أخ أو ابن يشارك الرقم
+  final List<TextEditingController> _extraProfiles = [];
   final _newPasswordController = TextEditingController();
   final _inviteCodeController = TextEditingController();
 
@@ -64,6 +67,9 @@ class _LoginScreenState extends State<LoginScreen> {
     _passwordController.dispose();
     _otpController.dispose();
     _nameController.dispose();
+    for (final c in _extraProfiles) {
+      c.dispose();
+    }
     _newPasswordController.dispose();
     _inviteCodeController.dispose();
     super.dispose();
@@ -158,7 +164,9 @@ class _LoginScreenState extends State<LoginScreen> {
     final success = await auth.verifyOTP(
       phoneNumber: _fullPhoneNumber,
       otp: _otpController.text.trim(),
-      name: isRegister ? _nameController.text.trim() : null,
+      name: isRegister
+          ? normalizeArabicName(_nameController.text)
+          : null,
       password: isRegister ? _newPasswordController.text : null,
       newPassword: isRegister ? null : _newPasswordController.text,
       instituteInviteCode:
@@ -168,6 +176,22 @@ class _LoginScreenState extends State<LoginScreen> {
     );
 
     if (!mounted) return;
+
+    if (success && isRegister) {
+      // الملفات الإضافية تُنشأ بعد نجاح التسجيل (الملف الأول هو المالك)
+      for (final c in _extraProfiles) {
+        final extra = normalizeArabicName(c.text);
+        if (extra.isEmpty) continue;
+        final ok = await auth.createProfile(extra);
+        if (!mounted) return;
+        if (!ok) {
+          showAppSnackBar(context,
+              'تعذّر إنشاء ملف «$extra»: ${auth.error ?? 'خطأ'}',
+              isError: true);
+        }
+      }
+      return;
+    }
 
     if (!success) {
       final error = auth.error ?? 'حدث خطأ في التحقق من الرمز';
@@ -413,18 +437,53 @@ class _LoginScreenState extends State<LoginScreen> {
           TextFormField(
             controller: _nameController,
             decoration: const InputDecoration(
-              labelText: 'الاسم الكامل',
+              labelText: 'الاسم الرباعي بالعربية',
+              hintText: 'مثال: محمد أديب عثمان الأحمد',
+              helperText: 'اسمك واسم أبيك وجدّك وعائلتك — بالعربية',
               prefixIcon: Icon(Icons.person_outline),
             ),
+            textInputAction: TextInputAction.next,
             validator: (value) {
-              if (_otpPurpose == 'register' &&
-                  (value == null || value.trim().isEmpty)) {
-                return 'أدخل اسمك الكامل';
-              }
-              return null;
+              if (_otpPurpose != 'register') return null;
+              return validateArabicFullName(value);
             },
           ),
           const SizedBox(height: 16),
+
+          // ملفات إضافية تحت الحساب نفسه — اختيارية
+          ..._extraProfiles.asMap().entries.map((e) => Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: TextFormField(
+                  controller: e.value,
+                  decoration: InputDecoration(
+                    labelText: 'اسم الملف ${e.key + 2} (رباعي بالعربية)',
+                    prefixIcon: const Icon(Icons.person_add_alt_1_outlined),
+                    suffixIcon: IconButton(
+                      icon: const Icon(Icons.close, color: Colors.red),
+                      tooltip: 'حذف هذا الملف',
+                      onPressed: () => setState(() {
+                        _extraProfiles.removeAt(e.key).dispose();
+                      }),
+                    ),
+                  ),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) return null;
+                    return validateArabicFullName(value);
+                  },
+                ),
+              )),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => setState(
+                  () => _extraProfiles.add(TextEditingController())),
+              icon: const Icon(Icons.add_circle_outline, size: 20),
+              label: Text(_extraProfiles.isEmpty
+                  ? 'إضافة ملف آخر لنفس الحساب (اختياري)'
+                  : 'إضافة ملف آخر'),
+            ),
+          ),
+          const SizedBox(height: 8),
         ],
         TextFormField(
           controller: _newPasswordController,

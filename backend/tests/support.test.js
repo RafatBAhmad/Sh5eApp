@@ -10,7 +10,7 @@ describe('Support contact', () => {
     // حساب المطوّر (رقمه في PLATFORM_ADMIN_PHONES)
     const dev = await loginUser({
       phoneNumber: '+970590000001',
-      name: 'مطوّر التطبيق'
+      name: 'مطور تطبيق شيخي الأول'
     });
 
     const res = await request(app)

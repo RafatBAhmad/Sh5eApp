@@ -14,8 +14,8 @@ describe('Platform admin account management', () => {
   let target;
 
   beforeEach(async () => {
-    admin = await loginUser({ phoneNumber: ADMIN_PHONE, name: 'مطوّر التطبيق' });
-    target = await loginUser({ phoneNumber: '+970592220001', name: 'مستخدم عادي' });
+    admin = await loginUser({ phoneNumber: ADMIN_PHONE, name: 'مطور تطبيق شيخي الأول' });
+    target = await loginUser({ phoneNumber: '+970592220001', name: 'مستخدم عادي بلا صلاحية' });
   });
 
   const auth = (req) => req.set('Authorization', `Bearer ${admin.token}`);
@@ -26,7 +26,7 @@ describe('Platform admin account management', () => {
 
       expect(res.statusCode).toBe(200);
       const me = res.body.data.find((u) => u._id === target.user.id);
-      expect(me.name).toBe('مستخدم عادي');
+      expect(me.name).toBe('مستخدم عادي بلا صلاحية');
       expect(me.isActive).toBe(true);
       expect(me.deletionScheduledFor).toBeNull();
     });
@@ -44,11 +44,11 @@ describe('Platform admin account management', () => {
     it('marks the institute owner with the institutes they own', async () => {
       const fx = await createInstituteFixture();
       const res = await auth(
-        request(app).get('/api/admin/accounts').query({ search: 'مدير الدار' })
+        request(app).get('/api/admin/accounts').query({ search: 'رأفت بشير' })
       );
 
-      expect(res.body.data[0].ownedInstitutes).toEqual(['دار الاختبار']);
-      expect(res.body.data[0]._id).toBe(fx.owner.id);
+      const owner = res.body.data.find((u) => u._id === fx.owner.id);
+      expect(owner.ownedInstitutes).toEqual(['دار الاختبار']);
     });
 
     it('is closed to non platform admins', async () => {
@@ -152,9 +152,9 @@ describe('Platform admin account management', () => {
       // الرقم صار متاحاً للتسجيل من جديد
       const again = await loginUser({
         phoneNumber: '+970592220001',
-        name: 'مستخدم جديد'
+        name: 'مستخدم جديد بعد الحذف'
       });
-      expect(again.user.name).toBe('مستخدم جديد');
+      expect(again.user.name).toBe('مستخدم جديد بعد الحذف');
     });
 
     it('deletes the institute owned by that account', async () => {
@@ -213,7 +213,7 @@ describe('Created account can sign in', () => {
   it('logs in with the password set by the platform admin', async () => {
     const admin = await loginUser({
       phoneNumber: ADMIN_PHONE,
-      name: 'مطوّر التطبيق'
+      name: 'مطور تطبيق شيخي الأول'
     });
 
     await request(app)
