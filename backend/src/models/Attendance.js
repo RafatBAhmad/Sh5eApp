@@ -36,6 +36,23 @@ const attendanceSchema = new mongoose.Schema({
     max: 5,
     default: null
   },
+  // ما أنجزه الطالب في هذه الجلسة: الحفظ الجديد ومراجعة القديم، ولكلٍّ
+  // مقداره (نص حر: «صفحة»، «من الآية 5 إلى 20»، «جزء عمّ») وعلامته من 10
+  session: {
+    memorization: {
+      amount: { type: String, trim: true, default: '' },
+      grade: { type: Number, min: 0, max: 10, default: null }
+    },
+    review: {
+      amount: { type: String, trim: true, default: '' },
+      grade: { type: Number, min: 0, max: 10, default: null }
+    }
+  },
+  // واجب الحلقة القادمة الذي حدده الشيخ لهذا الطالب
+  nextAssignment: {
+    memorization: { type: String, trim: true, default: '' },
+    review: { type: String, trim: true, default: '' }
+  },
   markedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',

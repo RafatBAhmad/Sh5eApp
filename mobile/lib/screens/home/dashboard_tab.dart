@@ -37,6 +37,8 @@ class _DashboardTabState extends State<DashboardTab> {
     final futures = <Future>[
       context.read<RecitationProvider>().fetchRecitations(refresh: true),
       _loadInstituteContent(),
+      // واجب الحلقة القادمة — يعني كل منتسب لحلقة
+      _loadAssignment(),
     ];
     if (auth.user?.canManage == true) {
       futures.add(context.read<ReportProvider>().fetchInstituteStats());
@@ -61,6 +63,21 @@ class _DashboardTabState extends State<DashboardTab> {
                   .toList() ??
               const [];
         });
+      }
+    } catch (_) {}
+  }
+
+  /// واجب الحلقة القادمة الذي حدده الشيخ لهذا العضو
+  Map<String, dynamic>? _assignment;
+
+  Future<void> _loadAssignment() async {
+    try {
+      final res = await ApiService()
+          .get('/attendance/my-assignment', requiresAuth: true);
+      if (res['success'] == true && mounted) {
+        final data = res['data'];
+        setState(() => _assignment =
+            data == null ? null : Map<String, dynamic>.from(data));
       }
     } catch (_) {}
   }
@@ -297,6 +314,51 @@ class _DashboardTabState extends State<DashboardTab> {
                 (user.accountFrozen || user.duesAmount > 0))
               FadeInUp(delay: const Duration(milliseconds: 60),
                   child: _buildDuesAlert(user)),
+
+            // واجب الحلقة القادمة الذي حدده الشيخ
+            if (_assignment != null &&
+                ('${_assignment!['memorization'] ?? ''}'.isNotEmpty ||
+                    '${_assignment!['review'] ?? ''}'.isNotEmpty))
+              FadeInUp(
+                delay: const Duration(milliseconds: 75),
+                child: Card(
+                  color: AppTheme.secondaryColor.withValues(alpha: 0.08),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.assignment_turned_in_outlined,
+                            color: AppTheme.secondaryColor),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('واجب الحلقة القادمة',
+                                  style:
+                                      TextStyle(fontWeight: FontWeight.bold)),
+                              if ('${_assignment!['memorization'] ?? ''}'
+                                  .isNotEmpty)
+                                Text('حفظ: ${_assignment!['memorization']}',
+                                    style: const TextStyle(fontSize: 13)),
+                              if ('${_assignment!['review'] ?? ''}'.isNotEmpty)
+                                Text('مراجعة: ${_assignment!['review']}',
+                                    style: const TextStyle(fontSize: 13)),
+                              if ('${_assignment!['groupName'] ?? ''}'
+                                  .isNotEmpty)
+                                Text('حلقة ${_assignment!['groupName']}',
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.grey[600])),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
 
             // إعلان الدار العام (بانر متدرّج قابل للتوسّع)
             if (_banner != null && _banner!['active'] == true)

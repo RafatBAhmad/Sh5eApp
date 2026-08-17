@@ -136,3 +136,120 @@ describe('Circle-scoped statistics and star ratings', () => {
     expect(res.statusCode).toBe(400);
   });
 });
+
+/** كشف الحضور الموسَّع: مقدار الحفظ والمراجعة وعلامتاهما وواجب الحلقة القادمة */
+describe('Session work and next assignment', () => {
+  let fx;
+  let group;
+
+  const dayAgo = (n) => {
+    const d = new Date();
+    d.setDate(d.getDate() - n);
+    return d.toISOString().slice(0, 10);
+  };
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+    const g = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة الفجر', teacherId: fx.teacher.id });
+    group = g.body.data._id || g.body.data.id;
+    await request(app)
+      .post(`/api/groups/${group}/students`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ studentIds: [fx.student.id] });
+  });
+
+  const record = (extra) =>
+    request(app)
+      .post('/api/attendance')
+      .set('Authorization', `Bearer ${fx.teacher.token}`)
+      .send({
+        groupId: group,
+        date: extra.date || dayAgo(0),
+        records: [
+          {
+            studentId: fx.student.id,
+            status: 'present',
+            ...extra.record
+          }
+        ]
+      });
+
+  it('stores what the student memorized and revised with their grades', async () => {
+    const res = await record({
+      record: {
+        rating: 5,
+        memorization: { amount: 'صفحة 12', grade: 9.5 },
+        review: { amount: 'جزء عمّ', grade: 8 },
+        nextMemorization: 'صفحة 13',
+        nextReview: 'سورة الملك'
+      }
+    });
+    expect(res.statusCode).toBe(200);
+
+    const sheet = await request(app)
+      .get('/api/attendance/sheet')
+      .query({ groupId: group, date: dayAgo(0) })
+      .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+    const row = sheet.body.data.students[0];
+    expect(row.memorization).toEqual({ amount: 'صفحة 12', grade: 9.5 });
+    expect(row.review).toEqual({ amount: 'جزء عمّ', grade: 8 });
+    expect(row.nextMemorization).toBe('صفحة 13');
+    expect(row.nextReview).toBe('سورة الملك');
+  });
+
+  it('refuses a grade above ten', async () => {
+    const res = await record({
+      record: { memorization: { amount: 'صفحة', grade: 12 } }
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('gives the student their next assignment', async () => {
+    await record({
+      record: {
+        memorization: { amount: 'صفحة 12', grade: 9 },
+        nextMemorization: 'صفحة 13 إلى 15',
+        nextReview: 'سورة الملك'
+      }
+    });
+
+    const res = await request(app)
+      .get('/api/attendance/my-assignment')
+      .set('Authorization', `Bearer ${fx.student.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.memorization).toBe('صفحة 13 إلى 15');
+    expect(res.body.data.review).toBe('سورة الملك');
+    expect(res.body.data.groupName).toBe('حلقة الفجر');
+    expect(res.body.data.lastSession.memorization.grade).toBe(9);
+  });
+
+  it('shows the teacher the assignment set in the previous session', async () => {
+    await record({
+      date: dayAgo(2),
+      record: { nextMemorization: 'صفحة 12', nextReview: 'جزء عمّ' }
+    });
+
+    const sheet = await request(app)
+      .get('/api/attendance/sheet')
+      .query({ groupId: group, date: dayAgo(0) })
+      .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+    const row = sheet.body.data.students[0];
+    expect(row.dueFromLastSession.memorization).toBe('صفحة 12');
+    expect(row.dueFromLastSession.review).toBe('جزء عمّ');
+  });
+
+  it('returns nothing when no assignment was set', async () => {
+    const res = await request(app)
+      .get('/api/attendance/my-assignment')
+      .set('Authorization', `Bearer ${fx.student.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toBeNull();
+  });
+});
