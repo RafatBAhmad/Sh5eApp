@@ -10,7 +10,7 @@ describe('Platform Admin API (لوحة المطوّر)', () => {
   let admin;
 
   beforeEach(async () => {
-    admin = await loginUser({ phoneNumber: ADMIN_PHONE, name: 'مطوّر التطبيق' });
+    admin = await loginUser({ phoneNumber: ADMIN_PHONE, name: 'مطور تطبيق شيخي الأول' });
   });
 
   it('login payload flags platform admin', () => {
@@ -25,7 +25,7 @@ describe('Platform Admin API (لوحة المطوّر)', () => {
   });
 
   it('non-admin users are rejected from admin routes', async () => {
-    const regular = await loginUser({ phoneNumber: '+970590000099', name: 'مستخدم عادي' });
+    const regular = await loginUser({ phoneNumber: '+970590000099', name: 'مستخدم عادي بلا صلاحية' });
 
     const res = await request(app)
       .get('/api/admin/overview')
@@ -78,12 +78,12 @@ describe('Platform Admin API (لوحة المطوّر)', () => {
     await request(app)
       .post('/api/admin/users')
       .set('Authorization', `Bearer ${admin.token}`)
-      .send({ name: 'الأول', phoneNumber: '+970590000051' });
+      .send({ name: 'أحمد سالم أول العابد', phoneNumber: '+970590000051' });
 
     const res = await request(app)
       .post('/api/admin/users')
       .set('Authorization', `Bearer ${admin.token}`)
-      .send({ name: 'الثاني', phoneNumber: '+970590000051' });
+      .send({ name: 'خالد سالم ثاني العابد', phoneNumber: '+970590000051' });
 
     expect(res.statusCode).toBe(400);
   });
@@ -114,7 +114,7 @@ describe('Platform Admin API (لوحة المطوّر)', () => {
   it('broadcasts to a specific institute only', async () => {
     const fixture = await createInstituteFixture();
     // مستخدم خارج الدار — يجب ألا يصله شيء
-    const outsider = await loginUser({ phoneNumber: '+970590000060', name: 'خارجي' });
+    const outsider = await loginUser({ phoneNumber: '+970590000060', name: 'سامي خارج الدار الغريب' });
 
     const res = await request(app)
       .post('/api/admin/broadcast')

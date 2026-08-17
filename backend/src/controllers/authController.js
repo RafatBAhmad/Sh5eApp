@@ -8,6 +8,7 @@ const Institute = require('../models/Institute');
 const { deleteAccount: deleteAccountData } = require('../services/accountDeletion');
 const { sendSMS } = require('../utils/sms');
 const { isPlatformAdmin } = require('../utils/platformAdmin');
+const { validateArabicFullName } = require('../utils/arabicName');
 const logger = require('../utils/logger');
 
 /**
@@ -216,10 +217,13 @@ exports.verifyOTP = async (req, res) => {
 
     if (!user) {
       // ----- تسجيل حساب جديد: يتطلب الاسم وكلمة سر -----
-      if (!name || !name.trim()) {
+      // الاسم الرباعي بالعربية — سياسة الدور في السجلات والشهادات
+      const checked = validateArabicFullName(name);
+      if (!checked.ok) {
         return res.status(400).json({
           success: false,
-          message: 'الاسم مطلوب للتسجيل'
+          code: 'INVALID_NAME',
+          message: checked.message
         });
       }
 
@@ -254,7 +258,7 @@ exports.verifyOTP = async (req, res) => {
 
       user = await User.create({
         phoneNumber,
-        name: name.trim(),
+        name: checked.name,
         password: chosenPassword,
         role: 'student',
         institute: instituteId,
@@ -628,8 +632,13 @@ exports.getProfiles = async (req, res) => {
 exports.createProfile = async (req, res) => {
   try {
     const { name } = req.body;
-    if (!name || !name.trim()) {
-      return res.status(400).json({ success: false, message: 'اسم الملف مطلوب' });
+    const checked = validateArabicFullName(name);
+    if (!checked.ok) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_NAME',
+        message: checked.message
+      });
     }
     const ownerId = accountOwnerId(req);
     const count = await User.countDocuments({ accountOwner: ownerId });
@@ -640,7 +649,7 @@ exports.createProfile = async (req, res) => {
       });
     }
     const profile = await User.create({
-      name: name.trim(),
+      name: checked.name,
       accountOwner: ownerId,
       role: 'student',
       isPhoneVerified: true

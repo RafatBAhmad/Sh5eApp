@@ -39,7 +39,7 @@ async function loginUser({ phoneNumber, name }) {
  */
 async function createInstituteFixture() {
   // Super admin registers and creates the institute
-  const owner = await loginUser({ phoneNumber: '+966500000001', name: 'مدير الدار' });
+  const owner = await loginUser({ phoneNumber: '+966500000001', name: 'رأفت بشير أحمد المدير' });
 
   const instituteRes = await request(app)
     .post('/api/institutes')
@@ -59,7 +59,7 @@ async function createInstituteFixture() {
   const ownerRefreshed = await loginUser({ phoneNumber: '+966500000001' });
 
   // Teacher joins with invite code then super_admin promotes him
-  const teacher = await loginUser({ phoneNumber: '+966500000002', name: 'الشيخ أحمد' });
+  const teacher = await loginUser({ phoneNumber: '+966500000002', name: 'أحمد محمود سعيد الشيخ' });
   await request(app)
     .post('/api/institutes/join')
     .set('Authorization', `Bearer ${teacher.token}`)
@@ -71,7 +71,7 @@ async function createInstituteFixture() {
     .send({ role: 'teacher' });
 
   // Student joins with invite code
-  const student = await loginUser({ phoneNumber: '+966500000003', name: 'الطالب محمد' });
+  const student = await loginUser({ phoneNumber: '+966500000003', name: 'محمد أديب عثمان الأحمد' });
   await request(app)
     .post('/api/institutes/join')
     .set('Authorization', `Bearer ${student.token}`)

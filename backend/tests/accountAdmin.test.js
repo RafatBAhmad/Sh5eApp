@@ -14,8 +14,8 @@ describe('Platform admin account management', () => {
   let target;
 
   beforeEach(async () => {
-    admin = await loginUser({ phoneNumber: ADMIN_PHONE, name: 'مطوّر التطبيق' });
-    target = await loginUser({ phoneNumber: '+970592220001', name: 'مستخدم عادي' });
+    admin = await loginUser({ phoneNumber: ADMIN_PHONE, name: 'مطور تطبيق شيخي الأول' });
+    target = await loginUser({ phoneNumber: '+970592220001', name: 'مستخدم عادي بلا صلاحية' });
   });
 
   const auth = (req) => req.set('Authorization', `Bearer ${admin.token}`);
@@ -213,7 +213,7 @@ describe('Created account can sign in', () => {
   it('logs in with the password set by the platform admin', async () => {
     const admin = await loginUser({
       phoneNumber: ADMIN_PHONE,
-      name: 'مطوّر التطبيق'
+      name: 'مطور تطبيق شيخي الأول'
     });
 
     await request(app)

@@ -4,7 +4,7 @@ const { loginUser, createInstituteFixture, approveInstitute } = require('./helpe
 
 describe('Institute API (onboarding flow)', () => {
   it('registered user can create an institute and becomes super_admin', async () => {
-    const { token } = await loginUser({ phoneNumber: '+966500000010', name: 'مؤسس' });
+    const { token } = await loginUser({ phoneNumber: '+966500000010', name: 'مؤسس الدار الأول الكريم' });
 
     const res = await request(app)
       .post('/api/institutes')
@@ -35,7 +35,7 @@ describe('Institute API (onboarding flow)', () => {
 
   it('registered user can join an institute with invite code', async () => {
     const { institute } = await createInstituteFixture();
-    const joiner = await loginUser({ phoneNumber: '+966500000011', name: 'منضم' });
+    const joiner = await loginUser({ phoneNumber: '+966500000011', name: 'منضم جديد إلى الدار' });
 
     const res = await request(app)
       .post('/api/institutes/join')
@@ -51,7 +51,7 @@ describe('Institute API (onboarding flow)', () => {
   });
 
   it('rejects wrong invite code', async () => {
-    const joiner = await loginUser({ phoneNumber: '+966500000012', name: 'منضم' });
+    const joiner = await loginUser({ phoneNumber: '+966500000012', name: 'منضم جديد إلى الدار' });
 
     const res = await request(app)
       .post('/api/institutes/join')
@@ -63,7 +63,7 @@ describe('Institute API (onboarding flow)', () => {
 
   it('institute members can view /institutes/me, outsiders cannot', async () => {
     const { owner } = await createInstituteFixture();
-    const outsider = await loginUser({ phoneNumber: '+966500000013', name: 'خارجي' });
+    const outsider = await loginUser({ phoneNumber: '+966500000013', name: 'سامي خارج الدار الغريب' });
 
     const ok = await request(app)
       .get('/api/institutes/me')
@@ -114,7 +114,7 @@ describe('User management API', () => {
   it('super_admin can promote a member to teacher; student cannot', async () => {
     const { owner, institute } = await createInstituteFixture();
 
-    const member = await loginUser({ phoneNumber: '+966500000014', name: 'عضو' });
+    const member = await loginUser({ phoneNumber: '+966500000014', name: 'عضو جديد في الدار' });
     await request(app)
       .post('/api/institutes/join')
       .set('Authorization', `Bearer ${member.token}`)
@@ -159,7 +159,7 @@ describe('User management API', () => {
     const fixtureA = await createInstituteFixture();
 
     // Second institute
-    const ownerB = await loginUser({ phoneNumber: '+966500000020', name: 'مدير ب' });
+    const ownerB = await loginUser({ phoneNumber: '+966500000020', name: 'باسم ثاني مدير الدار' });
     const instBRes = await request(app)
       .post('/api/institutes')
       .set('Authorization', `Bearer ${ownerB.token}`)

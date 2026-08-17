@@ -119,7 +119,7 @@ describe('Platform admin account creation with a password', () => {
   it('creates an account the user can log into with the given password', async () => {
     const admin = await loginUser({
       phoneNumber: ADMIN_PHONE,
-      name: 'مطوّر التطبيق'
+      name: 'مطور تطبيق شيخي الأول'
     });
 
     const created = await request(app)
@@ -146,7 +146,7 @@ describe('Platform admin account creation with a password', () => {
   it('rejects a password shorter than 6 characters', async () => {
     const admin = await loginUser({
       phoneNumber: ADMIN_PHONE,
-      name: 'مطوّر التطبيق'
+      name: 'مطور تطبيق شيخي الأول'
     });
 
     const res = await request(app)
@@ -164,7 +164,7 @@ describe('Platform admin account creation with a password', () => {
   it('still allows creating an account without a password', async () => {
     const admin = await loginUser({
       phoneNumber: ADMIN_PHONE,
-      name: 'مطوّر التطبيق'
+      name: 'مطور تطبيق شيخي الأول'
     });
 
     const res = await request(app)
