@@ -209,6 +209,29 @@ class MemberProvider with ChangeNotifier {
     }
   }
 
+  /// تعديل اسم عضو في الدار (لمدير الدار والمشرف).
+  /// تُعيد null عند النجاح ونص الخطأ عند الفشل.
+  Future<String?> renameMember(String userId, String name) async {
+    final trimmed = name.trim();
+    if (trimmed.length < 2) return 'الاسم قصير جداً';
+    try {
+      final response = await _apiService.put(
+        '/users/$userId',
+        {'name': trimmed},
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        await fetchMembers(role: _roleFilter);
+        return null;
+      }
+      return response['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في تعديل الاسم';
+    }
+  }
+
   /// ضبط حلقات العضو دفعة واحدة (قد ينتسب لأكثر من حلقة)
   Future<String?> setGroups(String userId, List<String> groupIds) async {
     try {

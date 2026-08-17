@@ -324,7 +324,24 @@ exports.updateUser = async (req, res) => {
 
     const membership = membershipOf(user, req.user.institute);
 
-    if (name) user.name = name.trim();
+    // المشرف لا يعدّل بيانات مدير الدار — الملكية فوق الإشراف
+    if (membership?.role === 'super_admin' && req.user.role !== 'super_admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'لا تملك صلاحية تعديل بيانات مدير الدار'
+      });
+    }
+
+    if (name !== undefined) {
+      const trimmed = String(name).trim();
+      if (trimmed.length < 2) {
+        return res.status(400).json({
+          success: false,
+          message: 'الاسم قصير جداً'
+        });
+      }
+      user.name = trimmed;
+    }
 
     // حلقات العضو: groupIds لقائمة كاملة (قد ينتسب لأكثر من حلقة)،
     // و groupId للحلقة الواحدة (توافقاً مع النداءات القديمة)
