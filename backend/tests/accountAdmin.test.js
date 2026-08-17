@@ -154,7 +154,7 @@ describe('Platform admin account management', () => {
         phoneNumber: '+970592220001',
         name: 'مستخدم جديد بعد الحذف'
       });
-      expect(again.user.name).toBe('مستخدم جديد');
+      expect(again.user.name).toBe('مستخدم جديد بعد الحذف');
     });
 
     it('deletes the institute owned by that account', async () => {
