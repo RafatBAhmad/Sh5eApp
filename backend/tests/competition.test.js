@@ -204,6 +204,51 @@ describe('Competitions and activities', () => {
     expect(peek.statusCode).toBe(403);
   });
 
+  it('will not enrol someone from outside the competition circles', async () => {
+    const g = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة الضحى', teacherId: fx.teacher.id });
+    const groupId = g.body.data._id || g.body.data.id;
+
+    // الطالب لم يُضمّ لهذه الحلقة، فلا يُضاف لمسابقتها ولو أرادت الإدارة —
+    // وإلا ظهر في لوحة ترتيب لا يستطيع فتحها
+    const created = await create(fx.owner.token, {
+      title: 'مسابقة حلقة الضحى',
+      kind: 'matn',
+      matnKey: 'nawawi40',
+      totalUnits: 42,
+      groups: [groupId]
+    });
+
+    const res = await request(app)
+      .post(`/api/competitions/${created.body.data._id}/join`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ studentIds: [fx.student.id] });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('refuses unit progress on an activity', async () => {
+    const created = await create(fx.owner.token, {
+      title: 'محاضرة الجمعة',
+      kind: 'activity',
+      location: 'قاعة الدار'
+    });
+    const id = created.body.data._id;
+    await request(app)
+      .post(`/api/competitions/${id}/join`)
+      .set('Authorization', `Bearer ${fx.student.token}`)
+      .send({});
+
+    const res = await request(app)
+      .post(`/api/competitions/${id}/progress`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ studentId: fx.student.id, from: 1, to: 5 });
+
+    expect(res.statusCode).toBe(400);
+  });
+
   it('refuses to enrol a list with no active member in it', async () => {
     const created = await create(fx.owner.token, {
       title: 'مسابقة البيقونية',

@@ -262,6 +262,27 @@ describe('Session work and next assignment', () => {
     expect(row.dueFromLastSession.review).toBe('من البقرة إلى النساء');
   });
 
+  it('drops the assignment once the student leaves the circle', async () => {
+    await record({
+      record: { nextMemorization: 'صفحة 13', nextReview: 'سورة الملك' }
+    });
+
+    const before = await request(app)
+      .get('/api/attendance/my-assignment')
+      .set('Authorization', `Bearer ${fx.student.token}`);
+    expect(before.body.data.memorization).toBe('صفحة 13');
+
+    await request(app)
+      .delete(`/api/groups/${group}/students/${fx.student.id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    // واجب شيخ سابق لا يبقى معلّقاً في صفحة الطالب الرئيسية
+    const after = await request(app)
+      .get('/api/attendance/my-assignment')
+      .set('Authorization', `Bearer ${fx.student.token}`);
+    expect(after.body.data).toBeNull();
+  });
+
   it('returns nothing when no assignment was set', async () => {
     const res = await request(app)
       .get('/api/attendance/my-assignment')

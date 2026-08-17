@@ -254,9 +254,17 @@ exports.getAttendanceSheet = async (req, res) => {
 // @access  Private (كل عضو — يخصّ نفسه)
 exports.getMyAssignment = async (req, res) => {
   try {
+    // الواجب يخصّ حلقاته الحالية: من ترك حلقة لا يبقى واجب شيخها السابق
+    // معلّقاً في صفحته الرئيسية
+    const myGroups = req.user.groupIdsFor(req.user.institute);
+    if (!myGroups.length) {
+      return res.status(200).json({ success: true, data: null });
+    }
+
     const record = await Attendance.findOne({
       student: req.user._id,
       institute: req.user.institute,
+      group: { $in: myGroups },
       $or: [
         { 'nextAssignment.memorization': { $nin: ['', null] } },
         { 'nextAssignment.review': { $nin: ['', null] } }

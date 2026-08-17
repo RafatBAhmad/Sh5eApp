@@ -21,6 +21,22 @@ const isEligible = (user, competition) => {
   return competition.groups.some((g) => mine.includes(groupIdOf(g)));
 };
 
+/**
+ * شرط mongoose: «منتسب لإحدى حلقات هذه المسابقة» — يقرأ group وgroups
+ * معاً كبقية الاستعلامات كي لا تحتاج السجلات القديمة إلى ترحيل
+ */
+const audienceQuery = (competition, roles = null) => {
+  const elem = { institute: competition.institute };
+  if (roles) elem.role = Array.isArray(roles) ? { $in: roles } : roles;
+  if (competition.groups?.length) {
+    elem.$or = [
+      { group: { $in: competition.groups } },
+      { groups: { $in: competition.groups } }
+    ];
+  }
+  return { memberships: { $elemMatch: elem }, isActive: true };
+};
+
 /** من يراها: الإدارة، ومن أنشأها، ومن تخصّه حلقته */
 const canSee = (user, competition) =>
   isManager(user) ||
@@ -125,22 +141,14 @@ exports.createCompetition = async (req, res) => {
       createdBy: req.user._id
     });
 
-    // إشعار من تخصّهم المسابقة
-    const audience = competition.groups.length
-      ? await User.find({
-          isActive: true,
-          memberships: {
-            $elemMatch: {
-              institute: req.user.institute,
-              $or: [
-                { group: { $in: competition.groups } },
-                { groups: { $in: competition.groups } }
-              ]
-            }
-          }
-        }).select('_id')
-      : await User.find(User.memberQuery(req.user.institute, 'student'))
-          .select('_id');
+    // إشعار من تخصّهم المسابقة: المقيّدة بحلقات تُشعِر أعضاءها كلهم —
+    // فقد يكون فيهم شيخ منتسب طالباً لحلقة أخرى — أما المفتوحة على الدار
+    // فتُشعِر الطلاب وحدهم كي لا تغرق الإدارة بإشعارات كل مسابقة
+    const audience = await User.find(
+      competition.groups.length
+        ? audienceQuery(competition)
+        : audienceQuery(competition, 'student')
+    ).select('_id');
 
     if (audience.length) {
       notify({
@@ -244,15 +252,19 @@ exports.joinCompetition = async (req, res) => {
           message: 'يمكنك تسجيل نفسك فقط في هذه المسابقة'
         });
       }
+      // المسابقة المقيّدة بحلقات لا يُضمّ إليها من هو خارجها، وإلا ظهر
+      // في لوحة ترتيب لا يستطيع هو نفسه فتحها
       const members = await User.find({
         _id: { $in: studentIds },
-        ...User.memberQuery(req.user.institute)
+        ...audienceQuery(competition)
       }).select('_id');
       targets = members.map((m) => m._id);
       if (!targets.length) {
         return res.status(400).json({
           success: false,
-          message: 'لا أحد من هؤلاء عضو فعّال في الدار'
+          message: competition.groups.length
+            ? 'لا أحد من هؤلاء عضو في حلقات هذه المسابقة'
+            : 'لا أحد من هؤلاء عضو فعّال في الدار'
         });
       }
     } else if (!isEligible(req.user, competition)) {
@@ -308,6 +320,13 @@ exports.recordProgress = async (req, res) => {
         message: 'يسجّل التقدّم منشئ المسابقة أو إدارة الدار'
       });
     }
+    // النشاط لا وحدات له، فتسجيل تقدّم فيه يملأ سجلاً لا تعرضه أي شاشة
+    if (competition.kind !== 'matn') {
+      return res.status(400).json({
+        success: false,
+        message: 'الأنشطة لا تُسجَّل فيها وحدات — التقدّم للمتون فقط'
+      });
+    }
 
     const fromUnit = Number(from);
     const toUnit = Number(to);
@@ -320,10 +339,24 @@ exports.recordProgress = async (req, res) => {
       });
     }
 
-    const entry = await CompetitionEntry.findOne({
-      competition: competition._id,
-      student: studentId
-    });
+    // كتابة ذرّية: $push للجلسة و$max للتقدّم، كي لا يضيع تسجيل
+    // إذا وصل طلبان متزامنان لنفس الطالب (نقرة مكرّرة أو شيخان)
+    const entry = await CompetitionEntry.findOneAndUpdate(
+      { competition: competition._id, student: studentId },
+      {
+        $push: {
+          sessions: {
+            from: fromUnit,
+            to: toUnit,
+            grade: grade === null || grade === undefined ? null : Number(grade),
+            date: new Date(),
+            recordedBy: req.user._id
+          }
+        },
+        $max: { progress: toUnit }
+      },
+      { new: true }
+    );
     if (!entry) {
       return res.status(404).json({
         success: false,
@@ -331,28 +364,27 @@ exports.recordProgress = async (req, res) => {
       });
     }
 
-    entry.sessions.push({
-      from: fromUnit,
-      to: toUnit,
-      grade: grade === null || grade === undefined ? null : Number(grade),
-      date: new Date(),
-      recordedBy: req.user._id
-    });
-    // التقدّم = أبعد وحدة بلغها
-    entry.progress = Math.max(entry.progress, toUnit);
+    // ختم الإتمام مرة واحدة فقط — الشرط completedAt: null يجعل الفائز
+    // بالسباق واحداً فلا تتكرّر التهنئة
     if (competition.totalUnits && entry.progress >= competition.totalUnits &&
         !entry.completedAt) {
-      entry.completedAt = new Date();
-      notify({
-        recipient: entry.student,
-        sender: req.user._id,
-        type: 'general',
-        title: 'أتممت المسابقة! 🎉',
-        message: `مبارك! أتممت ${competition.title} كاملاً`,
-        data: { competitionId: competition._id.toString() }
-      }).catch(() => {});
+      const sealed = await CompetitionEntry.findOneAndUpdate(
+        { _id: entry._id, completedAt: null },
+        { $set: { completedAt: new Date() } },
+        { new: true }
+      );
+      if (sealed) {
+        entry.completedAt = sealed.completedAt;
+        notify({
+          recipient: entry.student,
+          sender: req.user._id,
+          type: 'general',
+          title: 'أتممت المسابقة! 🎉',
+          message: `مبارك! أتممت ${competition.title} كاملاً`,
+          data: { competitionId: competition._id.toString() }
+        }).catch(() => {});
+      }
     }
-    await entry.save();
 
     res.status(200).json({
       success: true,
