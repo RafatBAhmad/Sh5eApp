@@ -49,6 +49,8 @@ router
     authorize('super_admin', 'admin'),
     [
       ...mongoIdValidation,
+      body('name').optional().trim().isLength({ min: 2, max: 60 })
+        .withMessage('الاسم بين حرفين و60 حرفاً'),
       body('groupIds').optional().isArray({ max: 20 }),
       body('groupIds.*').optional().isMongoId(),
       body('groupId').optional({ nullable: true }),

@@ -3,7 +3,7 @@ const app = require('../src/server');
 const User = require('../src/models/User');
 const Certificate = require('../src/models/Certificate');
 const Recitation = require('../src/models/Recitation');
-const { createInstituteFixture } = require('./helpers');
+const { createInstituteFixture, loginUser } = require('./helpers');
 
 /** الانتساب لأكثر من حلقة، وصلاحيات الشيخ داخل حلقته */
 describe('Multi-circle membership', () => {
@@ -363,5 +363,62 @@ describe('Scoping guards', () => {
     expect(res.body.data.archived).toBe(1);
     const ownerSession = await Recitation.findById(forOwner.body.data._id);
     expect(ownerSession.archived).toBe(false);
+  });
+});
+
+/** تعديل اسم عضو في الدار */
+describe('Renaming a member', () => {
+  it('lets the owner rename any member', async () => {
+    const fx = await createInstituteFixture();
+
+    const res = await request(app)
+      .put(`/api/users/${fx.student.id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'محمد أديب عثمان' });
+
+    expect(res.statusCode).toBe(200);
+    const student = await User.findById(fx.student.id);
+    expect(student.name).toBe('محمد أديب عثمان');
+  });
+
+  it('rejects a name that is too short', async () => {
+    const fx = await createInstituteFixture();
+
+    const res = await request(app)
+      .put(`/api/users/${fx.student.id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'م' });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('keeps the teacher and the student out of renaming', async () => {
+    const fx = await createInstituteFixture();
+
+    for (const token of [fx.teacher.token, fx.student.token]) {
+      const res = await request(app)
+        .put(`/api/users/${fx.student.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ name: 'اسم آخر' });
+      expect(res.statusCode).toBe(403);
+    }
+  });
+
+  it('blocks a supervisor from renaming the institute owner', async () => {
+    const fx = await createInstituteFixture();
+
+    // ترقية الشيخ إلى مشرف
+    await request(app)
+      .put(`/api/users/${fx.teacher.id}/role`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ role: 'admin' });
+    const admin = await loginUser({ phoneNumber: '+966500000002' });
+
+    const res = await request(app)
+      .put(`/api/users/${fx.owner.id}`)
+      .set('Authorization', `Bearer ${admin.token}`)
+      .send({ name: 'اسم جديد للمدير' });
+
+    expect(res.statusCode).toBe(403);
   });
 });

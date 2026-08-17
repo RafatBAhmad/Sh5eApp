@@ -211,6 +211,21 @@ class _MembersScreenState extends State<MembersScreen> {
               subtitle: Text('${member.roleArabic} • ${member.phoneNumber}'),
             ),
             const Divider(height: 1),
+            // تعديل اسم العضو — لمدير الدار والمشرف (والمشرف لا يمسّ المدير)
+            if (canManage &&
+                !(member.role == 'super_admin' &&
+                    auth.user?.role != 'super_admin'))
+              ListTile(
+                leading: const Icon(Icons.drive_file_rename_outline,
+                    color: AppTheme.primaryColor),
+                title: const Text('تعديل الاسم'),
+                subtitle: Text(member.name,
+                    style: const TextStyle(fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _renameMember(member);
+                },
+              ),
             // محادثة خاصة مع العضو (لا تظهر للمستخدم مع نفسه)
             if (member.id != auth.user?.id)
               ListTile(
@@ -637,6 +652,43 @@ class _MembersScreenState extends State<MembersScreen> {
       ok ? 'تم تسجيل الملاحظة' : (provider.error ?? 'حدث خطأ'),
       isError: !ok,
     );
+  }
+
+  /// تعديل اسم عضو في الدار (لمدير الدار والمشرف)
+  Future<void> _renameMember(User member) async {
+    final controller = TextEditingController(text: member.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تعديل اسم العضو'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          maxLength: 60,
+          decoration: const InputDecoration(
+            labelText: 'الاسم',
+            hintText: 'الاسم كما يظهر في الدار',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('تراجع'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty || name == member.name || !mounted) return;
+
+    final provider = context.read<MemberProvider>();
+    final err = await provider.renameMember(member.id, name);
+    if (!mounted) return;
+    showAppSnackBar(context, err ?? 'تم تعديل الاسم', isError: err != null);
   }
 
   /// ضبط حلقات العضو — يجوز أن ينتسب لأكثر من حلقة، والشيخ قد يكون
