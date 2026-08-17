@@ -29,6 +29,13 @@ const attendanceSchema = new mongoose.Schema({
     type: String,
     trim: true
   },
+  // تقييم الشيخ للطالب في هذه الجلسة (نجمة إلى خمس) — يراه أعضاء الحلقة
+  rating: {
+    type: Number,
+    min: 1,
+    max: 5,
+    default: null
+  },
   markedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -41,6 +48,7 @@ const attendanceSchema = new mongoose.Schema({
 // Compound index to prevent duplicate attendance records
 attendanceSchema.index({ student: 1, group: 1, date: 1 }, { unique: true });
 attendanceSchema.index({ group: 1, date: 1 });
+attendanceSchema.index({ student: 1, date: -1 });
 attendanceSchema.index({ institute: 1, date: 1 });
 
 const Attendance = mongoose.model('Attendance', attendanceSchema);

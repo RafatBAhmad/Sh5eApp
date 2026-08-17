@@ -72,4 +72,39 @@ async function canViewStudent(req, studentId) {
   return scope.ids.some((id) => id.toString() === studentId.toString());
 }
 
-module.exports = { scopedStudentIds, canViewStudent };
+/**
+ * نطاق لوحات الترتيب (الأوائل في الحفظ والحضور والسلوك).
+ * يختلف عن scopedStudentIds عمداً: الطالب يرى **ترتيب حلقته** — أسماء
+ * زملائه وأرقامهم فقط، وهي معلومات يراها أصلاً في شاشة الحلقة — ولا يرى
+ * طلاب الدار كلها. أما تفاصيل الطالب (تقريره وسلوكه) فتبقى على
+ * scopedStudentIds الأضيق.
+ */
+async function leaderboardStudentIds(req) {
+  const instituteId = req.user.institute;
+  const role = req.user.role;
+
+  if (role === 'super_admin' || role === 'admin') {
+    return { all: true, ids: null };
+  }
+
+  if (role === 'student') {
+    const groupIds = req.user.groupIdsFor(instituteId);
+    if (groupIds.length === 0) return { all: false, ids: [req.user._id] };
+
+    const mates = await User.find({
+      isActive: true,
+      memberships: {
+        $elemMatch: {
+          institute: instituteId,
+          $or: [{ group: { $in: groupIds } }, { groups: { $in: groupIds } }]
+        }
+      }
+    }).select('_id');
+    return { all: false, ids: mates.map((m) => m._id) };
+  }
+
+  // الشيخ وولي الأمر: نفس نطاقهما المعتاد (حلقاته / أبناؤه)
+  return scopedStudentIds(req);
+}
+
+module.exports = { scopedStudentIds, canViewStudent, leaderboardStudentIds };

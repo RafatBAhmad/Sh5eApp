@@ -35,7 +35,12 @@ router.post(
     body('records.*.status')
       .isIn(['present', 'absent', 'late', 'excused'])
       .withMessage('حالة الحضور غير صحيحة'),
-    body('records.*.notes').optional().trim().isLength({ max: 300 })
+    body('records.*.notes').optional().trim().isLength({ max: 300 }),
+    // تقييم الجلسة بالنجوم (1..5) — null لمسحه
+    body('records.*.rating')
+      .optional({ nullable: true })
+      .isInt({ min: 1, max: 5 })
+      .withMessage('التقييم من نجمة إلى خمس')
   ],
   validate,
   markAttendance

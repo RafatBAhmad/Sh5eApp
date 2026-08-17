@@ -7,7 +7,11 @@ const Institute = require('../models/Institute');
 const Group = require('../models/Group');
 const logger = require('../utils/logger');
 const { sardStatus } = require('../utils/sardPlan');
-const { scopedStudentIds, canViewStudent } = require('../utils/studentScope');
+const {
+  scopedStudentIds,
+  canViewStudent,
+  leaderboardStudentIds
+} = require('../utils/studentScope');
 const { resolveSemester } = require('../utils/semester');
 
 // @desc    Student progress report: parts passed, scores, attendance
@@ -393,8 +397,9 @@ exports.getStats = async (req, res) => {
       : new Date(to.getTime() - 30 * 24 * 60 * 60 * 1000);
     to.setHours(23, 59, 59, 999);
 
-    // الطلاب الذين يحق للمستخدم رؤيتهم
-    const scope = await scopedStudentIds(req);
+    // نطاق لوحات الترتيب: الإدارة كل الدار، والشيخ حلقاته،
+    // والطالب حلقته هو (لا كل الدار)، وولي الأمر أبناءه
+    const scope = await leaderboardStudentIds(req);
     // مطابقة الطلاب: كل الدار أو مجموعة محددة
     const studentMatch = scope.all
       ? {}

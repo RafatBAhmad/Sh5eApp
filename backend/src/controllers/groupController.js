@@ -1,5 +1,6 @@
 const Group = require('../models/Group');
 const User = require('../models/User');
+const Attendance = require('../models/Attendance');
 const SessionCancellation = require('../models/SessionCancellation');
 const logger = require('../utils/logger');
 const { notify } = require('../utils/notify');
@@ -11,6 +12,9 @@ const {
 
 // حد أقصى لطول صورة الحلقة (base64) — نفس حد الصور الشخصية
 const MAX_IMAGE_LEN = 800 * 1024;
+
+// عدد الجلسات الأخيرة التي يُحسب عليها متوسط تقييم النجوم
+const RATING_WINDOW = 5;
 
 // هل هذا العضو شيخ هذه الحلقة؟
 const isCircleTeacher = (group, user) =>
@@ -139,18 +143,49 @@ exports.getGroup = async (req, res) => {
 
     const scrub = (u) => (showPhones ? u : { ...u, phoneNumber: undefined });
 
+    // تقييم النجوم: متوسط آخر خمس جلسات لكل عضو — يراه كل أعضاء الحلقة
+    const ratings = await Attendance.aggregate([
+      {
+        $match: {
+          group: group._id,
+          rating: { $ne: null },
+          student: { $in: students.map((u) => u._id) }
+        }
+      },
+      { $sort: { date: -1 } },
+      { $group: { _id: '$student', recent: { $push: '$rating' } } },
+      {
+        $project: {
+          stars: { $slice: ['$recent', RATING_WINDOW] }
+        }
+      },
+      {
+        $project: {
+          average: { $round: [{ $avg: '$stars' }, 1] },
+          sessions: { $size: '$stars' }
+        }
+      }
+    ]);
+    const ratingMap = Object.fromEntries(
+      ratings.map((r) => [r._id.toString(), r])
+    );
+
     // دور كل عضو في هذه الدار — ليميّز التطبيق «شيخ منتسب» عن الطالب
     const instituteId = group.institute.toString();
     const withRole = students.map((u) => {
       const m = (u.memberships || []).find(
         (x) => x.institute?.toString() === instituteId
       );
+      const stars = ratingMap[u._id.toString()];
       return scrub({
         _id: u._id,
         name: u.name,
         phoneNumber: u.phoneNumber,
         avatar: u.avatar || null,
-        role: m?.role || 'student'
+        role: m?.role || 'student',
+        // تقييم الشيخ: متوسط آخر خمس جلسات وعدد الجلسات المُقيَّمة
+        rating: stars?.average ?? null,
+        ratedSessions: stars?.sessions ?? 0
       });
     });
 

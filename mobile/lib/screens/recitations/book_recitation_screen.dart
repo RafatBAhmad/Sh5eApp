@@ -8,6 +8,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../providers/recitation_provider.dart';
 import '../../providers/report_provider.dart';
+import '../../utils/time_format.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -297,11 +298,17 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
                       Expanded(
                         child: OutlinedButton.icon(
                           icon: const Icon(Icons.access_time, size: 18),
-                          label: Text(_timeString),
+                          label: Text(formatHourMinute12(
+                              _selectedTime.hour, _selectedTime.minute)),
                           onPressed: () async {
                             final picked = await showTimePicker(
                               context: context,
                               initialTime: _selectedTime,
+                              builder: (c, child) => MediaQuery(
+                                data: MediaQuery.of(c)
+                                    .copyWith(alwaysUse24HourFormat: false),
+                                child: child!,
+                              ),
                             );
                             if (picked != null) {
                               setState(() => _selectedTime = picked);

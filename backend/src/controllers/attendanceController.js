@@ -33,9 +33,10 @@ exports.markAttendance = async (req, res) => {
 
     // Validate that all students are members of the institute
     const studentIds = records.map((r) => r.studentId);
+    // منتسبو هذه الحلقة — قد يكون بينهم شيخ انتسب طالباً لحلقة غيره
     const validStudents = await User.find({
       _id: { $in: studentIds },
-      ...User.memberQuery(req.user.institute, 'student')
+      ...User.inGroupQuery(req.user.institute, groupId)
     }).select('_id');
     const validIds = new Set(validStudents.map((s) => s._id.toString()));
 
@@ -48,6 +49,10 @@ exports.markAttendance = async (req, res) => {
             $set: {
               status: r.status,
               notes: r.notes,
+              // تقييم الجلسة بالنجوم (1..5) — null يمسح التقييم
+              rating: [1, 2, 3, 4, 5].includes(Number(r.rating))
+                ? Number(r.rating)
+                : null,
               institute: req.user.institute,
               markedBy: req.user._id
             }
@@ -164,7 +169,8 @@ exports.getAttendanceSheet = async (req, res) => {
     const sheet = students.map((s) => ({
       student: s,
       status: recordMap[s._id.toString()]?.status || null,
-      notes: recordMap[s._id.toString()]?.notes || null
+      notes: recordMap[s._id.toString()]?.notes || null,
+      rating: recordMap[s._id.toString()]?.rating ?? null
     }));
 
     res.status(200).json({

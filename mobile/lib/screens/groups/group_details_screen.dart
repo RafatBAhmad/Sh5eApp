@@ -8,6 +8,7 @@ import '../../providers/group_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../services/api_service.dart';
 import '../../services/chat_service.dart';
+import '../../utils/time_format.dart';
 import '../../utils/image_helper.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -166,7 +167,14 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
               hour: int.tryParse(parts[0]) ?? 16,
               minute: int.tryParse(parts[1]) ?? 0)
           : const TimeOfDay(hour: 16, minute: 0);
-      final t = await showTimePicker(context: ctx, initialTime: initial);
+      final t = await showTimePicker(
+        context: ctx,
+        initialTime: initial,
+        builder: (c, child) => MediaQuery(
+          data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: false),
+          child: child!,
+        ),
+      );
       if (t == null) return current;
       return '${t.hour.toString().padLeft(2, '0')}:'
           '${t.minute.toString().padLeft(2, '0')}';
@@ -220,7 +228,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                               Expanded(
                                 child: OutlinedButton.icon(
                                   icon: const Icon(Icons.schedule, size: 16),
-                                  label: Text('من ${times?.$1 ?? '—'}'),
+                                  label: Text('من ${formatTime12(times?.$1) == '' ? '—' : formatTime12(times?.$1)}'),
                                   onPressed: () async {
                                     final t =
                                         await pickTime(ctx, times?.$1);
@@ -233,7 +241,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                               Expanded(
                                 child: OutlinedButton.icon(
                                   icon: const Icon(Icons.schedule, size: 16),
-                                  label: Text('إلى ${times?.$2 ?? '—'}'),
+                                  label: Text('إلى ${formatTime12(times?.$2) == '' ? '—' : formatTime12(times?.$2)}'),
                                   onPressed: () async {
                                     final t =
                                         await pickTime(ctx, times?.$2);
@@ -574,7 +582,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                             children: group.schedule
                                 .map((s) => Chip(
                                       label: Text(
-                                        '${s.dayArabic}${s.startTime != null ? ' ${s.startTime}' : ''}',
+                                        '${s.dayArabic}${s.startTime != null ? ' ${formatTime12(s.startTime)}' : ''}',
                                         style: const TextStyle(fontSize: 12),
                                       ),
                                     ))
@@ -638,7 +646,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                                 ? 'لم تُضبط بعد — تظهر لكل أعضاء الحلقة'
                                 : group.schedule
                                     .map((e) =>
-                                        '${e.dayArabic}${e.startTime != null ? ' ${e.startTime}' : ''}')
+                                        '${e.dayArabic}${e.startTime != null ? ' ${formatTime12(e.startTime)}' : ''}')
                                     .join('، '),
                             style: const TextStyle(fontSize: 12),
                           ),
@@ -757,18 +765,19 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                   ...group.students.map(
                     (student) => Card(
                       child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor:
-                              AppTheme.primaryColor.withOpacity(0.1),
-                          child: Text(
-                            student.name.isNotEmpty
-                                ? student.name.substring(0, 1)
-                                : '؟',
-                            style: const TextStyle(
-                                color: AppTheme.primaryColor),
-                          ),
+                        leading: AppAvatar(
+                          name: student.name,
+                          imageData: student.avatar,
+                          radius: 20,
+                          viewable: true,
                         ),
-                        title: Text(student.name),
+                        title: Row(
+                          children: [
+                            Expanded(child: Text(student.name)),
+                            if (student.rating != null)
+                              _StarsBadge(rating: student.rating!),
+                          ],
+                        ),
                         subtitle: student.id == ChatService.instance.myUid
                             ? const Text('أنت',
                                 style: TextStyle(fontSize: 12))
@@ -819,6 +828,40 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
           );
         },
       ),
+    );
+  }
+}
+
+/// شارة تقييم الشيخ: نجمة ممتلئة لكل درجة ومتوسط رقمي بجانبها
+class _StarsBadge extends StatelessWidget {
+  final double rating;
+  const _StarsBadge({required this.rating});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ...List.generate(5, (i) {
+          final filled = rating >= i + 1;
+          final half = !filled && rating > i && rating < i + 1;
+          return Icon(
+            half
+                ? Icons.star_half
+                : (filled ? Icons.star : Icons.star_border),
+            size: 15,
+            color: Colors.amber[700],
+          );
+        }),
+        const SizedBox(width: 4),
+        Text(
+          rating.toStringAsFixed(1),
+          style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Colors.amber[800]),
+        ),
+      ],
     );
   }
 }

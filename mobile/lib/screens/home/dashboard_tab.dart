@@ -8,6 +8,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/recitation_provider.dart';
 import '../../providers/report_provider.dart';
 import '../../services/api_service.dart';
+import '../../utils/time_format.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -853,7 +854,8 @@ class _RecitationTile extends StatelessWidget {
         style: const TextStyle(fontWeight: FontWeight.w600),
       ),
       subtitle: Text(
-          '$dateStr • ${recitation.scheduledTime} • الشيخ ${recitation.teacherName}'),
+          '$dateStr • ${formatTime12(recitation.scheduledTime)}'
+              ' • الشيخ ${recitation.teacherName}'),
       trailing: const Icon(Icons.chevron_left),
       onTap: () => context.push('/recitations/${recitation.id}'),
     );

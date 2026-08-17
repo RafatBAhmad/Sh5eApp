@@ -35,6 +35,9 @@ class User {
   final String? groupName;
   /// كل حلقات العضو في هذه الدار (قد ينتسب لأكثر من حلقة)
   final List<String> groupIds;
+  /// تقييم الشيخ بالنجوم: متوسط آخر خمس جلسات (null = لم يُقيَّم بعد)
+  final double? rating;
+  final int ratedSessions;
   /// أجزاء حفظها الطالب قبل الانضمام للتطبيق (سجّلتها الإدارة)
   final List<int>? priorParts;
   final String? priorNote;
@@ -74,6 +77,8 @@ class User {
     this.parentName,
     this.children = const [],
     this.groupIds = const [],
+    this.rating,
+    this.ratedSessions = 0,
     this.needsOnboarding = false,
     this.isPlatformAdmin = false,
     this.ownsPress = false,
@@ -115,6 +120,8 @@ class User {
       instituteLogo: refLogo(json['institute']),
       groupId: refId(json['group']),
       groupName: refName(json['group']),
+      rating: (json['rating'] as num?)?.toDouble(),
+      ratedSessions: (json['ratedSessions'] as num?)?.toInt() ?? 0,
       groupIds: (json['groups'] as List?)
               ?.map((g) => (g is Map ? (g['_id'] ?? g['id']) : g).toString())
               .where((g) => g.isNotEmpty)

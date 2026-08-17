@@ -86,6 +86,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         .map((entry) => {
               'studentId': entry['student']['_id'],
               'status': entry['status'],
+              if (entry['rating'] != null) 'rating': entry['rating'],
             })
         .toList();
 
@@ -174,10 +175,23 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                   crossAxisAlignment:
                                       CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      student['name'] ?? '',
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w600),
+                                    Row(
+                                      children: [
+                                        AppAvatar(
+                                          name: '${student['name'] ?? ''}',
+                                          imageData: student['avatar'],
+                                          radius: 16,
+                                          viewable: true,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            student['name'] ?? '',
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w600),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                     const SizedBox(height: 8),
                                     Wrap(
@@ -199,6 +213,40 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                           },
                                         );
                                       }).toList(),
+                                    ),
+                                    // تقييم الشيخ للطالب في هذه الجلسة —
+                                    // يراه كل أعضاء الحلقة بجانب الاسم
+                                    Row(
+                                      children: [
+                                        const Text('التقييم:',
+                                            style: TextStyle(fontSize: 12)),
+                                        ...List.generate(5, (i) {
+                                          final value = i + 1;
+                                          final filled =
+                                              (entry['rating'] ?? 0) >= value;
+                                          return IconButton(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            padding: EdgeInsets.zero,
+                                            constraints: const BoxConstraints(
+                                                minWidth: 34, minHeight: 34),
+                                            icon: Icon(
+                                              filled
+                                                  ? Icons.star
+                                                  : Icons.star_border,
+                                              color: Colors.amber[700],
+                                              size: 22,
+                                            ),
+                                            onPressed: () => setState(() {
+                                              // الضغط على النجمة نفسها يمسح
+                                              entry['rating'] =
+                                                  entry['rating'] == value
+                                                      ? null
+                                                      : value;
+                                            }),
+                                          );
+                                        }),
+                                      ],
                                     ),
                                   ],
                                 ),

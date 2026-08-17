@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../models/recitation_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/recitation_provider.dart';
+import '../../utils/time_format.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -291,7 +292,8 @@ class _RecitationCard extends StatelessWidget {
           children: [
             Text(recitation.contentLabel),
             Text(
-                '$dateStr • ${recitation.scheduledTime} • الشيخ ${recitation.teacherName}'),
+                '$dateStr • ${formatTime12(recitation.scheduledTime)}'
+                ' • الشيخ ${recitation.teacherName}'),
           ],
         ),
         onLongPress: canHide ? onHide : null,

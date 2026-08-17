@@ -187,20 +187,89 @@ Future<bool> showConfirmDialog(
 
 /// صورة رمزية دائرية تعرض صورة base64 (Data URI) إن وُجدت،
 /// وإلا الأحرف الأولى من الاسم فوق خلفية ملوّنة.
+/// يعرض صورة العضو مكبَّرة في منتصف الشاشة (بضغطة على صورته المصغّرة).
+/// الضغط خارجها أو على زر الإغلاق يعيدك، ويمكن تكبيرها بالأصابع.
+void showAvatarViewer(BuildContext context,
+    {required String name, String? imageData}) {
+  final bytes = ImageHelper.decode(imageData);
+
+  showDialog(
+    context: context,
+    barrierColor: Colors.black87,
+    builder: (ctx) => Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: bytes != null
+                ? InteractiveViewer(
+                    minScale: 1,
+                    maxScale: 4,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: Image.memory(bytes, fit: BoxFit.contain),
+                    ),
+                  )
+                : CircleAvatar(
+                    radius: 90,
+                    backgroundColor: Colors.white24,
+                    child: Text(
+                      name.trim().isNotEmpty ? name.trim().substring(0, 1) : '؟',
+                      style: const TextStyle(
+                          fontSize: 72,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white),
+                    ),
+                  ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            name,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          IconButton(
+            icon: const Icon(Icons.close, color: Colors.white),
+            onPressed: () => Navigator.pop(ctx),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class AppAvatar extends StatelessWidget {
   final String? imageData; // Data URI (base64) أو null
   final String name;
   final double radius;
+  /// عند true تفتح ضغطة على الصورة عرضاً مكبَّراً لها
+  final bool viewable;
 
   const AppAvatar({
     super.key,
     required this.name,
     this.imageData,
     this.radius = 22,
+    this.viewable = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final avatar = _buildAvatar(context);
+    if (!viewable) return avatar;
+    return InkWell(
+      borderRadius: BorderRadius.circular(radius),
+      onTap: () =>
+          showAvatarViewer(context, name: name, imageData: imageData),
+      child: avatar,
+    );
+  }
+
+  Widget _buildAvatar(BuildContext context) {
     final bytes = ImageHelper.decode(imageData);
     if (bytes != null) {
       return CircleAvatar(radius: radius, backgroundImage: MemoryImage(bytes));
