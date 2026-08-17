@@ -11,12 +11,21 @@ const isManager = (user) => ['super_admin', 'admin'].includes(user.role);
 const canManageCompetition = (user, competition) =>
   isManager(user) || competition.createdBy.toString() === user._id.toString();
 
+/** معرّف الحلقة سواء أتت خاماً (ObjectId) أو مُعبّأة ({_id, name}) */
+const groupIdOf = (g) => (g && g._id ? g._id : g)?.toString();
+
 /** هل تخصّ هذه المسابقة هذا العضو؟ (بلا حلقات = الدار كلها) */
 const isEligible = (user, competition) => {
   if (!competition.groups?.length) return true;
   const mine = user.groupIdsFor(user.institute);
-  return competition.groups.some((g) => mine.includes(g.toString()));
+  return competition.groups.some((g) => mine.includes(groupIdOf(g)));
 };
+
+/** من يراها: الإدارة، ومن أنشأها، ومن تخصّه حلقته */
+const canSee = (user, competition) =>
+  isManager(user) ||
+  competition.createdBy?.toString() === user._id.toString() ||
+  isEligible(user, competition);
 
 // @desc    المتون الجاهزة (لبناء شاشة الإنشاء)
 // @route   GET /api/competitions/presets
@@ -37,8 +46,7 @@ exports.getCompetitions = async (req, res) => {
       .sort({ endDate: 1, createdAt: -1 })
       .lean();
 
-    const visible = competitions.filter((c) =>
-      isManager(req.user) || isEligible(req.user, c));
+    const visible = competitions.filter((c) => canSee(req.user, c));
 
     const entries = await CompetitionEntry.find({
       student: req.user._id,
@@ -165,6 +173,14 @@ exports.getCompetition = async (req, res) => {
     if (!competition) {
       return res.status(404).json({ success: false, message: 'المسابقة غير موجودة' });
     }
+    // لوحة الترتيب تكشف أسماء المشتركين وعلاماتهم، فلا تُفتح لمن
+    // لا تخصّه المسابقة ولو عرف معرّفها
+    if (!canSee(req.user, competition)) {
+      return res.status(403).json({
+        success: false,
+        message: 'هذه المسابقة مخصّصة لحلقات أخرى'
+      });
+    }
 
     const entries = await CompetitionEntry.find({ competition: competition._id })
       .populate('student', 'name avatar')
@@ -233,6 +249,12 @@ exports.joinCompetition = async (req, res) => {
         ...User.memberQuery(req.user.institute)
       }).select('_id');
       targets = members.map((m) => m._id);
+      if (!targets.length) {
+        return res.status(400).json({
+          success: false,
+          message: 'لا أحد من هؤلاء عضو فعّال في الدار'
+        });
+      }
     } else if (!isEligible(req.user, competition)) {
       return res.status(403).json({
         success: false,
