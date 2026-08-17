@@ -39,6 +39,8 @@ class _DashboardTabState extends State<DashboardTab> {
       _loadInstituteContent(),
       // واجب الحلقة القادمة — يعني كل منتسب لحلقة
       _loadAssignment(),
+      // جوائز الشهر
+      _loadAwards(),
     ];
     if (auth.user?.canManage == true) {
       futures.add(context.read<ReportProvider>().fetchInstituteStats());
@@ -69,6 +71,18 @@ class _DashboardTabState extends State<DashboardTab> {
 
   /// واجب الحلقة القادمة الذي حدده الشيخ لهذا العضو
   Map<String, dynamic>? _assignment;
+
+  /// جوائز الشهر: الأوائل في الحفظ والكمية والحضور
+  Map<String, dynamic>? _awards;
+
+  Future<void> _loadAwards() async {
+    try {
+      final res = await ApiService().get('/reports/awards', requiresAuth: true);
+      if (res['success'] == true && mounted) {
+        setState(() => _awards = Map<String, dynamic>.from(res['data'] ?? {}));
+      }
+    } catch (_) {}
+  }
 
   Future<void> _loadAssignment() async {
     try {
@@ -359,6 +373,27 @@ class _DashboardTabState extends State<DashboardTab> {
                   ),
                 ),
               ),
+
+            // المسابقات والأنشطة الخارجية
+            FadeInUp(
+              delay: const Duration(milliseconds: 85),
+              child: Card(
+                child: ListTile(
+                  leading: const Icon(Icons.emoji_events_outlined,
+                      color: Colors.amber),
+                  title: const Text('المسابقات والأنشطة',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text(
+                      'حفظ المتون (الأربعين، الجزرية…) وأنشطة الدار',
+                      style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () => context.push('/competitions'),
+                ),
+              ),
+            ),
+
+            // جوائز الشهر — أوائل ثلاثة في كل فئة
+            if (_awards != null) _AwardsCard(awards: _awards!),
 
             // إعلان الدار العام (بانر متدرّج قابل للتوسّع)
             if (_banner != null && _banner!['active'] == true)
@@ -920,6 +955,153 @@ class _RecitationTile extends StatelessWidget {
               ' • الشيخ ${recitation.teacherName}'),
       trailing: const Icon(Icons.chevron_left),
       onTap: () => context.push('/recitations/${recitation.id}'),
+    );
+  }
+}
+
+/// جوائز الشهر: ثلاث فئات، أول ثلاثة في كل فئة مع رقم كل واحد
+class _AwardsCard extends StatelessWidget {
+  final Map<String, dynamic> awards;
+  const _AwardsCard({required this.awards});
+
+  List<Map<String, dynamic>> _list(String key) =>
+      ((awards[key] as List?) ?? const [])
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+
+  @override
+  Widget build(BuildContext context) {
+    final grade = _list('grade');
+    final quantity = _list('quantity');
+    final attendance = _list('attendance');
+
+    if (grade.isEmpty && quantity.isEmpty && attendance.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return FadeInUp(
+      delay: const Duration(milliseconds: 95),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.emoji_events, color: Colors.amber),
+                  const SizedBox(width: 8),
+                  const Text('جوائز الشهر',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 15)),
+                  const Spacer(),
+                  Text(
+                    awards['scope'] == 'circle' ? 'في حلقتك' : 'في الدار',
+                    style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              _AwardCategory(
+                title: 'الأفضل في الحفظ',
+                icon: Icons.workspace_premium_outlined,
+                entries: grade,
+                unit: (e) => 'معدّل ${e['value']}',
+                empty: 'لا علامات كافية هذا الشهر',
+              ),
+              _AwardCategory(
+                title: 'الأكثر حفظاً',
+                icon: Icons.menu_book_outlined,
+                entries: quantity,
+                unit: (e) => '${e['value']} جزء',
+                empty: 'لا تسميعات ناجحة هذا الشهر',
+              ),
+              _AwardCategory(
+                title: 'الأفضل في الحضور',
+                icon: Icons.event_available_outlined,
+                entries: attendance,
+                unit: (e) => '${e['value']}%',
+                empty: 'لا جلسات حضور كافية',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// فئة واحدة من جوائز الشهر بأوائلها الثلاثة
+class _AwardCategory extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final List<Map<String, dynamic>> entries;
+  final String Function(Map<String, dynamic>) unit;
+  final String empty;
+
+  const _AwardCategory({
+    required this.title,
+    required this.icon,
+    required this.entries,
+    required this.unit,
+    required this.empty,
+  });
+
+  static const _medals = ['🥇', '🥈', '🥉'];
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 16, color: AppTheme.primaryColor),
+              const SizedBox(width: 6),
+              Text(title,
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.bold)),
+            ],
+          ),
+          if (entries.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, right: 22),
+              child: Text(empty,
+                  style: TextStyle(fontSize: 11, color: Colors.grey[600])),
+            )
+          else
+            ...entries.asMap().entries.map((e) => Padding(
+                  padding: const EdgeInsets.only(top: 6, right: 22),
+                  child: Row(
+                    children: [
+                      Text(_medals[e.key], style: const TextStyle(fontSize: 15)),
+                      const SizedBox(width: 6),
+                      AppAvatar(
+                        name: '${e.value['name']}',
+                        imageData: e.value['avatar'],
+                        radius: 13,
+                        viewable: true,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text('${e.value['name']}',
+                            style: const TextStyle(fontSize: 13),
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                      Text(
+                        unit(e.value),
+                        style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.primaryColor),
+                      ),
+                    ],
+                  ),
+                )),
+        ],
+      ),
     );
   }
 }

@@ -123,6 +123,7 @@ app.use('/api/study-plans', require('./routes/studyPlanRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
 app.use('/api/press', require('./routes/pressRoutes'));
 app.use('/api/support', require('./routes/supportRoutes'));
+app.use('/api/competitions', require('./routes/competitionRoutes'));
 
 // لوحة تحكم المطوّر (ويب) — صفحة ثابتة تستخدم /api/admin بنفس الأصل.
 // الوصول الفعلي محمي بالدخول: تعمل فقط لأرقام PLATFORM_ADMIN_PHONES.

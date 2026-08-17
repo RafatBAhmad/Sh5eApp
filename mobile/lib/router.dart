@@ -32,6 +32,7 @@ import 'screens/admin/study_plans_screen.dart';
 import 'screens/admin/subscription_screen.dart';
 import 'screens/members/student_plan_screen.dart';
 import 'screens/chat/new_chat_screen.dart';
+import 'screens/competitions/competitions_screen.dart';
 
 /// إنشاء الـ router مع حراسة المسارات حسب حالة المصادقة والـ onboarding
 GoRouter createRouter(AuthProvider authProvider) {
@@ -137,6 +138,10 @@ GoRouter createRouter(AuthProvider authProvider) {
           groupId: state.pathParameters['id']!,
           groupName: state.uri.queryParameters['name'] ?? 'الحلقة',
         ),
+      ),
+      GoRoute(
+        path: '/competitions',
+        builder: (context, state) => const CompetitionsScreen(),
       ),
       GoRoute(
         path: '/certificates',
