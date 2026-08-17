@@ -123,6 +123,91 @@ describe('Circle-scoped statistics and star ratings', () => {
     expect(me.ratedSessions).toBe(3);
   });
 
+  it('awards the month inside the circle only, past the session floor', async () => {
+    // حضور كامل للاثنين: ثلاث جلسات لكلٍّ كي يتجاوزا الحدّ الأدنى
+    for (const [group, token, studentId] of [
+      [mine, fx.teacher.token, fx.student.id],
+      [other, fx.owner.token, outsider.user.id]
+    ]) {
+      for (let i = 0; i < 3; i += 1) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        await request(app)
+          .post('/api/attendance')
+          .set('Authorization', `Bearer ${token}`)
+          .send({
+            groupId: group,
+            date: d.toISOString().slice(0, 10),
+            records: [{ studentId, status: 'present' }]
+          });
+      }
+    }
+
+    const forStudent = await request(app)
+      .get('/api/reports/awards')
+      .set('Authorization', `Bearer ${fx.student.token}`);
+
+    expect(forStudent.statusCode).toBe(200);
+    const seen = forStudent.body.data.attendance.map((e) => e.name);
+    expect(seen).toContain('محمد أديب عثمان الأحمد');
+    expect(seen).not.toContain('سالم طالب حلقة أخرى');
+    expect(forStudent.body.data.attendance[0].value).toBe(100);
+
+    // المدير يرى الدار كلها فيظهر الاثنان
+    const forOwner = await request(app)
+      .get('/api/reports/awards')
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+    expect(forOwner.body.data.attendance.map((e) => e.name))
+      .toContain('سالم طالب حلقة أخرى');
+  });
+
+  it('keeps a student with too few sessions off the attendance award', async () => {
+    // جلستان فقط — دون الحدّ الأدنى (ثلاث) كي لا تفوز جلسة عابرة
+    for (let i = 0; i < 2; i += 1) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      await request(app)
+        .post('/api/attendance')
+        .set('Authorization', `Bearer ${fx.teacher.token}`)
+        .send({
+          groupId: mine,
+          date: d.toISOString().slice(0, 10),
+          records: [{ studentId: fx.student.id, status: 'present' }]
+        });
+    }
+
+    const res = await request(app)
+      .get('/api/reports/awards')
+      .set('Authorization', `Bearer ${fx.student.token}`);
+
+    expect(res.body.data.attendance).toHaveLength(0);
+  });
+
+  it('lets a teacher enrolled in another circle be marked and rated there', async () => {
+    // الشيخ طالب في حلقة غيره — سلوك مقصود، فالفحص بالعضوية لا بالدور
+    await request(app)
+      .post(`/api/groups/${other}/students`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ studentIds: [fx.teacher.id] });
+
+    const marked = await request(app)
+      .post('/api/attendance')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({
+        groupId: other,
+        date: today(),
+        records: [{ studentId: fx.teacher.id, status: 'present', rating: 5 }]
+      });
+
+    expect(marked.statusCode).toBe(200);
+
+    const res = await request(app)
+      .get(`/api/groups/${other}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+    const asStudent = res.body.data.students.find((s) => s._id === fx.teacher.id);
+    expect(asStudent.rating).toBe(5);
+  });
+
   it('refuses a rating outside one to five', async () => {
     const res = await request(app)
       .post('/api/attendance')
