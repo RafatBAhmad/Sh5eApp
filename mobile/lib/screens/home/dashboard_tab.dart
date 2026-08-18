@@ -408,9 +408,13 @@ class _DashboardTabState extends State<DashboardTab> {
                 child: Card(
                   color: AppTheme.primaryColor.withValues(alpha: 0.07),
                   child: ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: AppTheme.primaryColor,
-                      child: Icon(Icons.groups, color: Colors.white),
+                    // صورة الحلقة إن وُجدت، وإلا الأيقونة المعتادة
+                    leading: AppAvatar(
+                      name: user.groupName ?? '',
+                      imageData: user.groupImage,
+                      radius: 20,
+                      fallbackIcon: Icons.groups,
+                      viewable: user.groupImage != null,
                     ),
                     title: Text('حلقتي: ${user.groupName ?? ''}',
                         style: const TextStyle(fontWeight: FontWeight.bold)),

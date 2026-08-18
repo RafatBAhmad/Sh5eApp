@@ -256,12 +256,16 @@ class AppAvatar extends StatelessWidget {
   /// عند true تفتح ضغطة على الصورة عرضاً مكبَّراً لها
   final bool viewable;
 
+  /// أيقونة بديلة بدل الحرف الأول — تلزم لما ليس شخصاً (حلقة مثلاً)
+  final IconData? fallbackIcon;
+
   const AppAvatar({
     super.key,
     required this.name,
     this.imageData,
     this.radius = 22,
     this.viewable = false,
+    this.fallbackIcon,
   });
 
   @override
@@ -280,6 +284,13 @@ class AppAvatar extends StatelessWidget {
     final bytes = ImageHelper.decode(imageData);
     if (bytes != null) {
       return CircleAvatar(radius: radius, backgroundImage: MemoryImage(bytes));
+    }
+    if (fallbackIcon != null) {
+      return CircleAvatar(
+        radius: radius,
+        backgroundColor: Theme.of(context).colorScheme.primary,
+        child: Icon(fallbackIcon, color: Colors.white, size: radius),
+      );
     }
     final trimmed = name.trim();
     final initials = trimmed.isNotEmpty ? trimmed.substring(0, 1) : '؟';

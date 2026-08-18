@@ -33,6 +33,9 @@ class User {
   final String? instituteLogo;
   final String? groupId;
   final String? groupName;
+
+  /// صورة الحلقة — تظهر في بطاقة «حلقتي» بالصفحة الرئيسية
+  final String? groupImage;
   /// كل حلقات العضو في هذه الدار (قد ينتسب لأكثر من حلقة)
   final List<String> groupIds;
   /// تقييم الشيخ بالنجوم: متوسط آخر خمس جلسات (null = لم يُقيَّم بعد)
@@ -69,6 +72,7 @@ class User {
     this.instituteLogo,
     this.groupId,
     this.groupName,
+    this.groupImage,
     this.priorParts,
     this.priorNote,
     this.avatar,
@@ -110,6 +114,11 @@ class User {
       return null;
     }
 
+    String? refImage(dynamic value) {
+      if (value is Map) return value['image']?.toString();
+      return null;
+    }
+
     return User(
       id: (json['id'] ?? json['_id'] ?? '').toString(),
       name: json['name'] ?? '',
@@ -120,6 +129,7 @@ class User {
       instituteLogo: refLogo(json['institute']),
       groupId: refId(json['group']),
       groupName: refName(json['group']),
+      groupImage: refImage(json['group']),
       rating: (json['rating'] as num?)?.toDouble(),
       ratedSessions: (json['ratedSessions'] as num?)?.toInt() ?? 0,
       groupIds: (json['groups'] as List?)

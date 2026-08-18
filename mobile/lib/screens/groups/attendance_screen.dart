@@ -83,22 +83,32 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   Future<void> _save() async {
     final records = _sheet
         .where((entry) => entry['status'] != null)
-        .map((entry) => {
-              'studentId': entry['student']['_id'],
-              'status': entry['status'],
-              // نرسل المفتاح دائماً: null يعني «امسح التقييم»
-              'rating': entry['rating'],
-              'memorization': {
-                'amount': '${entry['memorization']?['amount'] ?? ''}',
-                'grade': entry['memorization']?['grade'],
-              },
-              'review': {
-                'amount': '${entry['review']?['amount'] ?? ''}',
-                'grade': entry['review']?['grade'],
-              },
-              'nextMemorization': '${entry['nextMemorization'] ?? ''}',
-              'nextReview': '${entry['nextReview'] ?? ''}',
-            })
+        .map((entry) {
+          // الغائب والمستأذن لم يحضرا الجلسة: لا تقييم ولا مقدار ولا علامة.
+          // نُفرغها هنا لا في الواجهة وحدها، وإلا بقيت قيم كتبها الشيخ ثم
+          // بدّل الحالة إلى «مستأذن» فتُحفظ لمن لم يحضر.
+          final attended =
+              entry['status'] == 'present' || entry['status'] == 'late';
+          return {
+            'studentId': entry['student']['_id'],
+            'status': entry['status'],
+            // نرسل المفتاح دائماً: null يعني «امسح التقييم»
+            'rating': attended ? entry['rating'] : null,
+            'memorization': {
+              'amount': attended
+                  ? '${entry['memorization']?['amount'] ?? ''}'
+                  : '',
+              'grade': attended ? entry['memorization']?['grade'] : null,
+            },
+            'review': {
+              'amount': attended ? '${entry['review']?['amount'] ?? ''}' : '',
+              'grade': attended ? entry['review']?['grade'] : null,
+            },
+            'nextMemorization':
+                attended ? '${entry['nextMemorization'] ?? ''}' : '',
+            'nextReview': attended ? '${entry['nextReview'] ?? ''}' : '',
+          };
+        })
         .toList();
 
     if (records.isEmpty) {
@@ -226,9 +236,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                       }).toList(),
                                     ),
                                     // ما أنجزه في هذه الجلسة: حفظ ومراجعة
-                                    // بمقدارٍ وعلامة، ثم واجب الحلقة القادمة
-                                    if (entry['status'] != null &&
-                                        entry['status'] != 'absent') ...[
+                                    // بمقدارٍ وعلامة، ثم واجب الحلقة القادمة.
+                                    // الغائب والمستأذن لم يحضرا الجلسة أصلاً
+                                    // فلا تقييم لهما ولا مقدار ولا علامة.
+                                    if (entry['status'] == 'present' ||
+                                        entry['status'] == 'late') ...[
                                       const Divider(height: 16),
                                       // تقييم الشيخ للطالب في هذه الجلسة —
                                       // يراه كل أعضاء الحلقة بجانب الاسم
@@ -325,13 +337,17 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                     // بلا هذا السطر يبدو الكشف كأنه بلا حقول
                                     // حفظ ومراجعة: هي لا تظهر قبل اختيار
                                     // الحالة، ولم يكن شيء يقول ذلك
-                                    if (entry['status'] == null)
+                                    if (entry['status'] == null ||
+                                        entry['status'] == 'excused')
                                       Padding(
                                         padding: const EdgeInsets.only(top: 4),
                                         child: Text(
-                                          'اختر «حاضر» لتسجيل مقدار الحفظ '
-                                          'والمراجعة وعلاماتهما وواجب الحلقة '
-                                          'القادمة',
+                                          entry['status'] == 'excused'
+                                              ? 'المستأذن لم يحضر الجلسة، '
+                                                  'فلا تقييم له ولا مقدار حفظ'
+                                              : 'اختر «حاضر» لتسجيل مقدار '
+                                                  'الحفظ والمراجعة وعلاماتهما '
+                                                  'وواجب الحلقة القادمة',
                                           style: TextStyle(
                                               fontSize: 11,
                                               color: Colors.grey[600]),
