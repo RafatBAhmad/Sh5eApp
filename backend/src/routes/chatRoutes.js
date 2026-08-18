@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { param } = require('express-validator');
+const { body, param } = require('express-validator');
 const validate = require('../middlewares/validate');
 const {
   getChatToken,
@@ -12,7 +12,6 @@ const {
   removeRoomMember,
   notifyMessage
 } = require('../controllers/chatController');
-const { body } = require('express-validator');
 const { protect, requireInstitute, authorize } = require('../middlewares/auth');
 
 router.use(protect, requireInstitute);

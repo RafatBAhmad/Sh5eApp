@@ -141,22 +141,27 @@ function syncCircleRoomAsync(groupId) {
  */
 async function syncGeneralRoom(instituteId) {
   const firestore = db();
-  if (!firestore || !instituteId) return;
+  // false تعني «لم تُنشأ» — يميّزها المُنادي عن نجاح صامت فلا يسلّم العميل
+  // معرّف غرفة لا وجود لها
+  if (!firestore || !instituteId) return false;
 
   try {
     const institute = await Institute.findById(instituteId).select('name').lean();
-    if (!institute) return;
+    if (!institute) return false;
 
     const members = await User.find(User.memberQuery(instituteId))
       .select('name')
       .lean();
-    if (members.length === 0) return;
+    if (members.length === 0) return false;
 
     const memberNames = {};
     for (const m of members) memberNames[m._id.toString()] = m.name || '';
 
-    const owner = await User.findOne(
-      User.memberQuery(instituteId, 'super_admin')
+    // «كتم الجميع» في الغرفة العامة مفعّل افتراضاً، ولا يكتب إلا مشرفو
+    // الغرفة — فلا بد أن تكون إدارة الدار كلها منهم، وإلا عجز المشرف عن
+    // نشر أي إعلان في محادثة الدار
+    const managers = await User.find(
+      User.memberQuery(instituteId, ['super_admin', 'admin'])
     ).select('_id').lean();
 
     const ref = firestore
@@ -170,7 +175,7 @@ async function syncGeneralRoom(instituteId) {
       instituteId: instituteId.toString(),
       members: Object.keys(memberNames),
       memberNames,
-      admins: owner ? [owner._id.toString()] : []
+      admins: managers.map((m) => m._id.toString())
     };
 
     if (!snap.exists) {
@@ -182,15 +187,17 @@ async function syncGeneralRoom(instituteId) {
         lastMessageAt: new Date()
       });
       logger.info(`General chat created for institute ${instituteId}`);
-      return;
+      return true;
     }
     // نُبقي الكتم والوضع والرسالة الأخيرة كما ضبطها المالك
     await ref.update(payload);
+    return true;
   } catch (error) {
     logger.error('syncGeneralRoom failed', {
       instituteId: String(instituteId),
       error: error.message
     });
+    return false;
   }
 }
 
@@ -279,8 +286,9 @@ async function editRoomMembers({ chatId, actor, action, userIds, allowedIds }) {
   const targets = [...new Set((userIds || []).map((id) => id.toString()))];
   if (targets.length === 0) throw new Error('NO_MEMBERS');
 
-  const members = [...(room.members || [])];
-  const memberNames = { ...(room.memberNames || {}) };
+  // كتابة ذرّية بـ arrayUnion/arrayRemove: قراءة القائمة ثم استبدالها
+  // كاملةً تُضيع تعديل من سبقنا إن جرى الطلبان معاً
+  const { FieldValue } = require('firebase-admin').firestore;
 
   if (action === 'add') {
     const allowed = new Set(allowedIds.map((id) => id.toString()));
@@ -291,26 +299,23 @@ async function editRoomMembers({ chatId, actor, action, userIds, allowedIds }) {
       throw error;
     }
     const users = await User.find({ _id: { $in: targets } }).select('name').lean();
-    for (const u of users) {
-      const id = u._id.toString();
-      if (!members.includes(id)) members.push(id);
-      memberNames[id] = u.name || '';
-    }
-  } else {
-    // لا يُخرَج منشئ الغرفة — وإلا بقيت بلا مسؤول
-    if (targets.some((id) => (room.admins || []).includes(id))) {
-      throw new Error('CANNOT_REMOVE_ADMIN');
-    }
-    for (const id of targets) {
-      const i = members.indexOf(id);
-      if (i >= 0) members.splice(i, 1);
-      delete memberNames[id];
-    }
-    if (members.length === 0) throw new Error('NO_MEMBERS');
+    const update = { members: FieldValue.arrayUnion(...users.map((u) => u._id.toString())) };
+    for (const u of users) update[`memberNames.${u._id}`] = u.name || '';
+    await ref.update(update);
+    return { members: [...new Set([...(room.members || []), ...targets])] };
   }
 
-  await ref.update({ members, memberNames });
-  return { members };
+  // لا يُخرَج منشئ الغرفة — وإلا بقيت بلا مسؤول
+  if (targets.some((id) => (room.admins || []).includes(id))) {
+    throw new Error('CANNOT_REMOVE_ADMIN');
+  }
+  const remaining = (room.members || []).filter((id) => !targets.includes(id));
+  if (remaining.length === 0) throw new Error('NO_MEMBERS');
+
+  const update = { members: FieldValue.arrayRemove(...targets) };
+  for (const id of targets) update[`memberNames.${id}`] = FieldValue.delete();
+  await ref.update(update);
+  return { members: remaining };
 }
 
 module.exports = {

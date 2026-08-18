@@ -218,7 +218,14 @@ exports.ensureCircleRoom = async (req, res) => {
 // وفيه — دون أن يعتمد ذلك على جهاز أحد الأعضاء.
 exports.ensureGeneralRoom = async (req, res) => {
   try {
-    await syncGeneralRoom(req.user.institute);
+    const ready = await syncGeneralRoom(req.user.institute);
+    if (ready === false) {
+      return res.status(503).json({
+        success: false,
+        message: 'خدمة المحادثات غير مُهيّأة على الخادم'
+      });
+    }
+
     res.status(200).json({
       success: true,
       data: { chatId: `general_${req.user.institute.toString()}` }
