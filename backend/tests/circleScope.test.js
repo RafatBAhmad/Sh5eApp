@@ -123,66 +123,6 @@ describe('Circle-scoped statistics and star ratings', () => {
     expect(me.ratedSessions).toBe(3);
   });
 
-  it('awards the month inside the circle only, past the session floor', async () => {
-    // حضور كامل للاثنين: ثلاث جلسات لكلٍّ كي يتجاوزا الحدّ الأدنى
-    for (const [group, token, studentId] of [
-      [mine, fx.teacher.token, fx.student.id],
-      [other, fx.owner.token, outsider.user.id]
-    ]) {
-      for (let i = 0; i < 3; i += 1) {
-        const d = new Date();
-        d.setDate(d.getDate() - i);
-        await request(app)
-          .post('/api/attendance')
-          .set('Authorization', `Bearer ${token}`)
-          .send({
-            groupId: group,
-            date: d.toISOString().slice(0, 10),
-            records: [{ studentId, status: 'present' }]
-          });
-      }
-    }
-
-    const forStudent = await request(app)
-      .get('/api/reports/awards')
-      .set('Authorization', `Bearer ${fx.student.token}`);
-
-    expect(forStudent.statusCode).toBe(200);
-    const seen = forStudent.body.data.attendance.map((e) => e.name);
-    expect(seen).toContain('محمد أديب عثمان الأحمد');
-    expect(seen).not.toContain('سالم طالب حلقة أخرى');
-    expect(forStudent.body.data.attendance[0].value).toBe(100);
-
-    // المدير يرى الدار كلها فيظهر الاثنان
-    const forOwner = await request(app)
-      .get('/api/reports/awards')
-      .set('Authorization', `Bearer ${fx.owner.token}`);
-    expect(forOwner.body.data.attendance.map((e) => e.name))
-      .toContain('سالم طالب حلقة أخرى');
-  });
-
-  it('keeps a student with too few sessions off the attendance award', async () => {
-    // جلستان فقط — دون الحدّ الأدنى (ثلاث) كي لا تفوز جلسة عابرة
-    for (let i = 0; i < 2; i += 1) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      await request(app)
-        .post('/api/attendance')
-        .set('Authorization', `Bearer ${fx.teacher.token}`)
-        .send({
-          groupId: mine,
-          date: d.toISOString().slice(0, 10),
-          records: [{ studentId: fx.student.id, status: 'present' }]
-        });
-    }
-
-    const res = await request(app)
-      .get('/api/reports/awards')
-      .set('Authorization', `Bearer ${fx.student.token}`);
-
-    expect(res.body.data.attendance).toHaveLength(0);
-  });
-
   it('lets a teacher enrolled in another circle be marked and rated there', async () => {
     // الشيخ طالب في حلقة غيره — سلوك مقصود، فالفحص بالعضوية لا بالدور
     await request(app)
@@ -375,5 +315,173 @@ describe('Session work and next assignment', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.data).toBeNull();
+  });
+});
+
+/**
+ * جوائز الشهر بنسبة إنجاز الخطة.
+ * الجوهر: لا يُقارن الطالب بغيره بالمطلق بل بما طُلب منه هو، فصاحب الخطة
+ * الصغيرة إن أتمّها سبق صاحب الخطة الكبيرة الذي لم يُتمّها.
+ */
+describe('Monthly awards by plan completion', () => {
+  let fx;
+  let mine;
+  let rival;
+
+  // عدّاد مشترك: الشيخ واحد فلا يجوز حجز موعدين في وقت واحد
+  let slot = 0;
+
+  const complete = async (studentId, count) => {
+    for (let i = 0; i < count; i += 1) {
+      const minute = (slot % 6) * 10;
+      const hour = 7 + Math.floor(slot / 6);
+      slot += 1;
+      const book = await request(app)
+        .post('/api/recitations')
+        .set('Authorization', `Bearer ${fx.owner.token}`)
+        .send({
+          studentId,
+          teacherId: fx.teacher.id,
+          scheduledDate: new Date().toISOString().slice(0, 10),
+          scheduledTime:
+            `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`,
+          parts: [(slot % 30) + 1]
+        });
+      const id = book.body.data?._id || book.body.data?.id;
+      await request(app)
+        .put(`/api/recitations/${id}/result`)
+        .set('Authorization', `Bearer ${fx.owner.token}`)
+        .send({ passed: true, grade: 'excellent' });
+    }
+  };
+
+  const plan = (body) =>
+    request(app)
+      .post('/api/study-plans')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ period: 'monthly', ...body });
+
+  beforeEach(async () => {
+    slot = 0;
+    fx = await createInstituteFixture();
+
+    const g = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة الفجر', teacherId: fx.teacher.id });
+    mine = g.body.data._id || g.body.data.id;
+
+    rival = await loginUser({
+      phoneNumber: '+966500000055',
+      name: 'بلال حسام نبيل الطالب'
+    });
+    await request(app)
+      .post('/api/institutes/join')
+      .set('Authorization', `Bearer ${rival.token}`)
+      .send({ inviteCode: fx.institute.inviteCode });
+
+    await request(app)
+      .post(`/api/groups/${mine}/students`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ studentIds: [fx.student.id, rival.user.id] });
+  });
+
+  it('ranks by share of the plan, not by raw output', async () => {
+    // خطة الدار: ٤ تسميعات. طالبنا خطته الفردية تسميعان وأنجزهما (100%)،
+    // ومنافسه على خطة الدار أنجز ٣ من ٤ (75%) — فالأقلّ إنتاجاً هو الفائز
+    await plan({ title: 'خطة الدار', scope: 'institute', targets: { sessions: 4 } });
+    await plan({
+      title: 'خطة مخصّصة',
+      scope: 'student',
+      student: fx.student.id,
+      targets: { sessions: 2 }
+    });
+
+    await complete(fx.student.id, 2);
+    await complete(rival.user.id, 3);
+
+    const res = await request(app)
+      .get('/api/reports/awards')
+      .set('Authorization', `Bearer ${fx.student.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.metric).toBe('plan');
+    expect(res.body.data.institute[0].name).toBe('محمد أديب عثمان الأحمد');
+    expect(res.body.data.institute[0].percent).toBe(100);
+    expect(res.body.data.institute[1].percent).toBe(75);
+  });
+
+  it('gives the individual-plan award only to those who have one', async () => {
+    await plan({ title: 'خطة الدار', scope: 'institute', targets: { sessions: 4 } });
+    await plan({
+      title: 'خطة مخصّصة',
+      scope: 'student',
+      student: fx.student.id,
+      targets: { sessions: 2 }
+    });
+    await complete(fx.student.id, 2);
+    await complete(rival.user.id, 4);
+
+    const res = await request(app)
+      .get('/api/reports/awards')
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    const names = res.body.data.plan.map((e) => e.name);
+    expect(names).toEqual(['محمد أديب عثمان الأحمد']);
+  });
+
+  it('shows a student the winner of another circle without a way to message them', async () => {
+    const other = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة العصر', teacherId: fx.owner.id });
+    const otherId = other.body.data._id || other.body.data.id;
+
+    const stranger = await loginUser({
+      phoneNumber: '+966500000066',
+      name: 'زياد فادي رامي الغريب'
+    });
+    await request(app)
+      .post('/api/institutes/join')
+      .set('Authorization', `Bearer ${stranger.token}`)
+      .send({ inviteCode: fx.institute.inviteCode });
+    await request(app)
+      .post(`/api/groups/${otherId}/students`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ studentIds: [stranger.user.id] });
+
+    await plan({ title: 'خطة الدار', scope: 'institute', targets: { sessions: 2 } });
+    await complete(stranger.user.id, 2);
+    await complete(fx.student.id, 1);
+
+    const res = await request(app)
+      .get('/api/reports/awards')
+      .set('Authorization', `Bearer ${fx.student.token}`);
+
+    const circles = res.body.data.circles;
+    const otherCircle = circles.find((c) => c.groupName === 'حلقة العصر');
+
+    // يراه ويرى حلقته ونسبته
+    expect(otherCircle.winner.name).toBe('زياد فادي رامي الغريب');
+    expect(otherCircle.winner.percent).toBe(100);
+    // ولا يراسله ولا يرى رقمه
+    expect(otherCircle.winner.canMessage).toBe(false);
+    expect(otherCircle.winner.phoneNumber).toBeUndefined();
+
+    // بينما زميل حلقته قابل للمراسلة
+    const myCircle = circles.find((c) => c.groupName === 'حلقة الفجر');
+    expect(myCircle.winner.canMessage).toBe(true);
+  });
+
+  it('says plainly that nobody can be scored without a monthly plan', async () => {
+    await complete(fx.student.id, 3);
+
+    const res = await request(app)
+      .get('/api/reports/awards')
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    expect(res.body.data.scoredCount).toBe(0);
+    expect(res.body.data.withoutPlan).toBeGreaterThan(0);
+    expect(res.body.data.institute).toHaveLength(0);
   });
 });

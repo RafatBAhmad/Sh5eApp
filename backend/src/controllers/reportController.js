@@ -13,6 +13,7 @@ const {
   leaderboardStudentIds
 } = require('../utils/studentScope');
 const { resolveSemester } = require('../utils/semester');
+const { monthlyPlanScores } = require('../utils/planScoring');
 
 // @desc    Student progress report: parts passed, scores, attendance
 // @route   GET /api/reports/students/:id
@@ -765,10 +766,20 @@ exports.getInstituteOverview = async (req, res) => {
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب تقرير الدار' });
   }
 };
-
-// @desc    جوائز الشهر: أوائل ثلاثة في الحفظ (المعدّل) والكمية والحضور
+// @desc    جوائز الشهر — تُقاس بنسبة إنجاز الطالب لخطته الشهرية
 // @route   GET /api/reports/awards
-// @access  Private (كل عضو — بنطاقه: الطالب حلقته، الإدارة الدار)
+// @access  Private (كل عضو في الدار)
+//
+// ثلاث جوائز:
+//   الأول على الدار   : أعلى ثلاث نسب في الدار كلها
+//   الأول على الحلقة  : صاحب أعلى نسبة في كل حلقة
+//   الأول على الخطة   : أعلى ثلاث نسب بين أصحاب الخطط الفردية — وهم من
+//                       وُضعت لهم خطة تخصّهم وحدهم، فمقارنتهم بها أدقّ
+//
+// الجوائز تُعرض لكل الأعضاء بمن فيهم الطلاب، ويرى الطالب فائزي الحلقات
+// الأخرى — بأسمائهم وصورهم وحلقاتهم ونِسبهم لا غير. لا رقم هاتف في هذه
+// الاستجابة إطلاقاً، و canMessage تخبر التطبيق بمن يجوز مراسلته: زملاء
+// حلقته فقط (والإدارة والشيخ يراسلان الجميع).
 exports.getMonthlyAwards = async (req, res) => {
   try {
     const instituteId = req.user.institute;
@@ -778,131 +789,76 @@ exports.getMonthlyAwards = async (req, res) => {
     const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const to = new Date();
 
-    const scope = await leaderboardStudentIds(req);
-    const studentMatch = scope.all
-      ? {}
-      : {
-          student: {
-            $in: (scope.ids || []).map(
-              (id) => new mongoose.Types.ObjectId(id.toString())
-            )
-          }
-        };
+    const { scored, withoutPlan } = await monthlyPlanScores(instituteId, from, to);
 
-    if (!scope.all && (scope.ids || []).length === 0) {
-      return res.status(200).json({
-        success: true,
-        data: { month: from, grade: [], quantity: [], attendance: [] }
-      });
+    // من يجوز لهذا العضو مراسلته: الإدارة والشيخ يراسلان الجميع، وغيرهما
+    // زملاء حلقاته فقط — نفس قاعدة دليل المراسلة في المحادثات
+    const isManager = ['super_admin', 'admin'].includes(req.user.role);
+    const isTeacher = req.user.role === 'teacher';
+    const myGroups = req.user.groupIdsFor(instituteId);
+
+    const groups = await Group.find({ institute: instituteId })
+      .select('name teacher')
+      .lean();
+    const groupNames = Object.fromEntries(
+      groups.map((g) => [g._id.toString(), g.name])
+    );
+    const myTaught = groups
+      .filter((g) => g.teacher?.toString() === req.user._id.toString())
+      .map((g) => g._id.toString());
+
+    const shape = (s) => {
+      const shares =
+        s.groupIds.some((g) => myGroups.includes(g) || myTaught.includes(g));
+      return {
+        id: s.id,
+        name: s.name,
+        avatar: s.avatar,
+        // اسم حلقته — يعرفها الطالب ولو لم يكن منها
+        groupName: s.groupIds.map((g) => groupNames[g]).filter(Boolean)[0] || '',
+        percent: s.percent,
+        achieved: s.achieved,
+        target: s.target,
+        unit: s.unit,
+        // لا يراسل الطالب إلا زملاء حلقته
+        canMessage: s.id !== req.user._id.toString()
+          && (isManager || isTeacher || shares)
+      };
+    };
+
+    // الأول على كل حلقة — أول من يمرّ من كل حلقة، والقائمة مرتّبة أصلاً
+    const perCircle = [];
+    const seenGroups = new Set();
+    for (const s of scored) {
+      for (const gid of s.groupIds) {
+        if (seenGroups.has(gid) || !groupNames[gid]) continue;
+        seenGroups.add(gid);
+        perCircle.push({
+          groupId: gid,
+          groupName: groupNames[gid],
+          winner: shape(s)
+        });
+      }
     }
-
-    const withUser = [
-      { $limit: 3 },
-      { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'u' } },
-      { $unwind: '$u' }
-    ];
-
-    const [grade, quantity, attendance] = await Promise.all([
-      // أفضل معدّل علامات (بثلاث جلسات على الأقل كي لا تفوز جلسة واحدة)
-      Recitation.aggregate([
-        {
-          $match: {
-            institute: instituteId,
-            status: 'completed',
-            'result.score': { $ne: null },
-            scheduledDate: { $gte: from, $lte: to },
-            ...studentMatch
-          }
-        },
-        {
-          $group: {
-            _id: '$student',
-            average: { $avg: '$result.score' },
-            sessions: { $sum: 1 }
-          }
-        },
-        { $match: { sessions: { $gte: 3 } } },
-        { $sort: { average: -1, sessions: -1 } },
-        ...withUser,
-        {
-          $project: {
-            name: '$u.name',
-            avatar: '$u.avatar',
-            sessions: 1,
-            value: { $round: ['$average', 1] }
-          }
-        }
-      ]),
-
-      // أكثر كمية حفظ: عدد الأجزاء المُجازة في الشهر
-      Recitation.aggregate([
-        {
-          $match: {
-            institute: instituteId,
-            status: 'completed',
-            scheduledDate: { $gte: from, $lte: to },
-            ...studentMatch
-          }
-        },
-        { $unwind: '$parts' },
-        { $group: { _id: '$student', parts: { $addToSet: '$parts.partNumber' } } },
-        { $project: { value: { $size: '$parts' } } },
-        { $sort: { value: -1 } },
-        ...withUser,
-        { $project: { name: '$u.name', avatar: '$u.avatar', value: 1 } }
-      ]),
-
-      // أفضل حضور: نسبة الحضور (بثلاث جلسات على الأقل)
-      Attendance.aggregate([
-        {
-          $match: {
-            institute: instituteId,
-            date: { $gte: from, $lte: to },
-            ...studentMatch
-          }
-        },
-        {
-          $group: {
-            _id: '$student',
-            total: { $sum: 1 },
-            present: {
-              $sum: { $cond: [{ $eq: ['$status', 'present'] }, 1, 0] }
-            }
-          }
-        },
-        { $match: { total: { $gte: 3 } } },
-        {
-          $project: {
-            total: 1,
-            present: 1,
-            rate: { $multiply: [{ $divide: ['$present', '$total'] }, 100] }
-          }
-        },
-        { $sort: { rate: -1, present: -1 } },
-        ...withUser,
-        {
-          $project: {
-            name: '$u.name',
-            avatar: '$u.avatar',
-            total: 1,
-            present: 1,
-            value: { $round: ['$rate', 0] }
-          }
-        }
-      ])
-    ]);
+    perCircle.sort((a, b) => b.winner.percent - a.winner.percent);
 
     res.status(200).json({
       success: true,
       data: {
         month: from,
-        scope: scope.all ? 'institute' : 'circle',
-        // الأفضل في الحفظ (معدّل العلامات من 100)
-        grade,
-        // الأكثر حفظاً (عدد الأجزاء)
-        quantity,
-        // الأفضل حضوراً (نسبة مئوية)
-        attendance
+        metric: 'plan',
+        // الأول على الدار
+        institute: scored.slice(0, 3).map(shape),
+        // الأول على كل حلقة
+        circles: perCircle,
+        // الأول على الخطة (أصحاب الخطط الفردية)
+        plan: scored
+          .filter((s) => s.planSource === 'individual')
+          .slice(0, 3)
+          .map(shape),
+        // شفافية: كم طالباً لا خطة شهرية له فلم يدخل التقييم
+        scoredCount: scored.length,
+        withoutPlan
       }
     });
   } catch (error) {
