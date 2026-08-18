@@ -580,12 +580,36 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          group.name,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleLarge
-                              ?.copyWith(fontWeight: FontWeight.bold),
+                        // صورة الحلقة واسمها — يراهما كل أعضاء الحلقة، لا
+                        // شيخها وحده كما كان (كانت داخل بطاقة الإعدادات)
+                        Row(
+                          children: [
+                            if (group.image != null) ...[
+                              GestureDetector(
+                                onTap: () => showAvatarViewer(
+                                  context,
+                                  name: group.name,
+                                  imageData: group.image,
+                                ),
+                                child: CircleAvatar(
+                                  radius: 28,
+                                  backgroundColor: AppTheme.primaryColor
+                                      .withValues(alpha: 0.1),
+                                  backgroundImage: _imageProvider(group.image),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                            ],
+                            Expanded(
+                              child: Text(
+                                group.name,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleLarge
+                                    ?.copyWith(fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 4),
                         Text('الشيخ: ${group.teacherName}'),

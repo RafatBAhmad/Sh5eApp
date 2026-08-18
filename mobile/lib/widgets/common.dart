@@ -192,6 +192,13 @@ Future<bool> showConfirmDialog(
 void showAvatarViewer(BuildContext context,
     {required String name, String? imageData}) {
   final bytes = ImageHelper.decode(imageData);
+  // الصور المخزّنة Data URI، وصور الحلقات قد تأتي رابطاً — نقبل الشكلين
+  final isUrl = bytes == null && (imageData?.startsWith('http') ?? false);
+  final image = bytes != null
+      ? Image.memory(bytes, fit: BoxFit.contain)
+      : isUrl
+          ? Image.network(imageData!, fit: BoxFit.contain)
+          : null;
 
   showDialog(
     context: context,
@@ -203,13 +210,13 @@ void showAvatarViewer(BuildContext context,
         mainAxisSize: MainAxisSize.min,
         children: [
           Flexible(
-            child: bytes != null
+            child: image != null
                 ? InteractiveViewer(
                     minScale: 1,
                     maxScale: 4,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(16),
-                      child: Image.memory(bytes, fit: BoxFit.contain),
+                      child: image,
                     ),
                   )
                 : CircleAvatar(
