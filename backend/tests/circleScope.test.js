@@ -451,7 +451,10 @@ describe('Monthly awards by plan completion', () => {
       .send({ studentIds: [stranger.user.id] });
 
     await plan({ title: 'خطة الدار', scope: 'institute', targets: { sessions: 2 } });
+    // فائز حلقة العصر غريب عن طالبنا، وفائز حلقته زميله بلال (لا هو نفسه —
+    // فالمرء لا يراسل نفسه ولا يُختبر بذلك)
     await complete(stranger.user.id, 2);
+    await complete(rival.user.id, 2);
     await complete(fx.student.id, 1);
 
     const res = await request(app)
@@ -470,6 +473,7 @@ describe('Monthly awards by plan completion', () => {
 
     // بينما زميل حلقته قابل للمراسلة
     const myCircle = circles.find((c) => c.groupName === 'حلقة الفجر');
+    expect(myCircle.winner.name).toBe('بلال حسام نبيل الطالب');
     expect(myCircle.winner.canMessage).toBe(true);
   });
 
