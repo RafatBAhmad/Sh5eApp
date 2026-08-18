@@ -826,20 +826,24 @@ exports.getMonthlyAwards = async (req, res) => {
       };
     };
 
-    // الأول على كل حلقة — أول من يمرّ من كل حلقة، والقائمة مرتّبة أصلاً
-    const perCircle = [];
-    const seenGroups = new Set();
+    // أوائل كل حلقة — ثلاثة لكلٍّ، والقائمة مرتّبة أصلاً فأول من يمرّ أعلاهم
+    const byGroup = new Map();
     for (const s of scored) {
       for (const gid of s.groupIds) {
-        if (seenGroups.has(gid) || !groupNames[gid]) continue;
-        seenGroups.add(gid);
-        perCircle.push({
-          groupId: gid,
-          groupName: groupNames[gid],
-          winner: shape(s)
-        });
+        if (!groupNames[gid]) continue;
+        const list = byGroup.get(gid) || [];
+        if (list.length >= 3) continue;
+        list.push(s);
+        byGroup.set(gid, list);
       }
     }
+    const perCircle = [...byGroup.entries()].map(([gid, list]) => ({
+      groupId: gid,
+      groupName: groupNames[gid],
+      top: list.map(shape),
+      // يبقى للتوافق ولمن يريد صاحب الصدارة وحده
+      winner: shape(list[0])
+    }));
     perCircle.sort((a, b) => b.winner.percent - a.winner.percent);
 
     res.status(200).json({

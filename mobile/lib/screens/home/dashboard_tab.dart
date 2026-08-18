@@ -1035,19 +1035,22 @@ class _AwardsCard extends StatelessWidget {
                 entries: institute,
                 empty: 'لا نتائج هذا الشهر',
               ),
-              _AwardCategory(
-                title: 'الأول على كل حلقة',
-                icon: Icons.groups_outlined,
-                entries: circles
-                    .map((c) => {
-                          ...Map<String, dynamic>.from(c['winner'] ?? {}),
-                          'groupName': c['groupName'],
-                        })
-                    .toList(),
-                empty: 'لا حلقة لها نتيجة بعد',
-                showGroup: true,
-                medals: false,
-              ),
+              // أوائل كل حلقة: ثلاثة لكلٍّ، مجموعين تحت اسم حلقتهم
+              ...circles.map((c) => _AwardCategory(
+                    title: 'أوائل ${c['groupName']}',
+                    icon: Icons.groups_outlined,
+                    entries: ((c['top'] as List?) ?? const [])
+                        .map((e) => Map<String, dynamic>.from(e))
+                        .toList(),
+                    empty: 'لا نتيجة بعد',
+                  )),
+              if (circles.isEmpty)
+                _AwardCategory(
+                  title: 'أوائل الحلقات',
+                  icon: Icons.groups_outlined,
+                  entries: const [],
+                  empty: 'لا حلقة لها نتيجة بعد',
+                ),
               _AwardCategory(
                 title: 'الأول على الخطة الفردية',
                 icon: Icons.assignment_turned_in_outlined,
@@ -1077,19 +1080,11 @@ class _AwardCategory extends StatelessWidget {
   final List<Map<String, dynamic>> entries;
   final String empty;
 
-  /// تُعرض الحلقة تحت الاسم (لجائزة «الأول على كل حلقة»)
-  final bool showGroup;
-
-  /// ميداليات الأول والثاني والثالث — لا معنى لها في قائمة الحلقات
-  final bool medals;
-
   const _AwardCategory({
     required this.title,
     required this.icon,
     required this.entries,
     required this.empty,
-    this.showGroup = false,
-    this.medals = true,
   });
 
   static const _medals = ['🥇', '🥈', '🥉'];
@@ -1133,7 +1128,7 @@ class _AwardCategory extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 6, right: 22),
                 child: Row(
                   children: [
-                    if (medals && row.key < _medals.length) ...[
+                    if (row.key < _medals.length) ...[
                       Text(_medals[row.key],
                           style: const TextStyle(fontSize: 15)),
                       const SizedBox(width: 6),
@@ -1152,10 +1147,6 @@ class _AwardCategory extends StatelessWidget {
                           Text('${e['name']}',
                               style: const TextStyle(fontSize: 13),
                               overflow: TextOverflow.ellipsis),
-                          if (showGroup && '${e['groupName'] ?? ''}'.isNotEmpty)
-                            Text('${e['groupName']}',
-                                style: TextStyle(
-                                    fontSize: 10, color: Colors.grey[600])),
                         ],
                       ),
                     ),

@@ -475,6 +475,10 @@ describe('Monthly awards by plan completion', () => {
     const myCircle = circles.find((c) => c.groupName === 'حلقة الفجر');
     expect(myCircle.winner.name).toBe('بلال حسام نبيل الطالب');
     expect(myCircle.winner.canMessage).toBe(true);
+
+    // كل حلقة تعرض أوائلها الثلاثة — وحلقتنا فيها اثنان فقط
+    expect(myCircle.top.map((e) => e.percent)).toEqual([100, 50]);
+    expect(myCircle.top.length).toBeLessThanOrEqual(3);
   });
 
   it('says plainly that nobody can be scored without a monthly plan', async () => {
