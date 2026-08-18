@@ -225,46 +225,45 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                         );
                                       }).toList(),
                                     ),
-                                    // تقييم الشيخ للطالب في هذه الجلسة —
-                                    // يراه كل أعضاء الحلقة بجانب الاسم
-                                    Row(
-                                      children: [
-                                        const Text('التقييم:',
-                                            style: TextStyle(fontSize: 12)),
-                                        ...List.generate(5, (i) {
-                                          final value = i + 1;
-                                          final filled =
-                                              (entry['rating'] ?? 0) >= value;
-                                          return IconButton(
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            padding: EdgeInsets.zero,
-                                            constraints: const BoxConstraints(
-                                                minWidth: 34, minHeight: 34),
-                                            icon: Icon(
-                                              filled
-                                                  ? Icons.star
-                                                  : Icons.star_border,
-                                              color: Colors.amber[700],
-                                              size: 22,
-                                            ),
-                                            onPressed: () => setState(() {
-                                              // الضغط على النجمة نفسها يمسح
-                                              entry['rating'] =
-                                                  entry['rating'] == value
-                                                      ? null
-                                                      : value;
-                                            }),
-                                          );
-                                        }),
-                                      ],
-                                    ),
-
                                     // ما أنجزه في هذه الجلسة: حفظ ومراجعة
                                     // بمقدارٍ وعلامة، ثم واجب الحلقة القادمة
                                     if (entry['status'] != null &&
                                         entry['status'] != 'absent') ...[
                                       const Divider(height: 16),
+                                      // تقييم الشيخ للطالب في هذه الجلسة —
+                                      // يراه كل أعضاء الحلقة بجانب الاسم
+                                      Row(
+                                        children: [
+                                          const Text('التقييم:',
+                                              style: TextStyle(fontSize: 12)),
+                                          ...List.generate(5, (i) {
+                                            final value = i + 1;
+                                            final filled =
+                                                (entry['rating'] ?? 0) >= value;
+                                            return IconButton(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              padding: EdgeInsets.zero,
+                                              constraints: const BoxConstraints(
+                                                  minWidth: 34, minHeight: 34),
+                                              icon: Icon(
+                                                filled
+                                                    ? Icons.star
+                                                    : Icons.star_border,
+                                                color: Colors.amber[700],
+                                                size: 22,
+                                              ),
+                                              onPressed: () => setState(() {
+                                                // الضغط على النجمة نفسها يمسح
+                                                entry['rating'] =
+                                                    entry['rating'] == value
+                                                        ? null
+                                                        : value;
+                                              }),
+                                            );
+                                          }),
+                                        ],
+                                      ),
                                       _PortionRow(
                                         label: 'الحفظ',
                                         icon: Icons.menu_book_outlined,
@@ -322,6 +321,22 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                           ),
                                         ),
                                     ],
+
+                                    // بلا هذا السطر يبدو الكشف كأنه بلا حقول
+                                    // حفظ ومراجعة: هي لا تظهر قبل اختيار
+                                    // الحالة، ولم يكن شيء يقول ذلك
+                                    if (entry['status'] == null)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 4),
+                                        child: Text(
+                                          'اختر «حاضر» لتسجيل مقدار الحفظ '
+                                          'والمراجعة وعلاماتهما وواجب الحلقة '
+                                          'القادمة',
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              color: Colors.grey[600]),
+                                        ),
+                                      ),
                                   ],
                                 ),
                               ),
