@@ -273,7 +273,8 @@ exports.updateOrderStatus = async (req, res) => {
       type: 'general',
       title: 'تحديث طلب الطباعة',
       message: `طلب طباعة الشهادة أصبح: ${statusText}`,
-      data: { orderId: order._id.toString(), status }
+      // يستلمه صاحب الدار لا المطبعة، فوجهته شاشة مطبعة داره
+      data: { orderId: order._id.toString(), status, deepLink: '/dar-press' }
     }).catch(() => {});
 
     res.status(200).json({ success: true, message: 'تم تحديث الحالة', data: { status } });
@@ -436,7 +437,8 @@ exports.sendCertificateToPress = async (req, res) => {
         type: 'general',
         title: 'طلب طباعة جديد',
         message: `طلب طباعة شهادة من دار «${institute.name}»`,
-        data: { orderId: order._id.toString() }
+        // يستلمه مالك المطبعة — وجهته شاشة المطبعة
+        data: { orderId: order._id.toString(), deepLink: '/press' }
       }).catch(() => {});
     }
 

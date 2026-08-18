@@ -19,6 +19,7 @@ import 'providers/study_plan_provider.dart';
 import 'router.dart';
 import 'services/push_notification_service.dart';
 import 'services/secure_storage_service.dart';
+import 'utils/notification_link.dart';
 import 'utils/theme.dart';
 
 void main() async {
@@ -80,12 +81,11 @@ class _Sh5eAppState extends State<Sh5eApp> {
     _authProvider.checkAuth();
 
     // الانتقال لشاشة الإشعارات عند الضغط على إشعار
+    // كان يفهم recitationId وحده ويتجاهل deepLink، فحتى إشعار الرسائل
+    // كان يُنزل المستخدم في قائمة الإشعارات بدل المحادثة
     PushNotificationService().onNotificationTap = (data) {
-      if (data['recitationId'] != null) {
-        _router.go('/recitations/${data['recitationId']}');
-      } else {
-        _router.go('/notifications');
-      }
+      final to = notificationDestination(Map<String, dynamic>.from(data));
+      _router.go(to ?? '/notifications');
     };
 
     // تهيئة الإشعارات بعد رسم أول إطار حتى لا تُبطئ ظهور الواجهة

@@ -8,6 +8,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/recitation_provider.dart';
 import '../../providers/report_provider.dart';
 import '../../services/api_service.dart';
+import '../../services/chat_service.dart';
 import '../../utils/time_format.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
@@ -959,7 +960,11 @@ class _RecitationTile extends StatelessWidget {
   }
 }
 
-/// جوائز الشهر: ثلاث فئات، أول ثلاثة في كل فئة مع رقم كل واحد
+/// جوائز الشهر — تُقاس بنسبة إنجاز الطالب لخطته الشهرية لا بالمطلق، فيستطيع
+/// صاحب الخطة الصغيرة أن يفوز إن أتمّ ما طُلب منه.
+///
+/// الطالب يرى فائزي الحلقات الأخرى بأسمائهم وصورهم ونِسبهم، ولا يراسل منهم
+/// إلا زملاء حلقته — والخادم هو من يقرّر ذلك في `canMessage`.
 class _AwardsCard extends StatelessWidget {
   final Map<String, dynamic> awards;
   const _AwardsCard({required this.awards});
@@ -971,12 +976,36 @@ class _AwardsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final grade = _list('grade');
-    final quantity = _list('quantity');
-    final attendance = _list('attendance');
+    final institute = _list('institute');
+    final circles = _list('circles');
+    final plan = _list('plan');
+    final withoutPlan = (awards['withoutPlan'] as num?)?.toInt() ?? 0;
+    final scoredCount = (awards['scoredCount'] as num?)?.toInt() ?? 0;
 
-    if (grade.isEmpty && quantity.isEmpty && attendance.isEmpty) {
-      return const SizedBox.shrink();
+    // لا خطط شهرية بعد: نقول ذلك صراحةً بدل بطاقة فارغة بلا تفسير
+    if (scoredCount == 0) {
+      if (withoutPlan == 0) return const SizedBox.shrink();
+      return FadeInUp(
+        delay: const Duration(milliseconds: 95),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                const Icon(Icons.emoji_events_outlined, color: Colors.amber),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'جوائز الشهر تُحسب بنسبة إنجاز الخطة الشهرية.\n'
+                    'لم تُضبط خطة شهرية بعد، فلا يمكن تقييم أحد.',
+                    style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
     }
 
     return FadeInUp(
@@ -995,34 +1024,47 @@ class _AwardsCard extends StatelessWidget {
                       style: TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 15)),
                   const Spacer(),
-                  Text(
-                    awards['scope'] == 'circle' ? 'في حلقتك' : 'في الدار',
-                    style: TextStyle(fontSize: 11, color: Colors.grey[600]),
-                  ),
+                  Text('بنسبة إنجاز الخطة',
+                      style:
+                          TextStyle(fontSize: 11, color: Colors.grey[600])),
                 ],
               ),
-              const SizedBox(height: 6),
               _AwardCategory(
-                title: 'الأفضل في الحفظ',
-                icon: Icons.workspace_premium_outlined,
-                entries: grade,
-                unit: (e) => 'معدّل ${e['value']}',
-                empty: 'لا علامات كافية هذا الشهر',
+                title: 'الأول على الدار',
+                icon: Icons.stars_outlined,
+                entries: institute,
+                empty: 'لا نتائج هذا الشهر',
               ),
+              // أوائل كل حلقة: ثلاثة لكلٍّ، مجموعين تحت اسم حلقتهم
+              ...circles.map((c) => _AwardCategory(
+                    title: 'أوائل ${c['groupName']}',
+                    icon: Icons.groups_outlined,
+                    entries: ((c['top'] as List?) ?? const [])
+                        .map((e) => Map<String, dynamic>.from(e))
+                        .toList(),
+                    empty: 'لا نتيجة بعد',
+                  )),
+              if (circles.isEmpty)
+                _AwardCategory(
+                  title: 'أوائل الحلقات',
+                  icon: Icons.groups_outlined,
+                  entries: const [],
+                  empty: 'لا حلقة لها نتيجة بعد',
+                ),
               _AwardCategory(
-                title: 'الأكثر حفظاً',
-                icon: Icons.menu_book_outlined,
-                entries: quantity,
-                unit: (e) => '${e['value']} جزء',
-                empty: 'لا تسميعات ناجحة هذا الشهر',
+                title: 'الأول على الخطة الفردية',
+                icon: Icons.assignment_turned_in_outlined,
+                entries: plan,
+                empty: 'لا خطط فردية هذا الشهر',
               ),
-              _AwardCategory(
-                title: 'الأفضل في الحضور',
-                icon: Icons.event_available_outlined,
-                entries: attendance,
-                unit: (e) => '${e['value']}%',
-                empty: 'لا جلسات حضور كافية',
-              ),
+              if (withoutPlan > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    '$withoutPlan طالباً بلا خطة شهرية فلم يدخلوا التقييم',
+                    style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                  ),
+                ),
             ],
           ),
         ),
@@ -1031,23 +1073,30 @@ class _AwardsCard extends StatelessWidget {
   }
 }
 
-/// فئة واحدة من جوائز الشهر بأوائلها الثلاثة
+/// فئة واحدة من جوائز الشهر
 class _AwardCategory extends StatelessWidget {
   final String title;
   final IconData icon;
   final List<Map<String, dynamic>> entries;
-  final String Function(Map<String, dynamic>) unit;
   final String empty;
 
   const _AwardCategory({
     required this.title,
     required this.icon,
     required this.entries,
-    required this.unit,
     required this.empty,
   });
 
   static const _medals = ['🥇', '🥈', '🥉'];
+
+  /// الضغط على فائز من حلقة أخرى لا يفتح محادثة — الخادم يقرّر ذلك
+  Future<void> _message(
+      BuildContext context, Map<String, dynamic> e) async {
+    final chat = ChatService.instance;
+    if (!chat.isReady && !await chat.init()) return;
+    final id = await chat.openPrivate('${e['id']}', '${e['name']}');
+    if (context.mounted) context.push('/chat/$id');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1072,34 +1121,63 @@ class _AwardCategory extends StatelessWidget {
                   style: TextStyle(fontSize: 11, color: Colors.grey[600])),
             )
           else
-            ...entries.asMap().entries.map((e) => Padding(
-                  padding: const EdgeInsets.only(top: 6, right: 22),
-                  child: Row(
-                    children: [
-                      Text(_medals[e.key], style: const TextStyle(fontSize: 15)),
+            ...entries.asMap().entries.map((row) {
+              final e = row.value;
+              final canMessage = e['canMessage'] == true;
+              return Padding(
+                padding: const EdgeInsets.only(top: 6, right: 22),
+                child: Row(
+                  children: [
+                    if (row.key < _medals.length) ...[
+                      Text(_medals[row.key],
+                          style: const TextStyle(fontSize: 15)),
                       const SizedBox(width: 6),
-                      AppAvatar(
-                        name: '${e.value['name']}',
-                        imageData: e.value['avatar'],
-                        radius: 13,
-                        viewable: true,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text('${e.value['name']}',
-                            style: const TextStyle(fontSize: 13),
-                            overflow: TextOverflow.ellipsis),
-                      ),
-                      Text(
-                        unit(e.value),
-                        style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.primaryColor),
-                      ),
                     ],
-                  ),
-                )),
+                    AppAvatar(
+                      name: '${e['name']}',
+                      imageData: e['avatar'],
+                      radius: 13,
+                      viewable: true,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${e['name']}',
+                              style: const TextStyle(fontSize: 13),
+                              overflow: TextOverflow.ellipsis),
+                        ],
+                      ),
+                    ),
+                    // «٦ من ٧ تسميع» يفسّر النسبة بدل رقم مجرّد
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text('${e['percent']}%',
+                            style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: AppTheme.primaryColor)),
+                        Text('${e['achieved']} من ${e['target']} ${e['unit']}',
+                            style: TextStyle(
+                                fontSize: 10, color: Colors.grey[600])),
+                      ],
+                    ),
+                    if (canMessage)
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints:
+                            const BoxConstraints(minWidth: 32, minHeight: 32),
+                        tooltip: 'مراسلة',
+                        icon: const Icon(Icons.chat_bubble_outline, size: 16),
+                        onPressed: () => _message(context, e),
+                      ),
+                  ],
+                ),
+              );
+            }),
         ],
       ),
     );

@@ -20,10 +20,17 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() { return request.auth != null; }
+    function roomExists(chatId) {
+      return exists(/databases/$(database)/documents/chats/$(chatId));
+    }
     function room(chatId) {
       return get(/databases/$(database)/documents/chats/$(chatId)).data;
     }
-    function isMember(c) { return request.auth.uid in c.members; }
+    // العضوية في غرفة قد لا تكون موجودة بعد: نتحقّق من وجودها أولاً، وإلا
+    // انهار التعبير على وثيقة معدومة فرُدّ الطلب بـ permission-denied
+    function isMemberOf(chatId) {
+      return roomExists(chatId) && request.auth.uid in room(chatId).members;
+    }
 
     // مالك الدار
     function isOwner() {
@@ -68,8 +75,14 @@ service cloud.firestore {
     }
 
     match /chats/{chatId} {
-      // لا تظهر الغرفة أصلاً لغير أعضائها
-      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      // قراءة وثيقة بعينها: لغير أعضائها لا تظهر. والوثيقة المعدومة مسموح
+      // بقراءتها — لا تحمل بيانات أصلاً — وبدون هذا الاستثناء يفشل فحص
+      // «هل توجد المحادثة؟» قبل إنشائها، فلا تُفتح محادثة خاصة جديدة أبداً.
+      allow get: if signedIn()
+        && (resource == null || request.auth.uid in resource.data.members);
+
+      // الاستعلام عن قائمة: لا يُعاد إلا ما المستخدم عضو فيه
+      allow list: if signedIn() && request.auth.uid in resource.data.members;
 
       // الثنائية (طرفان فقط) متاحة للجميع؛ الجماعية للمدير والمشرف والشيخ
       allow create: if signedIn()
@@ -117,16 +130,16 @@ service cloud.firestore {
       );
 
       match /messages/{msgId} {
-        allow read: if signedIn() && isMember(room(chatId));
+        allow read: if signedIn() && isMemberOf(chatId);
 
         allow create: if signedIn()
-          && isMember(room(chatId))
+          && isMemberOf(chatId)
           && !isMuted(room(chatId))
           && canSend(room(chatId))
           && request.resource.data.senderId == request.auth.uid;
 
         // العضو يحدّث التفاعلات/إيصالات القراءة فقط؛ والمُرسِل يعدّل نص رسالته
-        allow update: if signedIn() && isMember(room(chatId)) && (
+        allow update: if signedIn() && isMemberOf(chatId) && (
           request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['reactions', 'readBy'])
           || (resource.data.senderId == request.auth.uid
@@ -134,7 +147,10 @@ service cloud.firestore {
                    .hasOnly(['text', 'edited']))
         );
 
+        // roomExists مقصود حتى لحذف المُرسِل رسالته: رسائل غرفة محذوفة
+        // لا تُقرأ أصلاً (القراءة تشترط العضوية ومعها وجود الغرفة)
         allow delete: if signedIn()
+          && roomExists(chatId)
           && (resource.data.senderId == request.auth.uid
               || canModerate(room(chatId))
               || isRoomAdmin(room(chatId)));

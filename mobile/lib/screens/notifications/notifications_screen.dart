@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/notification_model.dart';
 import '../../providers/notification_provider.dart';
+import '../../utils/notification_link.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -56,16 +57,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   void _onTap(AppNotification notification) {
     context.read<NotificationProvider>().markAsRead(notification.id);
-    final recitationId = notification.data['recitationId'];
-    if (recitationId != null) {
-      context.push('/recitations/$recitationId');
+
+    final to = notificationDestination(notification.data);
+    if (to != null) {
+      context.push(to);
       return;
     }
-    // رابط داخلي مرفق بالإشعار (Deep Link) — مثل /dues أو /groups/:id
-    final deepLink = notification.data['deepLink']?.toString();
-    if (deepLink != null && deepLink.startsWith('/')) {
-      context.push(deepLink);
-    }
+    // إشعار بلا وجهة (تعميم إداري مثلاً) — نقول ذلك بدل ضغطة لا تفعل شيئاً
+    showAppSnackBar(context, 'هذا الإشعار للعلم فقط — لا صفحة تُفتح له');
   }
 
   @override

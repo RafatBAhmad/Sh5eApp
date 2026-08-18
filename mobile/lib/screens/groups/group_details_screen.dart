@@ -64,6 +64,21 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
     }
   }
 
+  /// فتح محادثة الحلقة — نطلب من الخادم تهيئتها أولاً كي يجدها الطالب
+  /// جاهزة وفيها اسمها وأعضاؤها ولو لم تُنشأ من قبل
+  Future<void> _openCircleChat() async {
+    final chat = ChatService.instance;
+    if (!chat.isReady && !await chat.init()) {
+      if (mounted) {
+        showAppSnackBar(context, chat.initError ?? 'المحادثات غير متاحة',
+            isError: true);
+      }
+      return;
+    }
+    final id = await chat.openCircleRoom(widget.groupId);
+    if (mounted) context.push('/chat/$id');
+  }
+
   String _fmtDate(DateTime d) =>
       '${d.year}/${d.month.toString().padLeft(2, '0')}/'
       '${d.day.toString().padLeft(2, '0')}';
@@ -565,12 +580,36 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          group.name,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleLarge
-                              ?.copyWith(fontWeight: FontWeight.bold),
+                        // صورة الحلقة واسمها — يراهما كل أعضاء الحلقة، لا
+                        // شيخها وحده كما كان (كانت داخل بطاقة الإعدادات)
+                        Row(
+                          children: [
+                            if (group.image != null) ...[
+                              GestureDetector(
+                                onTap: () => showAvatarViewer(
+                                  context,
+                                  name: group.name,
+                                  imageData: group.image,
+                                ),
+                                child: CircleAvatar(
+                                  radius: 28,
+                                  backgroundColor: AppTheme.primaryColor
+                                      .withValues(alpha: 0.1),
+                                  backgroundImage: _imageProvider(group.image),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                            ],
+                            Expanded(
+                              child: Text(
+                                group.name,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleLarge
+                                    ?.copyWith(fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 4),
                         Text('الشيخ: ${group.teacherName}'),
@@ -707,10 +746,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                         'مجموعة تضم الشيخ و${group.studentsCount} طالباً',
                         style: const TextStyle(fontSize: 12)),
                     trailing: const Icon(Icons.chevron_left),
-                    onTap: () {
-                      final id = group.chatId ?? 'circle_${widget.groupId}';
-                      context.push('/chat/$id');
-                    },
+                    onTap: _openCircleChat,
                   ),
                 ),
 

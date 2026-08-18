@@ -253,8 +253,18 @@ class ChatService {
     final ids = [myUid!, otherUid]..sort();
     final id = 'dm_${ids[0]}_${ids[1]}';
     final ref = _chats.doc(id);
-    final snap = await ref.get();
-    if (!snap.exists) {
+
+    // قد تُرفض قراءة وثيقة معدومة على قواعد قديمة، وغيابها هو بالضبط ما
+    // نتحقّق منه — فنعامل تعذّر القراءة معاملة «غير موجودة» ونحاول الإنشاء
+    bool exists;
+    try {
+      exists = (await ref.get()).exists;
+    } catch (_) {
+      exists = false;
+    }
+    if (exists) return id;
+
+    try {
       await ref.set({
         'type': 'private',
         'name': '',
@@ -267,6 +277,10 @@ class ChatService {
         'lastMessage': null,
         'lastMessageAt': FieldValue.serverTimestamp(),
       });
+    } on FirebaseException catch (e) {
+      // رفض الإنشاء لأن الغرفة موجودة فعلاً (قراءتها هي التي تعذّرت):
+      // المعرّف ثابت ونحن طرف فيه، فنفتحها وتتكفّل الشاشة بعرض حالتها
+      if (e.code != 'permission-denied') rethrow;
     }
     return id;
   }
@@ -303,6 +317,24 @@ class ChatService {
       },
       members: Map<String, String>.from(members),
     );
+  }
+
+  /// تهيئة غرفة الحلقة على الخادم قبل فتحها.
+  ///
+  /// الطالب لا يملك صلاحية إنشاء مجموعة في Firestore، فلو لم تكن الغرفة
+  /// موجودة (حلقة قديمة، أو مزامنة تعثّرت) رأى محادثة فارغة بلا اسم.
+  /// الخادم يُنشئها بصلاحيات الإدارة ويضبط أعضاءها من قاعدة البيانات.
+  /// «أفضل جهد»: إن تعذّر، نُعيد المعرّف المعتاد ولا نمنع فتح الشاشة.
+  Future<String> openCircleRoom(String groupId) async {
+    try {
+      final res = await _api.post(
+          '/chat/rooms/circle/$groupId', {}, requiresAuth: true);
+      final id = res['data']?['chatId'];
+      if (id is String && id.isNotEmpty) return id;
+    } catch (_) {
+      // نتجاهل: المعرّف مشتقّ من معرّف الحلقة على أي حال
+    }
+    return 'circle_$groupId';
   }
 
   /// إنشاء غرفة تلقائية أو تحديث أعضائها.

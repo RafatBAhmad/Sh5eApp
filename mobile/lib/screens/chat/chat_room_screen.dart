@@ -367,6 +367,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             child: StreamBuilder<List<ChatMessage>>(
               stream: _chat.messagesStream(widget.chatId),
               builder: (context, snap) {
+                // بلا هذا الفرع كان فشل الصلاحيات يترك المؤشّر يدور للأبد
+                // فتبدو المحادثة معطّلة بلا سبب ظاهر
+                if (snap.hasError) {
+                  return EmptyState(
+                    icon: Icons.lock_outline,
+                    message: 'تعذّر فتح هذه المحادثة\n'
+                        'إن كنت من أعضاء الحلقة فأبلغ الشيخ لتحديثها\n'
+                        '(${snap.error})',
+                  );
+                }
                 if (!snap.hasData) {
                   return const Center(child: CircularProgressIndicator());
                 }

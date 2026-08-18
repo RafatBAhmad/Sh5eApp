@@ -4,6 +4,28 @@ const logger = require('./logger');
 const { sendPush } = require('./push');
 
 /**
+ * الوجهة التي يفتحها الضغط على الإشعار.
+ *
+ * كان كل مُرسِل إشعار يضع مفتاحه الخاص (certificateId، competitionId،
+ * orderId...) والتطبيق لا يفهم إلا recitationId وdeepLink، فكان الضغط على
+ * أكثر الإشعارات لا يفعل شيئاً. نشتقّ الرابط هنا مرّة واحدة فيسري على كل
+ * مواضع الاستدعاء بلا تعديلها، ومن وضع deepLink صراحةً يبقى له.
+ */
+const deepLinkFor = (data = {}) => {
+  if (data.deepLink) return data.deepLink;
+  if (data.recitationId) return `/recitations/${data.recitationId}`;
+  if (data.certificateId) return '/certificates';
+  if (data.competitionId) return '/competitions';
+  if (data.pressId) return '/press';
+  if (data.behaviorId && data.studentId) return `/reports/student/${data.studentId}`;
+  if (data.studentId) return `/reports/student/${data.studentId}`;
+  if (data.groupId) return `/groups/${data.groupId}`;
+  return null;
+};
+
+exports.deepLinkFor = deepLinkFor;
+
+/**
  * Create an in-app notification and (best-effort) send a push notification.
  * Push failures never fail the calling operation.
  *
@@ -19,6 +41,10 @@ const { sendPush } = require('./push');
 exports.notify = async ({ recipient, sender, type, title, message, data = {}, session = null }) => {
   const recipients = Array.isArray(recipient) ? recipient : [recipient];
   if (recipients.length === 0) return [];
+
+  // وجهة الضغط — تُشتقّ مرّة واحدة فتصل مع الإشعار في التطبيق ومع الـpush
+  const link = deepLinkFor(data);
+  if (link) data = { ...data, deepLink: link };
 
   const docs = recipients.map((r) => ({
     recipient: r,
