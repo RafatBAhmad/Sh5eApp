@@ -964,31 +964,55 @@ class _RecitationTile extends StatelessWidget {
   }
 }
 
-/// جوائز الشهر — تُقاس بنسبة إنجاز الطالب لخطته الشهرية لا بالمطلق، فيستطيع
-/// صاحب الخطة الصغيرة أن يفوز إن أتمّ ما طُلب منه.
+/// طالب الشهر — أوائل الدار وأوائل حلقة العضو لا غير.
 ///
-/// الطالب يرى فائزي الحلقات الأخرى بأسمائهم وصورهم ونِسبهم، ولا يراسل منهم
-/// إلا زملاء حلقته — والخادم هو من يقرّر ذلك في `canMessage`.
+/// الطالب لا يرى أوائل الحلقات الأخرى: لا شأن له بها، ولا معنى لعرض أسماء
+/// لا يعرفها. ثلاث فئات في كل نطاق: الحفظ (نسبة إنجاز الخطة)، وكمية الحفظ
+/// (عدد الأجزاء)، والسلوك والانضباط (نقاط السلوك مع نسبة الحضور).
 class _AwardsCard extends StatelessWidget {
   final Map<String, dynamic> awards;
   const _AwardsCard({required this.awards});
 
-  List<Map<String, dynamic>> _list(String key) =>
-      ((awards[key] as List?) ?? const [])
+  static List<Map<String, dynamic>> _list(Map? scope, String key) =>
+      ((scope?[key] as List?) ?? const [])
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
 
+  static bool _empty(Map? scope) =>
+      _list(scope, 'memorization').isEmpty &&
+      _list(scope, 'quantity').isEmpty &&
+      _list(scope, 'behaviour').isEmpty;
+
+  List<Widget> _categories(Map? scope) => [
+        _AwardCategory(
+          title: 'الأوائل في الحفظ',
+          icon: Icons.menu_book_outlined,
+          entries: _list(scope, 'memorization'),
+          empty: 'لا خطة شهرية بعد',
+        ),
+        _AwardCategory(
+          title: 'الأوائل في كمية الحفظ',
+          icon: Icons.auto_stories_outlined,
+          entries: _list(scope, 'quantity'),
+          empty: 'لا أجزاء مُجازة هذا الشهر',
+        ),
+        _AwardCategory(
+          title: 'الأوائل سلوكاً وانضباطاً',
+          icon: Icons.volunteer_activism_outlined,
+          entries: _list(scope, 'behaviour'),
+          empty: 'لا نقاط سلوك هذا الشهر',
+        ),
+      ];
+
   @override
   Widget build(BuildContext context) {
-    final institute = _list('institute');
-    final circles = _list('circles');
-    final plan = _list('plan');
+    final institute = awards['institute'] as Map?;
+    final circle = awards['circle'] as Map?;
     final withoutPlan = (awards['withoutPlan'] as num?)?.toInt() ?? 0;
-    final scoredCount = (awards['scoredCount'] as num?)?.toInt() ?? 0;
 
-    // لا خطط شهرية بعد: نقول ذلك صراحةً بدل بطاقة فارغة بلا تفسير
-    if (scoredCount == 0) {
+    if (_empty(institute) && _empty(circle)) {
       if (withoutPlan == 0) return const SizedBox.shrink();
+      // نقول السبب صراحةً بدل بطاقة فارغة تبدو معطّلة
       return FadeInUp(
         delay: const Duration(milliseconds: 95),
         child: Card(
@@ -1000,8 +1024,8 @@ class _AwardsCard extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'جوائز الشهر تُحسب بنسبة إنجاز الخطة الشهرية.\n'
-                    'لم تُضبط خطة شهرية بعد، فلا يمكن تقييم أحد.',
+                    'طالب الشهر يُحسب من الحفظ والكمية والسلوك.\n'
+                    'لم تُسجَّل بيانات كافية هذا الشهر بعد.',
                     style: TextStyle(fontSize: 12, color: Colors.grey[700]),
                   ),
                 ),
@@ -1021,57 +1045,63 @@ class _AwardsCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                children: [
-                  const Icon(Icons.emoji_events, color: Colors.amber),
-                  const SizedBox(width: 8),
-                  const Text('جوائز الشهر',
+                children: const [
+                  Icon(Icons.emoji_events, color: Colors.amber),
+                  SizedBox(width: 8),
+                  Text('طالب الشهر',
                       style: TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 15)),
-                  const Spacer(),
-                  Text('بنسبة إنجاز الخطة',
-                      style:
-                          TextStyle(fontSize: 11, color: Colors.grey[600])),
                 ],
               ),
-              _AwardCategory(
-                title: 'الأول على الدار',
-                icon: Icons.stars_outlined,
-                entries: institute,
-                empty: 'لا نتائج هذا الشهر',
-              ),
-              // أوائل كل حلقة: ثلاثة لكلٍّ، مجموعين تحت اسم حلقتهم
-              ...circles.map((c) => _AwardCategory(
-                    title: 'أوائل ${c['groupName']}',
+
+              _ScopeTitle(
+                  icon: Icons.account_balance_outlined,
+                  label: 'على مستوى الدار'),
+              ..._categories(institute),
+
+              if (circle != null) ...[
+                _ScopeTitle(
                     icon: Icons.groups_outlined,
-                    entries: ((c['top'] as List?) ?? const [])
-                        .map((e) => Map<String, dynamic>.from(e))
-                        .toList(),
-                    empty: 'لا نتيجة بعد',
-                  )),
-              if (circles.isEmpty)
-                _AwardCategory(
-                  title: 'أوائل الحلقات',
-                  icon: Icons.groups_outlined,
-                  entries: const [],
-                  empty: 'لا حلقة لها نتيجة بعد',
-                ),
-              _AwardCategory(
-                title: 'الأول على الخطة الفردية',
-                icon: Icons.assignment_turned_in_outlined,
-                entries: plan,
-                empty: 'لا خطط فردية هذا الشهر',
-              ),
+                    label: 'في حلقتك: ${circle['groupName'] ?? ''}'),
+                ..._categories(circle),
+              ],
+
               if (withoutPlan > 0)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
                   child: Text(
-                    '$withoutPlan طالباً بلا خطة شهرية فلم يدخلوا التقييم',
+                    '$withoutPlan طالباً بلا خطة شهرية فلم يدخلوا تقييم الحفظ',
                     style: TextStyle(fontSize: 11, color: Colors.grey[600]),
                   ),
                 ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// فاصل يميّز نطاق الجوائز: الدار أم الحلقة
+class _ScopeTitle extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  const _ScopeTitle({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 14, bottom: 2),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: AppTheme.secondaryColor),
+          const SizedBox(width: 6),
+          Text(label,
+              style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.secondaryColor)),
+        ],
       ),
     );
   }
@@ -1154,18 +1184,19 @@ class _AwardCategory extends StatelessWidget {
                         ],
                       ),
                     ),
-                    // «٦ من ٧ تسميع» يفسّر النسبة بدل رقم مجرّد
+                    // القيمة ثم سطر يفسّرها («٦ من ٨ تسميع»، «حضور ٩٠٪»)
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text('${e['percent']}%',
+                        Text('${e['value']}${e['unit'] == '%' ? '%' : ' ${e['unit']}'}',
                             style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
                                 color: AppTheme.primaryColor)),
-                        Text('${e['achieved']} من ${e['target']} ${e['unit']}',
-                            style: TextStyle(
-                                fontSize: 10, color: Colors.grey[600])),
+                        if ('${e['detail'] ?? ''}'.isNotEmpty)
+                          Text('${e['detail']}',
+                              style: TextStyle(
+                                  fontSize: 10, color: Colors.grey[600])),
                       ],
                     ),
                     if (canMessage)
