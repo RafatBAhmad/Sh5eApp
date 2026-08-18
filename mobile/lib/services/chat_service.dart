@@ -52,6 +52,26 @@ class ChatService {
 
   CollectionReference<Map<String, dynamic>> get _chats => _db.collection('chats');
 
+  /// إنهاء جلسة المحادثات — تُستدعى عند تبديل الملف وعند الخروج.
+  ///
+  /// الخدمة مفردة و`_ready` لم يكن يُعاد ضبطه أبداً، فبعد التبديل كانت
+  /// `init()` تعود فوراً وتبقى **هوية Firebase للملف السابق**: يرى الملف
+  /// الجديد غرف السابق (ومنها مجموعات الإدارة والمشايخ) ويكتب فيها باسمه.
+  /// القواعد كانت سليمة — الهوية هي التي لم تتبدّل.
+  Future<void> reset() async {
+    _ready = false;
+    myUid = null;
+    myName = null;
+    myAvatar = null;
+    instituteId = null;
+    role = null;
+    myGroupIds = const [];
+    initError = null;
+    try {
+      await _auth.signOut();
+    } catch (_) {}
+  }
+
   /// تهيئة: جلب رمز مخصّص من الخادم وتسجيل الدخول في Firebase
   Future<bool> init() async {
     if (_ready) return true;

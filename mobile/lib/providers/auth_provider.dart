@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../services/secure_storage_service.dart';
 import '../services/push_notification_service.dart';
+import '../services/chat_service.dart';
 import '../models/user_model.dart';
 import '../utils/exceptions.dart';
 
@@ -251,6 +252,8 @@ class AuthProvider with ChangeNotifier {
   Future<bool> switchInstitute(String instituteId) async {
     _error = null;
     try {
+      // الدار تتبدّل فتتبدّل غرف المحادثات — ننهي الجلسة القديمة
+      await ChatService.instance.reset();
       final response = await _apiService.post(
         '/institutes/switch',
         {'instituteId': instituteId},
@@ -401,6 +404,9 @@ class AuthProvider with ChangeNotifier {
   Future<void> switchProfile(String? profileId) async {
     _activeProfileId = profileId;
     await _secureStorage.saveActiveProfile(profileId);
+    // إنهاء جلسة المحادثات أولاً: بدونها تبقى هوية Firebase للملف السابق
+    // فيرى الملف الجديد غرفه ويكتب فيها باسمه
+    await ChatService.instance.reset();
     await getCurrentUser();
     // إعادة تحميل الإشعارات وبيانات الدار تتم في الشاشات المعنية
   }
@@ -521,6 +527,9 @@ class AuthProvider with ChangeNotifier {
       // تجاهل أخطاء الخادم — سنحذف البيانات محلياً على أي حال
     } finally {
       await _apiService.clearTokens();
+      // جلسة Firebase للمحادثات لا تنتهي مع رموز الخادم — ولو بقيت لرأى
+      // من يدخل بعده على الجهاز نفسه غرفه ورسائله
+      await ChatService.instance.reset();
       _user = null;
       _error = null;
       _profiles = [];
