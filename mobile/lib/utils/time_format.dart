@@ -25,3 +25,6 @@ String formatHourMinute12(int hour, int minute) {
   final mm = minute.toString().padLeft(2, '0');
   return '$h12:$mm $period';
 }
+
+/// وقت من DateTime بنظام 12 ساعة — للطوابع الزمنية (الإشعارات، الرسائل)
+String formatDateTime12(DateTime dt) => formatHourMinute12(dt.hour, dt.minute);

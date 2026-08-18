@@ -9,6 +9,7 @@ import 'package:record/record.dart';
 
 import '../../models/chat_models.dart';
 import '../../services/chat_service.dart';
+import '../../services/push_notification_service.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -34,6 +35,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   ChatRoom? _room;
 
   @override
+  void initState() {
+    super.initState();
+    // فتح المحادثة يعني أنه رآها — نُزيل إشعارها من الدرج بدل أن يبقى
+    // معلّقاً فيظنّه رسالة جديدة
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => PushNotificationService().clearTray());
+  }
+
+  @override
   void dispose() {
     _textC.dispose();
     _rec.dispose();
@@ -45,13 +55,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final r = _room;
     if (r == null) return true;
     if (r.mutedMembers.contains(_chat.myUid)) return false;
-    // «الإعلانات فقط»: منشئ الغرفة وإدارة الدار وحدهم — لا كل شيخ،
-    // وإلا لم تُفِد من أراد مجموعة يكتب فيها هو وحده
-    if (r.readOnly &&
-        !_chat.isManager &&
-        !r.admins.contains(_chat.myUid)) {
-      return false;
-    }
+    // «كتم الجميع»: لا يكتب إلا مشرفو الغرفة (منشئها)
+    if (r.readOnly && !r.admins.contains(_chat.myUid)) return false;
     return true;
   }
 
@@ -214,9 +219,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             if (_isRoomAdmin)
               SwitchListTile(
                 secondary: const Icon(Icons.campaign_outlined),
-                title: const Text('الإرسال لي وحدي'),
+                title: const Text('كتم الجميع'),
                 subtitle: const Text(
-                    'يقرأ الجميع ولا يكتب إلا أنت وإدارة الدار',
+                    'كبسة واحدة تمنع كل الأعضاء من الكتابة — تقرأ المجموعة '
+                    'ولا يكتب فيها إلا أنت',
                     style: TextStyle(fontSize: 12)),
                 value: r.readOnly,
                 onChanged: (v) {
@@ -270,13 +276,111 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  /// إخراج عضو من مجموعة مخصّصة — يجريه الخادم فيتحقق من الصلاحية
+  Future<void> _removeMember(String uid, String name) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'إخراج عضو',
+      message: 'سيخرج $name من المجموعة ولن تصله رسائلها.',
+      confirmText: 'إخراج',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    try {
+      await _chat.removeRoomMember(widget.chatId, uid);
+      if (mounted) showAppSnackBar(context, 'تم إخراج $name');
+    } catch (e) {
+      if (mounted) showAppSnackBar(context, 'تعذّر الإخراج: $e', isError: true);
+    }
+  }
+
+  /// ضمّ أعضاء — من دليل المراسلة، والخادم يرفض من هو خارج نطاقك
+  Future<void> _addMembers(ChatRoom r) async {
+    List<Map<String, dynamic>> dir;
+    try {
+      dir = (await _chat.directory())
+          .where((u) => !r.members.contains('${u['_id']}'))
+          .toList();
+    } catch (e) {
+      if (mounted) showAppSnackBar(context, 'تعذّر جلب الأعضاء: $e', isError: true);
+      return;
+    }
+    if (!mounted) return;
+    if (dir.isEmpty) {
+      showAppSnackBar(context, 'لا أحد يمكن ضمّه — الجميع أعضاء بالفعل');
+      return;
+    }
+
+    final selected = <String>{};
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(12),
+                child: Text('ضمّ أعضاء',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: dir.map((u) {
+                    final id = '${u['_id']}';
+                    return CheckboxListTile(
+                      value: selected.contains(id),
+                      title: Text('${u['name'] ?? ''}'),
+                      onChanged: (v) => setSheet(() =>
+                          v == true ? selected.add(id) : selected.remove(id)),
+                    );
+                  }).toList(),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(sheetCtx, true),
+                  child: const Text('ضمّ المحدَّدين'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (ok != true || selected.isEmpty || !mounted) return;
+    try {
+      await _chat.addRoomMembers(widget.chatId, selected.toList());
+      if (mounted) showAppSnackBar(context, 'تمت إضافة الأعضاء');
+    } catch (e) {
+      if (mounted) showAppSnackBar(context, 'تعذّر الضمّ: $e', isError: true);
+    }
+  }
+
   void _showMembers(ChatRoom r) {
+    // منشئ المجموعة يضمّ ويُخرج بلا حاجة لصلاحية إشراف على الدار
+    final canEdit = r.type == 'custom' && _isRoomAdmin;
     showModalBottomSheet(
       context: context,
       builder: (_) => SafeArea(
         child: ListView(
           shrinkWrap: true,
-          children: r.members.map((uid) {
+          children: [
+          if (canEdit)
+            ListTile(
+              leading: const Icon(Icons.person_add_alt,
+                  color: AppTheme.primaryColor),
+              title: const Text('ضمّ أعضاء'),
+              onTap: () {
+                Navigator.pop(context);
+                _addMembers(r);
+              },
+            ),
+          ...r.members.map((uid) {
             final muted = r.mutedMembers.contains(uid);
             return ListTile(
               leading: AppAvatar(name: r.memberNames[uid] ?? '', radius: 16),
@@ -296,8 +400,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           style: TextStyle(
                               color: muted ? Colors.green : Colors.red)),
                     ),
+              onLongPress: (canEdit && uid != _chat.myUid)
+                  ? () {
+                      Navigator.pop(context);
+                      _removeMember(uid, r.memberNames[uid] ?? uid);
+                    }
+                  : null,
             );
-          }).toList(),
+          }),
+          ],
         ),
       ),
     );

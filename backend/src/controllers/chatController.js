@@ -6,6 +6,7 @@ const {
   syncCircleRoom,
   syncGeneralRoom,
   createCustomRoom,
+  editRoomMembers,
   roomId
 } = require('../services/chatRooms');
 const { pushToRecipients } = require('../utils/notify');
@@ -270,6 +271,56 @@ exports.createGroupRoom = async (req, res) => {
     res.status(500).json({ success: false, message: 'حدث خطأ في إنشاء المجموعة' });
   }
 };
+
+
+// @desc    ضمّ أعضاء لمجموعة مخصّصة أو إخراجهم منها
+// @route   POST   /api/chat/rooms/:chatId/members      { userIds }
+// @route   DELETE /api/chat/rooms/:chatId/members/:userId
+// @access  Private (منشئ المجموعة أو إدارة الدار)
+//
+// يجريه الخادم كما الإنشاء: لا يكتب الجهاز قائمة أعضاء بنفسه، ولا يُضمّ
+// إلا من هو ضمن نطاق مراسلة المُنفِّذ.
+const editMembers = (action) => async (req, res) => {
+  try {
+    const userIds = action === 'add'
+      ? req.body.userIds
+      : [req.params.userId];
+
+    const allowed = action === 'add' ? await chatDirectoryFor(req.user) : [];
+
+    const { members } = await editRoomMembers({
+      chatId: req.params.chatId,
+      actor: req.user,
+      action,
+      userIds,
+      allowedIds: allowed.map((u) => u._id)
+    });
+
+    res.status(200).json({
+      success: true,
+      message: action === 'add' ? 'تمت إضافة الأعضاء' : 'تم إخراج العضو',
+      data: { count: members.length }
+    });
+  } catch (error) {
+    const known = {
+      ROOM_NOT_FOUND: [404, 'المحادثة غير موجودة'],
+      ROOM_NOT_EDITABLE: [400, 'أعضاء محادثة الحلقة يُداروَن من شاشة الحلقة'],
+      NOT_ALLOWED: [403, 'يديـر الأعضاء منشئ المجموعة أو إدارة الدار'],
+      MEMBERS_OUT_OF_SCOPE: [403, 'بعض من اخترتهم خارج نطاق مراسلتك'],
+      CANNOT_REMOVE_ADMIN: [400, 'لا يمكن إخراج منشئ المجموعة'],
+      NO_MEMBERS: [400, 'حدد عضواً واحداً على الأقل'],
+      FIREBASE_NOT_CONFIGURED: [503, 'خدمة المحادثات غير مُهيّأة على الخادم']
+    }[error.message];
+    if (known) {
+      return res.status(known[0]).json({ success: false, message: known[1] });
+    }
+    logger.error('Error in editMembers:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تعديل الأعضاء' });
+  }
+};
+
+exports.addRoomMembers = editMembers('add');
+exports.removeRoomMember = editMembers('remove');
 
 // @desc    إرسال Push لمستلمي رسالة محادثة (push فقط، بلا تخزين)
 // @route   POST /api/chat/notify

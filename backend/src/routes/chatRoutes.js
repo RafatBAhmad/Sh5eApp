@@ -8,6 +8,8 @@ const {
   ensureCircleRoom,
   ensureGeneralRoom,
   createGroupRoom,
+  addRoomMembers,
+  removeRoomMember,
   notifyMessage
 } = require('../controllers/chatController');
 const { body } = require('express-validator');
@@ -45,6 +47,25 @@ router.post(
   ],
   validate,
   createGroupRoom
+);
+
+// أعضاء المجموعة: منشئها يضمّ ويُخرج بلا حاجة لصلاحية إشراف على الدار
+router.post(
+  '/rooms/:chatId/members',
+  [
+    body('userIds').isArray({ min: 1, max: 100 })
+      .withMessage('حدد عضواً واحداً على الأقل'),
+    body('userIds.*').isMongoId().withMessage('معرف عضو غير صحيح')
+  ],
+  validate,
+  addRoomMembers
+);
+
+router.delete(
+  '/rooms/:chatId/members/:userId',
+  [param('userId').isMongoId().withMessage('معرف عضو غير صحيح')],
+  validate,
+  removeRoomMember
 );
 
 // إشعار Push لمستلمي رسالة (خفيف، بلا تخزين)

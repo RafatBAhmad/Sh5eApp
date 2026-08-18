@@ -347,6 +347,29 @@ class ChatService {
     throw Exception(res['message'] ?? 'تعذّر إنشاء المجموعة');
   }
 
+  /// ضمّ أعضاء لمجموعة مخصّصة — الخادم يتحقق من الصلاحية ومن النطاق
+  Future<void> addRoomMembers(String chatId, List<String> userIds) async {
+    final res = await _api.post(
+      '/chat/rooms/$chatId/members',
+      {'userIds': userIds},
+      requiresAuth: true,
+    );
+    if (res['success'] != true) {
+      throw Exception(res['message'] ?? 'تعذّر ضمّ الأعضاء');
+    }
+  }
+
+  /// إخراج عضو من مجموعة مخصّصة
+  Future<void> removeRoomMember(String chatId, String userId) async {
+    final res = await _api.delete(
+      '/chat/rooms/$chatId/members/$userId',
+      requiresAuth: true,
+    );
+    if (res['success'] != true) {
+      throw Exception(res['message'] ?? 'تعذّر إخراج العضو');
+    }
+  }
+
   /// جهات المراسلة المسموحة — يحسبها الخادم حسب الدور والحلقة:
   /// الطالب يرى أعضاء حلقته فقط، والشيخ طلاب حلقاته، والمدير الجميع.
   Future<List<Map<String, dynamic>>> directory() async {

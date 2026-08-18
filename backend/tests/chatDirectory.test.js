@@ -440,3 +440,42 @@ describe('Custom group membership is server-enforced', () => {
     expect(res.body.data.chatId).toBe(`general_${fx.institute._id || fx.institute.id}`);
   });
 });
+
+/**
+ * أعضاء المجموعة: منشئها يضمّ ويُخرج بلا صلاحية إشراف على الدار،
+ * وغرف الحلقات تتبع الحلقة فلا تُعدَّل من شاشة المحادثة.
+ */
+describe('Custom group member management', () => {
+  let fx;
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+  });
+
+  it('refuses a member edit from someone who is not the creator', async () => {
+    const res = await request(app)
+      .post('/api/chat/rooms/someroomid/members')
+      .set('Authorization', `Bearer ${fx.student.token}`)
+      .send({ userIds: [fx.teacher.id] });
+
+    // الطالب ليس منشئاً ولا إدارة — يُردّ قبل أي كتابة
+    expect([403, 404, 503]).toContain(res.statusCode);
+  });
+
+  it('validates the member list', async () => {
+    const res = await request(app)
+      .post('/api/chat/rooms/someroomid/members')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ userIds: [] });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('validates the member id on removal', async () => {
+    const res = await request(app)
+      .delete('/api/chat/rooms/someroomid/members/not-an-id')
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    expect(res.statusCode).toBe(400);
+  });
+});

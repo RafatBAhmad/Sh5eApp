@@ -61,13 +61,11 @@ service cloud.firestore {
     function isMuted(c) {
       return request.auth.uid in c.get('mutedMembers', []);
     }
-    // «الإعلانات فقط»: يكتب فيها مشرفو الغرفة (منشئها) وإدارة الدار وحدهم.
-    // كان الاستثناء يشمل كل شيخ، فلا تُفيد من أراد مجموعة يكتب فيها هو
-    // وحده وفيها مشايخ آخرون.
+    // «كتم الجميع»: كبسة واحدة تمنع كل الأعضاء من الكتابة، فلا يكتب إلا
+    // مشرفو الغرفة (منشئها). كان الاستثناء يشمل كل شيخ وكل إدارة الدار،
+    // فلا يُحقّق غرض من أراد أن يكتب هو وحده.
     function canSend(c) {
-      return c.get('readOnly', false) == false
-        || isRoomAdmin(c)
-        || isManager();
+      return c.get('readOnly', false) == false || isRoomAdmin(c);
     }
 
     // حالة الحضور: كل موثَّق يقرأ، ولا يكتب إلا وثيقته هو

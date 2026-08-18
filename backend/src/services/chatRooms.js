@@ -246,7 +246,75 @@ async function createCustomRoom({ creator, name, memberIds, allowedIds }) {
   return { id: ref.id };
 }
 
+
+/**
+ * تعديل أعضاء مجموعة مخصّصة: ضمّ أو إخراج.
+ *
+ * يجريه الخادم كما الإنشاء، فلا يكتب الجهاز قائمة أعضاء بنفسه. ولا يُضمّ
+ * إلا من يجوز للطالب... أي للمُنفِّذ مراسلته أصلاً.
+ *
+ * @param {'add'|'remove'} action
+ * @returns {Promise<{members: string[]}>}
+ */
+async function editRoomMembers({ chatId, actor, action, userIds, allowedIds }) {
+  const firestore = db();
+  if (!firestore) throw new Error('FIREBASE_NOT_CONFIGURED');
+
+  const ref = firestore.collection('chats').doc(chatId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new Error('ROOM_NOT_FOUND');
+
+  const room = snap.data();
+  if (room.instituteId !== actor.institute.toString()) {
+    throw new Error('ROOM_NOT_FOUND');
+  }
+  // غرف الحلقات تتبع الحلقة نفسها: تُدار من شاشة الحلقة لا من المحادثة،
+  // وإلا اختلف أعضاء الغرفة عن أعضاء الحلقة
+  if (room.type !== 'custom') throw new Error('ROOM_NOT_EDITABLE');
+
+  const isManager = ['super_admin', 'admin'].includes(actor.role);
+  const isRoomAdmin = (room.admins || []).includes(actor._id.toString());
+  if (!isManager && !isRoomAdmin) throw new Error('NOT_ALLOWED');
+
+  const targets = [...new Set((userIds || []).map((id) => id.toString()))];
+  if (targets.length === 0) throw new Error('NO_MEMBERS');
+
+  const members = [...(room.members || [])];
+  const memberNames = { ...(room.memberNames || {}) };
+
+  if (action === 'add') {
+    const allowed = new Set(allowedIds.map((id) => id.toString()));
+    const rejected = targets.filter((id) => !allowed.has(id));
+    if (rejected.length) {
+      const error = new Error('MEMBERS_OUT_OF_SCOPE');
+      error.rejected = rejected;
+      throw error;
+    }
+    const users = await User.find({ _id: { $in: targets } }).select('name').lean();
+    for (const u of users) {
+      const id = u._id.toString();
+      if (!members.includes(id)) members.push(id);
+      memberNames[id] = u.name || '';
+    }
+  } else {
+    // لا يُخرَج منشئ الغرفة — وإلا بقيت بلا مسؤول
+    if (targets.some((id) => (room.admins || []).includes(id))) {
+      throw new Error('CANNOT_REMOVE_ADMIN');
+    }
+    for (const id of targets) {
+      const i = members.indexOf(id);
+      if (i >= 0) members.splice(i, 1);
+      delete memberNames[id];
+    }
+    if (members.length === 0) throw new Error('NO_MEMBERS');
+  }
+
+  await ref.update({ members, memberNames });
+  return { members };
+}
+
 module.exports = {
+  editRoomMembers,
   syncCircleRoom,
   syncCircleRoomAsync,
   deleteCircleRoom,
