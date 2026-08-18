@@ -311,3 +311,62 @@ describe('Circle deletion permissions', () => {
     expect(res.statusCode).toBe(403);
   });
 });
+
+/**
+ * تهيئة غرفة محادثة الحلقة: الغرفة تخصّ أعضاءها، فمن هو خارجها لا يهيّئها
+ * ولا يحصل على معرّفها.
+ */
+describe('Circle chat room provisioning', () => {
+  let fx;
+  let group;
+  let outsider;
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+
+    const g = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة المغرب', teacherId: fx.teacher.id });
+    group = g.body.data._id || g.body.data.id;
+
+    await request(app)
+      .post(`/api/groups/${group}/students`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ studentIds: [fx.student.id] });
+
+    outsider = await loginUser({
+      phoneNumber: '+966500000077',
+      name: 'ياسر منير سليم الغريب'
+    });
+    await request(app)
+      .post('/api/institutes/join')
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .send({ inviteCode: fx.institute.inviteCode });
+  });
+
+  it('gives a circle member the room id', async () => {
+    const res = await request(app)
+      .post(`/api/chat/rooms/circle/${group}`)
+      .set('Authorization', `Bearer ${fx.student.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.chatId).toBe(`circle_${group}`);
+  });
+
+  it('gives the circle teacher the room id', async () => {
+    const res = await request(app)
+      .post(`/api/chat/rooms/circle/${group}`)
+      .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('refuses a member of the institute who is not in the circle', async () => {
+    const res = await request(app)
+      .post(`/api/chat/rooms/circle/${group}`)
+      .set('Authorization', `Bearer ${outsider.token}`);
+
+    expect(res.statusCode).toBe(403);
+  });
+});

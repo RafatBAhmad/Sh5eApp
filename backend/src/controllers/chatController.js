@@ -2,6 +2,7 @@ const Group = require('../models/Group');
 const User = require('../models/User');
 const logger = require('../utils/logger');
 const { createChatToken } = require('../utils/firebaseAdmin');
+const { syncCircleRoom, roomId } = require('../services/chatRooms');
 const { pushToRecipients } = require('../utils/notify');
 
 // @desc    إصدار رمز Firebase مخصّص للمستخدم لتوثيق المحادثات (Firestore)
@@ -147,6 +148,50 @@ exports.getDirectory = async (req, res) => {
   } catch (error) {
     logger.error('Error in getDirectory:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب جهات المراسلة' });
+  }
+};
+
+// @desc    ضمان وجود غرفة محادثة الحلقة وصحّة أعضائها ثم إعادة معرّفها
+// @route   POST /api/chat/rooms/circle/:groupId
+// @access  Private (عضو الحلقة أو شيخها أو الإدارة)
+//
+// الغرفة تُنشأ تلقائياً عند تغيّر الحلقة، لكن الحلقات التي أُنشئت قبل هذه
+// الميزة — أو التي تعثّرت مزامنتها — تبقى بلا غرفة، فيفتح الطالب محادثة
+// فارغة بلا اسم. هذه النقطة تُصلحها عند أول فتح.
+exports.ensureCircleRoom = async (req, res) => {
+  try {
+    const { groupId } = req.params;
+    const user = req.user;
+
+    const group = await Group.findOne({
+      _id: groupId,
+      institute: user.institute
+    }).select('_id teacher');
+    if (!group) {
+      return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
+    }
+
+    const isManager = ['super_admin', 'admin'].includes(user.role);
+    const isItsTeacher = group.teacher?.toString() === user._id.toString();
+    const isMember = user.isInGroup
+      ? user.isInGroup(user.institute, group._id)
+      : false;
+    if (!isManager && !isItsTeacher && !isMember) {
+      return res.status(403).json({
+        success: false,
+        message: 'هذه المحادثة لأعضاء الحلقة'
+      });
+    }
+
+    await syncCircleRoom(group._id);
+
+    res.status(200).json({
+      success: true,
+      data: { chatId: roomId(group._id) }
+    });
+  } catch (error) {
+    logger.error('Error in ensureCircleRoom:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تهيئة المحادثة' });
   }
 };
 
