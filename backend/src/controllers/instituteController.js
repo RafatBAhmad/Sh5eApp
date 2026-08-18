@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const Institute = require('../models/Institute');
 const User = require('../models/User');
 const logger = require('../utils/logger');
+const { syncGeneralRoomAsync } = require('../services/chatRooms');
 const { notify } = require('../utils/notify');
 const { findPlatformAdminIds } = require('../utils/platformAdmin');
 
@@ -150,6 +151,9 @@ exports.joinInstitute = async (req, res) => {
     user.memberships.push({ institute: institute._id, role: 'student', group: null });
     user.setActiveMembership(user.memberships[user.memberships.length - 1]);
     await user.save();
+
+    // المنضمّ الجديد يدخل محادثة الدار العامة تلقائياً
+    syncGeneralRoomAsync(institute._id);
 
     res.status(200).json({
       success: true,

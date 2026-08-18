@@ -370,3 +370,73 @@ describe('Circle chat room provisioning', () => {
     expect(res.statusCode).toBe(403);
   });
 });
+
+/**
+ * إنشاء المجموعات صار على الخادم: التطبيق لا يستطيع كتابة غرفة جماعية
+ * في Firestore (تمنعه القواعد)، والخادم لا يقبل في المجموعة إلا من يجوز
+ * للمُنشئ مراسلته — فلا يُدَسّ طالب في مجموعة مشايخ ولا العكس.
+ */
+describe('Custom group membership is server-enforced', () => {
+  let fx;
+  let stranger;
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+
+    const g = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة الفجر', teacherId: fx.teacher.id });
+    const groupId = g.body.data._id || g.body.data.id;
+    await request(app)
+      .post(`/api/groups/${groupId}/students`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ studentIds: [fx.student.id] });
+
+    // عضو في الدار لكنه خارج حلقة الشيخ فليس من نطاق مراسلته
+    stranger = await loginUser({
+      phoneNumber: '+966500000088',
+      name: 'وليد ماهر سامي البعيد'
+    });
+    await request(app)
+      .post('/api/institutes/join')
+      .set('Authorization', `Bearer ${stranger.token}`)
+      .send({ inviteCode: fx.institute.inviteCode });
+  });
+
+  it('refuses a member outside the creator scope', async () => {
+    const res = await request(app)
+      .post('/api/chat/rooms/custom')
+      .set('Authorization', `Bearer ${fx.teacher.token}`)
+      .send({ name: 'مجموعة المشايخ', memberIds: [stranger.user.id] });
+
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('refuses a student from creating a group at all', async () => {
+    const res = await request(app)
+      .post('/api/chat/rooms/custom')
+      .set('Authorization', `Bearer ${fx.student.token}`)
+      .send({ name: 'مجموعة الطلاب', memberIds: [fx.teacher.id] });
+
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('refuses an empty member list', async () => {
+    const res = await request(app)
+      .post('/api/chat/rooms/custom')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'مجموعة فارغة', memberIds: [] });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('lets any institute member ask for the general room', async () => {
+    const res = await request(app)
+      .post('/api/chat/rooms/general')
+      .set('Authorization', `Bearer ${fx.student.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.chatId).toBe(`general_${fx.institute._id || fx.institute.id}`);
+  });
+});

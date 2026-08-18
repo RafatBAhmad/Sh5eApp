@@ -75,8 +75,14 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
       }
       return;
     }
-    final id = await chat.openCircleRoom(widget.groupId);
-    if (mounted) context.push('/chat/$id');
+    try {
+      final id = await chat.openCircleRoom(widget.groupId);
+      if (mounted) context.push('/chat/$id');
+    } catch (e) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر فتح محادثة الحلقة: $e', isError: true);
+      }
+    }
   }
 
   String _fmtDate(DateTime d) =>

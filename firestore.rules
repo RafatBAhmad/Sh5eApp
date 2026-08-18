@@ -61,11 +61,13 @@ service cloud.firestore {
     function isMuted(c) {
       return request.auth.uid in c.get('mutedMembers', []);
     }
-    // الغرفة للقراءة فقط ويمنع الطالب من الإرسال (المشرف/المدير/الشيخ مستثنون)
+    // «الإعلانات فقط»: يكتب فيها مشرفو الغرفة (منشئها) وإدارة الدار وحدهم.
+    // كان الاستثناء يشمل كل شيخ، فلا تُفيد من أراد مجموعة يكتب فيها هو
+    // وحده وفيها مشايخ آخرون.
     function canSend(c) {
       return c.get('readOnly', false) == false
-        || request.auth.token.get('role', '')
-             in ['admin', 'super_admin', 'teacher'];
+        || isRoomAdmin(c)
+        || isManager();
     }
 
     // حالة الحضور: كل موثَّق يقرأ، ولا يكتب إلا وثيقته هو
@@ -84,15 +86,18 @@ service cloud.firestore {
       // الاستعلام عن قائمة: لا يُعاد إلا ما المستخدم عضو فيه
       allow list: if signedIn() && request.auth.uid in resource.data.members;
 
-      // الثنائية (طرفان فقط) متاحة للجميع؛ الجماعية للمدير والمشرف والشيخ
+      // المحادثة الثنائية وحدها تُنشأ من التطبيق.
+      //
+      // كل مجموعة (حلقة، عامة، مخصّصة) يكتبها الخادم بمفتاح الإدارة بعد أن
+      // يتحقق من كل عضو فيها. السبب: القواعد هنا لا تستطيع التحقق من أن
+      // قائمة الأعضاء التي يرسلها الجهاز مشروعة، فكان من يملك صلاحية إنشاء
+      // مجموعة يضع فيها من شاء — ومن يُوضع فيها يراها ويكتب فيها. فمنع
+      // الإنشاء من العميل هو الحاجز الوحيد الفعّال.
       allow create: if signedIn()
         && request.auth.uid in request.resource.data.members
         && request.resource.data.instituteId == request.auth.token.institute
-        && (
-          (request.resource.data.get('type', '') == 'private'
-            && request.resource.data.members.size() == 2)
-          || canCreateGroup()
-        );
+        && request.resource.data.get('type', '') == 'private'
+        && request.resource.data.members.size() == 2;
 
       allow update: if signedIn() && (
         // ١) الإشراف الكامل: المالك والمشرف في كل الغرف، والشيخ في حلقاته

@@ -1,4 +1,5 @@
 const Group = require('../models/Group');
+const Institute = require('../models/Institute');
 const User = require('../models/User');
 const logger = require('../utils/logger');
 
@@ -30,7 +31,9 @@ const db = () => {
  */
 async function syncCircleRoom(groupId) {
   const firestore = db();
-  if (!firestore || !groupId) return;
+  // false تعني «لم تُهيّأ Firebase» — يميّزها المُنادي عن نجاح صامت
+  if (!firestore) return false;
+  if (!groupId) return false;
 
   try {
     const group = await Group.findById(groupId)
@@ -125,4 +128,130 @@ function syncCircleRoomAsync(groupId) {
   syncCircleRoom(groupId).catch(() => {});
 }
 
-module.exports = { syncCircleRoom, syncCircleRoomAsync, deleteCircleRoom, roomId };
+
+/**
+ * غرفة الدار العامة: كل أعضاء الدار فيها، ومن ينضم يُضاف تلقائياً.
+ *
+ * تُدار على الخادم لا على العميل: العميل لا يملك قائمة أعضاء الدار
+ * الموثوقة، وترك تكوينها له يعني أن تعتمد عضوية غرفة يراها الجميع على
+ * ما يرسله جهاز أحدهم.
+ *
+ * تُنشأ بوضع «الإعلانات فقط» كي لا تتحوّل محادثة الدار كلها إلى مساحة
+ * مفتوحة؛ ويستطيع مالك الدار تعطيل الوضع من إعدادات الغرفة.
+ */
+async function syncGeneralRoom(instituteId) {
+  const firestore = db();
+  if (!firestore || !instituteId) return;
+
+  try {
+    const institute = await Institute.findById(instituteId).select('name').lean();
+    if (!institute) return;
+
+    const members = await User.find(User.memberQuery(instituteId))
+      .select('name')
+      .lean();
+    if (members.length === 0) return;
+
+    const memberNames = {};
+    for (const m of members) memberNames[m._id.toString()] = m.name || '';
+
+    const owner = await User.findOne(
+      User.memberQuery(instituteId, 'super_admin')
+    ).select('_id').lean();
+
+    const ref = firestore
+      .collection('chats')
+      .doc(`general_${instituteId.toString()}`);
+    const snap = await ref.get();
+
+    const payload = {
+      type: 'general',
+      name: `محادثة ${institute.name} العامة`,
+      instituteId: instituteId.toString(),
+      members: Object.keys(memberNames),
+      memberNames,
+      admins: owner ? [owner._id.toString()] : []
+    };
+
+    if (!snap.exists) {
+      await ref.set({
+        ...payload,
+        mutedMembers: [],
+        readOnly: true,
+        lastMessage: null,
+        lastMessageAt: new Date()
+      });
+      logger.info(`General chat created for institute ${instituteId}`);
+      return;
+    }
+    // نُبقي الكتم والوضع والرسالة الأخيرة كما ضبطها المالك
+    await ref.update(payload);
+  } catch (error) {
+    logger.error('syncGeneralRoom failed', {
+      instituteId: String(instituteId),
+      error: error.message
+    });
+  }
+}
+
+function syncGeneralRoomAsync(instituteId) {
+  syncGeneralRoom(instituteId).catch(() => {});
+}
+
+/**
+ * إنشاء مجموعة مخصّصة بأعضاء تحقّق منهم الخادم.
+ *
+ * كانت تُنشأ من التطبيق مباشرةً في Firestore بقائمة أعضاء يرسلها الجهاز،
+ * والقواعد لا تفحص إلا دور المُنشئ — فأي عضو يملك صلاحية إنشاء مجموعة
+ * يستطيع أن يضع فيها من شاء، ومن يُوضع فيها يراها ويكتب فيها. الآن
+ * الخادم هو من يكتبها، ولا يقبل إلا من يجوز للمُنشئ مراسلتهم.
+ *
+ * @returns {Promise<{id: string}>}
+ */
+async function createCustomRoom({ creator, name, memberIds, allowedIds }) {
+  // التحقق من الصلاحية قبل البنية التحتية: من هو خارج النطاق يُرفض دائماً،
+  // لا أن يعتمد رفضه على كون Firebase مُهيّأة
+  const allowed = new Set(allowedIds.map((id) => id.toString()));
+  const wanted = [...new Set((memberIds || []).map((id) => id.toString()))]
+    .filter((id) => id !== creator._id.toString());
+  const rejected = wanted.filter((id) => !allowed.has(id));
+  if (rejected.length) {
+    const error = new Error('MEMBERS_OUT_OF_SCOPE');
+    error.rejected = rejected;
+    throw error;
+  }
+  if (wanted.length === 0) throw new Error('NO_MEMBERS');
+
+  const firestore = db();
+  if (!firestore) throw new Error('FIREBASE_NOT_CONFIGURED');
+
+  const users = await User.find({ _id: { $in: wanted } }).select('name').lean();
+  const memberNames = { [creator._id.toString()]: creator.name || '' };
+  for (const u of users) memberNames[u._id.toString()] = u.name || '';
+
+  const ref = await firestore.collection('chats').add({
+    type: 'custom',
+    name: String(name).trim(),
+    instituteId: creator.institute.toString(),
+    members: Object.keys(memberNames),
+    memberNames,
+    admins: [creator._id.toString()],
+    createdBy: creator._id.toString(),
+    mutedMembers: [],
+    readOnly: false,
+    lastMessage: null,
+    lastMessageAt: new Date()
+  });
+
+  return { id: ref.id };
+}
+
+module.exports = {
+  syncCircleRoom,
+  syncCircleRoomAsync,
+  deleteCircleRoom,
+  roomId,
+  syncGeneralRoom,
+  syncGeneralRoomAsync,
+  createCustomRoom
+};

@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const Group = require('../models/Group');
 const logger = require('../utils/logger');
+const { syncGeneralRoomAsync } = require('../services/chatRooms');
 const { notify } = require('../utils/notify');
 
 // Roles each caller role is allowed to assign
@@ -233,6 +234,9 @@ exports.createUser = async (req, res) => {
       }
       await existing.save();
 
+      // العضو الذي تضيفه الإدارة يدخل محادثة الدار العامة تلقائياً
+      syncGeneralRoomAsync(req.user.institute);
+
       return res.status(200).json({
         success: true,
         message: 'تم إضافة العضو إلى الدار بنجاح',
@@ -249,6 +253,9 @@ exports.createUser = async (req, res) => {
       memberships: [membership],
       createdBy: req.user._id
     });
+
+    // العضو الجديد يدخل محادثة الدار العامة تلقائياً
+    syncGeneralRoomAsync(req.user.institute);
 
     res.status(201).json({
       success: true,

@@ -2,7 +2,12 @@ const Group = require('../models/Group');
 const User = require('../models/User');
 const logger = require('../utils/logger');
 const { createChatToken } = require('../utils/firebaseAdmin');
-const { syncCircleRoom, roomId } = require('../services/chatRooms');
+const {
+  syncCircleRoom,
+  syncGeneralRoom,
+  createCustomRoom,
+  roomId
+} = require('../services/chatRooms');
 const { pushToRecipients } = require('../utils/notify');
 
 // @desc    إصدار رمز Firebase مخصّص للمستخدم لتوثيق المحادثات (Firestore)
@@ -183,7 +188,15 @@ exports.ensureCircleRoom = async (req, res) => {
       });
     }
 
-    await syncCircleRoom(group._id);
+    // نُبلّغ إن تعذّرت التهيئة بدل إعادة معرّف غرفة لا وجود لها — كان
+    // ذلك يُظهر للطالب «تعذّر فتح المحادثة» بلا سبب مفهوم
+    const created = await syncCircleRoom(group._id);
+    if (created === false) {
+      return res.status(503).json({
+        success: false,
+        message: 'خدمة المحادثات غير مُهيّأة على الخادم'
+      });
+    }
 
     res.status(200).json({
       success: true,
@@ -192,6 +205,69 @@ exports.ensureCircleRoom = async (req, res) => {
   } catch (error) {
     logger.error('Error in ensureCircleRoom:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في تهيئة المحادثة' });
+  }
+};
+
+
+// @desc    ضمان وجود غرفة الدار العامة وضمّ كل الأعضاء إليها
+// @route   POST /api/chat/rooms/general
+// @access  Private (أعضاء الدار)
+//
+// عضويتها تُحسب على الخادم من قاعدة البيانات، فمن ينضم للدار يجدها جاهزة
+// وفيه — دون أن يعتمد ذلك على جهاز أحد الأعضاء.
+exports.ensureGeneralRoom = async (req, res) => {
+  try {
+    await syncGeneralRoom(req.user.institute);
+    res.status(200).json({
+      success: true,
+      data: { chatId: `general_${req.user.institute.toString()}` }
+    });
+  } catch (error) {
+    logger.error('Error in ensureGeneralRoom:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تهيئة المحادثة' });
+  }
+};
+
+// @desc    إنشاء مجموعة مخصّصة — الخادم يتحقق من كل عضو فيها
+// @route   POST /api/chat/rooms/custom
+// @access  Private (super_admin, admin, teacher)
+//
+// لا يُقبل في المجموعة إلا من يجوز للمُنشئ مراسلته أصلاً (نفس نطاق دليل
+// المراسلة)، فلا يستطيع أحد أن يضع طالباً في مجموعة ليست له.
+exports.createGroupRoom = async (req, res) => {
+  try {
+    const { name, memberIds } = req.body;
+
+    const allowed = await chatDirectoryFor(req.user);
+    const { id } = await createCustomRoom({
+      creator: req.user,
+      name,
+      memberIds,
+      allowedIds: allowed.map((u) => u._id)
+    });
+
+    res.status(201).json({ success: true, data: { chatId: id } });
+  } catch (error) {
+    if (error.message === 'MEMBERS_OUT_OF_SCOPE') {
+      return res.status(403).json({
+        success: false,
+        message: 'بعض من اخترتهم خارج نطاق مراسلتك'
+      });
+    }
+    if (error.message === 'NO_MEMBERS') {
+      return res.status(400).json({
+        success: false,
+        message: 'اختر عضواً واحداً على الأقل'
+      });
+    }
+    if (error.message === 'FIREBASE_NOT_CONFIGURED') {
+      return res.status(503).json({
+        success: false,
+        message: 'خدمة المحادثات غير مُهيّأة على الخادم'
+      });
+    }
+    logger.error('Error in createGroupRoom:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في إنشاء المجموعة' });
   }
 };
 

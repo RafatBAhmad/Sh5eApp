@@ -45,7 +45,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final r = _room;
     if (r == null) return true;
     if (r.mutedMembers.contains(_chat.myUid)) return false;
-    if (r.readOnly && !_chat.isManager && _chat.role != 'teacher') return false;
+    // «الإعلانات فقط»: منشئ الغرفة وإدارة الدار وحدهم — لا كل شيخ،
+    // وإلا لم تُفِد من أراد مجموعة يكتب فيها هو وحده
+    if (r.readOnly &&
+        !_chat.isManager &&
+        !r.admins.contains(_chat.myUid)) {
+      return false;
+    }
     return true;
   }
 
@@ -208,7 +214,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             if (_isRoomAdmin)
               SwitchListTile(
                 secondary: const Icon(Icons.campaign_outlined),
-                title: const Text('وضع الإعلانات فقط (قراءة للطلاب)'),
+                title: const Text('الإرسال لي وحدي'),
+                subtitle: const Text(
+                    'يقرأ الجميع ولا يكتب إلا أنت وإدارة الدار',
+                    style: TextStyle(fontSize: 12)),
                 value: r.readOnly,
                 onChanged: (v) {
                   Navigator.pop(context);

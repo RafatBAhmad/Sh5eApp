@@ -285,38 +285,13 @@ class ChatService {
     return id;
   }
 
-  /// ضمان وجود المحادثة العامة للدار (كل الأعضاء) — يستدعيها المدير.
-  /// تُنشأ بوضع «إعلانات فقط»: يكتب فيها المدير والمشرف والشيخ، والطلاب
-  /// يقرأون — فلا تتحوّل محادثة الدار كلها إلى مساحة مفتوحة للطلاب.
-  /// (يستطيع مالك الدار تعطيل هذا الوضع من قائمة الغرفة)
-  Future<String> ensureGeneralRoom(Map<String, String> allMembers) async {
-    final id = 'general_$instituteId';
-    return _ensureRoom(
-      id,
-      base: {
-        'type': 'general',
-        'name': 'محادثة الدار العامة',
-        'instituteId': instituteId,
-        'readOnly': true,
-      },
-      members: allMembers,
-    );
-  }
-
-  /// ضمان وجود محادثة حلقة (الشيخ + طلابها) — يستدعيها الشيخ/المدير
-  Future<String> ensureCircleRoom(
-      String groupId, String groupName, Map<String, String> members) async {
-    return _ensureRoom(
-      'circle_$groupId',
-      base: {
-        'type': 'circle',
-        'name': 'حلقة $groupName',
-        'instituteId': instituteId,
-        'groupId': groupId,
-        'readOnly': false,
-      },
-      members: Map<String, String>.from(members),
-    );
+  /// غرفة الدار العامة — يبنيها الخادم من قاعدة البيانات فيدخلها كل عضو
+  /// جديد تلقائياً، بلا اعتماد على قائمة يرسلها جهاز أحدهم.
+  Future<String> ensureGeneralRoom() async {
+    final res = await _api.post('/chat/rooms/general', {}, requiresAuth: true);
+    final id = res['data']?['chatId'];
+    if (id is String && id.isNotEmpty) return id;
+    throw Exception(res['message'] ?? 'تعذّر تهيئة المحادثة العامة');
   }
 
   /// تهيئة غرفة الحلقة على الخادم قبل فتحها.
@@ -324,76 +299,32 @@ class ChatService {
   /// الطالب لا يملك صلاحية إنشاء مجموعة في Firestore، فلو لم تكن الغرفة
   /// موجودة (حلقة قديمة، أو مزامنة تعثّرت) رأى محادثة فارغة بلا اسم.
   /// الخادم يُنشئها بصلاحيات الإدارة ويضبط أعضاءها من قاعدة البيانات.
-  /// «أفضل جهد»: إن تعذّر، نُعيد المعرّف المعتاد ولا نمنع فتح الشاشة.
+  /// نرفع سبب الفشل بدل ابتلاعه: إعادة معرّف غرفة لم تُنشأ كانت تُظهر
+  /// «تعذّر فتح المحادثة» بلا تفسير، ويصعب معها معرفة أين الخلل.
   Future<String> openCircleRoom(String groupId) async {
-    try {
-      final res = await _api.post(
-          '/chat/rooms/circle/$groupId', {}, requiresAuth: true);
-      final id = res['data']?['chatId'];
-      if (id is String && id.isNotEmpty) return id;
-    } catch (_) {
-      // نتجاهل: المعرّف مشتقّ من معرّف الحلقة على أي حال
-    }
-    return 'circle_$groupId';
+    final res = await _api.post(
+        '/chat/rooms/circle/$groupId', {}, requiresAuth: true);
+    final id = res['data']?['chatId'];
+    if (id is String && id.isNotEmpty) return id;
+    throw Exception(res['message'] ?? 'تعذّر تهيئة محادثة الحلقة');
   }
 
-  /// إنشاء غرفة تلقائية أو تحديث أعضائها.
-  /// عند التحديث **نضيف فقط** ولا نحذف أحداً: قواعد Firestore تمنع إخراج
-  /// عضو إلا لمالك الدار، فالاستبدال الكامل كان يفشل عند المشرف والشيخ.
-  Future<String> _ensureRoom(
-    String id, {
-    required Map<String, dynamic> base,
-    required Map<String, String> members,
-  }) async {
-    final ref = _chats.doc(id);
-    final snap = await ref.get();
-    members[myUid!] = myName ?? '';
-
-    if (!snap.exists) {
-      await ref.set({
-        ...base,
-        'members': members.keys.toList(),
-        'memberNames': members,
-        'admins': [myUid],
-        'mutedMembers': <String>[],
-        'lastMessage': null,
-        'lastMessageAt': FieldValue.serverTimestamp(),
-      });
-      return id;
-    }
-
-    final data = snap.data() ?? const {};
-    final existing = List<String>.from(data['members'] ?? const []);
-    final names = <String, String>{
-      ...((data['memberNames'] ?? const {}) as Map)
-          .map((k, v) => MapEntry(k.toString(), (v ?? '').toString())),
-      ...members,
-    };
-    final merged = {...existing, ...members.keys}.toList();
-    // لا عضو جديد → لا كتابة (نتفادى رفضاً بلا داعٍ من قواعد الأمان)
-    if (merged.length == existing.length) return id;
-    await ref.update({'members': merged, 'memberNames': names});
-    return id;
-  }
-
-  /// إنشاء مجموعة مخصّصة (المدير/المشرف/الشيخ — تفرضه قواعد Firestore أيضاً)
+  /// إنشاء مجموعة مخصّصة — يكتبها **الخادم** بعد التحقق من كل عضو.
+  ///
+  /// كانت تُكتب من هنا مباشرةً بقائمة أعضاء يرسلها الجهاز، وقواعد Firestore
+  /// لا تفحص إلا دور المُنشئ — فأي شيخ أو مشرف يستطيع أن يضع في مجموعته من
+  /// شاء، ومن يُوضع فيها يراها ويكتب فيها. الخادم الآن يرفض من هو خارج نطاق
+  /// مراسلة المُنشئ.
   Future<String> createCustomGroup(
       String name, Map<String, String> members) async {
-    members[myUid!] = myName ?? '';
-    final ref = await _chats.add({
-      'type': 'custom',
-      'name': name,
-      'instituteId': instituteId,
-      'members': members.keys.toList(),
-      'memberNames': members,
-      'admins': [myUid],
-      'createdBy': myUid,
-      'mutedMembers': <String>[],
-      'readOnly': false,
-      'lastMessage': null,
-      'lastMessageAt': FieldValue.serverTimestamp(),
-    });
-    return ref.id;
+    final res = await _api.post(
+      '/chat/rooms/custom',
+      {'name': name, 'memberIds': members.keys.toList()},
+      requiresAuth: true,
+    );
+    final id = res['data']?['chatId'];
+    if (id is String && id.isNotEmpty) return id;
+    throw Exception(res['message'] ?? 'تعذّر إنشاء المجموعة');
   }
 
   /// جهات المراسلة المسموحة — يحسبها الخادم حسب الدور والحلقة:
