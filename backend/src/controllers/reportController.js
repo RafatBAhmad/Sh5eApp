@@ -810,8 +810,13 @@ exports.getMonthlyAwards = async (req, res) => {
     const shape = (s) => {
       const shares =
         s.groupIds.some((g) => myGroups.includes(g) || myTaught.includes(g));
+      const canMessage = s.id !== req.user._id.toString()
+        && (isManager || isTeacher || shares);
       return {
-        id: s.id,
+        // المعرّف لا يُرسَل لمن لا يجوز له مراسلته: إخفاء الزر وحده لا يحمي،
+        // فمن يملك المعرّف يستطيع فتح محادثة خاصة به مباشرةً. بلا معرّف لا
+        // سبيل إلى ذلك، فيبقى الطالب محصوراً بزملاء حلقته كما هو مطلوب.
+        id: canMessage ? s.id : undefined,
         name: s.name,
         avatar: s.avatar,
         // اسم حلقته — يعرفها الطالب ولو لم يكن منها
@@ -821,8 +826,7 @@ exports.getMonthlyAwards = async (req, res) => {
         target: s.target,
         unit: s.unit,
         // لا يراسل الطالب إلا زملاء حلقته
-        canMessage: s.id !== req.user._id.toString()
-          && (isManager || isTeacher || shares)
+        canMessage
       };
     };
 

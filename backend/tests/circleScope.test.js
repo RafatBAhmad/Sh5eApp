@@ -467,14 +467,17 @@ describe('Monthly awards by plan completion', () => {
     // يراه ويرى حلقته ونسبته
     expect(otherCircle.winner.name).toBe('زياد فادي رامي الغريب');
     expect(otherCircle.winner.percent).toBe(100);
-    // ولا يراسله ولا يرى رقمه
+    // ولا يراسله ولا يرى رقمه — ولا يصله معرّفه أصلاً، فإخفاء الزر وحده
+    // لا يمنع من يملك المعرّف من فتح محادثة خاصة مباشرةً
     expect(otherCircle.winner.canMessage).toBe(false);
     expect(otherCircle.winner.phoneNumber).toBeUndefined();
+    expect(otherCircle.winner.id).toBeUndefined();
 
     // بينما زميل حلقته قابل للمراسلة
     const myCircle = circles.find((c) => c.groupName === 'حلقة الفجر');
     expect(myCircle.winner.name).toBe('بلال حسام نبيل الطالب');
     expect(myCircle.winner.canMessage).toBe(true);
+    expect(myCircle.winner.id).toBeTruthy();
 
     // كل حلقة تعرض أوائلها الثلاثة — وحلقتنا فيها اثنان فقط
     expect(myCircle.top.map((e) => e.percent)).toEqual([100, 50]);

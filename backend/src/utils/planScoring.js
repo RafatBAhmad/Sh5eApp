@@ -112,6 +112,9 @@ async function monthlyPlanScores(instituteId, from, to) {
       {
         $project: {
           sessions: 1,
+          // لا نستعمل $unwind هنا كما في التجميع الذي قبله لأنه يضاعف
+          // السجلّ بعدد أجزائه فيفسد عدّ الجلسات؛ فنجمع الأجزاء كما هي
+          // ثم نُسطّح المصفوفات بـ$reduce ونحذف التكرار بـ$setUnion.
           // parts مصفوفة مصفوفات (كل تسميع قد يحمل أجزاء) — نُسطّحها
           parts: {
             $size: {

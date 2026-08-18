@@ -147,6 +147,8 @@ service cloud.firestore {
                    .hasOnly(['text', 'edited']))
         );
 
+        // roomExists مقصود حتى لحذف المُرسِل رسالته: رسائل غرفة محذوفة
+        // لا تُقرأ أصلاً (القراءة تشترط العضوية ومعها وجود الغرفة)
         allow delete: if signedIn()
           && roomExists(chatId)
           && (resource.data.senderId == request.auth.uid
