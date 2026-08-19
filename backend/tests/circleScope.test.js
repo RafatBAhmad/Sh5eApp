@@ -323,7 +323,7 @@ describe('Session work and next assignment', () => {
  * الجوهر: لا يُقارن الطالب بغيره بالمطلق بل بما طُلب منه هو، فصاحب الخطة
  * الصغيرة إن أتمّها سبق صاحب الخطة الكبيرة الذي لم يُتمّها.
  */
-describe('Monthly awards by plan completion', () => {
+describe('Student of the month', () => {
   let fx;
   let mine;
   let rival;
@@ -386,9 +386,9 @@ describe('Monthly awards by plan completion', () => {
       .send({ studentIds: [fx.student.id, rival.user.id] });
   });
 
-  it('ranks by share of the plan, not by raw output', async () => {
-    // خطة الدار: ٤ تسميعات. طالبنا خطته الفردية تسميعان وأنجزهما (100%)،
-    // ومنافسه على خطة الدار أنجز ٣ من ٤ (75%) — فالأقلّ إنتاجاً هو الفائز
+  it('ranks memorization by share of the plan, not by raw output', async () => {
+    // خطة الدار ٤ تسميعات، وخطة طالبنا الفردية تسميعان أتمّهما (100%)،
+    // ومنافسه أنجز ٣ من ٤ (75%) — فالأقلّ إنتاجاً هو الأول
     await plan({ title: 'خطة الدار', scope: 'institute', targets: { sessions: 4 } });
     await plan({
       title: 'خطة مخصّصة',
@@ -405,32 +405,27 @@ describe('Monthly awards by plan completion', () => {
       .set('Authorization', `Bearer ${fx.student.token}`);
 
     expect(res.statusCode).toBe(200);
-    expect(res.body.data.metric).toBe('plan');
-    expect(res.body.data.institute[0].name).toBe('محمد أديب عثمان الأحمد');
-    expect(res.body.data.institute[0].percent).toBe(100);
-    expect(res.body.data.institute[1].percent).toBe(75);
+    const top = res.body.data.institute.memorization;
+    expect(top[0].name).toBe('محمد أديب عثمان الأحمد');
+    expect(top[0].value).toBe(100);
+    expect(top[1].value).toBe(75);
   });
 
-  it('gives the individual-plan award only to those who have one', async () => {
-    await plan({ title: 'خطة الدار', scope: 'institute', targets: { sessions: 4 } });
-    await plan({
-      title: 'خطة مخصّصة',
-      scope: 'student',
-      student: fx.student.id,
-      targets: { sessions: 2 }
-    });
-    await complete(fx.student.id, 2);
-    await complete(rival.user.id, 4);
+  it('ranks quantity by parts passed this month', async () => {
+    await complete(rival.user.id, 3);
+    await complete(fx.student.id, 1);
 
     const res = await request(app)
       .get('/api/reports/awards')
       .set('Authorization', `Bearer ${fx.owner.token}`);
 
-    const names = res.body.data.plan.map((e) => e.name);
-    expect(names).toEqual(['محمد أديب عثمان الأحمد']);
+    const top = res.body.data.institute.quantity;
+    expect(top[0].name).toBe('بلال حسام نبيل الطالب');
+    expect(top[0].value).toBe(3);
   });
 
-  it('shows a student the winner of another circle without a way to message them', async () => {
+  it('shows a student only their own circle beside the institute', async () => {
+    // حلقة أخرى بطالب غريب — يجب ألا يظهر لطالبنا نطاقٌ لها
     const other = await request(app)
       .post('/api/groups')
       .set('Authorization', `Bearer ${fx.owner.token}`)
@@ -450,49 +445,43 @@ describe('Monthly awards by plan completion', () => {
       .set('Authorization', `Bearer ${fx.owner.token}`)
       .send({ studentIds: [stranger.user.id] });
 
-    await plan({ title: 'خطة الدار', scope: 'institute', targets: { sessions: 2 } });
-    // فائز حلقة العصر غريب عن طالبنا، وفائز حلقته زميله بلال (لا هو نفسه —
-    // فالمرء لا يراسل نفسه ولا يُختبر بذلك)
-    await complete(stranger.user.id, 2);
-    await complete(rival.user.id, 2);
+    await complete(stranger.user.id, 5);
     await complete(fx.student.id, 1);
 
     const res = await request(app)
       .get('/api/reports/awards')
       .set('Authorization', `Bearer ${fx.student.token}`);
 
-    const circles = res.body.data.circles;
-    const otherCircle = circles.find((c) => c.groupName === 'حلقة العصر');
+    // نطاق الحلقة هو حلقته وحدها
+    expect(res.body.data.circle.groupName).toBe('حلقة الفجر');
+    const circleNames = res.body.data.circle.quantity.map((e) => e.name);
+    expect(circleNames).not.toContain('زياد فادي رامي الغريب');
 
-    // يراه ويرى حلقته ونسبته
-    expect(otherCircle.winner.name).toBe('زياد فادي رامي الغريب');
-    expect(otherCircle.winner.percent).toBe(100);
-    // ولا يراسله ولا يرى رقمه — ولا يصله معرّفه أصلاً، فإخفاء الزر وحده
-    // لا يمنع من يملك المعرّف من فتح محادثة خاصة مباشرةً
-    expect(otherCircle.winner.canMessage).toBe(false);
-    expect(otherCircle.winner.phoneNumber).toBeUndefined();
-    expect(otherCircle.winner.id).toBeUndefined();
-
-    // بينما زميل حلقته قابل للمراسلة
-    const myCircle = circles.find((c) => c.groupName === 'حلقة الفجر');
-    expect(myCircle.winner.name).toBe('بلال حسام نبيل الطالب');
-    expect(myCircle.winner.canMessage).toBe(true);
-    expect(myCircle.winner.id).toBeTruthy();
-
-    // كل حلقة تعرض أوائلها الثلاثة — وحلقتنا فيها اثنان فقط
-    expect(myCircle.top.map((e) => e.percent)).toEqual([100, 50]);
-    expect(myCircle.top.length).toBeLessThanOrEqual(3);
+    // ويراه على مستوى الدار — لكن بلا معرّف فلا يراسله
+    const instituteTop = res.body.data.institute.quantity;
+    const outsider = instituteTop.find((e) => e.name === 'زياد فادي رامي الغريب');
+    expect(outsider).toBeTruthy();
+    expect(outsider.canMessage).toBe(false);
+    expect(outsider.id).toBeUndefined();
   });
 
-  it('says plainly that nobody can be scored without a monthly plan', async () => {
-    await complete(fx.student.id, 3);
+  it('ranks behaviour by points earned this month', async () => {
+    await request(app)
+      .post('/api/behaviors')
+      .set('Authorization', `Bearer ${fx.teacher.token}`)
+      .send({
+        studentId: rival.user.id,
+        category: 'excellent',
+        points: 10,
+        note: 'انضباط ممتاز'
+      });
 
     const res = await request(app)
       .get('/api/reports/awards')
       .set('Authorization', `Bearer ${fx.owner.token}`);
 
-    expect(res.body.data.scoredCount).toBe(0);
-    expect(res.body.data.withoutPlan).toBeGreaterThan(0);
-    expect(res.body.data.institute).toHaveLength(0);
+    const top = res.body.data.institute.behaviour;
+    expect(top[0].name).toBe('بلال حسام نبيل الطالب');
+    expect(top[0].value).toBe(10);
   });
 });

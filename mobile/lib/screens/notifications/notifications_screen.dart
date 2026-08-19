@@ -5,7 +5,9 @@ import 'package:provider/provider.dart';
 
 import '../../models/notification_model.dart';
 import '../../providers/notification_provider.dart';
+import '../../services/push_notification_service.dart';
 import '../../utils/notification_link.dart';
+import '../../utils/time_format.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -28,8 +30,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         context.read<NotificationProvider>().loadMore();
       }
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<NotificationProvider>().fetchNotifications(refresh: true);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final provider = context.read<NotificationProvider>();
+      await provider.fetchNotifications(refresh: true);
+      // رآها المستخدم فعلاً: نُنهي حالة «غير مقروء» ونمسح إشعارات الدرج
+      // المعلّقة — كانت تبقى فيظنّها إشعاراً جديداً كلّما نظر إلى هاتفه
+      if (provider.unreadCount > 0) await provider.markAllAsRead();
+      await PushNotificationService().clearTray();
     });
   }
 
@@ -142,8 +149,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       Text(notification.message),
                       const SizedBox(height: 4),
                       Text(
-                        intl.DateFormat('yyyy/MM/dd — HH:mm')
-                            .format(notification.createdAt.toLocal()),
+                        // بقيت بنظام 24 ساعة سهواً بعد تعميم نظام 12
+                        '${intl.DateFormat('yyyy/MM/dd').format(notification.createdAt.toLocal())}'
+                        ' — ${formatDateTime12(notification.createdAt.toLocal())}',
                         style:
                             TextStyle(fontSize: 11, color: Colors.grey[500]),
                       ),

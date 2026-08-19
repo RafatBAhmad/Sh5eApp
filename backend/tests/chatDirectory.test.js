@@ -345,21 +345,29 @@ describe('Circle chat room provisioning', () => {
       .send({ inviteCode: fx.institute.inviteCode });
   });
 
-  it('gives a circle member the room id', async () => {
+  // Firebase غير مُهيّأة في بيئة الاختبار، فالتهيئة تردّ 503 بصدق بدل أن
+  // تدّعي نجاحاً. المهم هنا أن الصلاحية تمرّ — لا 403 ولا 404.
+  const passedAuth = (res) => {
+    expect([200, 503]).toContain(res.statusCode);
+    if (res.statusCode === 200) {
+      expect(res.body.data.chatId).toBe(`circle_${group}`);
+    }
+  };
+
+  it('lets a circle member through to provisioning', async () => {
     const res = await request(app)
       .post(`/api/chat/rooms/circle/${group}`)
       .set('Authorization', `Bearer ${fx.student.token}`);
 
-    expect(res.statusCode).toBe(200);
-    expect(res.body.data.chatId).toBe(`circle_${group}`);
+    passedAuth(res);
   });
 
-  it('gives the circle teacher the room id', async () => {
+  it('lets the circle teacher through to provisioning', async () => {
     const res = await request(app)
       .post(`/api/chat/rooms/circle/${group}`)
       .set('Authorization', `Bearer ${fx.teacher.token}`);
 
-    expect(res.statusCode).toBe(200);
+    passedAuth(res);
   });
 
   it('refuses a member of the institute who is not in the circle', async () => {
@@ -368,5 +376,119 @@ describe('Circle chat room provisioning', () => {
       .set('Authorization', `Bearer ${outsider.token}`);
 
     expect(res.statusCode).toBe(403);
+  });
+});
+
+/**
+ * إنشاء المجموعات صار على الخادم: التطبيق لا يستطيع كتابة غرفة جماعية
+ * في Firestore (تمنعه القواعد)، والخادم لا يقبل في المجموعة إلا من يجوز
+ * للمُنشئ مراسلته — فلا يُدَسّ طالب في مجموعة مشايخ ولا العكس.
+ */
+describe('Custom group membership is server-enforced', () => {
+  let fx;
+  let stranger;
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+
+    const g = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة الفجر', teacherId: fx.teacher.id });
+    const groupId = g.body.data._id || g.body.data.id;
+    await request(app)
+      .post(`/api/groups/${groupId}/students`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ studentIds: [fx.student.id] });
+
+    // عضو في الدار لكنه خارج حلقة الشيخ فليس من نطاق مراسلته
+    stranger = await loginUser({
+      phoneNumber: '+966500000088',
+      name: 'وليد ماهر سامي البعيد'
+    });
+    await request(app)
+      .post('/api/institutes/join')
+      .set('Authorization', `Bearer ${stranger.token}`)
+      .send({ inviteCode: fx.institute.inviteCode });
+  });
+
+  it('refuses a member outside the creator scope', async () => {
+    const res = await request(app)
+      .post('/api/chat/rooms/custom')
+      .set('Authorization', `Bearer ${fx.teacher.token}`)
+      .send({ name: 'مجموعة المشايخ', memberIds: [stranger.user.id] });
+
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('refuses a student from creating a group at all', async () => {
+    const res = await request(app)
+      .post('/api/chat/rooms/custom')
+      .set('Authorization', `Bearer ${fx.student.token}`)
+      .send({ name: 'مجموعة الطلاب', memberIds: [fx.teacher.id] });
+
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('refuses an empty member list', async () => {
+    const res = await request(app)
+      .post('/api/chat/rooms/custom')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'مجموعة فارغة', memberIds: [] });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('lets any institute member through to the general room', async () => {
+    const res = await request(app)
+      .post('/api/chat/rooms/general')
+      .set('Authorization', `Bearer ${fx.student.token}`);
+
+    // كما غرفة الحلقة: 503 بلا Firebase ردٌّ صادق لا نجاح مُدّعى
+    expect([200, 503]).toContain(res.statusCode);
+    if (res.statusCode === 200) {
+      expect(res.body.data.chatId)
+        .toBe(`general_${fx.institute._id || fx.institute.id}`);
+    }
+  });
+});
+
+/**
+ * أعضاء المجموعة: منشئها يضمّ ويُخرج بلا صلاحية إشراف على الدار،
+ * وغرف الحلقات تتبع الحلقة فلا تُعدَّل من شاشة المحادثة.
+ */
+describe('Custom group member management', () => {
+  let fx;
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+  });
+
+  it('never lets a non-creator edit members', async () => {
+    const res = await request(app)
+      .post('/api/chat/rooms/someroomid/members')
+      .set('Authorization', `Bearer ${fx.student.token}`)
+      .send({ userIds: [fx.teacher.id] });
+
+    // فحص الصلاحية يقرأ وثيقة الغرفة، وFirebase غير مُهيّأة هنا فيسبقه
+    // 503. ما نضمنه في كل الأحوال: لا نجاح — لا كتابة تحدث.
+    expect(res.statusCode).not.toBe(200);
+  });
+
+  it('validates the member list', async () => {
+    const res = await request(app)
+      .post('/api/chat/rooms/someroomid/members')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ userIds: [] });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('validates the member id on removal', async () => {
+    const res = await request(app)
+      .delete('/api/chat/rooms/someroomid/members/not-an-id')
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    expect(res.statusCode).toBe(400);
   });
 });

@@ -35,37 +35,24 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
         });
   }
 
-  /// المدير/الشيخ: تحديث الغرف التلقائية (العامة + الحلقات)
+  /// تحديث الغرف التلقائية.
+  ///
+  /// صار الخادم هو من يبني الغرف الجماعية وأعضاءها من قاعدة البيانات —
+  /// لا التطبيق — فلا يحتاج هنا إلا أن يطلب المزامنة. الغرفة العامة تضمّ
+  /// كل أعضاء الدار، وغرفة كل حلقة تضمّ شيخها وطلابها.
   Future<void> _syncRooms() async {
     setState(() => _syncing = true);
     try {
+      await _chat.ensureGeneralRoom();
+
       final api = ApiService();
-      // المحادثة العامة (المدير فقط)
-      if (_chat.isManager) {
-        final m = await api.get('/users',
-            requiresAuth: true, queryParams: {'limit': '500'});
-        final members = <String, String>{};
-        for (final u in (m['data'] as List? ?? [])) {
-          members['${u['_id']}'] = '${u['name'] ?? ''}';
-        }
-        if (members.isNotEmpty) await _chat.ensureGeneralRoom(members);
-      }
-      // محادثات الحلقات (حلقات الشيخ، أو كل الحلقات للمدير/المشرف)
       final g = await api.get('/groups', requiresAuth: true);
       for (final group in (g['data'] as List? ?? [])) {
-        final gid = '${group['_id']}';
-        if (!_chat.isManager && !_chat.myGroupIds.contains(gid)) continue;
-        final detail =
-            await api.get('/groups/$gid', requiresAuth: true);
-        final members = <String, String>{};
-        for (final s in (detail['data']?['students'] as List? ?? [])) {
-          members['${s['_id']}'] = '${s['name'] ?? ''}';
-        }
-        await _chat.ensureCircleRoom(gid, '${group['name'] ?? ''}', members);
+        await _chat.openCircleRoom('${group['_id']}');
       }
       if (mounted) showAppSnackBar(context, 'تم تحديث غرف المحادثات');
     } catch (e) {
-      // نعرض السبب الفعلي (صلاحيات Firestore، شبكة، ...) بدل رسالة عامة
+      // نعرض السبب الفعلي (صلاحيات، شبكة، ...) بدل رسالة عامة
       if (mounted) {
         showAppSnackBar(context, 'تعذّر تحديث الغرف: $e', isError: true);
       }

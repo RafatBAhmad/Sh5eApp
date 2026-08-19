@@ -315,7 +315,8 @@ exports.getMe = async (req, res) => {
     const user = await User.findById(req.user.id)
       .select('+password')
       .populate('institute', 'name logo inviteCode inviteCodeExpiresAt approvalStatus')
-      .populate('group', 'name')
+      // صورة الحلقة تظهر في بطاقة «حلقتي» بالصفحة الرئيسية
+      .populate('group', 'name image')
       .populate('memberships.institute', 'name logo');
 
     // رمز الدعوة يُكشف فقط للمشرف/مدير الدار — لا يُسرَّب لبقية الأعضاء

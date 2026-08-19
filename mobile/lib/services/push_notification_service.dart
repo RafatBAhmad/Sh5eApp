@@ -145,6 +145,17 @@ class PushNotificationService {
     }
   }
 
+
+  /// إزالة إشعارات الدرج.
+  ///
+  /// كانت تبقى معلّقة بعد قراءتها داخل التطبيق، فيراها المستخدم مرة بعد
+  /// مرة ويظنّها إشعاراً جديداً.
+  Future<void> clearTray() async {
+    try {
+      await _localNotifications.cancelAll();
+    } catch (_) {}
+  }
+
   /// تسجيل token الجهاز في الخادم بعد تسجيل الدخول
   Future<void> registerDeviceToken() async {
     // ننتظر التهيئة المؤجَّلة إن كانت جارية (أو نبدأها) قبل قراءة الرمز

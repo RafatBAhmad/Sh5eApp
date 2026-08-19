@@ -71,22 +71,40 @@ class _Sh5eAppState extends State<Sh5eApp> {
   late final AuthProvider _authProvider;
   late final GoRouter _router;
 
+  /// وجهة إشعار وصلت قبل جاهزية الجلسة — تُنفَّذ حين تجهز
+  String? _pendingDeepLink;
+
+  void _consumePendingDeepLink() {
+    final to = _pendingDeepLink;
+    if (to == null) return;
+    _pendingDeepLink = null;
+    if (_authProvider.isAuthenticated) _router.go(to);
+  }
+
   @override
   void initState() {
     super.initState();
     _authProvider = AuthProvider();
     _router = createRouter(_authProvider);
 
-    // التحقق من الجلسة المحفوظة عند الإقلاع
-    _authProvider.checkAuth();
-
-    // الانتقال لشاشة الإشعارات عند الضغط على إشعار
+    // الانتقال للوجهة عند الضغط على إشعار.
+    //
     // كان يفهم recitationId وحده ويتجاهل deepLink، فحتى إشعار الرسائل
-    // كان يُنزل المستخدم في قائمة الإشعارات بدل المحادثة
+    // يُنزل المستخدم في قائمة الإشعارات بدل المحادثة. وإن كان التطبيق
+    // مغلقاً تماماً فقد يصل الضغط قبل أن تُستعاد الجلسة، فيُلقى بالمستخدم
+    // في شاشة الدخول وتضيع الوجهة — لذا نحتفظ بها ونطبّقها بعد الجاهزية.
     PushNotificationService().onNotificationTap = (data) {
-      final to = notificationDestination(Map<String, dynamic>.from(data));
-      _router.go(to ?? '/notifications');
+      final to = notificationDestination(Map<String, dynamic>.from(data))
+          ?? '/notifications';
+      if (_authProvider.initialized && _authProvider.isAuthenticated) {
+        _router.go(to);
+      } else {
+        _pendingDeepLink = to;
+      }
     };
+
+    // التحقق من الجلسة المحفوظة عند الإقلاع، ثم تنفيذ وجهة مؤجَّلة إن وُجدت
+    _authProvider.checkAuth().then((_) => _consumePendingDeepLink());
 
     // تهيئة الإشعارات بعد رسم أول إطار حتى لا تُبطئ ظهور الواجهة
     WidgetsBinding.instance.addPostFrameCallback((_) {

@@ -2,7 +2,13 @@ const Group = require('../models/Group');
 const User = require('../models/User');
 const logger = require('../utils/logger');
 const { createChatToken } = require('../utils/firebaseAdmin');
-const { syncCircleRoom, roomId } = require('../services/chatRooms');
+const {
+  syncCircleRoom,
+  syncGeneralRoom,
+  createCustomRoom,
+  editRoomMembers,
+  roomId
+} = require('../services/chatRooms');
 const { pushToRecipients } = require('../utils/notify');
 
 // @desc    إصدار رمز Firebase مخصّص للمستخدم لتوثيق المحادثات (Firestore)
@@ -183,7 +189,15 @@ exports.ensureCircleRoom = async (req, res) => {
       });
     }
 
-    await syncCircleRoom(group._id);
+    // نُبلّغ إن تعذّرت التهيئة بدل إعادة معرّف غرفة لا وجود لها — كان
+    // ذلك يُظهر للطالب «تعذّر فتح المحادثة» بلا سبب مفهوم
+    const created = await syncCircleRoom(group._id);
+    if (created === false) {
+      return res.status(503).json({
+        success: false,
+        message: 'خدمة المحادثات غير مُهيّأة على الخادم'
+      });
+    }
 
     res.status(200).json({
       success: true,
@@ -194,6 +208,126 @@ exports.ensureCircleRoom = async (req, res) => {
     res.status(500).json({ success: false, message: 'حدث خطأ في تهيئة المحادثة' });
   }
 };
+
+
+// @desc    ضمان وجود غرفة الدار العامة وضمّ كل الأعضاء إليها
+// @route   POST /api/chat/rooms/general
+// @access  Private (أعضاء الدار)
+//
+// عضويتها تُحسب على الخادم من قاعدة البيانات، فمن ينضم للدار يجدها جاهزة
+// وفيه — دون أن يعتمد ذلك على جهاز أحد الأعضاء.
+exports.ensureGeneralRoom = async (req, res) => {
+  try {
+    const ready = await syncGeneralRoom(req.user.institute);
+    if (ready === false) {
+      return res.status(503).json({
+        success: false,
+        message: 'خدمة المحادثات غير مُهيّأة على الخادم'
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: { chatId: `general_${req.user.institute.toString()}` }
+    });
+  } catch (error) {
+    logger.error('Error in ensureGeneralRoom:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تهيئة المحادثة' });
+  }
+};
+
+// @desc    إنشاء مجموعة مخصّصة — الخادم يتحقق من كل عضو فيها
+// @route   POST /api/chat/rooms/custom
+// @access  Private (super_admin, admin, teacher)
+//
+// لا يُقبل في المجموعة إلا من يجوز للمُنشئ مراسلته أصلاً (نفس نطاق دليل
+// المراسلة)، فلا يستطيع أحد أن يضع طالباً في مجموعة ليست له.
+exports.createGroupRoom = async (req, res) => {
+  try {
+    const { name, memberIds } = req.body;
+
+    const allowed = await chatDirectoryFor(req.user);
+    const { id } = await createCustomRoom({
+      creator: req.user,
+      name,
+      memberIds,
+      allowedIds: allowed.map((u) => u._id)
+    });
+
+    res.status(201).json({ success: true, data: { chatId: id } });
+  } catch (error) {
+    if (error.message === 'MEMBERS_OUT_OF_SCOPE') {
+      return res.status(403).json({
+        success: false,
+        message: 'بعض من اخترتهم خارج نطاق مراسلتك'
+      });
+    }
+    if (error.message === 'NO_MEMBERS') {
+      return res.status(400).json({
+        success: false,
+        message: 'اختر عضواً واحداً على الأقل'
+      });
+    }
+    if (error.message === 'FIREBASE_NOT_CONFIGURED') {
+      return res.status(503).json({
+        success: false,
+        message: 'خدمة المحادثات غير مُهيّأة على الخادم'
+      });
+    }
+    logger.error('Error in createGroupRoom:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في إنشاء المجموعة' });
+  }
+};
+
+
+// @desc    ضمّ أعضاء لمجموعة مخصّصة أو إخراجهم منها
+// @route   POST   /api/chat/rooms/:chatId/members      { userIds }
+// @route   DELETE /api/chat/rooms/:chatId/members/:userId
+// @access  Private (منشئ المجموعة أو إدارة الدار)
+//
+// يجريه الخادم كما الإنشاء: لا يكتب الجهاز قائمة أعضاء بنفسه، ولا يُضمّ
+// إلا من هو ضمن نطاق مراسلة المُنفِّذ.
+const editMembers = (action) => async (req, res) => {
+  try {
+    const userIds = action === 'add'
+      ? req.body.userIds
+      : [req.params.userId];
+
+    const allowed = action === 'add' ? await chatDirectoryFor(req.user) : [];
+
+    const { members } = await editRoomMembers({
+      chatId: req.params.chatId,
+      actor: req.user,
+      action,
+      userIds,
+      allowedIds: allowed.map((u) => u._id)
+    });
+
+    res.status(200).json({
+      success: true,
+      message: action === 'add' ? 'تمت إضافة الأعضاء' : 'تم إخراج العضو',
+      data: { count: members.length }
+    });
+  } catch (error) {
+    const known = {
+      ROOM_NOT_FOUND: [404, 'المحادثة غير موجودة'],
+      ROOM_NOT_EDITABLE: [400, 'أعضاء محادثة الحلقة يُداروَن من شاشة الحلقة'],
+      NOT_ALLOWED: [403, 'يديـر الأعضاء منشئ المجموعة أو إدارة الدار'],
+      MEMBERS_OUT_OF_SCOPE: [403, 'بعض من اخترتهم خارج نطاق مراسلتك'],
+      CANNOT_REMOVE_ADMIN: [400, 'لا يمكن إخراج منشئ المجموعة'],
+      NO_MEMBERS: [400, 'حدد عضواً واحداً على الأقل'],
+      FIREBASE_NOT_CONFIGURED: [503, 'خدمة المحادثات غير مُهيّأة على الخادم']
+    }[error.message];
+    if (known) {
+      return res.status(known[0]).json({ success: false, message: known[1] });
+    }
+    logger.error('Error in editMembers:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تعديل الأعضاء' });
+  }
+};
+
+exports.addRoomMembers = editMembers('add');
+exports.removeRoomMember = editMembers('remove');
 
 // @desc    إرسال Push لمستلمي رسالة محادثة (push فقط، بلا تخزين)
 // @route   POST /api/chat/notify

@@ -766,20 +766,20 @@ exports.getInstituteOverview = async (req, res) => {
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب تقرير الدار' });
   }
 };
-// @desc    جوائز الشهر — تُقاس بنسبة إنجاز الطالب لخطته الشهرية
+
+// @desc    طالب الشهر — أوائل الدار وأوائل حلقة العضو، لا غير
 // @route   GET /api/reports/awards
 // @access  Private (كل عضو في الدار)
 //
-// ثلاث جوائز:
-//   الأول على الدار   : أعلى ثلاث نسب في الدار كلها
-//   الأول على الحلقة  : صاحب أعلى نسبة في كل حلقة
-//   الأول على الخطة   : أعلى ثلاث نسب بين أصحاب الخطط الفردية — وهم من
-//                       وُضعت لهم خطة تخصّهم وحدهم، فمقارنتهم بها أدقّ
+// نطاقان لا ثالث لهما: **الدار كلها**، و**حلقة صاحب الطلب**. الطالب لا يرى
+// أوائل الحلقات الأخرى — لا شأن له بها، ولا داعي لعرض أسماء لا يعرفها.
+// (الإدارة تُتابع بقية الحلقات من تقرير الدار.)
 //
-// الجوائز تُعرض لكل الأعضاء بمن فيهم الطلاب، ويرى الطالب فائزي الحلقات
-// الأخرى — بأسمائهم وصورهم وحلقاتهم ونِسبهم لا غير. لا رقم هاتف في هذه
-// الاستجابة إطلاقاً، و canMessage تخبر التطبيق بمن يجوز مراسلته: زملاء
-// حلقته فقط (والإدارة والشيخ يراسلان الجميع).
+// ثلاث فئات في كل نطاق:
+//   الحفظ        : نسبة إنجاز الطالب لخطته الشهرية — لا الإنجاز المطلق،
+//                  فيستطيع صاحب الخطة الصغيرة أن يفوز إن أتمّ ما طُلب منه
+//   كمية الحفظ   : عدد الأجزاء المُجازة في الشهر
+//   السلوك       : مجموع نقاط السلوك في الشهر مع نسبة الحضور
 exports.getMonthlyAwards = async (req, res) => {
   try {
     const instituteId = req.user.institute;
@@ -789,88 +789,193 @@ exports.getMonthlyAwards = async (req, res) => {
     const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const to = new Date();
 
-    const { scored, withoutPlan } = await monthlyPlanScores(instituteId, from, to);
-
-    // من يجوز لهذا العضو مراسلته: الإدارة والشيخ يراسلان الجميع، وغيرهما
-    // زملاء حلقاته فقط — نفس قاعدة دليل المراسلة في المحادثات
-    const isManager = ['super_admin', 'admin'].includes(req.user.role);
-    const isTeacher = req.user.role === 'teacher';
     const myGroups = req.user.groupIdsFor(instituteId);
+    const myGroupId = myGroups[0] || null;
 
-    const groups = await Group.find({ institute: instituteId })
-      .select('name teacher')
-      .lean();
+    const [{ scored, withoutPlan }, groups] = await Promise.all([
+      monthlyPlanScores(instituteId, from, to),
+      Group.find({ institute: instituteId }).select('name').lean()
+    ]);
     const groupNames = Object.fromEntries(
       groups.map((g) => [g._id.toString(), g.name])
     );
-    const myTaught = groups
-      .filter((g) => g.teacher?.toString() === req.user._id.toString())
-      .map((g) => g._id.toString());
 
-    const shape = (s) => {
-      const shares =
-        s.groupIds.some((g) => myGroups.includes(g) || myTaught.includes(g));
-      const canMessage = s.id !== req.user._id.toString()
-        && (isManager || isTeacher || shares);
+    // كل طلاب الدار بأسمائهم وحلقاتهم — أساسٌ لفئتَي الكمية والسلوك
+    const members = await User.find(User.memberQuery(instituteId, 'student'))
+      .select('name avatar memberships')
+      .lean();
+    const instituteKey = instituteId.toString();
+    const profile = {};
+    for (const m of members) {
+      const membership = (m.memberships || []).find(
+        (x) => x.institute?.toString() === instituteKey
+      );
+      const ids = [];
+      if (membership?.group) ids.push(membership.group.toString());
+      for (const g of membership?.groups || []) {
+        const gid = g?.toString();
+        if (gid && !ids.includes(gid)) ids.push(gid);
+      }
+      profile[m._id.toString()] = {
+        name: m.name,
+        avatar: m.avatar || null,
+        groupIds: ids
+      };
+    }
+    const studentIds = members.map((m) => m._id);
+
+    const [quantity, behaviour, attendance] = await Promise.all([
+      // كمية الحفظ: الأجزاء المُجازة هذا الشهر
+      Recitation.aggregate([
+        {
+          $match: {
+            institute: instituteId,
+            student: { $in: studentIds },
+            status: 'completed',
+            scheduledDate: { $gte: from, $lte: to }
+          }
+        },
+        { $unwind: '$parts' },
+        { $group: { _id: '$student', parts: { $addToSet: '$parts.partNumber' } } },
+        { $project: { value: { $size: '$parts' } } }
+      ]),
+      // السلوك: مجموع النقاط (الموجبة والسالبة) هذا الشهر
+      Behavior.aggregate([
+        {
+          $match: {
+            institute: instituteId,
+            student: { $in: studentIds },
+            date: { $gte: from, $lte: to }
+          }
+        },
+        { $group: { _id: '$student', points: { $sum: '$points' } } }
+      ]),
+      // الانضباط يُقاس بالحضور أيضاً — لا بالنقاط وحدها
+      Attendance.aggregate([
+        {
+          $match: {
+            institute: instituteId,
+            student: { $in: studentIds },
+            date: { $gte: from, $lte: to }
+          }
+        },
+        {
+          $group: {
+            _id: '$student',
+            total: { $sum: 1 },
+            present: {
+              $sum: {
+                $cond: [{ $in: ['$status', ['present', 'late']] }, 1, 0]
+              }
+            }
+          }
+        }
+      ])
+    ]);
+
+    const partsMap = Object.fromEntries(
+      quantity.map((q) => [q._id.toString(), q.value])
+    );
+    const pointsMap = Object.fromEntries(
+      behaviour.map((b) => [b._id.toString(), b.points])
+    );
+    const attendanceMap = Object.fromEntries(
+      attendance.map((a) => [a._id.toString(), a])
+    );
+
+    const isManager = ['super_admin', 'admin'].includes(req.user.role);
+    const isTeacher = req.user.role === 'teacher';
+    const myId = req.user._id.toString();
+
+    /** اسم الفائز وصورته وحلقته — بلا رقم هاتف ولا معرّف لمن لا يراسله */
+    const shape = (id, extra) => {
+      const p = profile[id] || {};
+      const shares = (p.groupIds || []).some((g) => myGroups.includes(g));
+      const canMessage = id !== myId && (isManager || isTeacher || shares);
       return {
-        // المعرّف لا يُرسَل لمن لا يجوز له مراسلته: إخفاء الزر وحده لا يحمي،
-        // فمن يملك المعرّف يستطيع فتح محادثة خاصة به مباشرةً. بلا معرّف لا
-        // سبيل إلى ذلك، فيبقى الطالب محصوراً بزملاء حلقته كما هو مطلوب.
-        id: canMessage ? s.id : undefined,
-        name: s.name,
-        avatar: s.avatar,
-        // اسم حلقته — يعرفها الطالب ولو لم يكن منها
-        groupName: s.groupIds.map((g) => groupNames[g]).filter(Boolean)[0] || '',
-        percent: s.percent,
-        achieved: s.achieved,
-        target: s.target,
-        unit: s.unit,
-        // لا يراسل الطالب إلا زملاء حلقته
-        canMessage
+        id: canMessage ? id : undefined,
+        name: p.name || '',
+        avatar: p.avatar || null,
+        groupName: (p.groupIds || [])
+          .map((g) => groupNames[g])
+          .filter(Boolean)[0] || '',
+        canMessage,
+        ...extra
       };
     };
 
-    // أوائل كل حلقة — ثلاثة لكلٍّ، والقائمة مرتّبة أصلاً فأول من يمرّ أعلاهم
-    const byGroup = new Map();
-    for (const s of scored) {
-      for (const gid of s.groupIds) {
-        if (!groupNames[gid]) continue;
-        const list = byGroup.get(gid) || [];
-        if (list.length >= 3) continue;
-        list.push(s);
-        byGroup.set(gid, list);
-      }
-    }
-    const perCircle = [...byGroup.entries()].map(([gid, list]) => ({
-      groupId: gid,
-      groupName: groupNames[gid],
-      top: list.map(shape),
-      // يبقى للتوافق ولمن يريد صاحب الصدارة وحده
-      winner: shape(list[0])
-    }));
-    perCircle.sort((a, b) => b.winner.percent - a.winner.percent);
+    /** أفضل ثلاثة ضمن مجموعة معرّفات */
+    const topThree = (ids, valueOf, extraOf, minValue = null) =>
+      ids
+        .map((id) => ({ id, value: valueOf(id) }))
+        .filter((e) => e.value != null && (minValue == null || e.value > minValue))
+        .sort((a, b) => b.value - a.value ||
+          (profile[a.id]?.name || '').localeCompare(profile[b.id]?.name || '', 'ar'))
+        .slice(0, 3)
+        .map((e) => shape(e.id, extraOf(e.id, e.value)));
+
+    const planById = Object.fromEntries(scored.map((s) => [s.id, s]));
+
+    /** الفئات الثلاث لمجموعة طلاب بعينها */
+    const categoriesFor = (ids) => ({
+      // الحفظ: نسبة إنجاز الخطة الشهرية
+      memorization: topThree(
+        ids.filter((id) => planById[id]),
+        (id) => planById[id].percent,
+        (id) => ({
+          value: planById[id].percent,
+          unit: '%',
+          detail: `${planById[id].achieved} من ${planById[id].target} ${planById[id].unit}`
+        })
+      ),
+      // كمية الحفظ: عدد الأجزاء المُجازة
+      quantity: topThree(
+        ids,
+        (id) => partsMap[id] ?? null,
+        (id, v) => ({ value: v, unit: 'جزء', detail: `${v} جزءاً هذا الشهر` }),
+        0
+      ),
+      // السلوك والانضباط: نقاط السلوك، ونسبة الحضور تفسّرها
+      behaviour: topThree(
+        ids,
+        (id) => pointsMap[id] ?? null,
+        (id, v) => {
+          const a = attendanceMap[id];
+          const rate = a && a.total
+            ? Math.round((a.present / a.total) * 100)
+            : null;
+          return {
+            value: v,
+            unit: 'نقطة',
+            detail: rate == null ? `${v} نقطة` : `${v} نقطة • حضور ${rate}%`
+          };
+        },
+        0
+      )
+    });
+
+    const allIds = Object.keys(profile);
+    const circleIds = myGroupId
+      ? allIds.filter((id) => (profile[id]?.groupIds || []).includes(myGroupId))
+      : [];
 
     res.status(200).json({
       success: true,
       data: {
         month: from,
-        metric: 'plan',
-        // الأول على الدار
-        institute: scored.slice(0, 3).map(shape),
-        // الأول على كل حلقة
-        circles: perCircle,
-        // الأول على الخطة (أصحاب الخطط الفردية)
-        plan: scored
-          .filter((s) => s.planSource === 'individual')
-          .slice(0, 3)
-          .map(shape),
-        // شفافية: كم طالباً لا خطة شهرية له فلم يدخل التقييم
+        institute: categoriesFor(allIds),
+        // حلقة صاحب الطلب وحدها — لا بقية الحلقات
+        circle: myGroupId
+          ? { groupId: myGroupId, groupName: groupNames[myGroupId] || '',
+              ...categoriesFor(circleIds) }
+          : null,
+        // شفافية: كم طالباً لا خطة شهرية له فلم يدخل تقييم الحفظ
         scoredCount: scored.length,
         withoutPlan
       }
     });
   } catch (error) {
     logger.error('Error in getMonthlyAwards:', { error: error.message });
-    res.status(500).json({ success: false, message: 'حدث خطأ في جلب جوائز الشهر' });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جوائز الشهر' });
   }
 };

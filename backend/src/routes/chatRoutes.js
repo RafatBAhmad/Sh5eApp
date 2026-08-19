@@ -1,14 +1,18 @@
 const express = require('express');
 const router = express.Router();
-const { param } = require('express-validator');
+const { body, param } = require('express-validator');
 const validate = require('../middlewares/validate');
 const {
   getChatToken,
   getDirectory,
   ensureCircleRoom,
+  ensureGeneralRoom,
+  createGroupRoom,
+  addRoomMembers,
+  removeRoomMember,
   notifyMessage
 } = require('../controllers/chatController');
-const { protect, requireInstitute } = require('../middlewares/auth');
+const { protect, requireInstitute, authorize } = require('../middlewares/auth');
 
 router.use(protect, requireInstitute);
 
@@ -24,6 +28,43 @@ router.post(
   [param('groupId').isMongoId().withMessage('معرف الحلقة غير صحيح')],
   validate,
   ensureCircleRoom
+);
+
+// غرفة الدار العامة — عضويتها من قاعدة البيانات لا من الجهاز
+router.post('/rooms/general', ensureGeneralRoom);
+
+// مجموعة مخصّصة — الخادم يتحقق من كل عضو، فلا يُضاف من هو خارج النطاق
+router.post(
+  '/rooms/custom',
+  authorize('super_admin', 'admin', 'teacher'),
+  [
+    body('name').trim().isLength({ min: 2, max: 60 })
+      .withMessage('اسم المجموعة بين حرفين و60 حرفاً'),
+    body('memberIds').isArray({ min: 1, max: 200 })
+      .withMessage('اختر عضواً واحداً على الأقل'),
+    body('memberIds.*').isMongoId().withMessage('معرف عضو غير صحيح')
+  ],
+  validate,
+  createGroupRoom
+);
+
+// أعضاء المجموعة: منشئها يضمّ ويُخرج بلا حاجة لصلاحية إشراف على الدار
+router.post(
+  '/rooms/:chatId/members',
+  [
+    body('userIds').isArray({ min: 1, max: 100 })
+      .withMessage('حدد عضواً واحداً على الأقل'),
+    body('userIds.*').isMongoId().withMessage('معرف عضو غير صحيح')
+  ],
+  validate,
+  addRoomMembers
+);
+
+router.delete(
+  '/rooms/:chatId/members/:userId',
+  [param('userId').isMongoId().withMessage('معرف عضو غير صحيح')],
+  validate,
+  removeRoomMember
 );
 
 // إشعار Push لمستلمي رسالة (خفيف، بلا تخزين)
