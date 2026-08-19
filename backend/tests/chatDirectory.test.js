@@ -1,5 +1,6 @@
 const request = require('supertest');
 const app = require('../src/server');
+const OTP = require('../src/models/OTP');
 const { loginUser, createInstituteFixture } = require('./helpers');
 
 /**
@@ -618,16 +619,20 @@ describe('Invite code on OTP verification', () => {
     fx = await createInstituteFixture();
   });
 
-  const verify = (phoneNumber, inviteCode) =>
-    request(app)
-      .post('/api/auth/request-otp')
-      .send({ phoneNumber })
-      .then(() =>
-        request(app).post('/api/auth/verify-otp').send({
-          phoneNumber,
-          otp: '123456',
-          instituteInviteCode: inviteCode
-        }));
+  // الخادم لا يخزّن إلا بصمة الرمز، فنستبدل السجلّ برمز نعرفه — كما يفعل
+  // loginUser في helpers. بدونه يُردّ الطلب بـ«رمز التحقق غير صحيح» فيبدو
+  // أن رمز الدعوة هو المرفوض.
+  const verify = async (phoneNumber, inviteCode) => {
+    await request(app).post('/api/auth/request-otp').send({ phoneNumber });
+    await OTP.deleteMany({ phoneNumber });
+    await OTP.createForPhone(phoneNumber, '123456');
+
+    return request(app).post('/api/auth/verify-otp').send({
+      phoneNumber,
+      otp: '123456',
+      instituteInviteCode: inviteCode
+    });
+  };
 
   it('joins an existing account to the institute by its code', async () => {
     const phone = '+966500000099';
