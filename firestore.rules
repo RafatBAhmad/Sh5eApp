@@ -7,6 +7,8 @@ rules_version = '2';
 // خريطة الصلاحيات المقصودة:
 //   مالك الدار (super_admin) والمشرف (admin) : كل شيء في كل الغرف —
 //        الكتم والطرد وإضافة الأعضاء وحذف المجموعة
+//   ويزيد مالك الدار وحده: يدخل محادثات كل حلقات داره ويشارك فيها ولو لم
+//        يكن شيخ الحلقة ولا طالباً فيها
 //   الشيخ : ينشئ مجموعات، ويكتم/يطرد/يضيف داخل حلقاته هو فقط
 //           (غرفة نوعها circle وgroupId ضمن حلقاته في الرمز المخصّص)
 //   الطالب وولي الأمر : محادثات ثنائية + الكتابة حيث يُسمح له، ولا شيء غير ذلك
@@ -40,6 +42,14 @@ service cloud.firestore {
     // إدارة الدار: المالك والمشرف — إشراف كامل على كل الغرف
     function isManager() {
       return request.auth.token.get('role', '') in ['super_admin', 'admin'];
+    }
+    // مالك الدار في محادثات حلقاتها: يدخلها ويشارك فيها ولو لم يكن شيخها
+    // ولا طالباً فيها — خصيصةٌ له وحده دون المشرف. (والخادم يضمّه إلى
+    // أعضاء كل حلقة أيضاً كي تظهر له في قائمة محادثاته.)
+    function ownsCircle(c) {
+      return isOwner()
+        && c.get('type', '') == 'circle'
+        && c.get('instituteId', '') == request.auth.token.institute;
     }
     // شيخ هذه الحلقة تحديداً — إشراف داخل حلقاته فقط
     function isCircleTeacher(c) {
@@ -79,10 +89,15 @@ service cloud.firestore {
       // بقراءتها — لا تحمل بيانات أصلاً — وبدون هذا الاستثناء يفشل فحص
       // «هل توجد المحادثة؟» قبل إنشائها، فلا تُفتح محادثة خاصة جديدة أبداً.
       allow get: if signedIn()
-        && (resource == null || request.auth.uid in resource.data.members);
+        && (resource == null
+            || request.auth.uid in resource.data.members
+            || ownsCircle(resource.data));
 
       // الاستعلام عن قائمة: لا يُعاد إلا ما المستخدم عضو فيه
-      allow list: if signedIn() && request.auth.uid in resource.data.members;
+      // (ومحادثات الحلقات لمالك الدار)
+      allow list: if signedIn()
+        && (request.auth.uid in resource.data.members
+            || ownsCircle(resource.data));
 
       // المحادثة الثنائية وحدها تُنشأ من التطبيق.
       //
@@ -133,10 +148,13 @@ service cloud.firestore {
       );
 
       match /messages/{msgId} {
-        allow read: if signedIn() && isMemberOf(chatId);
+        allow read: if signedIn()
+          && (isMemberOf(chatId)
+              || (roomExists(chatId) && ownsCircle(room(chatId))));
 
         allow create: if signedIn()
-          && isMemberOf(chatId)
+          && (isMemberOf(chatId)
+              || (roomExists(chatId) && ownsCircle(room(chatId))))
           && !isMuted(room(chatId))
           && canSend(room(chatId))
           && request.resource.data.senderId == request.auth.uid;

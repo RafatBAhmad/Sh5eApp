@@ -329,6 +329,43 @@ const editMembers = (action) => async (req, res) => {
 exports.addRoomMembers = editMembers('add');
 exports.removeRoomMember = editMembers('remove');
 
+
+// @desc    مزامنة كل غرف الدار دفعةً واحدة (العامة + كل الحلقات)
+// @route   POST /api/chat/rooms/sync
+// @access  Private (super_admin, admin)
+//
+// بطلب واحد بدل طلب لكل حلقة. تلزم لتصحيح الغرف القائمة بعد أي تغيير في
+// قواعد العضوية — مثل ضمّ مالك الدار إلى محادثات كل حلقاتها.
+exports.syncAllRooms = async (req, res) => {
+  try {
+    const groups = await Group.find({ institute: req.user.institute })
+      .select('_id')
+      .lean();
+
+    const ready = await syncGeneralRoom(req.user.institute);
+    if (ready === false) {
+      return res.status(503).json({
+        success: false,
+        message: 'خدمة المحادثات غير مُهيّأة على الخادم'
+      });
+    }
+
+    let circles = 0;
+    for (const g of groups) {
+      if (await syncCircleRoom(g._id)) circles += 1;
+    }
+
+    res.status(200).json({
+      success: true,
+      message: `تم تحديث ${circles} من ${groups.length} حلقة`,
+      data: { circles, total: groups.length }
+    });
+  } catch (error) {
+    logger.error('Error in syncAllRooms:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تحديث الغرف' });
+  }
+};
+
 // @desc    إرسال Push لمستلمي رسالة محادثة (push فقط، بلا تخزين)
 // @route   POST /api/chat/notify
 // @access  Private (institute members)

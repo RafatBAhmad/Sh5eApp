@@ -39,13 +39,18 @@ async function syncCircleRoom(groupId) {
     const group = await Group.findById(groupId)
       .populate('teacher', 'name')
       .lean();
-    if (!group) return;
+    if (!group) return false;
 
     // كل المنتسبين للحلقة (الطالب قد يكون في أكثر من حلقة، وقد ينتسب
     // شيخٌ لحلقة غيره طالباً) — عدا شيخها فله دوره الخاص أدناه
-    const students = await User.find(
-      User.inGroupQuery(group.institute, group._id)
-    ).select('name').lean();
+    const [students, owners] = await Promise.all([
+      User.find(User.inGroupQuery(group.institute, group._id))
+        .select('name').lean(),
+      // مالك الدار عضو في كل حلقاتها ولو لم يكن شيخها ولا طالباً فيها —
+      // خصيصةٌ له وحده دون المشرف، فالدار داره.
+      User.find(User.memberQuery(group.institute, 'super_admin'))
+        .select('name').lean()
+    ]);
 
     const memberNames = {};
     const memberRoles = {};
@@ -57,9 +62,15 @@ async function syncCircleRoom(groupId) {
       memberNames[s._id.toString()] = s.name || '';
       memberRoles[s._id.toString()] = 'student';
     }
+    for (const o of owners) {
+      const id = o._id.toString();
+      memberNames[id] = o.name || '';
+      // لا نطمس دوره إن كان شيخ الحلقة أو منتسباً إليها طالباً
+      memberRoles[id] = memberRoles[id] || 'super_admin';
+    }
 
     const members = Object.keys(memberNames);
-    if (members.length === 0) return;
+    if (members.length === 0) return false;
 
     const ref = firestore.collection('chats').doc(roomId(group._id));
     const snap = await ref.get();
@@ -72,8 +83,12 @@ async function syncCircleRoom(groupId) {
       members,
       memberNames,
       memberRoles,
-      // مسؤول المحادثة هو شيخ الحلقة
-      admins: group.teacher ? [group.teacher._id.toString()] : []
+      // مسؤولو المحادثة: شيخ الحلقة ومالك الدار — فيكتب المالك فيها
+      // ولو فُعّل «كتم الجميع»
+      admins: [
+        ...(group.teacher ? [group.teacher._id.toString()] : []),
+        ...owners.map((o) => o._id.toString())
+      ].filter((id, i, all) => all.indexOf(id) === i)
     };
 
     if (!snap.exists) {
@@ -85,11 +100,12 @@ async function syncCircleRoom(groupId) {
         lastMessageAt: new Date()
       });
       logger.info(`Circle chat created for group ${group._id}`);
-      return;
+      return true;
     }
 
     // نُبقي الكتم والوضع والرسالة الأخيرة كما ضبطها المشرف
     await ref.update(payload);
+    return true;
   } catch (error) {
     logger.error('syncCircleRoom failed', {
       groupId: String(groupId),
