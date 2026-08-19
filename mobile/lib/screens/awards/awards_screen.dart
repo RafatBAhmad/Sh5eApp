@@ -76,10 +76,14 @@ class _AwardsCard extends StatelessWidget {
   final Map<String, dynamic> awards;
   const _AwardsCard({required this.awards});
 
-  static List<Map<String, dynamic>> _list(Map? scope, String key) =>
-      ((scope?[key] as List?) ?? const [])
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
+  /// قراءة متسامحة: `as List?` على شكل مختلف تُسقط الودجة كلها، فتبدو
+  /// الصفحة مربعاً رمادياً بلا سبب مفهوم — وهذا ما يحدث حين يسبق الخادمُ
+  /// التطبيقَ بتغيير شكل الاستجابة.
+  static List<Map<String, dynamic>> _list(Map? scope, String key) {
+    final raw = scope?[key];
+    if (raw is! List) return const [];
+    return raw.whereType<Map>().map(Map<String, dynamic>.from).toList();
+  }
 
   static bool _empty(Map? scope) =>
       _list(scope, 'memorization').isEmpty &&
@@ -109,8 +113,10 @@ class _AwardsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final institute = awards['institute'] as Map?;
-    final circle = awards['circle'] as Map?;
+    final rawInstitute = awards['institute'];
+    final rawCircle = awards['circle'];
+    final institute = rawInstitute is Map ? rawInstitute : null;
+    final circle = rawCircle is Map ? rawCircle : null;
     final withoutPlan = (awards['withoutPlan'] as num?)?.toInt() ?? 0;
 
     if (_empty(institute) && _empty(circle)) {

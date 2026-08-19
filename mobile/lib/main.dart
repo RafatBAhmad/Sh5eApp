@@ -39,6 +39,41 @@ void main() async {
   // إطار — كانت تحجب الإقلاع لثوانٍ لأن Firebase.initializeApp وطلب الإذن
   // وgetInitialMessage كلها تنتظر قنوات المنصّة قبل ظهور أي واجهة.
 
+  // ودجة بديلة عن أي ودجة تسقط أثناء البناء.
+  //
+  // في نسخة الإصدار يستبدلها Flutter بمستطيل رمادي صامت بلا أي نصّ، فتبدو
+  // الشاشة معطوبة بلا سبب مفهوم ويتعذّر تشخيصها من صورة. هذه تُظهر رسالة
+  // مفهومة ونصّ الخطأ، وترتفع بقدر محتواها فلا تبتلع الصفحة.
+  ErrorWidget.builder = (FlutterErrorDetails details) => Padding(
+        padding: const EdgeInsets.all(12),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0xFFFDECEA),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFE0B4AE)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('تعذّر عرض هذا القسم',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold, color: Color(0xFFC0492F))),
+                const SizedBox(height: 4),
+                Text(
+                  '${details.exception}',
+                  maxLines: 6,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
   // معالجات الأخطاء العامة
   FlutterError.onError = (FlutterErrorDetails details) {
     FlutterError.presentError(details);
