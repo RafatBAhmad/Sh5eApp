@@ -492,3 +492,47 @@ describe('Custom group member management', () => {
     expect(res.statusCode).toBe(400);
   });
 });
+
+/**
+ * مالك الدار في محادثات حلقاتها: يدخلها ويشارك فيها ولو لم يكن شيخها ولا
+ * طالباً فيها — خصيصةٌ له وحده دون المشرف.
+ */
+describe('Institute owner reaches every circle chat', () => {
+  let fx;
+  let group;
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+    const g = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة الضحى', teacherId: fx.teacher.id });
+    group = g.body.data._id || g.body.data.id;
+  });
+
+  it('lets the owner provision a circle they neither teach nor attend', async () => {
+    const res = await request(app)
+      .post(`/api/chat/rooms/circle/${group}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    // 503 بلا Firebase — المهم ألا يُردّ بعدم صلاحية
+    expect([200, 503]).toContain(res.statusCode);
+  });
+
+  it('lets the owner sync every room in one request', async () => {
+    const res = await request(app)
+      .post('/api/chat/rooms/sync')
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    expect([200, 503]).toContain(res.statusCode);
+  });
+
+  it('keeps the bulk sync away from teachers and students', async () => {
+    for (const token of [fx.teacher.token, fx.student.token]) {
+      const res = await request(app)
+        .post('/api/chat/rooms/sync')
+        .set('Authorization', `Bearer ${token}`);
+      expect(res.statusCode).toBe(403);
+    }
+  });
+});

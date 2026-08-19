@@ -305,6 +305,17 @@ class ChatService {
     return id;
   }
 
+  /// مزامنة كل غرف الدار (العامة + كل الحلقات) بطلب واحد — للإدارة.
+  /// تلزم لتصحيح الغرف القائمة بعد تغيّر قواعد العضوية، مثل ضمّ مالك الدار
+  /// إلى محادثات كل حلقاتها.
+  Future<String> syncAllRooms() async {
+    final res = await _api.post('/chat/rooms/sync', {}, requiresAuth: true);
+    if (res['success'] != true) {
+      throw Exception(res['message'] ?? 'تعذّر تحديث الغرف');
+    }
+    return '${res['message'] ?? 'تم تحديث الغرف'}';
+  }
+
   /// غرفة الدار العامة — يبنيها الخادم من قاعدة البيانات فيدخلها كل عضو
   /// جديد تلقائياً، بلا اعتماد على قائمة يرسلها جهاز أحدهم.
   Future<String> ensureGeneralRoom() async {

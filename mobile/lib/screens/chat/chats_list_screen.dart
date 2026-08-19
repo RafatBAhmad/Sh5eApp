@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../models/chat_models.dart';
-import '../../services/api_service.dart';
 import '../../services/chat_service.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -35,22 +34,16 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
         });
   }
 
-  /// تحديث الغرف التلقائية.
+  /// تحديث الغرف التلقائية — طلب واحد يزامن العامة وكل الحلقات على الخادم.
   ///
-  /// صار الخادم هو من يبني الغرف الجماعية وأعضاءها من قاعدة البيانات —
-  /// لا التطبيق — فلا يحتاج هنا إلا أن يطلب المزامنة. الغرفة العامة تضمّ
-  /// كل أعضاء الدار، وغرفة كل حلقة تضمّ شيخها وطلابها.
+  /// كان التطبيق يمرّ على الحلقات حلقةً حلقة بطلب لكلٍّ؛ صار الخادم يفعلها
+  /// دفعةً واحدة، فيصحّح أيضاً عضوية الغرف القائمة (مثل ضمّ مالك الدار إلى
+  /// محادثات كل حلقاته).
   Future<void> _syncRooms() async {
     setState(() => _syncing = true);
     try {
-      await _chat.ensureGeneralRoom();
-
-      final api = ApiService();
-      final g = await api.get('/groups', requiresAuth: true);
-      for (final group in (g['data'] as List? ?? [])) {
-        await _chat.openCircleRoom('${group['_id']}');
-      }
-      if (mounted) showAppSnackBar(context, 'تم تحديث غرف المحادثات');
+      final message = await _chat.syncAllRooms();
+      if (mounted) showAppSnackBar(context, message);
     } catch (e) {
       // نعرض السبب الفعلي (صلاحيات، شبكة، ...) بدل رسالة عامة
       if (mounted) {

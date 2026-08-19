@@ -8,6 +8,7 @@ const {
   ensureCircleRoom,
   ensureGeneralRoom,
   createGroupRoom,
+  syncAllRooms,
   addRoomMembers,
   removeRoomMember,
   notifyMessage
@@ -29,6 +30,9 @@ router.post(
   validate,
   ensureCircleRoom
 );
+
+// مزامنة كل الغرف دفعةً واحدة — للإدارة
+router.post('/rooms/sync', authorize('super_admin', 'admin'), syncAllRooms);
 
 // غرفة الدار العامة — عضويتها من قاعدة البيانات لا من الجهاز
 router.post('/rooms/general', ensureGeneralRoom);
