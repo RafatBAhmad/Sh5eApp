@@ -14,24 +14,54 @@ class ChatsListScreen extends StatefulWidget {
   State<ChatsListScreen> createState() => _ChatsListScreenState();
 }
 
-class _ChatsListScreenState extends State<ChatsListScreen> {
+class _ChatsListScreenState extends State<ChatsListScreen>
+    with SingleTickerProviderStateMixin {
   final _chat = ChatService.instance;
   bool _loading = true;
   bool _ok = false;
   bool _syncing = false;
+  late final TabController _tabs;
+
+  /// التبويبات: الكل، المجموعات (كل ما ليس ثنائياً)، وغير المقروءة
+  static const _tabLabels = ['الكل', 'المجموعات', 'غير مقروءة'];
 
   @override
   void initState() {
     super.initState();
+    _tabs = TabController(length: _tabLabels.length, vsync: this);
+    _tabs.addListener(() => setState(() {}));
     _init();
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
   }
 
   Future<void> _init() async {
     final ok = await _chat.init();
+    // المحادثات المخفيّة محفوظة على الجهاز لهذا المستخدم
+    if (ok) await _chat.loadHidden();
     if (mounted) setState(() {
           _ok = ok;
           _loading = false;
         });
+  }
+
+  /// إخفاء محادثة من القائمة — تعود وحدها إن وصلت رسالة جديدة
+  Future<void> _hide(ChatRoom r) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'إخفاء المحادثة',
+      message: 'ستختفي «${r.displayName(_chat.myUid ?? '')}» من قائمتك، '
+          'وتعود وحدها إذا وصلت رسالة جديدة.\n'
+          'لن تخرج من المجموعة ولن يتأثر غيرك.',
+      confirmText: 'إخفاء',
+    );
+    if (!confirmed) return;
+    await _chat.hideRoom(r.id);
+    if (mounted) setState(() {});
   }
 
   /// تحديث الغرف التلقائية — طلب واحد يزامن العامة وكل الحلقات على الخادم.
@@ -76,6 +106,12 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
               onPressed: _syncing ? null : _syncRooms,
             ),
         ],
+        bottom: _ok
+            ? TabBar(
+                controller: _tabs,
+                tabs: _tabLabels.map((t) => Tab(text: t)).toList(),
+              )
+            : null,
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -98,12 +134,24 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
                         onRetry: _init,
                       );
                     }
-                    final rooms = snap.data ?? [];
+                    final all = (snap.data ?? [])
+                        .where((r) => !_chat.isHidden(r))
+                        .toList();
+                    final myUid = _chat.myUid ?? '';
+                    final rooms = switch (_tabs.index) {
+                      1 => all.where((r) => r.type != 'private').toList(),
+                      2 => all.where((r) => r.hasUnread(myUid)).toList(),
+                      _ => all,
+                    };
                     if (rooms.isEmpty) {
-                      return const EmptyState(
+                      return EmptyState(
                         icon: Icons.forum_outlined,
-                        message:
-                            'لا محادثات بعد.\nابدأ محادثة أو حدّث الغرف من الأعلى.',
+                        message: switch (_tabs.index) {
+                          1 => 'لا مجموعات بعد.',
+                          2 => 'لا رسائل غير مقروءة.',
+                          _ => 'لا محادثات بعد.\n'
+                              'ابدأ محادثة أو حدّث الغرف من الأعلى.',
+                        },
                       );
                     }
                     return ListView.separated(
@@ -142,6 +190,7 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
                                       size: 18, color: Colors.grey[400])
                                   : null),
                           onTap: () => context.push('/chat/${r.id}'),
+                          onLongPress: () => _hide(r),
                         );
                       },
                     );

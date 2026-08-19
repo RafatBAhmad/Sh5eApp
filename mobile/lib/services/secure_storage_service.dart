@@ -251,4 +251,21 @@ class SecureStorageService {
       return false;
     }
   }
+
+  // ===== قيم عامة (مثل المحادثات المخفيّة لكل مستخدم) =====
+
+  /// كتابة قيمة نصّية بمفتاح حرّ — للحالات الصغيرة التي لا تستحق حقلاً خاصاً
+  Future<void> writeValue(String key, String value) async {
+    try {
+      await _storage.write(key: key, value: value);
+    } catch (_) {}
+  }
+
+  Future<String?> readValue(String key) async {
+    try {
+      return await _storage.read(key: key);
+    } catch (_) {
+      return null;
+    }
+  }
 }

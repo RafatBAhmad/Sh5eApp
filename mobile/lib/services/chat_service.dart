@@ -4,8 +4,11 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 
+import 'dart:convert';
+
 import '../models/chat_models.dart';
 import 'api_service.dart';
+import 'secure_storage_service.dart';
 
 /// خدمة المحادثات: توثيق Firebase عبر رمز مخصّص من Railway، ثم كل العمليات
 /// على Firestore/Storage مباشرة (بلا حِمل على الخادم الرئيسي).
@@ -67,6 +70,8 @@ class ChatService {
     role = null;
     myGroupIds = const [];
     initError = null;
+    _hidden = {};
+    _hiddenLoaded = false;
     try {
       await _auth.signOut();
     } catch (_) {}
@@ -111,6 +116,61 @@ class ChatService {
       return false;
     }
   }
+
+  // ===== إخفاء محادثة من القائمة =====
+  //
+  // إخفاء يخصّ الجهاز والمستخدم وحده — لا يُخرجه من الغرفة ولا يمسّ غيره.
+  // نحفظ لحظة الإخفاء، فإن جاءت رسالة بعدها عادت المحادثة للظهور وحدها.
+  Map<String, DateTime> _hidden = {};
+  bool _hiddenLoaded = false;
+
+  String get _hiddenKey => 'hidden_chats_${myUid ?? ''}';
+
+  Future<void> loadHidden() async {
+    if (_hiddenLoaded) return;
+    _hiddenLoaded = true;
+    final raw = await SecureStorageService().readValue(_hiddenKey);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      _hidden = map.map((k, v) => MapEntry(k, DateTime.parse('$v')));
+    } catch (_) {
+      _hidden = {};
+    }
+  }
+
+  Future<void> _saveHidden() => SecureStorageService().writeValue(
+        _hiddenKey,
+        jsonEncode(_hidden.map((k, v) => MapEntry(k, v.toIso8601String()))),
+      );
+
+  /// إخفاء محادثة حتى تصل رسالة جديدة
+  Future<void> hideRoom(String chatId) async {
+    _hidden[chatId] = DateTime.now();
+    await _saveHidden();
+  }
+
+  /// إعادة إظهارها يدوياً
+  Future<void> unhideRoom(String chatId) async {
+    _hidden.remove(chatId);
+    await _saveHidden();
+  }
+
+  /// هل تُخفى هذه الغرفة الآن؟ تعود للظهور إن وصلت رسالة بعد لحظة الإخفاء.
+  bool isHidden(ChatRoom room) {
+    final at = _hidden[room.id];
+    if (at == null) return false;
+    final last = room.lastMessageAt;
+    if (last != null && last.isAfter(at)) {
+      // وصلت رسالة جديدة — نرفع الإخفاء نهائياً
+      _hidden.remove(room.id);
+      _saveHidden();
+      return false;
+    }
+    return true;
+  }
+
+  int get hiddenCount => _hidden.length;
 
   // ===== قراءة الغرف والرسائل =====
 
