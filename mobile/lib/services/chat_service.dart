@@ -286,14 +286,18 @@ class ChatService {
       'readBy': [myUid],
       'reactions': {},
       if (mentions.isNotEmpty) 'mentions': mentions,
-      // مقتطف الرسالة المردود عليها يُحفظ معها، فلا نجلبها كلما عُرضت
-      if (replyTo != null) ...{
-        'replyToId': replyTo.id,
-        'replyToName': replyTo.senderName,
-        'replyToText': _preview(replyTo),
-      },
+      ..._replyFields(replyTo),
     }, preview: t, room: room);
   }
+
+  /// مقتطف الرسالة المردود عليها يُحفظ مع الردّ، فلا نجلبها كلما عُرضت
+  Map<String, dynamic> _replyFields(ChatMessage? replyTo) => replyTo == null
+      ? const {}
+      : {
+          'replyToId': replyTo.id,
+          'replyToName': replyTo.senderName,
+          'replyToText': _preview(replyTo),
+        };
 
   /// مقتطف قصير يمثّل رسالة (للردّ وللسطر الأخير في القائمة)
   String _preview(ChatMessage m) {
@@ -312,7 +316,7 @@ class ChatService {
   /// إرسال استفتاء — سؤال وخيارات، والأصوات تُجمع في الرسالة نفسها
   Future<void> sendPoll(
       String chatId, String question, List<String> options,
-      {ChatRoom? room}) async {
+      {ChatRoom? room, ChatMessage? replyTo}) async {
     final q = question.trim();
     final opts = options
         .map((o) => o.trim())
@@ -333,6 +337,7 @@ class ChatService {
       'createdAt': FieldValue.serverTimestamp(),
       'readBy': [myUid],
       'reactions': {},
+      ..._replyFields(replyTo),
     }, preview: '📊 $q', room: room);
   }
 
@@ -352,7 +357,8 @@ class ChatService {
     });
   }
 
-  Future<void> sendImage(String chatId, File file, {ChatRoom? room}) async {
+  Future<void> sendImage(String chatId, File file,
+      {ChatRoom? room, ChatMessage? replyTo}) async {
     final url = await _upload(chatId, file, 'images', 'jpg');
     await _appendMessage(chatId, {
       'senderId': myUid,
@@ -363,11 +369,12 @@ class ChatService {
       'createdAt': FieldValue.serverTimestamp(),
       'readBy': [myUid],
       'reactions': {},
+      ..._replyFields(replyTo),
     }, preview: '📷 صورة', room: room);
   }
 
   Future<void> sendVoice(String chatId, File file, int durationMs,
-      {ChatRoom? room}) async {
+      {ChatRoom? room, ChatMessage? replyTo}) async {
     final url = await _upload(chatId, file, 'voice', 'm4a');
     await _appendMessage(chatId, {
       'senderId': myUid,
@@ -379,6 +386,7 @@ class ChatService {
       'createdAt': FieldValue.serverTimestamp(),
       'readBy': [myUid],
       'reactions': {},
+      ..._replyFields(replyTo),
     }, preview: '🎙️ ملاحظة صوتية', room: room);
   }
 

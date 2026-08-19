@@ -39,8 +39,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   /// الرسالة التي نردّ عليها الآن (شريط فوق حقل الكتابة)
   ChatMessage? _replyTo;
 
-  /// من أُشير إليهم في المسودّة الحالية: الاسم المعروض -> معرّفه
-  final Map<String, String> _draftMentions = {};
+  /// من أُشير إليهم في المسودّة الحالية: الاسم المعروض -> المعرّفات.
+  /// الاسم قد يتكرّر بين عضوين (أسماء رباعية متشابهة في الحلقة الواحدة)،
+  /// فنحتفظ بكل من اختير بهذا الاسم بدل أن يطمس آخرُهم سابقَه.
+  final Map<String, Set<String>> _draftMentions = {};
 
   /// نصّ ما بعد @ الذي يكتبه المستخدم الآن (null = لا اقتراحات)
   String? _mentionQuery;
@@ -130,7 +132,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final at = before.lastIndexOf('@');
     if (at < 0) return;
     final replaced = '${text.substring(0, at)}@$name ${text.substring(sel)}';
-    _draftMentions[name] = uid;
+    (_draftMentions[name] ??= <String>{}).add(uid);
     _textC.value = TextEditingValue(
       text: replaced,
       selection: TextSelection.collapsed(offset: at + name.length + 2),
@@ -140,11 +142,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   /// المُشار إليهم فعلاً: من بقي اسمه في النصّ عند الإرسال
   List<String> _mentionsIn(String text) {
-    final out = <String>[];
-    _draftMentions.forEach((name, uid) {
-      if (text.contains('@$name')) out.add(uid);
+    final out = <String>{};
+    _draftMentions.forEach((name, uids) {
+      if (text.contains('@$name')) out.addAll(uids);
     });
-    return out.toSet().toList();
+    return out.toList();
   }
 
   Future<void> _sendText() async {
@@ -166,7 +168,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final picked = await ImagePicker()
         .pickImage(source: ImageSource.gallery, imageQuality: 70);
     if (picked == null) return;
-    await _chat.sendImage(widget.chatId, File(picked.path), room: _room);
+    // الردّ يشمل الصورة والصوت أيضاً — كان يُهمَل فيهما فيبقى شريط الردّ
+    // معلّقاً ويُرسَل المرفق بلا صلة بما رُدّ عليه
+    final reply = _takeReply();
+    await _chat.sendImage(widget.chatId, File(picked.path),
+        room: _room, replyTo: reply);
+  }
+
+  /// يأخذ الرسالة المردود عليها ويُغلق شريط الردّ (استعمال واحد لكل ردّ)
+  ChatMessage? _takeReply() {
+    final reply = _replyTo;
+    if (reply != null && mounted) setState(() => _replyTo = null);
+    return reply;
   }
 
   /// إنشاء استفتاء: سؤال وحتى ستة خيارات
@@ -232,6 +245,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         questionC.text,
         optionCs.map((c) => c.text).toList(),
         room: _room,
+        replyTo: _takeReply(),
       );
     } catch (e) {
       if (mounted) {
@@ -284,7 +298,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         if (mounted) setState(() => _recording = false);
         if (path != null) {
           final dur = DateTime.now().millisecondsSinceEpoch - _recStartMs;
-          await _chat.sendVoice(widget.chatId, File(path), dur, room: _room);
+          await _chat.sendVoice(widget.chatId, File(path), dur,
+              room: _room, replyTo: _takeReply());
         }
       } catch (e) {
         if (mounted) {
@@ -704,6 +719,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 stream: _chat.roomStream(widget.chatId),
                 builder: (context, snap) {
                   _room = snap.data;
+                  _refreshMentionNames();
                   final r = _room;
                   // النقر على الهيدر يفتح تفاصيل المحادثة (كالواتساب)
                   return InkWell(
@@ -981,8 +997,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
     return GestureDetector(
       onLongPress: () => _messageActions(m),
-      // سحب الرسالة يفتح الردّ عليها — كما في واتساب
-      onHorizontalDragEnd: (_) => setState(() => _replyTo = m),
+      // سحب الرسالة يفتح الردّ عليها — كما في واتساب. نشترط سحبة واضحة
+      // كي لا يفتح الردَّ أيُّ انحرافٍ أفقيٍّ عابر أثناء تصفّح الرسائل.
+      onHorizontalDragEnd: (d) {
+        if ((d.primaryVelocity ?? 0).abs() < 200) return;
+        setState(() => _replyTo = m);
+      },
       child: Align(
         alignment: mine ? Alignment.centerLeft : Alignment.centerRight,
         child: Row(
@@ -1002,6 +1022,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ),
       ),
     );
+  }
+
+  /// أسماء الأعضاء مرتّبة بالأطول أولاً — تُحسب مرة لكل لقطة غرفة لا مرة
+  /// لكل فقاعة، فالغرفة العامة تُعيد بناء عشرات الفقاعات مع كل رسالة.
+  List<String> _mentionNames = const [];
+  ChatRoom? _mentionNamesFor;
+
+  void _refreshMentionNames() {
+    if (identical(_mentionNamesFor, _room)) return;
+    _mentionNamesFor = _room;
+    _mentionNames = (_room?.memberNames.values ?? const <String>[])
+        .where((n) => n.isNotEmpty)
+        .toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
   }
 
   /// مقتطف الرسالة المردود عليها داخل الفقاعة
@@ -1123,10 +1157,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   /// نصّ الرسالة مع إبراز الإشارات @
   Widget _text(ChatMessage m, Color color, bool mine) {
-    final names = (_room?.memberNames.values ?? const <String>[])
-        .where((n) => n.isNotEmpty)
-        .toList()
-      ..sort((a, b) => b.length.compareTo(a.length)); // الأطول أولاً
+    final names = _mentionNames;
 
     final spans = <TextSpan>[];
     final text = m.text;

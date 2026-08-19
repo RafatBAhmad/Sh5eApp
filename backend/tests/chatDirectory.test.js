@@ -649,6 +649,41 @@ describe('Invite code on OTP verification', () => {
     expect(res.body.data.user.institute).toBeTruthy();
   });
 
+  it('refuses to start a registration for a phone that already has one', async () => {
+    const phone = '+966500000097';
+    await loginUser({ phoneNumber: phone, name: 'فادي حسام نبيل الأول' });
+
+    const res = await request(app)
+      .post('/api/auth/request-otp')
+      .send({ phoneNumber: phone, intent: 'register' });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.body.code).toBe('PHONE_ALREADY_REGISTERED');
+  });
+
+  it('still starts a registration for a phone with no account', async () => {
+    const res = await request(app)
+      .post('/api/auth/request-otp')
+      .send({ phoneNumber: '+966500000096', intent: 'register' });
+
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('refuses the same registration at the verification step too', async () => {
+    const phone = '+966500000095';
+    await loginUser({ phoneNumber: phone, name: 'ماجد سليم راغب الثاني' });
+
+    await OTP.deleteMany({ phoneNumber: phone });
+    await OTP.createForPhone(phone, '123456');
+
+    const res = await request(app)
+      .post('/api/auth/verify-otp')
+      .send({ phoneNumber: phone, otp: '123456', intent: 'register' });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.body.code).toBe('PHONE_ALREADY_REGISTERED');
+  });
+
   it('refuses a wrong invite code instead of ignoring it', async () => {
     const phone = '+966500000098';
     await loginUser({ phoneNumber: phone, name: 'باسل نعيم راشد الثاني' });

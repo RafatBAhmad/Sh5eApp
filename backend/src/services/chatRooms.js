@@ -16,6 +16,9 @@ const logger = require('../utils/logger');
 
 const roomId = (groupId) => `circle_${groupId}`;
 
+/** FieldValue.delete() — تُقرأ عند الحاجة فقط لأن firebase-admin قد لا تُهيّأ */
+const deleteField = () => require('firebase-admin').firestore.FieldValue.delete();
+
 const db = () => {
   try {
     const admin = require('../utils/firebaseAdmin').getAdmin();
@@ -106,8 +109,10 @@ async function syncCircleRoom(groupId) {
       return true;
     }
 
-    // نُبقي الكتم والوضع والرسالة الأخيرة كما ضبطها المشرف
-    await ref.update(payload);
+    // نُبقي الكتم والوضع والرسالة الأخيرة كما ضبطها المشرف.
+    // ونمحو أي صورة كُتبت في الوثيقة: صور الحلقات تُخدَم من
+    // /chat/room-images، وصورةٌ هنا تُثقل بثّ الوثيقة على كل عضو.
+    await ref.update({ ...payload, image: deleteField() });
     return true;
   } catch (error) {
     logger.error('syncCircleRoom failed', {
@@ -210,8 +215,9 @@ async function syncGeneralRoom(instituteId) {
       logger.info(`General chat created for institute ${instituteId}`);
       return true;
     }
-    // نُبقي الكتم والوضع والرسالة الأخيرة كما ضبطها المالك
-    await ref.update(payload);
+    // نُبقي الكتم والوضع والرسالة الأخيرة كما ضبطها المالك (وانظر
+    // syncCircleRoom في شأن محو الصورة)
+    await ref.update({ ...payload, image: deleteField() });
     return true;
   } catch (error) {
     logger.error('syncGeneralRoom failed', {

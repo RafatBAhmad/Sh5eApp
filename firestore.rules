@@ -122,8 +122,16 @@ service cloud.firestore {
         || (isRoomAdmin(resource.data)
             && request.auth.uid in resource.data.members
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['name', 'description', 'image', 'readOnly',
+                 .hasOnly(['name', 'description', 'readOnly',
                            'lastMessage', 'lastMessageAt', 'lastReadAt']))
+
+        // ٢ب) صورة المجموعة المخصّصة — لمنشئها وحده. صورة الحلقة والدار
+        //     العامة يضبطها الخادم من صورة الحلقة/شعار الدار، فلا تُكتب من
+        //     الجهاز أصلاً (والمزامنة تمحو ما كُتب).
+        || (isRoomAdmin(resource.data)
+            && resource.data.get('type', '') == 'custom'
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['image']))
 
         // ٣) عضو عادي: آخر رسالة وإيصال القراءة فقط
         || (request.auth.uid in resource.data.members
@@ -166,8 +174,15 @@ service cloud.firestore {
         // (uid -> قيمة)، ولولا تقييد المفتاح المتغيّر لاستطاع أي عضو أن
         // يكتب الخريطة كاملةً فيمحو تفاعلات غيره أو يبدّل أصواتهم.
         allow update: if signedIn() && isMemberOf(chatId) && (
-          request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['readBy'])
+          // إيصال قراءة: يضيف نفسه ولا يحذف أحداً — لولا هذا القيد لأمكن
+          // لأي عضو أن يمحو إيصالات الجميع بكتابة قائمة فارغة
+          (request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['readBy'])
+           && request.resource.data.readBy.toSet()
+                .hasAll(resource.data.get('readBy', []).toSet())
+           && request.resource.data.readBy.toSet()
+                .difference(resource.data.get('readBy', []).toSet())
+                .hasOnly([request.auth.uid]))
 
           || (request.resource.data.diff(resource.data).affectedKeys()
                 .hasOnly(['reactions'])
