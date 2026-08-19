@@ -536,3 +536,51 @@ describe('Institute owner reaches every circle chat', () => {
     }
   });
 });
+
+/**
+ * رمز الدعوة عند الدخول برمز التحقق.
+ * كان يُقرأ للحسابات الجديدة وحدها ويُتجاهَل بصمت لمن له حساب — فيدخل
+ * صاحب الحساب الرمز ولا ينضمّ لشيء ولا يُخبَر بذلك.
+ */
+describe('Invite code on OTP verification', () => {
+  let fx;
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+  });
+
+  const verify = (phoneNumber, inviteCode) =>
+    request(app)
+      .post('/api/auth/request-otp')
+      .send({ phoneNumber })
+      .then(() =>
+        request(app).post('/api/auth/verify-otp').send({
+          phoneNumber,
+          otp: '123456',
+          instituteInviteCode: inviteCode
+        }));
+
+  it('joins an existing account to the institute by its code', async () => {
+    const phone = '+966500000099';
+    const outsider = await loginUser({
+      phoneNumber: phone,
+      name: 'سامر وليد فؤاد الجديد'
+    });
+    expect(outsider.user.institute).toBeFalsy();
+
+    const res = await verify(phone, fx.institute.inviteCode);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.joinedInstitute).toBe(fx.institute.name);
+    expect(res.body.data.user.institute).toBeTruthy();
+  });
+
+  it('refuses a wrong invite code instead of ignoring it', async () => {
+    const phone = '+966500000098';
+    await loginUser({ phoneNumber: phone, name: 'باسل نعيم راشد الثاني' });
+
+    const res = await verify(phone, 'BADCODE1');
+
+    expect(res.statusCode).toBe(400);
+  });
+});
