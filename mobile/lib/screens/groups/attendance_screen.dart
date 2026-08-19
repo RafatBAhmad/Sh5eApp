@@ -98,11 +98,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
               'amount': attended
                   ? '${entry['memorization']?['amount'] ?? ''}'
                   : '',
-              'grade': attended ? entry['memorization']?['grade'] : null,
+              'grade': attended ? (entry['memorization']?['grade']) : null,
             },
             'review': {
               'amount': attended ? '${entry['review']?['amount'] ?? ''}' : '',
-              'grade': attended ? entry['review']?['grade'] : null,
+              'grade': attended ? (entry['review']?['grade']) : null,
             },
             'nextMemorization':
                 attended ? '${entry['nextMemorization'] ?? ''}' : '',
