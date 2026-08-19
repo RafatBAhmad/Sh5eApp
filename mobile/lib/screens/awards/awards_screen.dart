@@ -126,9 +126,9 @@ class _AwardsCard extends StatelessWidget {
     }
 
     return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
@@ -164,8 +164,7 @@ class _AwardsCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 }
 
