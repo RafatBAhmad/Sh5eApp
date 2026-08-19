@@ -21,6 +21,9 @@ class ChatRoom {
   final String? groupId;
   final String? description; // وصف المجموعة (اختياري)
   final Map<String, String> memberRoles; // uid -> role (admin/teacher/student…)
+
+  /// صورة المجموعة (Data URI). للحلقة تُنسخ من صورة الحلقة على الخادم.
+  final String? image;
   final String? lastMessage;
   final DateTime? lastMessageAt;
   final Map<String, dynamic> lastReadAt; // uid -> Timestamp
@@ -38,6 +41,7 @@ class ChatRoom {
     this.groupId,
     this.description,
     this.memberRoles = const {},
+    this.image,
     this.lastMessage,
     this.lastMessageAt,
     this.lastReadAt = const {},
@@ -62,6 +66,7 @@ class ChatRoom {
       description: d['description'],
       memberRoles: ((d['memberRoles'] ?? const {}) as Map)
           .map((k, v) => MapEntry(k.toString(), (v ?? '').toString())),
+      image: d['image'],
       lastMessage: d['lastMessage'],
       lastMessageAt: _toDate(d['lastMessageAt']),
       lastReadAt: Map<String, dynamic>.from(d['lastReadAt'] ?? const {}),
@@ -75,6 +80,12 @@ class ChatRoom {
       return memberNames[other] ?? name;
     }
     return name;
+  }
+
+  /// الطرف الآخر في المحادثة الثنائية (فارغ لغيرها)
+  String otherMember(String myUid) {
+    if (type != 'private') return '';
+    return members.firstWhere((m) => m != myUid, orElse: () => '');
   }
 
   IconData get icon {
@@ -113,6 +124,19 @@ class ChatMessage {
   final Map<String, String> reactions; // uid -> emoji
   final bool edited;
 
+  /// الرسالة المردود عليها — مقتطف مخزَّن معها كي لا نجلبها من جديد
+  final String? replyToId;
+  final String? replyToName;
+  final String? replyToText;
+
+  /// معرّفات من أُشير إليهم بـ@ في النصّ
+  final List<String> mentions;
+
+  /// استفتاء: سؤال وخيارات، والأصوات uid -> رقم الخيار
+  final String? pollQuestion;
+  final List<String> pollOptions;
+  final Map<String, int> pollVotes;
+
   ChatMessage({
     required this.id,
     required this.senderId,
@@ -125,6 +149,13 @@ class ChatMessage {
     this.readBy = const [],
     this.reactions = const {},
     this.edited = false,
+    this.replyToId,
+    this.replyToName,
+    this.replyToText,
+    this.mentions = const [],
+    this.pollQuestion,
+    this.pollOptions = const [],
+    this.pollVotes = const {},
   });
 
   factory ChatMessage.fromDoc(DocumentSnapshot doc) {
@@ -139,9 +170,38 @@ class ChatMessage {
       durationMs: d['durationMs'],
       createdAt: _toDate(d['createdAt']),
       readBy: List<String>.from(d['readBy'] ?? const []),
-      reactions: Map<String, String>.from(d['reactions'] ?? const {}),
+      reactions: ((d['reactions'] ?? const {}) as Map)
+          .map((k, v) => MapEntry(k.toString(), (v ?? '').toString())),
       edited: d['edited'] == true,
+      replyToId: d['replyToId'],
+      replyToName: d['replyToName'],
+      replyToText: d['replyToText'],
+      mentions: List<String>.from(d['mentions'] ?? const []),
+      pollQuestion: d['pollQuestion'],
+      pollOptions: List<String>.from(d['pollOptions'] ?? const []),
+      pollVotes: ((d['pollVotes'] ?? const {}) as Map)
+          .map((k, v) => MapEntry(k.toString(), (v as num).toInt())),
     );
+  }
+
+  bool get isPoll => type == 'poll';
+
+  /// تجميع التفاعلات: رمز -> من وضعوه. يبقى ترتيب الظهور ثابتاً.
+  Map<String, List<String>> get reactionGroups {
+    final out = <String, List<String>>{};
+    reactions.forEach((uid, emoji) {
+      (out[emoji] ??= []).add(uid);
+    });
+    return out;
+  }
+
+  /// عدد أصوات كل خيار في الاستفتاء
+  List<int> get pollCounts {
+    final counts = List<int>.filled(pollOptions.length, 0);
+    for (final v in pollVotes.values) {
+      if (v >= 0 && v < counts.length) counts[v] += 1;
+    }
+    return counts;
   }
 }
 

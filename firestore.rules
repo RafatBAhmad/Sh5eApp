@@ -122,7 +122,7 @@ service cloud.firestore {
         || (isRoomAdmin(resource.data)
             && request.auth.uid in resource.data.members
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['name', 'description', 'readOnly',
+                 .hasOnly(['name', 'description', 'image', 'readOnly',
                            'lastMessage', 'lastMessageAt', 'lastReadAt']))
 
         // ٣) عضو عادي: آخر رسالة وإيصال القراءة فقط
@@ -159,10 +159,28 @@ service cloud.firestore {
           && canSend(room(chatId))
           && request.resource.data.senderId == request.auth.uid;
 
-        // العضو يحدّث التفاعلات/إيصالات القراءة فقط؛ والمُرسِل يعدّل نص رسالته
+        // العضو يحدّث إيصال قراءته وتفاعله وصوته في الاستفتاء — كلٌّ باسمه
+        // هو وحده؛ والمُرسِل يعدّل نص رسالته.
+        //
+        // القيد على المفتاح مقصود: «التفاعلات» و«الأصوات» خرائط مشتركة
+        // (uid -> قيمة)، ولولا تقييد المفتاح المتغيّر لاستطاع أي عضو أن
+        // يكتب الخريطة كاملةً فيمحو تفاعلات غيره أو يبدّل أصواتهم.
         allow update: if signedIn() && isMemberOf(chatId) && (
           request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['reactions', 'readBy'])
+            .hasOnly(['readBy'])
+
+          || (request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['reactions'])
+              && request.resource.data.reactions
+                   .diff(resource.data.get('reactions', {})).affectedKeys()
+                   .hasOnly([request.auth.uid]))
+
+          || (request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['pollVotes'])
+              && request.resource.data.pollVotes
+                   .diff(resource.data.get('pollVotes', {})).affectedKeys()
+                   .hasOnly([request.auth.uid]))
+
           || (resource.data.senderId == request.auth.uid
               && request.resource.data.diff(resource.data).affectedKeys()
                    .hasOnly(['text', 'edited']))

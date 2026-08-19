@@ -42,7 +42,13 @@ class _ChatsListScreenState extends State<ChatsListScreen>
   Future<void> _init() async {
     final ok = await _chat.init();
     // المحادثات المخفيّة محفوظة على الجهاز لهذا المستخدم
-    if (ok) await _chat.loadHidden();
+    if (ok) {
+      await _chat.loadHidden();
+      // صور الأعضاء والمجموعات (لا تُعطّل العرض إن تأخّرت)
+      _chat.loadImages().then((_) {
+        if (mounted) setState(() {});
+      });
+    }
     if (mounted) setState(() {
           _ok = ok;
           _loading = false;
@@ -84,6 +90,21 @@ class _ChatsListScreenState extends State<ChatsListScreen>
     }
   }
 
+  /// وقت آخر رسالة: ساعة اليوم، أو «أمس»، أو التاريخ لما هو أقدم
+  String _stamp(DateTime t) {
+    final now = DateTime.now();
+    final day = DateTime(t.year, t.month, t.day);
+    final today = DateTime(now.year, now.month, now.day);
+    final diff = today.difference(day).inDays;
+    if (diff == 0) {
+      final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+      final m = t.minute.toString().padLeft(2, '0');
+      return '$h:$m ${t.hour < 12 ? 'ص' : 'م'}';
+    }
+    if (diff == 1) return 'أمس';
+    return '${t.day}/${t.month}';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -106,10 +127,25 @@ class _ChatsListScreenState extends State<ChatsListScreen>
               onPressed: _syncing ? null : _syncRooms,
             ),
         ],
+        // شريط التبويبات على أرضية بيضاء بحروف داكنة: كان أبيضَ باهتاً على
+        // أخضر فلا يكاد يُقرأ الفرق بين المفتوح والمغلق.
         bottom: _ok
-            ? TabBar(
-                controller: _tabs,
-                tabs: _tabLabels.map((t) => Tab(text: t)).toList(),
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(46),
+                child: Container(
+                  color: Colors.white,
+                  child: TabBar(
+                    controller: _tabs,
+                    labelColor: AppTheme.primaryColor,
+                    unselectedLabelColor: Colors.grey[700],
+                    indicatorColor: AppTheme.primaryColor,
+                    indicatorWeight: 3,
+                    labelStyle: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 14),
+                    unselectedLabelStyle: const TextStyle(fontSize: 14),
+                    tabs: _tabLabels.map((t) => Tab(text: t)).toList(),
+                  ),
+                ),
               )
             : null,
       ),
@@ -160,14 +196,19 @@ class _ChatsListScreenState extends State<ChatsListScreen>
                           const Divider(height: 1, indent: 72),
                       itemBuilder: (context, i) {
                         final r = rooms[i];
-                        final unread = r.hasUnread(_chat.myUid ?? '');
+                        final unread = r.hasUnread(myUid);
+                        // صورة الطرف الآخر في الثنائية، وصورة المجموعة
+                        // (صورة الحلقة/شعار الدار) لغيرها
+                        final image = _chat.roomImage(r);
                         return ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor:
-                                AppTheme.primaryColor.withValues(alpha: 0.12),
-                            child: Icon(r.icon, color: AppTheme.primaryColor),
+                          leading: AppAvatar(
+                            name: r.displayName(myUid),
+                            imageData: image,
+                            radius: 24,
+                            fallbackIcon:
+                                r.type == 'private' ? null : r.icon,
                           ),
-                          title: Text(r.displayName(_chat.myUid ?? ''),
+                          title: Text(r.displayName(myUid),
                               style: TextStyle(
                                   fontWeight: unread
                                       ? FontWeight.bold
@@ -177,18 +218,39 @@ class _ChatsListScreenState extends State<ChatsListScreen>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
+                                fontWeight:
+                                    unread ? FontWeight.w600 : FontWeight.normal,
                                 color: unread
                                     ? Colors.black87
                                     : Colors.grey[600]),
                           ),
-                          trailing: unread
-                              ? const CircleAvatar(
-                                  radius: 5,
-                                  backgroundColor: AppTheme.primaryColor)
-                              : (r.readOnly
-                                  ? Icon(Icons.campaign_outlined,
-                                      size: 18, color: Colors.grey[400])
-                                  : null),
+                          trailing: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              if (r.lastMessageAt != null)
+                                Text(
+                                  _stamp(r.lastMessageAt!),
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: unread
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
+                                      color: unread
+                                          ? AppTheme.primaryColor
+                                          : Colors.grey[600]),
+                                ),
+                              const SizedBox(height: 4),
+                              if (unread)
+                                const CircleAvatar(
+                                    radius: 6,
+                                    backgroundColor: AppTheme.primaryColor)
+                              else if (r.readOnly)
+                                Icon(Icons.campaign_outlined,
+                                    size: 18, color: Colors.grey[500]),
+                            ],
+                          ),
                           onTap: () => context.push('/chat/${r.id}'),
                           onLongPress: () => _hide(r),
                         );

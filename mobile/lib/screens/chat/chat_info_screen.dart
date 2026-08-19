@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/chat_models.dart';
 import '../../services/chat_service.dart';
 import '../../utils/constants.dart';
+import '../../utils/image_helper.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -32,6 +33,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     try {
       // دليل المراسلة متاح لكل الأدوار (بخلاف /users المقصور على الإدارة)
       final list = await _chat.directory();
+      await _chat.loadImages(); // صور الأعضاء والمجموعات
       if (!mounted) return;
       setState(() => _roles = {
             for (final u in list) '${u['_id']}': '${u['role'] ?? ''}',
@@ -123,6 +125,69 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     }
   }
 
+  /// صورة المحادثة: صورة الطرف الآخر، أو صورة المجموعة/الحلقة.
+  /// الضغط عليها يعرضها مكبَّرة، وللمشرف زرّ تغييرها في المجموعات المخصّصة.
+  Widget _header(ChatRoom r, bool admin) {
+    final image = _chat.roomImage(r);
+    final bytes = ImageHelper.decode(image);
+    final name = r.displayName(_chat.myUid ?? '');
+
+    final avatar = GestureDetector(
+      onTap: bytes == null
+          ? null
+          : () => showAvatarViewer(context, name: name, imageData: image),
+      child: CircleAvatar(
+        radius: 44,
+        backgroundColor: Colors.white24,
+        backgroundImage: bytes != null ? MemoryImage(bytes) : null,
+        child: bytes != null
+            ? null
+            : Icon(r.icon, size: 44, color: Colors.white),
+      ),
+    );
+
+    // صورة الحلقة والدار العامة يضبطها الخادم من صورة الحلقة/شعار الدار،
+    // فتغييرها هنا يُمحى في أول مزامنة — نتيحه للمجموعات المخصّصة وحدها.
+    if (!(admin && r.type == 'custom')) return avatar;
+
+    return Stack(
+      children: [
+        avatar,
+        Positioned(
+          left: 0,
+          bottom: 0,
+          child: Material(
+            color: AppTheme.secondaryColor,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () => _pickImage(r),
+              child: const Padding(
+                padding: EdgeInsets.all(6),
+                child: Icon(Icons.photo_camera, size: 16, color: Colors.white),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _pickImage(ChatRoom r) async {
+    // Data URI كبقية صور التطبيق، بحجم مقيَّد: وثيقة Firestore لا تتجاوز
+    // ميغابايت واحداً وفيها أسماء الأعضاء وآخر رسالة أيضاً
+    final data = await ImageHelper.pickAsDataUri(maxSide: 400, quality: 60);
+    if (data == null) return;
+    try {
+      await _chat.setRoomImage(widget.chatId, data);
+      if (mounted) showAppSnackBar(context, 'تم تحديث صورة المجموعة');
+    } catch (e) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر تحديث الصورة: $e', isError: true);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -163,11 +228,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
                 ),
                 child: Column(
                   children: [
-                    CircleAvatar(
-                      radius: 44,
-                      backgroundColor: Colors.white24,
-                      child: Icon(r.icon, size: 44, color: Colors.white),
-                    ),
+                    _header(r, admin),
                     const SizedBox(height: 12),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -258,7 +319,12 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
                         child: ListTile(
                           leading: Stack(
                             children: [
-                              AppAvatar(name: name, radius: 22),
+                              AppAvatar(
+                                name: name,
+                                imageData: _chat.avatarOf(uid),
+                                radius: 22,
+                                viewable: true,
+                              ),
                               // نقطة الحالة الحية
                               Positioned(
                                 right: 0,

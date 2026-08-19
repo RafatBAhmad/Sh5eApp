@@ -83,6 +83,9 @@ async function syncCircleRoom(groupId) {
       members,
       memberNames,
       memberRoles,
+      // صورة الحلقة تصير صورة محادثتها، لكنها **لا تُخزَّن هنا**: الصورة
+      // Data URI بمئات الكيلوبايتات، ووثيقة الغرفة تُبثّ كاملةً لكل عضو
+      // مع كل رسالة جديدة. يجلبها التطبيق مرةً من /chat/room-images.
       // مسؤولو المحادثة: شيخ الحلقة ومالك الدار — فيكتب المالك فيها
       // ولو فُعّل «كتم الجميع»
       admins: [
@@ -191,6 +194,8 @@ async function syncGeneralRoom(instituteId) {
       instituteId: instituteId.toString(),
       members: Object.keys(memberNames),
       memberNames,
+      // شعار الدار صورةً لهذه المحادثة — يُجلب من /chat/room-images لا من
+      // الوثيقة نفسها (انظر التعليق في syncCircleRoom)
       admins: managers.map((m) => m._id.toString())
     };
 

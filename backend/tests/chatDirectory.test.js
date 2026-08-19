@@ -538,6 +538,75 @@ describe('Institute owner reaches every circle chat', () => {
 });
 
 /**
+ * صور المحادثات: تُجلب من الخادم لا من وثائق Firestore (الصورة Data URI
+ * ثقيلة، والوثيقة تُبثّ مع كل رسالة). ونطاقها كنطاق الرمز المخصّص: من لا
+ * يرى الحلقة لا تصله صورتها.
+ */
+describe('Chat room images scoping', () => {
+  let fx;
+  let group;
+  const tiny = 'data:image/jpeg;base64,AAAA';
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+
+    const g = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة الظهر', teacherId: fx.teacher.id });
+    group = g.body.data._id || g.body.data.id;
+
+    await request(app)
+      .post(`/api/groups/${group}/students`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ studentIds: [fx.student.id] });
+
+    await request(app)
+      .put(`/api/groups/${group}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ image: tiny });
+  });
+
+  it('gives the owner the image of every circle in the institute', async () => {
+    const res = await request(app)
+      .get('/api/chat/room-images')
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data[`circle_${group}`]).toBe(tiny);
+  });
+
+  it('gives a circle member the image of their own circle', async () => {
+    const student = await loginUser({ phoneNumber: '+966500000003' });
+    const res = await request(app)
+      .get('/api/chat/room-images')
+      .set('Authorization', `Bearer ${student.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data[`circle_${group}`]).toBe(tiny);
+  });
+
+  it('never leaks a circle image to a member outside it', async () => {
+    const outsider = await loginUser({
+      phoneNumber: '+966500000066',
+      name: 'نبيل جواد راتب الغريب'
+    });
+    await request(app)
+      .post('/api/institutes/join')
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .send({ inviteCode: fx.institute.inviteCode });
+
+    const refreshed = await loginUser({ phoneNumber: '+966500000066' });
+    const res = await request(app)
+      .get('/api/chat/room-images')
+      .set('Authorization', `Bearer ${refreshed.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data[`circle_${group}`]).toBeUndefined();
+  });
+});
+
+/**
  * رمز الدعوة عند الدخول برمز التحقق.
  * كان يُقرأ للحسابات الجديدة وحدها ويُتجاهَل بصمت لمن له حساب — فيدخل
  * صاحب الحساب الرمز ولا ينضمّ لشيء ولا يُخبَر بذلك.

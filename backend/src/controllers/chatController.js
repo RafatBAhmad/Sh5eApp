@@ -1,4 +1,5 @@
 const Group = require('../models/Group');
+const Institute = require('../models/Institute');
 const User = require('../models/User');
 const logger = require('../utils/logger');
 const { createChatToken } = require('../utils/firebaseAdmin');
@@ -154,6 +155,51 @@ exports.getDirectory = async (req, res) => {
   } catch (error) {
     logger.error('Error in getDirectory:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب جهات المراسلة' });
+  }
+};
+
+// @desc    صور غرف المحادثات: صورة كل حلقة يراها المستخدم + شعار الدار
+// @route   GET /api/chat/room-images
+// @access  Private (أعضاء الدار)
+//
+// لا تُخزَّن الصور في وثائق Firestore: الصورة Data URI بمئات الكيلوبايتات،
+// ووثيقة الغرفة تُبثّ كاملةً إلى كل عضو مع كل رسالة جديدة — فتتضخّم كلفة
+// المحادثة بلا داعٍ. التطبيق يجلبها من هنا مرةً واحدة لكل جلسة.
+exports.getRoomImages = async (req, res) => {
+  try {
+    const user = req.user;
+    const institute = user.institute;
+    const enrolled = user.groupIdsFor ? user.groupIdsFor(institute) : [];
+
+    // النطاق كنطاق الرمز المخصّص: الإدارة كل الحلقات، والشيخ حلقاته
+    // وما انتسب إليه، وغيرهما حلقاته وحدها
+    let filter;
+    if (['super_admin', 'admin'].includes(user.role)) {
+      filter = { institute };
+    } else if (user.role === 'teacher') {
+      filter = {
+        institute,
+        $or: [{ teacher: user._id }, { _id: { $in: enrolled } }]
+      };
+    } else {
+      filter = { institute, _id: { $in: enrolled } };
+    }
+
+    const [groups, inst] = await Promise.all([
+      Group.find(filter).select('image').lean(),
+      Institute.findById(institute).select('logo').lean()
+    ]);
+
+    const data = {};
+    for (const g of groups) {
+      if (g.image) data[roomId(g._id)] = g.image;
+    }
+    if (inst && inst.logo) data[`general_${institute.toString()}`] = inst.logo;
+
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    logger.error('Error in getRoomImages:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب صور المحادثات' });
   }
 };
 

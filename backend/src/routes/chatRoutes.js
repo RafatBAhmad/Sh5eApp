@@ -5,6 +5,7 @@ const validate = require('../middlewares/validate');
 const {
   getChatToken,
   getDirectory,
+  getRoomImages,
   ensureCircleRoom,
   ensureGeneralRoom,
   createGroupRoom,
@@ -22,6 +23,9 @@ router.post('/token', getChatToken);
 
 // جهات المراسلة المسموحة لهذا المستخدم (الطالب يرى حلقته فقط)
 router.get('/directory', getDirectory);
+
+// صور المحادثات (صور الحلقات وشعار الدار) — تُجلب مرة لكل جلسة
+router.get('/room-images', getRoomImages);
 
 // تهيئة/إصلاح غرفة محادثة حلقة قبل فتحها
 router.post(
