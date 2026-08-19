@@ -47,7 +47,9 @@ class AuthProvider with ChangeNotifier {
   }
 
   /// طلب OTP لرقم الهاتف (بصيغة E.164 مثل +966501234567)
-  Future<bool> requestOTP(String phoneNumber) async {
+  /// [intent] = 'register' يجعل الخادم يرفض الرقم الذي له حساب بالفعل،
+  /// بدل أن يمضي المستخدم في المسار كاملاً ثم يجد نفسه في حسابه القديم.
+  Future<bool> requestOTP(String phoneNumber, {String? intent}) async {
     _isLoading = true;
     _error = null;
     notifyListeners();
@@ -55,6 +57,7 @@ class AuthProvider with ChangeNotifier {
     try {
       final response = await _apiService.post('/auth/request-otp', {
         'phoneNumber': phoneNumber,
+        if (intent != null) 'intent': intent,
       });
 
       _setLoading(false);
@@ -128,6 +131,7 @@ class AuthProvider with ChangeNotifier {
     String? password,
     String? newPassword,
     String? instituteInviteCode,
+    String? intent,
   }) async {
     _isLoading = true;
     _error = null;
@@ -137,6 +141,7 @@ class AuthProvider with ChangeNotifier {
       final data = <String, dynamic>{
         'phoneNumber': phoneNumber,
         'otp': otp,
+        if (intent != null) 'intent': intent,
       };
 
       if (name != null && name.isNotEmpty) data['name'] = name;

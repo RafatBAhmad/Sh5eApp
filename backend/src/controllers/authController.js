@@ -75,7 +75,22 @@ const issueTokens = async (req, user) => {
 // @access  Public
 exports.requestOTP = async (req, res) => {
   try {
-    const { phoneNumber } = req.body;
+    const { phoneNumber, intent } = req.body;
+
+    // شاشة «إنشاء حساب جديد» ترسل intent=register. الرقم الذي له حساب
+    // يُردّ من هنا بدل أن يمضي في المسار كاملاً — اسماً وملفات ورمز دعوة —
+    // ثم يجد نفسه داخل حسابه القديم بلا تفسير.
+    if (intent === 'register') {
+      const existing = await User.findOne({ phoneNumber }).select('_id');
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          code: 'PHONE_ALREADY_REGISTERED',
+          message:
+            'هذا الرقم له حساب بالفعل — سجّل الدخول بكلمة سرك أو استعدها'
+        });
+      }
+    }
 
     const otp = generateOTP();
 
@@ -193,6 +208,18 @@ exports.verifyOTP = async (req, res) => {
 
     // اسم الدار التي انضمّ إليها الآن بالرمز — ليُخبَر به بدل صمت مربك
     let joinedInstitute = null;
+
+    // دفاع ثانٍ: رمز التحقق قد يُطلب من مسار آخر، فنفحص النيّة هنا أيضاً
+    if (req.body.intent === 'register') {
+      const existing = await User.findOne({ phoneNumber }).select('_id');
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          code: 'PHONE_ALREADY_REGISTERED',
+          message: 'هذا الرقم له حساب بالفعل — سجّل الدخول بكلمة سرك'
+        });
+      }
+    }
 
     const otpRecord = await OTP.findOne({
       phoneNumber,

@@ -141,7 +141,8 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     final auth = context.read<AuthProvider>();
-    final success = await auth.requestOTP(_fullPhoneNumber);
+    final success =
+        await auth.requestOTP(_fullPhoneNumber, intent: _otpPurpose);
 
     if (!mounted) return;
 
@@ -164,6 +165,8 @@ class _LoginScreenState extends State<LoginScreen> {
     final success = await auth.verifyOTP(
       phoneNumber: _fullPhoneNumber,
       otp: _otpController.text.trim(),
+      // النيّة تصل الخادم كي يرفض إنشاء حساب برقم له حساب
+      intent: _otpPurpose,
       name: isRegister
           ? normalizeArabicName(_nameController.text)
           : null,
