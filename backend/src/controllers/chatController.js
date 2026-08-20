@@ -70,6 +70,36 @@ exports.getChatToken = async (req, res) => {
 };
 
 /**
+ * حلقات المستخدم التي يراها في محادثاته — بها يُحسب دليل المراسلة وصور
+ * الغرف معاً، فلا يدرج تعريفُ النطاق في موضعين فيختلفا.
+ *
+ * ملاحظة: هذه ليست حلقات «الإشراف». رمز المحادثات المخصّص يحمل حلقات
+ * الشيخ التي يُدرّسها وحدها، لأن قواعد Firestore تمنحه فيها الكتم والطرد —
+ * فلا تُوسَّع بما انتسب إليه طالباً.
+ */
+const scopedGroupIds = async (user) => {
+  const institute = user.institute;
+  if (!institute) return [];
+  const enrolled = user.groupIdsFor ? user.groupIdsFor(institute) : [];
+
+  if (['super_admin', 'admin'].includes(user.role)) {
+    const all = await Group.find({ institute }).select('_id').lean();
+    return all.map((g) => g._id.toString());
+  }
+
+  if (user.role === 'teacher') {
+    const taught = await Group.find({ institute, teacher: user._id })
+      .select('_id')
+      .lean();
+    return [...taught.map((g) => g._id.toString()), ...enrolled].filter(
+      (id, i, all) => all.indexOf(id) === i
+    );
+  }
+
+  return enrolled;
+};
+
+/**
  * من يستطيع هذا المستخدم مراسلته داخل داره — يُحسب على الخادم لا على العميل:
  *  - المدير والمشرف: كل أعضاء الدار
  *  - الشيخ: طلاب حلقاته + إدارة الدار
@@ -88,12 +118,8 @@ const chatDirectoryFor = async (user) => {
 
   if (role === 'teacher') {
     // حلقاته التي يشرف عليها + الحلقات التي انتسب إليها طالباً
-    const taught = await Group.find({ institute, teacher: user._id }).select('_id');
+    const groupIds = await scopedGroupIds(user);
     const enrolled = user.groupIdsFor ? user.groupIdsFor(institute) : [];
-    const groupIds = [
-      ...taught.map((g) => g._id.toString()),
-      ...enrolled
-    ].filter((id, i, all) => all.indexOf(id) === i);
 
     const or = [
       { memberships: { $elemMatch: { institute, group: { $in: groupIds } } } },
@@ -169,24 +195,12 @@ exports.getRoomImages = async (req, res) => {
   try {
     const user = req.user;
     const institute = user.institute;
-    const enrolled = user.groupIdsFor ? user.groupIdsFor(institute) : [];
 
-    // النطاق كنطاق الرمز المخصّص: الإدارة كل الحلقات، والشيخ حلقاته
-    // وما انتسب إليه، وغيرهما حلقاته وحدها
-    let filter;
-    if (['super_admin', 'admin'].includes(user.role)) {
-      filter = { institute };
-    } else if (user.role === 'teacher') {
-      filter = {
-        institute,
-        $or: [{ teacher: user._id }, { _id: { $in: enrolled } }]
-      };
-    } else {
-      filter = { institute, _id: { $in: enrolled } };
-    }
+    // النطاق نفسه الذي يحكم دليل المراسلة: من لا يرى الحلقة لا تصله صورتها
+    const groupIds = await scopedGroupIds(user);
 
     const [groups, inst] = await Promise.all([
-      Group.find(filter).select('image').lean(),
+      Group.find({ _id: { $in: groupIds } }).select('image').lean(),
       Institute.findById(institute).select('logo').lean()
     ]);
 

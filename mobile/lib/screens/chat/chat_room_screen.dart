@@ -249,8 +249,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       ),
     );
 
-    if (ok != true) return;
+    // الحقول تُنشأ لكل استفتاء، فنتخلّص منها في الحالين — أُرسل أم أُلغي
     try {
+      if (ok != true) return;
       await _chat.sendPoll(
         widget.chatId,
         questionC.text,
@@ -262,6 +263,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (mounted) {
         showAppSnackBar(context, '$e'.replaceFirst('Exception: ', ''),
             isError: true);
+      }
+    } finally {
+      questionC.dispose();
+      for (final c in optionCs) {
+        c.dispose();
       }
     }
   }
@@ -824,8 +830,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 // إيصالات القراءة (بعد إطار البناء). لحظة آخر قراءة قُرئت
                 // قبل ذلك في _prepare، وإلا محا التعليمُ الخطَّ الفاصل
                 // قبل أن يُرسم.
+                //
+                // نمرّر القائمة كاملةً لا المُصفّاة: `msgs` تُستبدل أدناه
+                // بنتائج البحث، والاستدعاء مؤجَّل — فكان البحثُ المفتوح
+                // يمنع تعليم ما لا يطابقه مقروءاً، فلا يرى المُرسِل علامة
+                // القراءة أصلاً.
+                final all = msgs;
                 WidgetsBinding.instance.addPostFrameCallback(
-                    (_) => _chat.markRead(widget.chatId, msgs));
+                    (_) => _chat.markRead(widget.chatId, all));
                 if (_query.isNotEmpty) {
                   msgs = msgs
                       .where((m) => m.text.contains(_query))

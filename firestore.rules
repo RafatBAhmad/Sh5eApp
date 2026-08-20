@@ -184,14 +184,20 @@ service cloud.firestore {
                 .difference(resource.data.get('readBy', []).toSet())
                 .hasOnly([request.auth.uid]))
 
+          // التفاعل والتصويت مشاركةٌ في المجموعة، فالمكتوم ممنوع منهما كما
+          // هو ممنوع من الكتابة. ولا نشترط canSend هنا: «كتم الجميع» يبقي
+          // النشر للمشرف وحده، ولو مُنع التصويت معه لصار الاستفتاء الذي
+          // ينشره المشرف في غرفة الإعلانات بلا معنى.
           || (request.resource.data.diff(resource.data).affectedKeys()
                 .hasOnly(['reactions'])
+              && !isMuted(room(chatId))
               && request.resource.data.reactions
                    .diff(resource.data.get('reactions', {})).affectedKeys()
                    .hasOnly([request.auth.uid]))
 
           || (request.resource.data.diff(resource.data).affectedKeys()
                 .hasOnly(['pollVotes'])
+              && !isMuted(room(chatId))
               && request.resource.data.pollVotes
                    .diff(resource.data.get('pollVotes', {})).affectedKeys()
                    .hasOnly([request.auth.uid]))
