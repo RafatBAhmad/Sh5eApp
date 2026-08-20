@@ -71,6 +71,13 @@ class LinkedText extends StatefulWidget {
   State<LinkedText> createState() => _LinkedTextState();
 }
 
+/// هل ينتهي الاسم عند [at] بحدّ كلمة (نهاية النصّ أو فراغ أو ترقيم)؟
+bool _endsWord(String rest, int at) {
+  if (at >= rest.length) return true;
+  final c = rest[at];
+  return c == ' ' || c == '\n' || c == '\t' || _trailing.contains(c);
+}
+
 class _LinkedTextState extends State<LinkedText> {
   final List<TapGestureRecognizer> _recognizers = [];
   List<TextSpan> _spans = const [];
@@ -144,8 +151,12 @@ class _LinkedTextState extends State<LinkedText> {
 
       if (text[i] == '@') {
         final rest = text.substring(i + 1);
-        final hit = widget.mentions
-            .firstWhere((n) => n.isNotEmpty && rest.startsWith(n), orElse: () => '');
+        // نشترط انتهاء الاسم عند حدّ كلمة: بلا ذلك يُبرَز «@علي» داخل
+        // «@علي محمد» فيُقتطع الاسم في منتصفه
+        final hit = widget.mentions.firstWhere(
+          (n) => n.isNotEmpty && rest.startsWith(n) && _endsWord(rest, n.length),
+          orElse: () => '',
+        );
         if (hit.isNotEmpty) {
           spans.add(TextSpan(
             text: '@$hit',

@@ -253,6 +253,17 @@ exports.verifyOTP = async (req, res) => {
       });
     }
 
+    // رمز الدعوة يُفحص **قبل** استهلاك رمز التحقق: الأخير يُستعمل مرّة
+    // واحدة، فردُّ الطلب لأجل دعوةٍ خاطئة بعد تعليمه مستهلَكاً كان يحرق
+    // رمزاً سليماً ويُلزم صاحبه بطلب رمزٍ جديد بلا ذنب.
+    const invited = await resolveInviteCode(instituteInviteCode);
+    if (invited === false) {
+      return res.status(400).json({
+        success: false,
+        message: 'رمز الدعوة غير صحيح أو منتهي الصلاحية'
+      });
+    }
+
     // Mark OTP as verified (single use)
     otpRecord.verified = true;
     await otpRecord.save();
@@ -282,13 +293,6 @@ exports.verifyOTP = async (req, res) => {
         });
       }
 
-      const invited = await resolveInviteCode(instituteInviteCode);
-      if (invited === false) {
-        return res.status(400).json({
-          success: false,
-          message: 'رمز الدعوة غير صحيح أو منتهي الصلاحية'
-        });
-      }
       const instituteId = invited ? invited._id : null;
 
       user = await User.create({
@@ -317,13 +321,6 @@ exports.verifyOTP = async (req, res) => {
       }
       // رمز الدعوة كان يُتجاهَل لمن له حساب: يدخل الرمز فلا ينضمّ لشيء
       // ولا يُخبَر بذلك. الآن يُضمّ للدار كعضوٍ جديد ما لم يكن فيها.
-      const invited = await resolveInviteCode(instituteInviteCode);
-      if (invited === false) {
-        return res.status(400).json({
-          success: false,
-          message: 'رمز الدعوة غير صحيح أو منتهي الصلاحية'
-        });
-      }
       if (invited && !user.membershipFor(invited._id)) {
         user.memberships.push({
           institute: invited._id,

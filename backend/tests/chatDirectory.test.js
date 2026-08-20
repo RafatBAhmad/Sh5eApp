@@ -587,6 +587,35 @@ describe('Chat room images scoping', () => {
     expect(res.body.data[`circle_${group}`]).toBe(tiny);
   });
 
+  it('gives the teacher the images of circles they teach', async () => {
+    const res = await request(app)
+      .get('/api/chat/room-images')
+      .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data[`circle_${group}`]).toBe(tiny);
+  });
+
+  it('hides from the teacher a circle they neither teach nor attend', async () => {
+    // حلقة يشرف عليها مدير الدار لا الشيخ
+    const other = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة العشاء', teacherId: fx.owner.id });
+    const otherId = other.body.data._id || other.body.data.id;
+    await request(app)
+      .put(`/api/groups/${otherId}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ image: tiny });
+
+    const res = await request(app)
+      .get('/api/chat/room-images')
+      .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+    expect(res.body.data[`circle_${group}`]).toBe(tiny); // حلقته
+    expect(res.body.data[`circle_${otherId}`]).toBeUndefined(); // ليست له
+  });
+
   it('never leaks a circle image to a member outside it', async () => {
     const outsider = await loginUser({
       phoneNumber: '+966500000066',
@@ -691,5 +720,33 @@ describe('Invite code on OTP verification', () => {
     const res = await verify(phone, 'BADCODE1');
 
     expect(res.statusCode).toBe(400);
+  });
+
+  it('keeps the verification code usable after a wrong invite code', async () => {
+    // رمز التحقق يُستعمل مرّة واحدة، فرفض الدعوة يجب ألا يحرقه: كان
+    // يُعلَّم مستهلَكاً قبل فحص الدعوة، فيُطالَب صاحبه برمز جديد بلا ذنب
+    const phone = '+966500000094';
+    await loginUser({ phoneNumber: phone, name: 'زياد كامل نديم الثالث' });
+
+    await request(app).post('/api/auth/request-otp').send({ phoneNumber: phone });
+    await OTP.deleteMany({ phoneNumber: phone });
+    await OTP.createForPhone(phone, '123456');
+
+    const rejected = await request(app).post('/api/auth/verify-otp').send({
+      phoneNumber: phone,
+      otp: '123456',
+      instituteInviteCode: 'BADCODE1'
+    });
+    expect(rejected.statusCode).toBe(400);
+
+    // نفس الرمز، وقد صحّح رمز الدعوة
+    const retry = await request(app).post('/api/auth/verify-otp').send({
+      phoneNumber: phone,
+      otp: '123456',
+      instituteInviteCode: fx.institute.inviteCode
+    });
+
+    expect(retry.statusCode).toBe(200);
+    expect(retry.body.data.joinedInstitute).toBe(fx.institute.name);
   });
 });
