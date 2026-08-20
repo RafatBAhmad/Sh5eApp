@@ -9,6 +9,8 @@ ChatRoom room({
   List<String> members = const ['me', 'a', 'b'],
   Map<String, dynamic> lastReadAt = const {},
   String type = 'circle',
+  String? lastMessage,
+  DateTime? lastMessageAt,
 }) =>
     ChatRoom(
       id: 'r1',
@@ -20,6 +22,8 @@ ChatRoom room({
       admins: const ['me'],
       mutedMembers: const [],
       readOnly: false,
+      lastMessage: lastMessage,
+      lastMessageAt: lastMessageAt,
       lastReadAt: lastReadAt,
     );
 
@@ -69,6 +73,35 @@ void main() {
     test('إيصال المُرسِل نفسه لا يُحتسب', () {
       final r = room(lastReadAt: {'me': sentAt.add(const Duration(hours: 1))});
       expect(r.readCount(sentAt, 'me'), 0);
+    });
+  });
+
+  group('غير المقروء', () {
+    final at = DateTime(2026, 1, 1, 10);
+
+    test('غرفة أُنشئت بلا رسائل ليست غير مقروءة', () {
+      // الخادم كان يضع لحظة الإنشاء في lastMessageAt، فتظهر شارة لا
+      // تقابلها رسالة ولا تزول
+      final r = room(lastMessageAt: at);
+      expect(r.hasUnread('me'), isFalse);
+    });
+
+    test('رسالة بعد آخر قراءة = غير مقروءة', () {
+      final r = room(
+        lastMessage: 'سلام',
+        lastMessageAt: at,
+        lastReadAt: {'me': at.subtract(const Duration(minutes: 1))},
+      );
+      expect(r.hasUnread('me'), isTrue);
+    });
+
+    test('قراءة بعد الرسالة = مقروءة', () {
+      final r = room(
+        lastMessage: 'سلام',
+        lastMessageAt: at,
+        lastReadAt: {'me': at.add(const Duration(minutes: 1))},
+      );
+      expect(r.hasUnread('me'), isFalse);
     });
   });
 

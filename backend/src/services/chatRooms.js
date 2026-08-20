@@ -102,8 +102,10 @@ async function syncCircleRoom(groupId) {
         ...payload,
         mutedMembers: [],
         readOnly: false,
+        // بلا رسائل بعد: لحظة الإنشاء هنا كانت تجعل الغرفة «غير مقروءة»
+        // عند كل عضو، فتظهر شارة لا تقابلها رسالة
         lastMessage: null,
-        lastMessageAt: new Date()
+        lastMessageAt: null
       });
       logger.info(`Circle chat created for group ${group._id}`);
       return true;
@@ -210,7 +212,7 @@ async function syncGeneralRoom(instituteId) {
         mutedMembers: [],
         readOnly: true,
         lastMessage: null,
-        lastMessageAt: new Date()
+        lastMessageAt: null
       });
       logger.info(`General chat created for institute ${instituteId}`);
       return true;
@@ -274,7 +276,7 @@ async function createCustomRoom({ creator, name, memberIds, allowedIds }) {
     mutedMembers: [],
     readOnly: false,
     lastMessage: null,
-    lastMessageAt: new Date()
+    lastMessageAt: null
   });
 
   return { id: ref.id };

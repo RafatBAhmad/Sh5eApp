@@ -124,6 +124,10 @@ class ChatRoom {
   /// هل هناك رسائل غير مقروءة للمستخدم؟
   bool hasUnread(String myUid) {
     if (lastMessageAt == null) return false;
+    // غرفة أُنشئت ولم تصلها رسالة بعد: الخادم يضع لحظة إنشائها في
+    // lastMessageAt، فكانت تُعدّ «غير مقروءة» دائماً — رقمٌ في الشارة
+    // لا تقابله رسالة، ولا يزول مهما فُتحت المحادثات.
+    if (lastMessage == null || lastMessage!.isEmpty) return false;
     final read = _toDate(lastReadAt[myUid]);
     if (read == null) return true;
     return lastMessageAt!.isAfter(read);

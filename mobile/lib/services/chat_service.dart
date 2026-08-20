@@ -162,6 +162,8 @@ class ChatService {
       role = d['role'];
       myGroupIds = List<String>.from(d['groupIds'] ?? const []);
       _ready = true;
+      // قائمة المخفيّة تلزم الشارة أيضاً، لا قائمة المحادثات وحدها
+      loadHidden();
       // نبضة حضور (لا نُعطّل التهيئة إن فشلت)
       touchPresence();
       return true;
@@ -710,10 +712,18 @@ class ChatService {
           .doc(msgId)
           .update({'text': text.trim(), 'edited': true});
 
-  /// عدد الغرف ذات رسائل غير مقروءة (لشارة الشريط)
+  /// عدد الغرف ذات رسائل غير مقروءة (لشارة الشريط).
+  ///
+  /// تُحسب على ما يراه المستخدم في القائمة تماماً: المخفيّة لا تُعدّ.
+  /// كانت الشارة تعدّها فيرى رقماً لا يقابله شيء في القائمة، ولا يزول
+  /// مهما فتح المحادثات.
   Stream<int> unreadCountStream() {
-    if (!_ready || myUid == null) return Stream.value(0);
-    return myRoomsStream()
-        .map((rooms) => rooms.where((r) => r.hasUnread(myUid!)).length);
+    final uid = myUid;
+    if (!_ready || uid == null) return Stream.value(0);
+    // نلتقط المعرّف هنا: استعمال myUid! داخل البثّ كان يرمي بعد تبديل
+    // الملف (يصير null)، فيتعطّل البثّ ويبقى آخر رقمٍ ظهر عالقاً في
+    // الشارة لا يزول.
+    return myRoomsStream().map((rooms) =>
+        rooms.where((r) => !isHidden(r) && r.hasUnread(uid)).length);
   }
 }

@@ -109,11 +109,45 @@ class _Sh5eAppState extends State<Sh5eApp> {
   /// وجهة إشعار وصلت قبل جاهزية الجلسة — تُنفَّذ حين تجهز
   String? _pendingDeepLink;
 
-  void _consumePendingDeepLink() {
+  /// الملف الذي وصله الإشعار (قد لا يكون الملف المفتوح الآن)
+  String? _pendingProfileId;
+
+  bool _consuming = false;
+
+  /// تنفيذ وجهة الإشعار متى جهزت الجلسة.
+  ///
+  /// كانت الوجهة تُمحى حتى لو تعذّر تنفيذها، فإن وصلت قبل استعادة الجلسة
+  /// ضاعت ولم يفتح الإشعارُ شيئاً. الآن تبقى محفوظة حتى تُنفَّذ فعلاً،
+  /// ونحاول تنفيذها مع كل تغيّر في حالة المصادقة.
+  Future<void> _consumePendingDeepLink() async {
     final to = _pendingDeepLink;
-    if (to == null) return;
-    _pendingDeepLink = null;
-    if (_authProvider.isAuthenticated) _router.go(to);
+    if (to == null || _consuming) return;
+    if (!_authProvider.initialized || !_authProvider.isAuthenticated) return;
+
+    _consuming = true;
+    try {
+      // الإشعار قد يخصّ ملفاً آخر تحت الحساب نفسه (أخاً أو ابناً): فتح
+      // الوجهة بهوية الملف المفتوح تُظهر محادثة لا يملكها فتبدو فارغة أو
+      // ممنوعة — فنبدّل إلى صاحب الإشعار أولاً.
+      final wanted = _pendingProfileId;
+      if (wanted != null && wanted.isNotEmpty && wanted != _authProvider.user?.id) {
+        if (_authProvider.profiles.isEmpty) await _authProvider.loadProfiles();
+        final match = _authProvider.profiles.firstWhere(
+          (p) => '${p['id']}' == wanted,
+          orElse: () => null,
+        );
+        if (match != null) {
+          await _authProvider.switchProfile(
+              match['isOwner'] == true ? null : wanted);
+        }
+      }
+
+      _pendingDeepLink = null;
+      _pendingProfileId = null;
+      _router.go(to);
+    } finally {
+      _consuming = false;
+    }
   }
 
   @override
@@ -129,14 +163,15 @@ class _Sh5eAppState extends State<Sh5eApp> {
     // مغلقاً تماماً فقد يصل الضغط قبل أن تُستعاد الجلسة، فيُلقى بالمستخدم
     // في شاشة الدخول وتضيع الوجهة — لذا نحتفظ بها ونطبّقها بعد الجاهزية.
     PushNotificationService().onNotificationTap = (data) {
-      final to = notificationDestination(Map<String, dynamic>.from(data))
-          ?? '/notifications';
-      if (_authProvider.initialized && _authProvider.isAuthenticated) {
-        _router.go(to);
-      } else {
-        _pendingDeepLink = to;
-      }
+      final map = Map<String, dynamic>.from(data);
+      _pendingDeepLink = notificationDestination(map) ?? '/notifications';
+      _pendingProfileId = map['profileId']?.toString();
+      _consumePendingDeepLink();
     };
+
+    // كل تغيّر في حالة المصادقة فرصةٌ لتنفيذ وجهة مؤجَّلة — لا مرّةً واحدة
+    // بعد فحص الجلسة: الضغط على إشعارٍ فتح التطبيق قد يصل بعده بلحظات.
+    _authProvider.addListener(_consumePendingDeepLink);
 
     // التحقق من الجلسة المحفوظة عند الإقلاع، ثم تنفيذ وجهة مؤجَّلة إن وُجدت
     _authProvider.checkAuth().then((_) => _consumePendingDeepLink());
@@ -145,6 +180,12 @@ class _Sh5eAppState extends State<Sh5eApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       PushNotificationService().init();
     });
+  }
+
+  @override
+  void dispose() {
+    _authProvider.removeListener(_consumePendingDeepLink);
+    super.dispose();
   }
 
   @override
