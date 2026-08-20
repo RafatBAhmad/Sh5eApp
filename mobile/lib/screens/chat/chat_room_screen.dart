@@ -70,12 +70,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     // تكون جلسة Firebase قد بدأت بعد — عندها تفشل كل الاستعلامات هنا.
     if (!_chat.isReady) await _chat.init();
     final at = await _chat.lastReadAt(widget.chatId);
-    // صور المرسِلين والمجموعة — تحسين تجميلي لا يُعطّل العرض
-    await _chat.loadImages();
     if (!mounted) return;
     setState(() {
       _lastReadAt = at;
       _lastReadResolved = true;
+    });
+
+    // الصور تحسين تجميلي فلا تُؤخّر ظهور الرسائل: انتظارها هنا كان يحبس
+    // المحادثة المفتوحة من إشعار خلف طلبَي الدليل والصور معاً.
+    _chat.loadImages().then((_) {
+      if (mounted) setState(() {});
     });
   }
 
@@ -383,7 +387,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     .map((e) => InkWell(
                           onTap: () {
                             Navigator.pop(context);
-                            _chat.toggleReaction(widget.chatId, m.id, e);
+                            _guard(
+                                () => _chat.toggleReaction(
+                                    widget.chatId, m.id, e),
+                                'تعذّر التفاعل');
                           },
                           child: Text(e, style: const TextStyle(fontSize: 30)),
                         ))
@@ -459,6 +466,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+  /// تنفيذ عملية قد ترفضها القواعد (المكتوم يتفاعل أو يصوّت مثلاً) مع
+  /// إظهار السبب — كان الرفض يمرّ صامتاً فيبدو الزرّ معطوباً
+  Future<void> _guard(Future<void> Function() action, String failure) async {
+    try {
+      await action();
+    } catch (e) {
+      if (!mounted) return;
+      final muted = _room?.mutedMembers.contains(_chat.myUid) ?? false;
+      showAppSnackBar(
+          context, muted ? 'تم كتمك في هذه المحادثة' : '$failure: $e',
+          isError: true);
+    }
+  }
+
   Future<void> _copy(String text, String done) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (mounted) showAppSnackBar(context, done);
@@ -521,8 +542,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       ? () {
                           Navigator.pop(context);
                           // كبسة على تفاعلك تسحبه
-                          _chat.toggleReaction(
-                              widget.chatId, m.id, entry.key);
+                          _guard(
+                              () => _chat.toggleReaction(
+                                  widget.chatId, m.id, entry.key),
+                              'تعذّر سحب التفاعل');
                         }
                       : null,
                 ),
@@ -1299,7 +1322,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           return Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: InkWell(
-              onTap: () => _chat.votePoll(widget.chatId, m.id, i),
+              onTap: () => _guard(
+                  () => _chat.votePoll(widget.chatId, m.id, i),
+                  'تعذّر التصويت'),
               borderRadius: BorderRadius.circular(8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
