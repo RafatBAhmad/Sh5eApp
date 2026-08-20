@@ -101,6 +101,26 @@ class ChatRoom {
     }
   }
 
+  /// كم عضواً (عدا المُرسِل) قرأ رسالةً أُرسلت في [messageAt].
+  ///
+  /// نعتمد إيصال القراءة على مستوى الغرفة (lastReadAt) لا على readBy في
+  /// الرسالة: الأخير لا يُكتب إلا لآخر عشرين رسالة غير مقروءة عند الفتح،
+  /// فتبقى الرسائل الأقدم بلا إيصال وإن قرأها الجميع.
+  int readCount(DateTime? messageAt, String senderId) {
+    if (messageAt == null) return 0;
+    var count = 0;
+    for (final uid in members) {
+      if (uid == senderId) continue;
+      final at = _toDate(lastReadAt[uid]);
+      if (at != null && !at.isBefore(messageAt)) count++;
+    }
+    return count;
+  }
+
+  /// عدد من يُنتظر أن يقرأوا (كل الأعضاء عدا المُرسِل)
+  int readersExpected(String senderId) =>
+      members.where((m) => m != senderId).length;
+
   /// هل هناك رسائل غير مقروءة للمستخدم؟
   bool hasUnread(String myUid) {
     if (lastMessageAt == null) return false;

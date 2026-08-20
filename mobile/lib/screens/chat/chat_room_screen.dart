@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -11,6 +12,7 @@ import '../../models/chat_models.dart';
 import '../../services/chat_service.dart';
 import '../../services/push_notification_service.dart';
 import '../../utils/image_helper.dart';
+import '../../utils/link_text.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -360,6 +362,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void _messageActions(ChatMessage m) {
     const emojis = ['👍', '❤️', '🤲', '🌟', '😊', '📿'];
     final mine = m.senderId == _chat.myUid;
+    // نصّ الاستفتاء سؤاله وخياراته — لا نصّ الرسالة (وهو فارغ فيه)
+    final copyable = m.isPoll
+        ? [m.pollQuestion ?? '', ...m.pollOptions].join('\n').trim()
+        : m.text.trim();
+    final links = extractLinks(copyable);
     showModalBottomSheet(
       context: context,
       builder: (_) => SafeArea(
@@ -392,6 +399,41 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 setState(() => _replyTo = m);
               },
             ),
+            // نسخ النصّ: لم يكن ممكناً أصلاً، فمن أراد رابطاً أو رقماً
+            // في رسالة اضطرّ إلى كتابته بيده
+            if (copyable.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.copy_outlined),
+                title: const Text('نسخ النصّ'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _copy(copyable, 'تم نسخ النصّ');
+                },
+              ),
+            for (final link in links) ...[
+              ListTile(
+                leading: const Icon(Icons.open_in_new,
+                    color: AppTheme.primaryColor),
+                title: Text(link,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13)),
+                subtitle: const Text('فتح الرابط',
+                    style: TextStyle(fontSize: 11)),
+                trailing: IconButton(
+                  icon: const Icon(Icons.copy_outlined, size: 20),
+                  tooltip: 'نسخ الرابط',
+                  onPressed: () {
+                    Navigator.pop(context);
+                    _copy(link, 'تم نسخ الرابط');
+                  },
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  openLink(context, link);
+                },
+              ),
+            ],
             if (mine && m.type == 'text')
               ListTile(
                 leading: const Icon(Icons.edit_outlined),
@@ -415,6 +457,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _copy(String text, String done) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) showAppSnackBar(context, done);
   }
 
   /// حذف رسالة. حذف رسالة عضوٍ آخر يُستأذَن فيه: يمحوها عن الجميع بلا رجعة.
@@ -986,7 +1033,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   Widget _bubble(ChatMessage m) {
     final mine = m.senderId == _chat.myUid;
-    final readByOther = m.readBy.length > 1;
+    // الصحّان الزرقاوان لا يزرقّان إلا إذا قرأها **كل** الأعضاء؛ وقبل ذلك
+    // صحّان رماديان إن قرأها بعضهم، وصحٌّ واحد إن لم يقرأها أحد بعد.
+    final readers = _room?.readCount(m.createdAt, m.senderId) ?? 0;
+    final expected = _room?.readersExpected(m.senderId) ?? 0;
+    final readByAll = expected > 0 && readers >= expected;
     final mentionsMe = m.mentions.contains(_chat.myUid);
     final showAvatar = !mine && (_room?.type ?? '') != 'private';
 
@@ -1028,10 +1079,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
               if (mine) ...[
                 const SizedBox(width: 4),
-                Icon(readByOther ? Icons.done_all : Icons.done,
+                Icon(readers > 0 ? Icons.done_all : Icons.done,
                     size: 14,
                     color:
-                        readByOther ? Colors.lightBlueAccent : Colors.white70),
+                        readByAll ? Colors.lightBlueAccent : Colors.white70),
+                // في المجموعات نبيّن كم قرأها، فلا يبقى المُرسِل يخمّن
+                // لماذا لم يزرقّ الصحّان
+                if (expected > 1 && readers > 0 && !readByAll) ...[
+                  const SizedBox(width: 2),
+                  Text('$readers/$expected',
+                      style: const TextStyle(
+                          fontSize: 9, color: Colors.white70)),
+                ],
               ],
             ],
           ),
@@ -1200,44 +1259,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
-  /// نصّ الرسالة مع إبراز الإشارات @
+  /// نصّ الرسالة: الروابط تُفتح بالضغط، والإشارات @ تُبرَز
   Widget _text(ChatMessage m, Color color, bool mine) {
-    final names = _mentionNames;
-
-    final spans = <TextSpan>[];
-    final text = m.text;
-    var i = 0;
-    while (i < text.length) {
-      if (text[i] == '@') {
-        final rest = text.substring(i + 1);
-        final hit = names.firstWhere((n) => rest.startsWith(n), orElse: () => '');
-        if (hit.isNotEmpty) {
-          spans.add(TextSpan(
-            text: '@$hit',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: mine ? Colors.amberAccent : AppTheme.primaryColor,
-            ),
-          ));
-          i += hit.length + 1;
-          continue;
-        }
-      }
-      // نضمّ الحروف العادية إلى آخر مقطع بدل مقطع لكل حرف
-      if (spans.isNotEmpty && spans.last.style == null) {
-        spans[spans.length - 1] =
-            TextSpan(text: '${spans.last.text}${text[i]}');
-      } else {
-        spans.add(TextSpan(text: text[i]));
-      }
-      i++;
-    }
-
-    return RichText(
-      text: TextSpan(
-        style: TextStyle(color: color, fontSize: 15, fontFamily: 'Cairo'),
-        children: spans,
-      ),
+    return LinkedText(
+      text: m.text,
+      style: TextStyle(color: color, fontSize: 15, fontFamily: 'Cairo'),
+      linkColor: mine ? Colors.white : AppTheme.primaryColor,
+      mentionColor: mine ? Colors.amberAccent : AppTheme.primaryColor,
+      mentions: _mentionNames,
     );
   }
 
