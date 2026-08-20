@@ -27,6 +27,10 @@ class AuthProvider with ChangeNotifier {
   bool _initialized = false;
   String? _error;
 
+  /// رمز الخطأ الدلالي من الخادم (مثل PHONE_ALREADY_REGISTERED) — تبني
+  /// عليه الشاشات تصرّفاً مفهوماً بدل عرض نصّ الخطأ وحسب
+  String? _errorCode;
+
   // ملفات الحساب (المالك + الفرعية) والملف النشط حالياً
   List<dynamic> _profiles = [];
   String? _activeProfileId;
@@ -35,6 +39,11 @@ class AuthProvider with ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get initialized => _initialized;
   String? get error => _error;
+  String? get errorCode => _errorCode;
+
+  /// اسم الدار التي انضمّ إليها في آخر تحقّق برمز دعوة (إن وُجد)
+  String? _joinedInstitute;
+  String? get joinedInstitute => _joinedInstitute;
   bool get isAuthenticated => _user != null;
   bool get needsOnboarding => _user?.needsOnboarding ?? false;
   bool get institutePending => _user?.institutePending ?? false;
@@ -52,6 +61,7 @@ class AuthProvider with ChangeNotifier {
   Future<bool> requestOTP(String phoneNumber, {String? intent}) async {
     _isLoading = true;
     _error = null;
+    _errorCode = null;
     notifyListeners();
 
     try {
@@ -64,6 +74,7 @@ class AuthProvider with ChangeNotifier {
       return response['success'] == true;
     } on AppException catch (e) {
       _error = e.message;
+      _errorCode = e.code;
       _setLoading(false);
       return false;
     } catch (e) {
@@ -80,6 +91,7 @@ class AuthProvider with ChangeNotifier {
   }) async {
     _isLoading = true;
     _error = null;
+    _errorCode = null;
     notifyListeners();
 
     try {
@@ -135,9 +147,12 @@ class AuthProvider with ChangeNotifier {
   }) async {
     _isLoading = true;
     _error = null;
+    _errorCode = null;
     notifyListeners();
 
     try {
+      _joinedInstitute = null; // لا نعرض انضمام محاولة سابقة
+
       final data = <String, dynamic>{
         'phoneNumber': phoneNumber,
         'otp': otp,
@@ -156,6 +171,9 @@ class AuthProvider with ChangeNotifier {
       final response = await _apiService.post('/auth/verify-otp', data);
 
       if (response['success'] == true) {
+        // اسم الدار التي انضمّ إليها برمز الدعوة الآن (إن انضمّ) — تعرضه
+        // الشاشة، وكان الانضمام يتمّ بلا أن يُخبَر به أحد
+        _joinedInstitute = response['data']['joinedInstitute']?.toString();
         final accessToken = response['data']['accessToken'];
         final refreshToken = response['data']['refreshToken'];
         final userData = response['data']['user'];
@@ -181,6 +199,7 @@ class AuthProvider with ChangeNotifier {
       return false;
     } on AppException catch (e) {
       _error = e.message;
+      _errorCode = e.code;
       _setLoading(false);
       return false;
     } catch (e) {
@@ -197,6 +216,7 @@ class AuthProvider with ChangeNotifier {
   }) async {
     _isLoading = true;
     _error = null;
+    _errorCode = null;
     notifyListeners();
 
     try {
@@ -284,6 +304,7 @@ class AuthProvider with ChangeNotifier {
   Future<bool> joinInstitute(String inviteCode) async {
     _isLoading = true;
     _error = null;
+    _errorCode = null;
     notifyListeners();
 
     try {

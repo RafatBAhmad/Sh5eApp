@@ -150,10 +150,50 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => _otpSent = true);
       _startResendCooldown();
       showAppSnackBar(context, 'تم إرسال رمز التحقق إلى $_fullPhoneNumber');
+    } else if (auth.errorCode == 'PHONE_ALREADY_REGISTERED') {
+      // ليس خطأً يُعرض ويُنسى: نأخذه إلى حسابه بدل أن يقف عند الرسالة
+      _alreadyRegistered();
     } else {
       showAppSnackBar(context, auth.error ?? 'حدث خطأ في إرسال الرمز',
           isError: true);
     }
+  }
+
+  /// الرقم له حساب: نعرض عليه الدخول بكلمة سره أو استعادتها بالكود.
+  /// رمز الدعوة الذي كتبه يبقى في مكانه، فينضمّ به إلى الدار عند دخوله
+  /// بالكود بدل أن يضيع منه.
+  Future<void> _alreadyRegistered() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('هذا الرقم له حساب بالفعل'),
+        content: const Text(
+            'لا حاجة لإنشاء حساب جديد — ادخل إلى حسابك بكلمة سرك، '
+            'أو استعدها برمز تحقق إن نسيتها.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'reset'),
+            child: const Text('نسيت كلمة السر'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, 'password'),
+            child: const Text('الدخول بكلمة السر'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) return;
+    setState(() {
+      if (choice == 'password') {
+        _mode = 'password';
+        _otpSent = false;
+        _otpController.clear();
+      } else {
+        _otpPurpose = 'reset';
+        _otpSent = false;
+        _otpController.clear();
+      }
+    });
   }
 
   Future<void> _submitOtp() async {
@@ -172,10 +212,12 @@ class _LoginScreenState extends State<LoginScreen> {
           : null,
       password: isRegister ? _newPasswordController.text : null,
       newPassword: isRegister ? null : _newPasswordController.text,
-      instituteInviteCode:
-          isRegister && _inviteCodeController.text.trim().isNotEmpty
-              ? _inviteCodeController.text.trim()
-              : null,
+      // رمز الدعوة يُرسَل في المسارين: من له حساب وأدخل رمز داره ينضمّ
+      // إليها عند دخوله، وكان الرمز يُهمَل خارج مسار التسجيل فيدخله
+      // المستخدم ولا ينضمّ لشيء ولا يُخبَر بذلك.
+      instituteInviteCode: _inviteCodeController.text.trim().isNotEmpty
+          ? _inviteCodeController.text.trim()
+          : null,
     );
 
     if (!mounted) return;
@@ -196,9 +238,18 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
+    // انضمّ لدار برمز الدعوة الآن — نُخبره بها بدل صمتٍ مربك
+    final joined = auth.joinedInstitute;
+    if (success && joined != null && joined.isNotEmpty) {
+      showAppSnackBar(context, 'تم دخولك وانضمامك إلى $joined');
+      return;
+    }
+
     if (!success) {
       final error = auth.error ?? 'حدث خطأ في التحقق من الرمز';
-      if (error.contains('الاسم مطلوب')) {
+      if (auth.errorCode == 'PHONE_ALREADY_REGISTERED') {
+        _alreadyRegistered();
+      } else if (error.contains('الاسم مطلوب')) {
         // الرقم غير مسجل — حوّله لمسار التسجيل
         setState(() => _otpPurpose = 'register');
         showAppSnackBar(context, 'هذا الرقم غير مسجل — أكمل بيانات التسجيل');
@@ -509,7 +560,9 @@ class _LoginScreenState extends State<LoginScreen> {
             return null;
           },
         ),
-        if (isRegister) ...[
+        // يظهر في التسجيل، وفي الاستعادة أيضاً إن كان يحمل رمزاً كتبه
+        // المستخدم قبل أن نكتشف أن له حساباً — فينضمّ به لداره
+        if (isRegister || _inviteCodeController.text.trim().isNotEmpty) ...[
           const SizedBox(height: 16),
           TextFormField(
             controller: _inviteCodeController,

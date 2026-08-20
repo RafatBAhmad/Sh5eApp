@@ -185,7 +185,12 @@ static String get baseUrl {
         case 503:
           throw ServerException(message);
         default:
-          throw AppException(message, code: response.statusCode.toString());
+          // رمز الخادم الدلالي (مثل PHONE_ALREADY_REGISTERED) إن وُجد —
+          // تبني عليه الشاشة تصرّفاً مفهوماً بدل رسالة خطأ وحسب
+          throw AppException(
+            message,
+            code: (data['code'] ?? response.statusCode).toString(),
+          );
       }
     } on FormatException {
       throw DataFormatException();
