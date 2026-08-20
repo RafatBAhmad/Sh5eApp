@@ -21,6 +21,9 @@ class ChatRoom {
   final String? groupId;
   final String? description; // وصف المجموعة (اختياري)
   final Map<String, String> memberRoles; // uid -> role (admin/teacher/student…)
+
+  /// صورة المجموعة (Data URI). للحلقة تُنسخ من صورة الحلقة على الخادم.
+  final String? image;
   final String? lastMessage;
   final DateTime? lastMessageAt;
   final Map<String, dynamic> lastReadAt; // uid -> Timestamp
@@ -38,15 +41,20 @@ class ChatRoom {
     this.groupId,
     this.description,
     this.memberRoles = const {},
+    this.image,
     this.lastMessage,
     this.lastMessageAt,
     this.lastReadAt = const {},
   });
 
-  factory ChatRoom.fromDoc(DocumentSnapshot doc) {
-    final d = doc.data() as Map<String, dynamic>? ?? {};
+  factory ChatRoom.fromDoc(DocumentSnapshot doc) =>
+      ChatRoom.fromMap(doc.id, doc.data() as Map<String, dynamic>? ?? const {});
+
+  /// البناء من خريطة — منفصلٌ عن Firestore ليُختبر، ولأن الوثائق القديمة
+  /// تنقصها حقول أُضيفت لاحقاً فيجب أن يحتمل كلَّ نقص
+  factory ChatRoom.fromMap(String id, Map<String, dynamic> d) {
     return ChatRoom(
-      id: doc.id,
+      id: id,
       type: d['type'] ?? 'custom',
       name: d['name'] ?? '',
       instituteId: d['instituteId'] ?? '',
@@ -62,6 +70,7 @@ class ChatRoom {
       description: d['description'],
       memberRoles: ((d['memberRoles'] ?? const {}) as Map)
           .map((k, v) => MapEntry(k.toString(), (v ?? '').toString())),
+      image: d['image'],
       lastMessage: d['lastMessage'],
       lastMessageAt: _toDate(d['lastMessageAt']),
       lastReadAt: Map<String, dynamic>.from(d['lastReadAt'] ?? const {}),
@@ -77,6 +86,12 @@ class ChatRoom {
     return name;
   }
 
+  /// الطرف الآخر في المحادثة الثنائية (فارغ لغيرها)
+  String otherMember(String myUid) {
+    if (type != 'private') return '';
+    return members.firstWhere((m) => m != myUid, orElse: () => '');
+  }
+
   IconData get icon {
     switch (type) {
       case 'general':
@@ -90,9 +105,33 @@ class ChatRoom {
     }
   }
 
+  /// كم عضواً (عدا المُرسِل) قرأ رسالةً أُرسلت في [messageAt].
+  ///
+  /// نعتمد إيصال القراءة على مستوى الغرفة (lastReadAt) لا على readBy في
+  /// الرسالة: الأخير لا يُكتب إلا لآخر عشرين رسالة غير مقروءة عند الفتح،
+  /// فتبقى الرسائل الأقدم بلا إيصال وإن قرأها الجميع.
+  int readCount(DateTime? messageAt, String senderId) {
+    if (messageAt == null) return 0;
+    var count = 0;
+    for (final uid in members) {
+      if (uid == senderId) continue;
+      final at = _toDate(lastReadAt[uid]);
+      if (at != null && !at.isBefore(messageAt)) count++;
+    }
+    return count;
+  }
+
+  /// عدد من يُنتظر أن يقرأوا (كل الأعضاء عدا المُرسِل)
+  int readersExpected(String senderId) =>
+      members.where((m) => m != senderId).length;
+
   /// هل هناك رسائل غير مقروءة للمستخدم؟
   bool hasUnread(String myUid) {
     if (lastMessageAt == null) return false;
+    // غرفة أُنشئت ولم تصلها رسالة بعد: الخادم يضع لحظة إنشائها في
+    // lastMessageAt، فكانت تُعدّ «غير مقروءة» دائماً — رقمٌ في الشارة
+    // لا تقابله رسالة، ولا يزول مهما فُتحت المحادثات.
+    if (lastMessage == null || lastMessage!.isEmpty) return false;
     final read = _toDate(lastReadAt[myUid]);
     if (read == null) return true;
     return lastMessageAt!.isAfter(read);
@@ -113,6 +152,19 @@ class ChatMessage {
   final Map<String, String> reactions; // uid -> emoji
   final bool edited;
 
+  /// الرسالة المردود عليها — مقتطف مخزَّن معها كي لا نجلبها من جديد
+  final String? replyToId;
+  final String? replyToName;
+  final String? replyToText;
+
+  /// معرّفات من أُشير إليهم بـ@ في النصّ
+  final List<String> mentions;
+
+  /// استفتاء: سؤال وخيارات، والأصوات uid -> رقم الخيار
+  final String? pollQuestion;
+  final List<String> pollOptions;
+  final Map<String, int> pollVotes;
+
   ChatMessage({
     required this.id,
     required this.senderId,
@@ -125,23 +177,66 @@ class ChatMessage {
     this.readBy = const [],
     this.reactions = const {},
     this.edited = false,
+    this.replyToId,
+    this.replyToName,
+    this.replyToText,
+    this.mentions = const [],
+    this.pollQuestion,
+    this.pollOptions = const [],
+    this.pollVotes = const {},
   });
 
-  factory ChatMessage.fromDoc(DocumentSnapshot doc) {
-    final d = doc.data() as Map<String, dynamic>? ?? {};
+  factory ChatMessage.fromDoc(DocumentSnapshot doc) => ChatMessage.fromMap(
+      doc.id, doc.data() as Map<String, dynamic>? ?? const {});
+
+  /// البناء من خريطة — انظر ChatRoom.fromMap
+  factory ChatMessage.fromMap(String id, Map<String, dynamic> d) {
     return ChatMessage(
-      id: doc.id,
+      id: id,
       senderId: d['senderId'] ?? '',
       senderName: d['senderName'] ?? '',
       text: d['text'] ?? '',
       type: d['type'] ?? 'text',
       mediaUrl: d['mediaUrl'],
-      durationMs: d['durationMs'],
+      durationMs: d['durationMs'] is num ? (d['durationMs'] as num).toInt() : null,
       createdAt: _toDate(d['createdAt']),
       readBy: List<String>.from(d['readBy'] ?? const []),
-      reactions: Map<String, String>.from(d['reactions'] ?? const {}),
+      reactions: ((d['reactions'] ?? const {}) as Map)
+          .map((k, v) => MapEntry(k.toString(), (v ?? '').toString())),
       edited: d['edited'] == true,
+      replyToId: d['replyToId'],
+      replyToName: d['replyToName'],
+      replyToText: d['replyToText'],
+      mentions: List<String>.from(d['mentions'] ?? const []),
+      pollQuestion: d['pollQuestion'],
+      pollOptions: List<String>.from(d['pollOptions'] ?? const []),
+      // صوتٌ بقيمة غير رقمية (كتابة ناقصة أو بيانات قديمة) كان يُسقط
+      // بناء الرسالة كلّه، فينهار بثّ الغرفة بأسرها لا الاستفتاء وحده
+      pollVotes: {
+        for (final e in ((d['pollVotes'] ?? const {}) as Map).entries)
+          if (e.value is num) e.key.toString(): (e.value as num).toInt()
+      },
     );
+  }
+
+  bool get isPoll => type == 'poll';
+
+  /// تجميع التفاعلات: رمز -> من وضعوه. يبقى ترتيب الظهور ثابتاً.
+  Map<String, List<String>> get reactionGroups {
+    final out = <String, List<String>>{};
+    reactions.forEach((uid, emoji) {
+      (out[emoji] ??= []).add(uid);
+    });
+    return out;
+  }
+
+  /// عدد أصوات كل خيار في الاستفتاء
+  List<int> get pollCounts {
+    final counts = List<int>.filled(pollOptions.length, 0);
+    for (final v in pollVotes.values) {
+      if (v >= 0 && v < counts.length) counts[v] += 1;
+    }
+    return counts;
   }
 }
 

@@ -1,4 +1,5 @@
 const Group = require('../models/Group');
+const Institute = require('../models/Institute');
 const User = require('../models/User');
 const logger = require('../utils/logger');
 const { createChatToken } = require('../utils/firebaseAdmin');
@@ -69,6 +70,36 @@ exports.getChatToken = async (req, res) => {
 };
 
 /**
+ * حلقات المستخدم التي يراها في محادثاته — بها يُحسب دليل المراسلة وصور
+ * الغرف معاً، فلا يدرج تعريفُ النطاق في موضعين فيختلفا.
+ *
+ * ملاحظة: هذه ليست حلقات «الإشراف». رمز المحادثات المخصّص يحمل حلقات
+ * الشيخ التي يُدرّسها وحدها، لأن قواعد Firestore تمنحه فيها الكتم والطرد —
+ * فلا تُوسَّع بما انتسب إليه طالباً.
+ */
+const scopedGroupIds = async (user) => {
+  const institute = user.institute;
+  if (!institute) return [];
+  const enrolled = user.groupIdsFor ? user.groupIdsFor(institute) : [];
+
+  if (['super_admin', 'admin'].includes(user.role)) {
+    const all = await Group.find({ institute }).select('_id').lean();
+    return all.map((g) => g._id.toString());
+  }
+
+  if (user.role === 'teacher') {
+    const taught = await Group.find({ institute, teacher: user._id })
+      .select('_id')
+      .lean();
+    return [...taught.map((g) => g._id.toString()), ...enrolled].filter(
+      (id, i, all) => all.indexOf(id) === i
+    );
+  }
+
+  return enrolled;
+};
+
+/**
  * من يستطيع هذا المستخدم مراسلته داخل داره — يُحسب على الخادم لا على العميل:
  *  - المدير والمشرف: كل أعضاء الدار
  *  - الشيخ: طلاب حلقاته + إدارة الدار
@@ -87,12 +118,8 @@ const chatDirectoryFor = async (user) => {
 
   if (role === 'teacher') {
     // حلقاته التي يشرف عليها + الحلقات التي انتسب إليها طالباً
-    const taught = await Group.find({ institute, teacher: user._id }).select('_id');
+    const groupIds = await scopedGroupIds(user);
     const enrolled = user.groupIdsFor ? user.groupIdsFor(institute) : [];
-    const groupIds = [
-      ...taught.map((g) => g._id.toString()),
-      ...enrolled
-    ].filter((id, i, all) => all.indexOf(id) === i);
 
     const or = [
       { memberships: { $elemMatch: { institute, group: { $in: groupIds } } } },
@@ -154,6 +181,39 @@ exports.getDirectory = async (req, res) => {
   } catch (error) {
     logger.error('Error in getDirectory:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب جهات المراسلة' });
+  }
+};
+
+// @desc    صور غرف المحادثات: صورة كل حلقة يراها المستخدم + شعار الدار
+// @route   GET /api/chat/room-images
+// @access  Private (أعضاء الدار)
+//
+// لا تُخزَّن الصور في وثائق Firestore: الصورة Data URI بمئات الكيلوبايتات،
+// ووثيقة الغرفة تُبثّ كاملةً إلى كل عضو مع كل رسالة جديدة — فتتضخّم كلفة
+// المحادثة بلا داعٍ. التطبيق يجلبها من هنا مرةً واحدة لكل جلسة.
+exports.getRoomImages = async (req, res) => {
+  try {
+    const user = req.user;
+    const institute = user.institute;
+
+    // النطاق نفسه الذي يحكم دليل المراسلة: من لا يرى الحلقة لا تصله صورتها
+    const groupIds = await scopedGroupIds(user);
+
+    const [groups, inst] = await Promise.all([
+      Group.find({ _id: { $in: groupIds } }).select('image').lean(),
+      Institute.findById(institute).select('logo').lean()
+    ]);
+
+    const data = {};
+    for (const g of groups) {
+      if (g.image) data[roomId(g._id)] = g.image;
+    }
+    if (inst && inst.logo) data[`general_${institute.toString()}`] = inst.logo;
+
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    logger.error('Error in getRoomImages:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب صور المحادثات' });
   }
 };
 

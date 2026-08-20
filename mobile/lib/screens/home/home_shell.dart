@@ -95,9 +95,13 @@ class _HomeShellState extends State<HomeShell> {
         ),
         actions: [
           StreamBuilder<int>(
+            // مفتاحٌ بالملف المفتوح: بلا هذا يبقى بثّ الملف السابق بعد
+            // التبديل، فتعرض الشارة رقم غيره
+            key: ValueKey('chat-badge-${user.id}'),
             stream: ChatService.instance.unreadCountStream(),
             builder: (context, snap) {
-              final count = snap.data ?? 0;
+              // خطأ في البثّ لا يُترك ليُبقي آخر رقم عالقاً
+              final count = snap.hasError ? 0 : (snap.data ?? 0);
               return Stack(
                 alignment: Alignment.center,
                 children: [
@@ -106,11 +110,14 @@ class _HomeShellState extends State<HomeShell> {
                     icon: const Icon(Icons.forum_outlined),
                     onPressed: () => context.push('/chats'),
                   ),
+                  // الشارة فوق الأيقونة كانت تبتلع اللمسة (نصّ الرقم
+                  // يستقبل اللمس)، فيلزم الضغط أكثر من مرة لفتح المحادثات
                   if (count > 0)
                     Positioned(
                       top: 8,
                       left: 8,
-                      child: Container(
+                      child: IgnorePointer(
+                          child: Container(
                         padding: const EdgeInsets.all(4),
                         decoration: const BoxDecoration(
                             color: Colors.red, shape: BoxShape.circle),
@@ -124,7 +131,7 @@ class _HomeShellState extends State<HomeShell> {
                               fontWeight: FontWeight.bold),
                           textAlign: TextAlign.center,
                         ),
-                      ),
+                      )),
                     ),
                 ],
               );
@@ -143,7 +150,8 @@ class _HomeShellState extends State<HomeShell> {
                     Positioned(
                       top: 8,
                       left: 8,
-                      child: Container(
+                      child: IgnorePointer(
+                          child: Container(
                         padding: const EdgeInsets.all(4),
                         decoration: const BoxDecoration(
                           color: Colors.red,
@@ -162,7 +170,7 @@ class _HomeShellState extends State<HomeShell> {
                           ),
                           textAlign: TextAlign.center,
                         ),
-                      ),
+                      )),
                     ),
                 ],
               );

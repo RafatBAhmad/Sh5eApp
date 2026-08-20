@@ -77,6 +77,16 @@ service cloud.firestore {
     function canSend(c) {
       return c.get('readOnly', false) == false || isRoomAdmin(c);
     }
+    // إيصال القراءة على الغرفة خريطة مشتركة (uid -> وقت)، ومنها تُحسب
+    // «قرأها الجميع» في التطبيق — فلولا هذا القيد زوّر أي عضو قراءة
+    // الآخرين أو محا إيصالاتهم بكتابة الخريطة كاملةً.
+    function readReceiptIsMine() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+                .hasAny(['lastReadAt'])
+        || request.resource.data.lastReadAt
+             .diff(resource.data.get('lastReadAt', {})).affectedKeys()
+             .hasOnly([request.auth.uid]);
+    }
 
     // حالة الحضور: كل موثَّق يقرأ، ولا يكتب إلا وثيقته هو
     match /presence/{uid} {
@@ -121,12 +131,26 @@ service cloud.firestore {
         //    الإعدادات فقط — لا كتم، ولا إضافة عضو، ولا إخراج عضو.
         || (isRoomAdmin(resource.data)
             && request.auth.uid in resource.data.members
+            && readReceiptIsMine()
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['name', 'description', 'readOnly',
                            'lastMessage', 'lastMessageAt', 'lastReadAt']))
 
-        // ٣) عضو عادي: آخر رسالة وإيصال القراءة فقط
+        // ٢ب) صورة المجموعة المخصّصة — لمنشئها وحده. صورة الحلقة والدار
+        //     العامة يضبطها الخادم من صورة الحلقة/شعار الدار، فلا تُكتب من
+        //     الجهاز أصلاً (والمزامنة تمحو ما كُتب).
+        //     والحجم مقيَّد هنا لا في التطبيق وحده: ضغط الصورة على الجهاز
+        //     ليس حاجزاً، ووثيقة الغرفة تُبثّ كاملةً مع كل رسالة.
+        || (isRoomAdmin(resource.data)
+            && resource.data.get('type', '') == 'custom'
+            && (request.resource.data.image == null
+                || request.resource.data.image.size() < 200000)
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['image']))
+
+        // ٣) عضو عادي: آخر رسالة وإيصال قراءته هو
         || (request.auth.uid in resource.data.members
+            && readReceiptIsMine()
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['lastMessage', 'lastMessageAt', 'lastReadAt']))
 
@@ -159,22 +183,58 @@ service cloud.firestore {
           && canSend(room(chatId))
           && request.resource.data.senderId == request.auth.uid;
 
-        // العضو يحدّث التفاعلات/إيصالات القراءة فقط؛ والمُرسِل يعدّل نص رسالته
+        // العضو يحدّث إيصال قراءته وتفاعله وصوته في الاستفتاء — كلٌّ باسمه
+        // هو وحده؛ والمُرسِل يعدّل نص رسالته.
+        //
+        // القيد على المفتاح مقصود: «التفاعلات» و«الأصوات» خرائط مشتركة
+        // (uid -> قيمة)، ولولا تقييد المفتاح المتغيّر لاستطاع أي عضو أن
+        // يكتب الخريطة كاملةً فيمحو تفاعلات غيره أو يبدّل أصواتهم.
         allow update: if signedIn() && isMemberOf(chatId) && (
-          request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['reactions', 'readBy'])
+          // إيصال قراءة: يضيف نفسه ولا يحذف أحداً — لولا هذا القيد لأمكن
+          // لأي عضو أن يمحو إيصالات الجميع بكتابة قائمة فارغة
+          (request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['readBy'])
+           && request.resource.data.readBy.toSet()
+                .hasAll(resource.data.get('readBy', []).toSet())
+           && request.resource.data.readBy.toSet()
+                .difference(resource.data.get('readBy', []).toSet())
+                .hasOnly([request.auth.uid]))
+
+          // التفاعل والتصويت مشاركةٌ في المجموعة، فالمكتوم ممنوع منهما كما
+          // هو ممنوع من الكتابة. ولا نشترط canSend هنا: «كتم الجميع» يبقي
+          // النشر للمشرف وحده، ولو مُنع التصويت معه لصار الاستفتاء الذي
+          // ينشره المشرف في غرفة الإعلانات بلا معنى.
+          || (request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['reactions'])
+              && !isMuted(room(chatId))
+              && request.resource.data.reactions
+                   .diff(resource.data.get('reactions', {})).affectedKeys()
+                   .hasOnly([request.auth.uid]))
+
+          || (request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['pollVotes'])
+              && !isMuted(room(chatId))
+              && request.resource.data.pollVotes
+                   .diff(resource.data.get('pollVotes', {})).affectedKeys()
+                   .hasOnly([request.auth.uid]))
+
           || (resource.data.senderId == request.auth.uid
               && request.resource.data.diff(resource.data).affectedKeys()
                    .hasOnly(['text', 'edited']))
         );
 
+        // حذف الرسالة: صاحبها يحذفها، ومسؤول المجموعة يحذف ما شاء **داخل
+        // مجموعته هو**. ولا أحد سوى هذين — لا إدارة الدار ولا شيخ الحلقة
+        // في مجموعة ليس مسؤولها، ولا طرفٌ في محادثة ثنائية يمحو كلام
+        // الطرف الآخر (طرفا المحادثة الثنائية كلاهما في admins، فنستثنيها).
+        //
         // roomExists مقصود حتى لحذف المُرسِل رسالته: رسائل غرفة محذوفة
         // لا تُقرأ أصلاً (القراءة تشترط العضوية ومعها وجود الغرفة)
         allow delete: if signedIn()
           && roomExists(chatId)
           && (resource.data.senderId == request.auth.uid
-              || canModerate(room(chatId))
-              || isRoomAdmin(room(chatId)));
+              || (room(chatId).get('type', '') != 'private'
+                  && isRoomAdmin(room(chatId))));
       }
     }
   }

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -10,10 +11,13 @@ import 'package:record/record.dart';
 import '../../models/chat_models.dart';
 import '../../services/chat_service.dart';
 import '../../services/push_notification_service.dart';
+import '../../utils/image_helper.dart';
+import '../../utils/link_text.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
-/// شاشة المحادثة: رسائل نصية/صور/صوت + تفاعلات + إيصالات قراءة + إدارة
+/// شاشة المحادثة: رسائل نصية/صور/صوت/استفتاءات + ردّ وإشارة @ + تفاعلات
+/// مجمَّعة + خطّ فاصل لغير المقروء + إيصالات قراءة + إدارة الغرفة.
 class ChatRoomScreen extends StatefulWidget {
   final String chatId;
   const ChatRoomScreen({super.key, required this.chatId});
@@ -28,11 +32,31 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _rec = AudioRecorder();
   final _player = AudioPlayer();
 
+  /// الرسالة الصوتية التي تُشغَّل الآن — مشغّلٌ واحد لكل الفقاعات، فبلا
+  /// هذا يبقى زرّ الفقاعة السابقة على «إيقاف» وقد توقّف صوتها فعلاً
+  final ValueNotifier<String?> _playingId = ValueNotifier(null);
+
   bool _recording = false;
   int _recStartMs = 0;
   bool _searching = false;
   String _query = '';
   ChatRoom? _room;
+
+  /// الرسالة التي نردّ عليها الآن (شريط فوق حقل الكتابة)
+  ChatMessage? _replyTo;
+
+  /// من أُشير إليهم في المسودّة الحالية: الاسم المعروض -> المعرّفات.
+  /// الاسم قد يتكرّر بين عضوين (أسماء رباعية متشابهة في الحلقة الواحدة)،
+  /// فنحتفظ بكل من اختير بهذا الاسم بدل أن يطمس آخرُهم سابقَه.
+  final Map<String, Set<String>> _draftMentions = {};
+
+  /// نصّ ما بعد @ الذي يكتبه المستخدم الآن (null = لا اقتراحات)
+  String? _mentionQuery;
+
+  /// لحظة آخر قراءة عند **دخول** الشاشة — بها يُرسم الخطّ الفاصل.
+  /// تُقرأ مرة واحدة قبل تعليم الرسائل مقروءة، وإلا اختفى الخطّ فوراً.
+  DateTime? _lastReadAt;
+  bool _lastReadResolved = false;
 
   @override
   void initState() {
@@ -41,13 +65,35 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     // معلّقاً فيظنّه رسالة جديدة
     WidgetsBinding.instance.addPostFrameCallback(
         (_) => PushNotificationService().clearTray());
+    _prepare();
+    _textC.addListener(_onDraftChanged);
+  }
+
+  Future<void> _prepare() async {
+    // الوصول قد يكون من إشعار مباشرةً دون المرور بقائمة المحادثات، فلا
+    // تكون جلسة Firebase قد بدأت بعد — عندها تفشل كل الاستعلامات هنا.
+    if (!_chat.isReady) await _chat.init();
+    final at = await _chat.lastReadAt(widget.chatId);
+    if (!mounted) return;
+    setState(() {
+      _lastReadAt = at;
+      _lastReadResolved = true;
+    });
+
+    // الصور تحسين تجميلي فلا تُؤخّر ظهور الرسائل: انتظارها هنا كان يحبس
+    // المحادثة المفتوحة من إشعار خلف طلبَي الدليل والصور معاً.
+    _chat.loadImages().then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
   void dispose() {
+    _textC.removeListener(_onDraftChanged);
     _textC.dispose();
     _rec.dispose();
     _player.dispose();
+    _playingId.dispose();
     super.dispose();
   }
 
@@ -68,18 +114,206 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   /// (تفرضه قواعد Firestore أيضاً)
   bool get _canModerate => _chat.canModerate(_room);
 
+  /// حذف رسالة غيره: مسؤول المجموعة داخل مجموعته هو وحده.
+  ///
+  /// لا إدارة الدار في مجموعة ليست لها، ولا طرفٌ في محادثة ثنائية يمحو
+  /// كلام الطرف الآخر — وطرفا الثنائية كلاهما في admins فنستثنيها صراحةً.
+  /// وقواعد Firestore تفرض الشيء نفسه، فإخفاء الزرّ وحده ليس حماية.
+  bool get _canDeleteOthers {
+    final r = _room;
+    if (r == null || r.type == 'private') return false;
+    return r.admins.contains(_chat.myUid);
+  }
+
+  // ===== الإشارة بـ@ =====
+
+  /// نراقب المسودّة: إن كان المؤشّر داخل كلمة تبدأ بـ@ أظهرنا قائمة الأعضاء
+  void _onDraftChanged() {
+    final r = _room;
+    if (r == null || r.type == 'private') return;
+    final sel = _textC.selection.baseOffset;
+    final text = _textC.text;
+    String? q;
+    if (sel > 0 && sel <= text.length) {
+      final before = text.substring(0, sel);
+      final at = before.lastIndexOf('@');
+      // لا اقتراحات إن كانت @ في وسط كلمة أو بعدها مسافة
+      if (at >= 0 &&
+          (at == 0 || before[at - 1] == ' ' || before[at - 1] == '\n')) {
+        final frag = before.substring(at + 1);
+        if (!frag.contains(' ') && !frag.contains('\n')) q = frag;
+      }
+    }
+    if (q != _mentionQuery) setState(() => _mentionQuery = q);
+  }
+
+  void _insertMention(String uid, String name) {
+    final sel = _textC.selection.baseOffset;
+    final text = _textC.text;
+    final before = text.substring(0, sel);
+    final at = before.lastIndexOf('@');
+    if (at < 0) return;
+    final replaced = '${text.substring(0, at)}@$name ${text.substring(sel)}';
+    (_draftMentions[name] ??= <String>{}).add(uid);
+    _textC.value = TextEditingValue(
+      text: replaced,
+      selection: TextSelection.collapsed(offset: at + name.length + 2),
+    );
+    setState(() => _mentionQuery = null);
+  }
+
+  /// المُشار إليهم فعلاً: من بقي اسمه في النصّ عند الإرسال
+  List<String> _mentionsIn(String text) {
+    final out = <String>{};
+    _draftMentions.forEach((name, uids) {
+      if (text.contains('@$name')) out.addAll(uids);
+    });
+    return out.toList();
+  }
+
   Future<void> _sendText() async {
     final t = _textC.text.trim();
     if (t.isEmpty) return;
+    final mentions = _mentionsIn(t);
+    final reply = _replyTo;
     _textC.clear();
-    await _chat.sendText(widget.chatId, t, room: _room);
+    _draftMentions.clear();
+    setState(() {
+      _replyTo = null;
+      _mentionQuery = null;
+    });
+    await _chat.sendText(widget.chatId, t,
+        room: _room, replyTo: reply, mentions: mentions);
   }
 
   Future<void> _sendImage() async {
     final picked = await ImagePicker()
         .pickImage(source: ImageSource.gallery, imageQuality: 70);
     if (picked == null) return;
-    await _chat.sendImage(widget.chatId, File(picked.path), room: _room);
+    // الردّ يشمل الصورة والصوت أيضاً — كان يُهمَل فيهما فيبقى شريط الردّ
+    // معلّقاً ويُرسَل المرفق بلا صلة بما رُدّ عليه
+    final reply = _takeReply();
+    await _chat.sendImage(widget.chatId, File(picked.path),
+        room: _room, replyTo: reply);
+  }
+
+  /// يأخذ الرسالة المردود عليها ويُغلق شريط الردّ (استعمال واحد لكل ردّ)
+  ChatMessage? _takeReply() {
+    final reply = _replyTo;
+    if (reply != null && mounted) setState(() => _replyTo = null);
+    return reply;
+  }
+
+  /// إنشاء استفتاء: سؤال وحتى ستة خيارات
+  Future<void> _sendPoll() async {
+    final questionC = TextEditingController();
+    final optionCs = [TextEditingController(), TextEditingController()];
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          title: const Text('استفتاء'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: questionC,
+                  autofocus: true,
+                  decoration: const InputDecoration(labelText: 'السؤال'),
+                ),
+                const SizedBox(height: 8),
+                ...List.generate(
+                  optionCs.length,
+                  (i) => Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: TextField(
+                      controller: optionCs[i],
+                      decoration:
+                          InputDecoration(labelText: 'الخيار ${i + 1}'),
+                    ),
+                  ),
+                ),
+                if (optionCs.length < 6)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('خيار آخر'),
+                      onPressed: () =>
+                          setDialog(() => optionCs.add(TextEditingController())),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('إرسال')),
+          ],
+        ),
+      ),
+    );
+
+    // الحقول تُنشأ لكل استفتاء، فنتخلّص منها في الحالين — أُرسل أم أُلغي
+    try {
+      if (ok != true) return;
+      await _chat.sendPoll(
+        widget.chatId,
+        questionC.text,
+        optionCs.map((c) => c.text).toList(),
+        room: _room,
+        replyTo: _takeReply(),
+      );
+    } catch (e) {
+      if (mounted) {
+        showAppSnackBar(context, '$e'.replaceFirst('Exception: ', ''),
+            isError: true);
+      }
+    } finally {
+      questionC.dispose();
+      for (final c in optionCs) {
+        c.dispose();
+      }
+    }
+  }
+
+  void _attachMenu() {
+    showModalBottomSheet(
+      context: context,
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.image_outlined,
+                  color: AppTheme.primaryColor),
+              title: const Text('صورة'),
+              onTap: () {
+                Navigator.pop(context);
+                _sendImage();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.poll_outlined,
+                  color: AppTheme.primaryColor),
+              title: const Text('استفتاء'),
+              subtitle: const Text('سؤال بخيارات يصوّت عليها الأعضاء',
+                  style: TextStyle(fontSize: 12)),
+              onTap: () {
+                Navigator.pop(context);
+                _sendPoll();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// تسجيل/إيقاف ملاحظة صوتية.
@@ -92,7 +326,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         if (mounted) setState(() => _recording = false);
         if (path != null) {
           final dur = DateTime.now().millisecondsSinceEpoch - _recStartMs;
-          await _chat.sendVoice(widget.chatId, File(path), dur, room: _room);
+          await _chat.sendVoice(widget.chatId, File(path), dur,
+              room: _room, replyTo: _takeReply());
         }
       } catch (e) {
         if (mounted) {
@@ -136,6 +371,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void _messageActions(ChatMessage m) {
     const emojis = ['👍', '❤️', '🤲', '🌟', '😊', '📿'];
     final mine = m.senderId == _chat.myUid;
+    // نصّ الاستفتاء سؤاله وخياراته — لا نصّ الرسالة (وهو فارغ فيه)
+    final copyable = m.isPoll
+        ? [m.pollQuestion ?? '', ...m.pollOptions].join('\n').trim()
+        : m.text.trim();
+    final links = extractLinks(copyable);
     showModalBottomSheet(
       context: context,
       builder: (_) => SafeArea(
@@ -152,7 +392,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     .map((e) => InkWell(
                           onTap: () {
                             Navigator.pop(context);
-                            _chat.toggleReaction(widget.chatId, m.id, e);
+                            _guard(
+                                () => _chat.toggleReaction(
+                                    widget.chatId, m.id, e),
+                                'تعذّر التفاعل');
                           },
                           child: Text(e, style: const TextStyle(fontSize: 30)),
                         ))
@@ -160,6 +403,49 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
             ),
             const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.reply_outlined),
+              title: const Text('ردّ'),
+              onTap: () {
+                Navigator.pop(context);
+                setState(() => _replyTo = m);
+              },
+            ),
+            // نسخ النصّ: لم يكن ممكناً أصلاً، فمن أراد رابطاً أو رقماً
+            // في رسالة اضطرّ إلى كتابته بيده
+            if (copyable.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.copy_outlined),
+                title: const Text('نسخ النصّ'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _copy(copyable, 'تم نسخ النصّ');
+                },
+              ),
+            for (final link in links) ...[
+              ListTile(
+                leading: const Icon(Icons.open_in_new,
+                    color: AppTheme.primaryColor),
+                title: Text(link,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13)),
+                subtitle: const Text('فتح الرابط',
+                    style: TextStyle(fontSize: 11)),
+                trailing: IconButton(
+                  icon: const Icon(Icons.copy_outlined, size: 20),
+                  tooltip: 'نسخ الرابط',
+                  onPressed: () {
+                    Navigator.pop(context);
+                    _copy(link, 'تم نسخ الرابط');
+                  },
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  openLink(context, link);
+                },
+              ),
+            ],
             if (mine && m.type == 'text')
               ListTile(
                 leading: const Icon(Icons.edit_outlined),
@@ -169,16 +455,105 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   _editMessage(m);
                 },
               ),
-            if (mine || _isRoomAdmin)
+            if (mine || _canDeleteOthers)
               ListTile(
                 leading: const Icon(Icons.delete_outline, color: Colors.red),
-                title:
-                    const Text('حذف', style: TextStyle(color: Colors.red)),
+                title: Text(mine ? 'حذف' : 'حذف رسالة العضو',
+                    style: const TextStyle(color: Colors.red)),
                 onTap: () {
                   Navigator.pop(context);
-                  _chat.deleteMessage(widget.chatId, m.id);
+                  _deleteMessage(m, mine);
                 },
               ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// تنفيذ عملية قد ترفضها القواعد (المكتوم يتفاعل أو يصوّت مثلاً) مع
+  /// إظهار السبب — كان الرفض يمرّ صامتاً فيبدو الزرّ معطوباً
+  Future<void> _guard(Future<void> Function() action, String failure) async {
+    try {
+      await action();
+    } catch (e) {
+      if (!mounted) return;
+      final muted = _room?.mutedMembers.contains(_chat.myUid) ?? false;
+      showAppSnackBar(
+          context, muted ? 'تم كتمك في هذه المحادثة' : '$failure: $e',
+          isError: true);
+    }
+  }
+
+  Future<void> _copy(String text, String done) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (mounted) showAppSnackBar(context, done);
+  }
+
+  /// حذف رسالة. حذف رسالة عضوٍ آخر يُستأذَن فيه: يمحوها عن الجميع بلا رجعة.
+  Future<void> _deleteMessage(ChatMessage m, bool mine) async {
+    if (!mine) {
+      final confirmed = await showConfirmDialog(
+        context,
+        title: 'حذف رسالة عضو',
+        message: 'ستُحذف رسالة ${m.senderName} من المجموعة لجميع الأعضاء '
+            'ولا يمكن التراجع.',
+        confirmText: 'حذف',
+        isDestructive: true,
+      );
+      if (!confirmed) return;
+    }
+    try {
+      await _chat.deleteMessage(widget.chatId, m.id);
+    } catch (e) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر الحذف: $e', isError: true);
+      }
+    }
+  }
+
+  /// من وضع كل رمز — تُفتح بالضغط على شريط التفاعلات
+  void _showReactors(ChatMessage m) {
+    final groups = m.reactionGroups;
+    final names = _room?.memberNames ?? const {};
+    showModalBottomSheet(
+      context: context,
+      builder: (_) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('التفاعلات',
+                  textAlign: TextAlign.center,
+                  style:
+                      TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            ),
+            for (final entry in groups.entries)
+              for (final uid in entry.value)
+                ListTile(
+                  dense: true,
+                  leading: AppAvatar(
+                    name: names[uid] ?? '',
+                    imageData: _chat.avatarOf(uid),
+                    radius: 16,
+                  ),
+                  title: Text(uid == _chat.myUid
+                      ? '${names[uid] ?? 'أنت'} (أنت)'
+                      : (names[uid] ?? 'عضو')),
+                  trailing:
+                      Text(entry.key, style: const TextStyle(fontSize: 20)),
+                  onTap: uid == _chat.myUid
+                      ? () {
+                          Navigator.pop(context);
+                          // كبسة على تفاعلك تسحبه
+                          _guard(
+                              () => _chat.toggleReaction(
+                                  widget.chatId, m.id, entry.key),
+                              'تعذّر سحب التفاعل');
+                        }
+                      : null,
+                ),
           ],
         ),
       ),
@@ -383,7 +758,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ...r.members.map((uid) {
             final muted = r.mutedMembers.contains(uid);
             return ListTile(
-              leading: AppAvatar(name: r.memberNames[uid] ?? '', radius: 16),
+              leading: AppAvatar(
+                name: r.memberNames[uid] ?? '',
+                imageData: _chat.avatarOf(uid),
+                radius: 16,
+              ),
               title: Text(r.memberNames[uid] ?? uid),
               // الكتم لمالك الدار وحده — كان الزر يظهر لكل عضو
               trailing: (uid == _chat.myUid || !_canModerate)
@@ -414,10 +793,32 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+  /// صورة الترويسة — على أرضية الشريط الخضراء، فالبديل أبيض شفّاف لا
+  /// أخضر باهت على أخضر
+  Widget _headerAvatar(ChatRoom? r) {
+    final bytes = ImageHelper.decode(r == null ? null : _chat.roomImage(r));
+    if (bytes != null) {
+      return CircleAvatar(radius: 18, backgroundImage: MemoryImage(bytes));
+    }
+    final name = r?.displayName(_chat.myUid ?? '') ?? '';
+    final isPrivate = r?.type == 'private';
+    return CircleAvatar(
+      radius: 18,
+      backgroundColor: Colors.white24,
+      child: isPrivate && name.trim().isNotEmpty
+          ? Text(name.trim().substring(0, 1),
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.bold))
+          : Icon(r?.icon ?? Icons.forum_outlined,
+              size: 18, color: Colors.white),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 0,
         title: _searching
             ? TextField(
                 autofocus: true,
@@ -432,18 +833,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 stream: _chat.roomStream(widget.chatId),
                 builder: (context, snap) {
                   _room = snap.data;
+                  _refreshMentionNames();
                   final r = _room;
                   // النقر على الهيدر يفتح تفاصيل المحادثة (كالواتساب)
                   return InkWell(
                     onTap: () => context.push('/chat-info/${widget.chatId}'),
                     child: Row(
                       children: [
-                        CircleAvatar(
-                          radius: 16,
-                          backgroundColor: Colors.white24,
-                          child: Icon(r?.icon ?? Icons.forum_outlined,
-                              size: 18, color: Colors.white),
-                        ),
+                        _headerAvatar(r),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(
@@ -484,7 +881,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       body: Column(
         children: [
           Expanded(
-            child: StreamBuilder<List<ChatMessage>>(
+            // لا نبدأ الاستماع قبل جاهزية الجلسة: بثٌّ يبدأ بلا هوية يُرفض
+            // مرةً واحدة ويبقى معطوباً ولو جهزت الهوية بعده بلحظة
+            child: !_lastReadResolved
+                ? const Center(child: CircularProgressIndicator())
+                : StreamBuilder<List<ChatMessage>>(
               stream: _chat.messagesStream(widget.chatId),
               builder: (context, snap) {
                 // بلا هذا الفرع كان فشل الصلاحيات يترك المؤشّر يدور للأبد
@@ -501,9 +902,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   return const Center(child: CircularProgressIndicator());
                 }
                 var msgs = snap.data!;
-                // إيصالات القراءة (بعد إطار البناء)
+                // إيصالات القراءة (بعد إطار البناء). لحظة آخر قراءة قُرئت
+                // قبل ذلك في _prepare، وإلا محا التعليمُ الخطَّ الفاصل
+                // قبل أن يُرسم.
+                //
+                // نمرّر القائمة كاملةً لا المُصفّاة: `msgs` تُستبدل أدناه
+                // بنتائج البحث، والاستدعاء مؤجَّل — فكان البحثُ المفتوح
+                // يمنع تعليم ما لا يطابقه مقروءاً، فلا يرى المُرسِل علامة
+                // القراءة أصلاً.
+                final all = msgs;
                 WidgetsBinding.instance.addPostFrameCallback(
-                    (_) => _chat.markRead(widget.chatId, msgs));
+                    (_) => _chat.markRead(widget.chatId, all));
                 if (_query.isNotEmpty) {
                   msgs = msgs
                       .where((m) => m.text.contains(_query))
@@ -512,83 +921,349 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 if (msgs.isEmpty) {
                   return const Center(child: Text('لا رسائل'));
                 }
+                // القائمة معكوسة (الأحدث في الأسفل)، فأقدم رسالة غير مقروءة
+                // هي آخر ما يحقّق الشرط — وفوقها يُرسم الخطّ الفاصل.
+                final divider = _query.isEmpty ? _firstUnreadIndex(msgs) : -1;
                 return ListView.builder(
                   reverse: true,
                   padding: const EdgeInsets.all(12),
                   itemCount: msgs.length,
-                  itemBuilder: (context, i) => _bubble(msgs[i]),
+                  itemBuilder: (context, i) {
+                    final bubble = _bubble(msgs[i]);
+                    if (i != divider) return bubble;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [_unreadDivider(), bubble],
+                    );
+                  },
                 );
               },
             ),
           ),
+          if (_mentionQuery != null) _mentionSuggestions(),
+          if (_replyTo != null) _replyBar(),
           _inputBar(),
         ],
       ),
     );
   }
 
-  Widget _bubble(ChatMessage m) {
-    final mine = m.senderId == _chat.myUid;
-    final readByOther = m.readBy.length > 1;
-    return GestureDetector(
-      onLongPress: () => _messageActions(m),
-      child: Align(
-        alignment: mine ? Alignment.centerLeft : Alignment.centerRight,
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 4),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          constraints: BoxConstraints(
-              maxWidth: MediaQuery.of(context).size.width * 0.72),
-          decoration: BoxDecoration(
-            color: mine ? AppTheme.primaryColor : Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: mine
-                ? null
-                : Border.all(color: Colors.grey.withValues(alpha: 0.2)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (!mine && m.senderName.isNotEmpty)
-                Text(m.senderName,
-                    style: TextStyle(
-                        fontSize: 11,
+  /// أقدم رسالة لم تُقرأ عند دخول الشاشة (-1 إن لا شيء)
+  int _firstUnreadIndex(List<ChatMessage> msgs) {
+    final at = _lastReadAt;
+    if (at == null) return -1;
+    for (var i = msgs.length - 1; i >= 0; i--) {
+      final m = msgs[i];
+      if (m.senderId == _chat.myUid) continue;
+      if (m.createdAt != null && m.createdAt!.isAfter(at)) return i;
+    }
+    return -1;
+  }
+
+  Widget _unreadDivider() => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            const Expanded(child: Divider(color: AppTheme.secondaryColor)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text('رسائل غير مقروءة',
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.secondaryColor)),
+            ),
+            const Expanded(child: Divider(color: AppTheme.secondaryColor)),
+          ],
+        ),
+      );
+
+  /// اقتراحات الإشارة @ — أعضاء الغرفة المطابقون لما كُتب بعد @
+  Widget _mentionSuggestions() {
+    final r = _room;
+    final q = _mentionQuery ?? '';
+    if (r == null) return const SizedBox.shrink();
+    final matches = r.members
+        .where((uid) => uid != _chat.myUid)
+        .where((uid) => q.isEmpty || (r.memberNames[uid] ?? '').contains(q))
+        .take(6)
+        .toList();
+    if (matches.isEmpty) return const SizedBox.shrink();
+    return Container(
+      constraints: const BoxConstraints(maxHeight: 200),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: Colors.grey.shade300)),
+      ),
+      child: ListView(
+        shrinkWrap: true,
+        children: matches.map((uid) {
+          final name = r.memberNames[uid] ?? 'عضو';
+          return ListTile(
+            dense: true,
+            leading: AppAvatar(
+                name: name, imageData: _chat.avatarOf(uid), radius: 14),
+            title: Text(name, style: const TextStyle(fontSize: 14)),
+            onTap: () => _insertMention(uid, name),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  /// شريط «ردّ على…» فوق حقل الكتابة
+  Widget _replyBar() {
+    final m = _replyTo!;
+    return Container(
+      color: Colors.grey[100],
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+      child: Row(
+        children: [
+          Container(width: 3, height: 34, color: AppTheme.primaryColor),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('ردّ على ${m.senderName}',
+                    style: const TextStyle(
+                        fontSize: 12,
                         fontWeight: FontWeight.bold,
                         color: AppTheme.primaryColor)),
-              _content(m, mine),
-              const SizedBox(height: 2),
-              Row(
+                Text(_snippet(m),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: Colors.grey[700])),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.close, size: 18),
+            onPressed: () => setState(() => _replyTo = null),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _snippet(ChatMessage m) {
+    switch (m.type) {
+      case 'image':
+        return '📷 صورة';
+      case 'voice':
+        return '🎙️ ملاحظة صوتية';
+      case 'poll':
+        return '📊 ${m.pollQuestion ?? 'استفتاء'}';
+      default:
+        return m.text;
+    }
+  }
+
+  Widget _bubble(ChatMessage m) {
+    final mine = m.senderId == _chat.myUid;
+    // الصحّان الزرقاوان لا يزرقّان إلا إذا قرأها **كل** الأعضاء؛ وقبل ذلك
+    // صحّان رماديان إن قرأها بعضهم، وصحٌّ واحد إن لم يقرأها أحد بعد.
+    final readers = _room?.readCount(m.createdAt, m.senderId) ?? 0;
+    final expected = _room?.readersExpected(m.senderId) ?? 0;
+    final readByAll = expected > 0 && readers >= expected;
+    final mentionsMe = m.mentions.contains(_chat.myUid);
+    final showAvatar = !mine && (_room?.type ?? '') != 'private';
+
+    final bubble = Container(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      constraints:
+          BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.72),
+      decoration: BoxDecoration(
+        color: mine ? AppTheme.primaryColor : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: mentionsMe
+            ? Border.all(color: AppTheme.secondaryColor, width: 2)
+            : (mine
+                ? null
+                : Border.all(color: Colors.grey.withValues(alpha: 0.2))),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!mine && m.senderName.isNotEmpty)
+            Text(m.senderName,
+                style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.primaryColor)),
+          if (m.replyToId != null) _quoted(m, mine),
+          _content(m, mine),
+          const SizedBox(height: 2),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${m.createdAt != null ? '${m.createdAt!.hour.toString().padLeft(2, '0')}:${m.createdAt!.minute.toString().padLeft(2, '0')}' : ''}'
+                '${m.edited ? ' • مُعدّلة' : ''}',
+                style: TextStyle(
+                    fontSize: 10,
+                    color: mine ? Colors.white70 : Colors.grey),
+              ),
+              if (mine) ...[
+                const SizedBox(width: 4),
+                Icon(readers > 0 ? Icons.done_all : Icons.done,
+                    size: 14,
+                    color:
+                        readByAll ? Colors.lightBlueAccent : Colors.white70),
+                // في المجموعات نبيّن كم قرأها، فلا يبقى المُرسِل يخمّن
+                // لماذا لم يزرقّ الصحّان
+                if (expected > 1 && readers > 0 && !readByAll) ...[
+                  const SizedBox(width: 2),
+                  Text('$readers/$expected',
+                      style: const TextStyle(
+                          fontSize: 9, color: Colors.white70)),
+                ],
+              ],
+            ],
+          ),
+          if (m.reactions.isNotEmpty) _reactionChips(m, mine),
+        ],
+      ),
+    );
+
+    return GestureDetector(
+      onLongPress: () => _messageActions(m),
+      // سحب الرسالة يفتح الردّ عليها — كما في واتساب. نشترط سحبة واضحة
+      // كي لا يفتح الردَّ أيُّ انحرافٍ أفقيٍّ عابر أثناء تصفّح الرسائل.
+      onHorizontalDragEnd: (d) {
+        if ((d.primaryVelocity ?? 0).abs() < 200) return;
+        setState(() => _replyTo = m);
+      },
+      child: Align(
+        alignment: mine ? Alignment.centerLeft : Alignment.centerRight,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (showAvatar) ...[
+              AppAvatar(
+                name: m.senderName,
+                imageData: _chat.avatarOf(m.senderId),
+                radius: 14,
+              ),
+              const SizedBox(width: 6),
+            ],
+            Flexible(child: bubble),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// أسماء الأعضاء مرتّبة بالأطول أولاً — تُحسب مرة لكل لقطة غرفة لا مرة
+  /// لكل فقاعة، فالغرفة العامة تُعيد بناء عشرات الفقاعات مع كل رسالة.
+  List<String> _mentionNames = const [];
+  ChatRoom? _mentionNamesFor;
+
+  void _refreshMentionNames() {
+    if (identical(_mentionNamesFor, _room)) return;
+    _mentionNamesFor = _room;
+    _mentionNames = (_room?.memberNames.values ?? const <String>[])
+        .where((n) => n.isNotEmpty)
+        .toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
+  }
+
+  /// مقتطف الرسالة المردود عليها داخل الفقاعة
+  Widget _quoted(ChatMessage m, bool mine) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: mine
+            ? Colors.white.withValues(alpha: 0.18)
+            : Colors.grey.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // شريط جانبي بلون مميّز — لا نستعمل حدّاً غير متجانس مع
+            // borderRadius لأن Flutter يرفض الجمع بينهما
+            Container(
+                width: 3,
+                color: mine ? Colors.white : AppTheme.primaryColor),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(m.replyToName ?? '',
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: mine ? Colors.white : AppTheme.primaryColor)),
+                  Text(
+                    m.replyToText ?? '',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: mine ? Colors.white70 : Colors.grey[700]),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// شريط التفاعلات المجمَّعة: كل رمز مرة واحدة ومعه عدده، والضغط يُظهر
+  /// من وضعوه.
+  Widget _reactionChips(ChatMessage m, bool mine) {
+    final groups = m.reactionGroups;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        children: groups.entries.map((e) {
+          final isMine = e.value.contains(_chat.myUid);
+          return InkWell(
+            onTap: () => _showReactors(m),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: mine
+                    ? Colors.white.withValues(alpha: 0.22)
+                    : Colors.grey.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(12),
+                border: isMine
+                    ? Border.all(
+                        color: mine ? Colors.white : AppTheme.primaryColor,
+                        width: 1)
+                    : null,
+              ),
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    '${m.createdAt != null ? '${m.createdAt!.hour.toString().padLeft(2, '0')}:${m.createdAt!.minute.toString().padLeft(2, '0')}' : ''}'
-                    '${m.edited ? ' • مُعدّلة' : ''}',
-                    style: TextStyle(
-                        fontSize: 10,
-                        color: mine ? Colors.white70 : Colors.grey),
-                  ),
-                  if (mine) ...[
-                    const SizedBox(width: 4),
-                    Icon(readByOther ? Icons.done_all : Icons.done,
-                        size: 14,
-                        color: readByOther ? Colors.lightBlueAccent : Colors.white70),
+                  Text(e.key, style: const TextStyle(fontSize: 14)),
+                  if (e.value.length > 1) ...[
+                    const SizedBox(width: 3),
+                    Text('${e.value.length}',
+                        style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: mine ? Colors.white : Colors.grey[800])),
                   ],
                 ],
               ),
-              if (m.reactions.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Wrap(
-                    spacing: 2,
-                    children: m.reactions.values
-                        .toSet()
-                        .map((e) => Text(e, style: const TextStyle(fontSize: 14)))
-                        .toList(),
-                  ),
-                ),
-            ],
-          ),
-        ),
+            ),
+          );
+        }).toList(),
       ),
     );
   }
@@ -604,10 +1279,112 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               errorBuilder: (_, __, ___) => const Icon(Icons.broken_image)),
         );
       case 'voice':
-        return _VoicePlayer(url: m.mediaUrl ?? '', durationMs: m.durationMs, tint: textColor, player: _player);
+        return _VoicePlayer(
+          messageId: m.id,
+          url: m.mediaUrl ?? '',
+          durationMs: m.durationMs,
+          tint: textColor,
+          player: _player,
+          playingId: _playingId,
+        );
+      case 'poll':
+        return _poll(m, mine);
       default:
-        return Text(m.text, style: TextStyle(color: textColor, fontSize: 15));
+        return _text(m, textColor, mine);
     }
+  }
+
+  /// نصّ الرسالة: الروابط تُفتح بالضغط، والإشارات @ تُبرَز
+  Widget _text(ChatMessage m, Color color, bool mine) {
+    return LinkedText(
+      text: m.text,
+      style: TextStyle(color: color, fontSize: 15, fontFamily: 'Cairo'),
+      linkColor: mine ? Colors.white : AppTheme.primaryColor,
+      mentionColor: mine ? Colors.amberAccent : AppTheme.primaryColor,
+      mentions: _mentionNames,
+    );
+  }
+
+  /// فقاعة الاستفتاء: الخيارات بنسبها، والضغط يصوّت أو يسحب الصوت
+  Widget _poll(ChatMessage m, bool mine) {
+    final counts = m.pollCounts;
+    final total = m.pollVotes.length;
+    final myVote = m.pollVotes[_chat.myUid];
+    final fg = mine ? Colors.white : Colors.black87;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.poll_outlined, size: 16, color: fg),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(m.pollQuestion ?? '',
+                  style: TextStyle(
+                      color: fg, fontWeight: FontWeight.bold, fontSize: 15)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ...List.generate(m.pollOptions.length, (i) {
+          final ratio = total == 0 ? 0.0 : counts[i] / total;
+          final chosen = myVote == i;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: InkWell(
+              onTap: () => _guard(
+                  () => _chat.votePoll(widget.chatId, m.id, i),
+                  'تعذّر التصويت'),
+              borderRadius: BorderRadius.circular(8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                          chosen
+                              ? Icons.check_circle
+                              : Icons.radio_button_unchecked,
+                          size: 16,
+                          color: fg),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(m.pollOptions[i],
+                            style: TextStyle(color: fg, fontSize: 14)),
+                      ),
+                      Text('${counts[i]}',
+                          style: TextStyle(
+                              color: fg,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: ratio,
+                      minHeight: 6,
+                      backgroundColor: mine
+                          ? Colors.white.withValues(alpha: 0.25)
+                          : Colors.grey.withValues(alpha: 0.2),
+                      valueColor: AlwaysStoppedAnimation(
+                          mine ? Colors.white : AppTheme.primaryColor),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+        Text(total == 0 ? 'لا أصوات بعد' : 'صوّت $total',
+            style: TextStyle(
+                fontSize: 11,
+                color: mine ? Colors.white70 : Colors.grey[600])),
+      ],
+    );
   }
 
   Widget _inputBar() {
@@ -636,7 +1413,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         child: Row(
           children: [
             IconButton(
-                icon: const Icon(Icons.image_outlined), onPressed: _sendImage),
+                tooltip: 'إرفاق',
+                icon: const Icon(Icons.add_circle_outline),
+                onPressed: _attachMenu),
             IconButton(
               icon: Icon(_recording ? Icons.stop_circle : Icons.mic_none,
                   color: _recording ? Colors.red : null),
@@ -671,34 +1450,42 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
 /// مشغّل ملاحظة صوتية بسيط
 class _VoicePlayer extends StatefulWidget {
+  final String messageId;
   final String url;
   final int? durationMs;
   final Color tint;
   final AudioPlayer player;
+  final ValueNotifier<String?> playingId;
   const _VoicePlayer(
-      {required this.url,
+      {required this.messageId,
+      required this.url,
       required this.durationMs,
       required this.tint,
-      required this.player});
+      required this.player,
+      required this.playingId});
 
   @override
   State<_VoicePlayer> createState() => _VoicePlayerState();
 }
 
 class _VoicePlayerState extends State<_VoicePlayer> {
-  bool _playing = false;
+  bool get _playing => widget.playingId.value == widget.messageId;
 
   Future<void> _toggle() async {
     if (_playing) {
       await widget.player.stop();
-      setState(() => _playing = false);
-    } else {
-      await widget.player.play(UrlSource(widget.url));
-      setState(() => _playing = true);
-      widget.player.onPlayerComplete.first.then((_) {
-        if (mounted) setState(() => _playing = false);
-      });
+      widget.playingId.value = null;
+      return;
     }
+    // تشغيل ملاحظة أخرى يوقف السابقة — والمؤشّر المشترك يُحدّث فقاعتها
+    await widget.player.stop();
+    await widget.player.play(UrlSource(widget.url));
+    widget.playingId.value = widget.messageId;
+    widget.player.onPlayerComplete.first.then((_) {
+      if (widget.playingId.value == widget.messageId) {
+        widget.playingId.value = null;
+      }
+    });
   }
 
   @override
@@ -707,12 +1494,19 @@ class _VoicePlayerState extends State<_VoicePlayer> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton(
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(),
-          icon: Icon(_playing ? Icons.pause_circle : Icons.play_circle,
-              color: widget.tint, size: 30),
-          onPressed: _toggle,
+        ValueListenableBuilder<String?>(
+          valueListenable: widget.playingId,
+          builder: (context, playing, _) => IconButton(
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            icon: Icon(
+                playing == widget.messageId
+                    ? Icons.pause_circle
+                    : Icons.play_circle,
+                color: widget.tint,
+                size: 30),
+            onPressed: _toggle,
+          ),
         ),
         const SizedBox(width: 8),
         Icon(Icons.graphic_eq, color: widget.tint, size: 18),

@@ -16,6 +16,9 @@ const logger = require('../utils/logger');
 
 const roomId = (groupId) => `circle_${groupId}`;
 
+/** FieldValue.delete() — تُقرأ عند الحاجة فقط لأن firebase-admin قد لا تُهيّأ */
+const deleteField = () => require('firebase-admin').firestore.FieldValue.delete();
+
 const db = () => {
   try {
     const admin = require('../utils/firebaseAdmin').getAdmin();
@@ -83,6 +86,9 @@ async function syncCircleRoom(groupId) {
       members,
       memberNames,
       memberRoles,
+      // صورة الحلقة تصير صورة محادثتها، لكنها **لا تُخزَّن هنا**: الصورة
+      // Data URI بمئات الكيلوبايتات، ووثيقة الغرفة تُبثّ كاملةً لكل عضو
+      // مع كل رسالة جديدة. يجلبها التطبيق مرةً من /chat/room-images.
       // مسؤولو المحادثة: شيخ الحلقة ومالك الدار — فيكتب المالك فيها
       // ولو فُعّل «كتم الجميع»
       admins: [
@@ -96,15 +102,19 @@ async function syncCircleRoom(groupId) {
         ...payload,
         mutedMembers: [],
         readOnly: false,
+        // بلا رسائل بعد: لحظة الإنشاء هنا كانت تجعل الغرفة «غير مقروءة»
+        // عند كل عضو، فتظهر شارة لا تقابلها رسالة
         lastMessage: null,
-        lastMessageAt: new Date()
+        lastMessageAt: null
       });
       logger.info(`Circle chat created for group ${group._id}`);
       return true;
     }
 
-    // نُبقي الكتم والوضع والرسالة الأخيرة كما ضبطها المشرف
-    await ref.update(payload);
+    // نُبقي الكتم والوضع والرسالة الأخيرة كما ضبطها المشرف.
+    // ونمحو أي صورة كُتبت في الوثيقة: صور الحلقات تُخدَم من
+    // /chat/room-images، وصورةٌ هنا تُثقل بثّ الوثيقة على كل عضو.
+    await ref.update({ ...payload, image: deleteField() });
     return true;
   } catch (error) {
     logger.error('syncCircleRoom failed', {
@@ -191,6 +201,8 @@ async function syncGeneralRoom(instituteId) {
       instituteId: instituteId.toString(),
       members: Object.keys(memberNames),
       memberNames,
+      // شعار الدار صورةً لهذه المحادثة — يُجلب من /chat/room-images لا من
+      // الوثيقة نفسها (انظر التعليق في syncCircleRoom)
       admins: managers.map((m) => m._id.toString())
     };
 
@@ -200,13 +212,14 @@ async function syncGeneralRoom(instituteId) {
         mutedMembers: [],
         readOnly: true,
         lastMessage: null,
-        lastMessageAt: new Date()
+        lastMessageAt: null
       });
       logger.info(`General chat created for institute ${instituteId}`);
       return true;
     }
-    // نُبقي الكتم والوضع والرسالة الأخيرة كما ضبطها المالك
-    await ref.update(payload);
+    // نُبقي الكتم والوضع والرسالة الأخيرة كما ضبطها المالك (وانظر
+    // syncCircleRoom في شأن محو الصورة)
+    await ref.update({ ...payload, image: deleteField() });
     return true;
   } catch (error) {
     logger.error('syncGeneralRoom failed', {
@@ -263,7 +276,7 @@ async function createCustomRoom({ creator, name, memberIds, allowedIds }) {
     mutedMembers: [],
     readOnly: false,
     lastMessage: null,
-    lastMessageAt: new Date()
+    lastMessageAt: null
   });
 
   return { id: ref.id };

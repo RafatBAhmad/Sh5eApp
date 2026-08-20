@@ -1,5 +1,6 @@
 const request = require('supertest');
 const app = require('../src/server');
+const OTP = require('../src/models/OTP');
 const { loginUser, createInstituteFixture } = require('./helpers');
 
 /**
@@ -534,5 +535,218 @@ describe('Institute owner reaches every circle chat', () => {
         .set('Authorization', `Bearer ${token}`);
       expect(res.statusCode).toBe(403);
     }
+  });
+});
+
+/**
+ * صور المحادثات: تُجلب من الخادم لا من وثائق Firestore (الصورة Data URI
+ * ثقيلة، والوثيقة تُبثّ مع كل رسالة). ونطاقها كنطاق الرمز المخصّص: من لا
+ * يرى الحلقة لا تصله صورتها.
+ */
+describe('Chat room images scoping', () => {
+  let fx;
+  let group;
+  const tiny = 'data:image/jpeg;base64,AAAA';
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+
+    const g = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة الظهر', teacherId: fx.teacher.id });
+    group = g.body.data._id || g.body.data.id;
+
+    await request(app)
+      .post(`/api/groups/${group}/students`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ studentIds: [fx.student.id] });
+
+    await request(app)
+      .put(`/api/groups/${group}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ image: tiny });
+  });
+
+  it('gives the owner the image of every circle in the institute', async () => {
+    const res = await request(app)
+      .get('/api/chat/room-images')
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data[`circle_${group}`]).toBe(tiny);
+  });
+
+  it('gives a circle member the image of their own circle', async () => {
+    const student = await loginUser({ phoneNumber: '+966500000003' });
+    const res = await request(app)
+      .get('/api/chat/room-images')
+      .set('Authorization', `Bearer ${student.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data[`circle_${group}`]).toBe(tiny);
+  });
+
+  it('gives the teacher the images of circles they teach', async () => {
+    const res = await request(app)
+      .get('/api/chat/room-images')
+      .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data[`circle_${group}`]).toBe(tiny);
+  });
+
+  it('hides from the teacher a circle they neither teach nor attend', async () => {
+    // حلقة يشرف عليها مدير الدار لا الشيخ
+    const other = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة العشاء', teacherId: fx.owner.id });
+    const otherId = other.body.data._id || other.body.data.id;
+    await request(app)
+      .put(`/api/groups/${otherId}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ image: tiny });
+
+    const res = await request(app)
+      .get('/api/chat/room-images')
+      .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+    expect(res.body.data[`circle_${group}`]).toBe(tiny); // حلقته
+    expect(res.body.data[`circle_${otherId}`]).toBeUndefined(); // ليست له
+  });
+
+  it('never leaks a circle image to a member outside it', async () => {
+    const outsider = await loginUser({
+      phoneNumber: '+966500000066',
+      name: 'نبيل جواد راتب الغريب'
+    });
+    await request(app)
+      .post('/api/institutes/join')
+      .set('Authorization', `Bearer ${outsider.token}`)
+      .send({ inviteCode: fx.institute.inviteCode });
+
+    const refreshed = await loginUser({ phoneNumber: '+966500000066' });
+    const res = await request(app)
+      .get('/api/chat/room-images')
+      .set('Authorization', `Bearer ${refreshed.token}`);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data[`circle_${group}`]).toBeUndefined();
+  });
+});
+
+/**
+ * رمز الدعوة عند الدخول برمز التحقق.
+ * كان يُقرأ للحسابات الجديدة وحدها ويُتجاهَل بصمت لمن له حساب — فيدخل
+ * صاحب الحساب الرمز ولا ينضمّ لشيء ولا يُخبَر بذلك.
+ */
+describe('Invite code on OTP verification', () => {
+  let fx;
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+  });
+
+  // الخادم لا يخزّن إلا بصمة الرمز، فنستبدل السجلّ برمز نعرفه — كما يفعل
+  // loginUser في helpers. بدونه يُردّ الطلب بـ«رمز التحقق غير صحيح» فيبدو
+  // أن رمز الدعوة هو المرفوض.
+  const verify = async (phoneNumber, inviteCode) => {
+    await request(app).post('/api/auth/request-otp').send({ phoneNumber });
+    await OTP.deleteMany({ phoneNumber });
+    await OTP.createForPhone(phoneNumber, '123456');
+
+    return request(app).post('/api/auth/verify-otp').send({
+      phoneNumber,
+      otp: '123456',
+      instituteInviteCode: inviteCode
+    });
+  };
+
+  it('joins an existing account to the institute by its code', async () => {
+    const phone = '+966500000099';
+    const outsider = await loginUser({
+      phoneNumber: phone,
+      name: 'سامر وليد فؤاد الجديد'
+    });
+    expect(outsider.user.institute).toBeFalsy();
+
+    const res = await verify(phone, fx.institute.inviteCode);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.joinedInstitute).toBe(fx.institute.name);
+    expect(res.body.data.user.institute).toBeTruthy();
+  });
+
+  it('refuses to start a registration for a phone that already has one', async () => {
+    const phone = '+966500000097';
+    await loginUser({ phoneNumber: phone, name: 'فادي حسام نبيل الأول' });
+
+    const res = await request(app)
+      .post('/api/auth/request-otp')
+      .send({ phoneNumber: phone, intent: 'register' });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.body.code).toBe('PHONE_ALREADY_REGISTERED');
+  });
+
+  it('still starts a registration for a phone with no account', async () => {
+    const res = await request(app)
+      .post('/api/auth/request-otp')
+      .send({ phoneNumber: '+966500000096', intent: 'register' });
+
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('refuses the same registration at the verification step too', async () => {
+    const phone = '+966500000095';
+    await loginUser({ phoneNumber: phone, name: 'ماجد سليم راغب الثاني' });
+
+    await OTP.deleteMany({ phoneNumber: phone });
+    await OTP.createForPhone(phone, '123456');
+
+    const res = await request(app)
+      .post('/api/auth/verify-otp')
+      .send({ phoneNumber: phone, otp: '123456', intent: 'register' });
+
+    expect(res.statusCode).toBe(409);
+    expect(res.body.code).toBe('PHONE_ALREADY_REGISTERED');
+  });
+
+  it('refuses a wrong invite code instead of ignoring it', async () => {
+    const phone = '+966500000098';
+    await loginUser({ phoneNumber: phone, name: 'باسل نعيم راشد الثاني' });
+
+    const res = await verify(phone, 'BADCODE1');
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('keeps the verification code usable after a wrong invite code', async () => {
+    // رمز التحقق يُستعمل مرّة واحدة، فرفض الدعوة يجب ألا يحرقه: كان
+    // يُعلَّم مستهلَكاً قبل فحص الدعوة، فيُطالَب صاحبه برمز جديد بلا ذنب
+    const phone = '+966500000094';
+    await loginUser({ phoneNumber: phone, name: 'زياد كامل نديم الثالث' });
+
+    await request(app).post('/api/auth/request-otp').send({ phoneNumber: phone });
+    await OTP.deleteMany({ phoneNumber: phone });
+    await OTP.createForPhone(phone, '123456');
+
+    const rejected = await request(app).post('/api/auth/verify-otp').send({
+      phoneNumber: phone,
+      otp: '123456',
+      instituteInviteCode: 'BADCODE1'
+    });
+    expect(rejected.statusCode).toBe(400);
+
+    // نفس الرمز، وقد صحّح رمز الدعوة
+    const retry = await request(app).post('/api/auth/verify-otp').send({
+      phoneNumber: phone,
+      otp: '123456',
+      instituteInviteCode: fx.institute.inviteCode
+    });
+
+    expect(retry.statusCode).toBe(200);
+    expect(retry.body.data.joinedInstitute).toBe(fx.institute.name);
   });
 });

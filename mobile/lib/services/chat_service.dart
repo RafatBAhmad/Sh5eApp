@@ -72,9 +72,64 @@ class ChatService {
     initError = null;
     _hidden = {};
     _hiddenLoaded = false;
+    _avatars = {};
+    _roomImages = {};
+    _imagesLoaded = false;
     try {
       await _auth.signOut();
     } catch (_) {}
+  }
+
+  // ===== صور الأعضاء والمجموعات =====
+  //
+  // لا تُخزَّن الصور في وثائق Firestore: صورة واحدة بصيغة Data URI تقارب
+  // مئات الكيلوبايتات، ووثيقة الغرفة تُبثّ كاملةً إلى كل عضو مع كل رسالة
+  // جديدة — فتتضخّم كلفة المحادثة وبطؤها بلا داعٍ. نجلبها من الخادم مرةً
+  // واحدة لكل جلسة ونحتفظ بها في الذاكرة.
+  Map<String, String> _avatars = {};
+  Map<String, String> _roomImages = {};
+  bool _imagesLoaded = false;
+
+  /// جلب صور الأعضاء وصور المجموعات مرّة واحدة لكل جلسة.
+  /// أخطاؤها تُتجاهل — الصورة تحسين لا شرط لعمل المحادثات.
+  Future<void> loadImages() async {
+    if (_imagesLoaded) return;
+    _imagesLoaded = true;
+    try {
+      final list = await directory();
+      final avatars = <String, String>{};
+      for (final u in list) {
+        final a = u['avatar'];
+        if (a is String && a.isNotEmpty) avatars['${u['_id']}'] = a;
+      }
+      if (myUid != null && (myAvatar?.isNotEmpty ?? false)) {
+        avatars[myUid!] = myAvatar!;
+      }
+      _avatars = avatars;
+
+      final res = await _api.get('/chat/room-images', requiresAuth: true);
+      if (res['success'] == true && res['data'] is Map) {
+        _roomImages = (res['data'] as Map).map(
+            (k, v) => MapEntry(k.toString(), (v ?? '').toString()))
+          ..removeWhere((_, v) => v.isEmpty);
+      }
+    } catch (_) {
+      _imagesLoaded = false; // نسمح بمحاولة لاحقة
+    }
+  }
+
+  /// صورة عضو إن عُرفت (Data URI)
+  String? avatarOf(String? uid) {
+    if (uid == null || uid.isEmpty) return null;
+    if (uid == myUid) return myAvatar;
+    return _avatars[uid];
+  }
+
+  /// صورة المحادثة: صورة الطرف الآخر في الثنائية، وصورة الحلقة/الدار
+  /// من الخادم، وصورة المجموعة المخصّصة من وثيقتها (يضبطها منشئها).
+  String? roomImage(ChatRoom r) {
+    if (r.type == 'private') return avatarOf(r.otherMember(myUid ?? ''));
+    return _roomImages[r.id] ?? r.image;
   }
 
   /// تهيئة: جلب رمز مخصّص من الخادم وتسجيل الدخول في Firebase
@@ -107,6 +162,8 @@ class ChatService {
       role = d['role'];
       myGroupIds = List<String>.from(d['groupIds'] ?? const []);
       _ready = true;
+      // قائمة المخفيّة تلزم الشارة أيضاً، لا قائمة المحادثات وحدها
+      loadHidden();
       // نبضة حضور (لا نُعطّل التهيئة إن فشلت)
       touchPresence();
       return true;
@@ -212,7 +269,14 @@ class ChatService {
 
   // ===== إرسال الرسائل =====
 
-  Future<void> sendText(String chatId, String text, {ChatRoom? room}) async {
+  /// إرسال نصّ، مع إمكان الردّ على رسالة والإشارة إلى أعضاء بـ@
+  Future<void> sendText(
+    String chatId,
+    String text, {
+    ChatRoom? room,
+    ChatMessage? replyTo,
+    List<String> mentions = const [],
+  }) async {
     final t = text.trim();
     if (t.isEmpty) return;
     await _appendMessage(chatId, {
@@ -223,10 +287,80 @@ class ChatService {
       'createdAt': FieldValue.serverTimestamp(),
       'readBy': [myUid],
       'reactions': {},
+      if (mentions.isNotEmpty) 'mentions': mentions,
+      ..._replyFields(replyTo),
     }, preview: t, room: room);
   }
 
-  Future<void> sendImage(String chatId, File file, {ChatRoom? room}) async {
+  /// مقتطف الرسالة المردود عليها يُحفظ مع الردّ، فلا نجلبها كلما عُرضت
+  Map<String, dynamic> _replyFields(ChatMessage? replyTo) => replyTo == null
+      ? const {}
+      : {
+          'replyToId': replyTo.id,
+          'replyToName': replyTo.senderName,
+          'replyToText': _preview(replyTo),
+        };
+
+  /// مقتطف قصير يمثّل رسالة (للردّ وللسطر الأخير في القائمة)
+  String _preview(ChatMessage m) {
+    switch (m.type) {
+      case 'image':
+        return '📷 صورة';
+      case 'voice':
+        return '🎙️ ملاحظة صوتية';
+      case 'poll':
+        return '📊 ${m.pollQuestion ?? 'استفتاء'}';
+      default:
+        return m.text.length > 80 ? '${m.text.substring(0, 80)}…' : m.text;
+    }
+  }
+
+  /// إرسال استفتاء — سؤال وخيارات، والأصوات تُجمع في الرسالة نفسها
+  Future<void> sendPoll(
+      String chatId, String question, List<String> options,
+      {ChatRoom? room, ChatMessage? replyTo}) async {
+    final q = question.trim();
+    final opts = options
+        .map((o) => o.trim())
+        .where((o) => o.isNotEmpty)
+        .take(10)
+        .toList();
+    if (q.isEmpty || opts.length < 2) {
+      throw Exception('يلزم سؤال وخياران على الأقل');
+    }
+    await _appendMessage(chatId, {
+      'senderId': myUid,
+      'senderName': myName,
+      'text': '',
+      'type': 'poll',
+      'pollQuestion': q,
+      'pollOptions': opts,
+      'pollVotes': <String, int>{},
+      'createdAt': FieldValue.serverTimestamp(),
+      'readBy': [myUid],
+      'reactions': {},
+      ..._replyFields(replyTo),
+    }, preview: '📊 $q', room: room);
+  }
+
+  /// التصويت في استفتاء — كبسة على الخيار نفسه تسحب الصوت.
+  /// نكتب مفتاح المستخدم وحده (لا الخريطة كاملةً) لأن القواعد تمنع المساس
+  /// بأصوات غيره، ولئلا يُمحى صوتٌ وصل بيننا وبين القراءة.
+  Future<void> votePoll(String chatId, String msgId, int option) async {
+    final uid = myUid;
+    if (uid == null) return;
+    final ref = _chats.doc(chatId).collection('messages').doc(msgId);
+    final snap = await ref.get();
+    final votes = Map<String, dynamic>.from(snap.data()?['pollVotes'] ?? {});
+    final current = votes[uid];
+    await ref.update({
+      'pollVotes.$uid':
+          current == option ? FieldValue.delete() : option,
+    });
+  }
+
+  Future<void> sendImage(String chatId, File file,
+      {ChatRoom? room, ChatMessage? replyTo}) async {
     final url = await _upload(chatId, file, 'images', 'jpg');
     await _appendMessage(chatId, {
       'senderId': myUid,
@@ -237,11 +371,12 @@ class ChatService {
       'createdAt': FieldValue.serverTimestamp(),
       'readBy': [myUid],
       'reactions': {},
+      ..._replyFields(replyTo),
     }, preview: '📷 صورة', room: room);
   }
 
   Future<void> sendVoice(String chatId, File file, int durationMs,
-      {ChatRoom? room}) async {
+      {ChatRoom? room, ChatMessage? replyTo}) async {
     final url = await _upload(chatId, file, 'voice', 'm4a');
     await _appendMessage(chatId, {
       'senderId': myUid,
@@ -253,6 +388,7 @@ class ChatService {
       'createdAt': FieldValue.serverTimestamp(),
       'readBy': [myUid],
       'reactions': {},
+      ..._replyFields(replyTo),
     }, preview: '🎙️ ملاحظة صوتية', room: room);
   }
 
@@ -295,23 +431,42 @@ class ChatService {
 
   // ===== تفاعلات وإيصالات القراءة =====
 
+  /// وضع تفاعل أو سحبه. نكتب مفتاح المستخدم وحده بدل الخريطة كاملةً:
+  /// كتابتها كاملةً تمحو تفاعلاً وصل بين قراءتنا وكتابتنا، وقواعد Firestore
+  /// صارت تمنع المساس بتفاعل غيرك أصلاً.
   Future<void> toggleReaction(String chatId, String msgId, String emoji) async {
+    final uid = myUid;
+    if (uid == null) return;
     final ref = _chats.doc(chatId).collection('messages').doc(msgId);
     final snap = await ref.get();
     final reactions =
         Map<String, dynamic>.from((snap.data()?['reactions']) ?? {});
-    if (reactions[myUid] == emoji) {
-      reactions.remove(myUid);
-    } else {
-      reactions[myUid!] = emoji;
-    }
-    await ref.update({'reactions': reactions});
+    await ref.update({
+      'reactions.$uid':
+          reactions[uid] == emoji ? FieldValue.delete() : emoji,
+    });
+  }
+
+  /// لحظة آخر قراءة للمستخدم في هذه الغرفة — تُقرأ **قبل** تعليم القراءة
+  /// كي نرسم بها الخطّ الفاصل بين المقروء وغير المقروء.
+  Future<DateTime?> lastReadAt(String chatId) async {
+    try {
+      final snap = await _chats.doc(chatId).get();
+      final map = snap.data()?['lastReadAt'];
+      if (map is Map) {
+        final v = map[myUid];
+        if (v is Timestamp) return v.toDate();
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<void> markRead(String chatId, List<ChatMessage> messages) async {
-    // إيصال القراءة على الغرفة (خفيف) + آخر رسالة غير مقروءة للطرف
+    // إيصال القراءة على الغرفة (خفيف) + آخر رسالة غير مقروءة للطرف.
+    // نكتب مفتاح المستخدم وحده — كتابة الخريطة كاملةً كانت تمحو إيصالات
+    // بقية الأعضاء فتظهر لهم محادثاتهم «غير مقروءة» من جديد.
     await _chats.doc(chatId).update({
-      'lastReadAt': {myUid!: FieldValue.serverTimestamp()},
+      'lastReadAt.${myUid!}': FieldValue.serverTimestamp(),
     }).catchError((_) {});
     // نضيف uid لأحدث رسالة لم يقرأها (لإيصالات القراءة على مستوى الرسالة)
     final unread = messages
@@ -502,17 +657,26 @@ class ChatService {
 
   /// حذف المجموعة نهائياً مع رسائلها (المشرف فقط).
   /// نحذف الرسائل على دفعات لأن Firestore لا يحذف المجموعات الفرعية تلقائياً.
+  ///
+  /// حذف الرسائل قد يُرفض لمن يملك حذف الغرفة ولا يملك حذف رسائل غيره
+  /// (إدارة الدار في مجموعة ليست مسؤولةً عنها)، فلا نُفشل الحذف كلَّه
+  /// بسببه: الغرفة تُحذف، ورسائل غرفةٍ محذوفة لا تُقرأ أصلاً — قراءتها
+  /// تشترط العضوية في غرفةٍ قائمة.
   Future<void> deleteRoom(String chatId) async {
     final msgs = _chats.doc(chatId).collection('messages');
-    while (true) {
-      final snap = await msgs.limit(300).get();
-      if (snap.docs.isEmpty) break;
-      final batch = _db.batch();
-      for (final d in snap.docs) {
-        batch.delete(d.reference);
+    try {
+      while (true) {
+        final snap = await msgs.limit(300).get();
+        if (snap.docs.isEmpty) break;
+        final batch = _db.batch();
+        for (final d in snap.docs) {
+          batch.delete(d.reference);
+        }
+        await batch.commit();
+        if (snap.docs.length < 300) break;
       }
-      await batch.commit();
-      if (snap.docs.length < 300) break;
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied') rethrow;
     }
     await _chats.doc(chatId).delete();
   }
@@ -520,6 +684,11 @@ class ChatService {
   /// تحديث وصف المجموعة (المشرف فقط)
   Future<void> setDescription(String chatId, String description) =>
       _chats.doc(chatId).update({'description': description});
+
+  /// صورة المجموعة (المشرف فقط). صورة الحلقة والدار العامة يضبطها الخادم
+  /// من صورة الحلقة/شعار الدار، فتُعاد كتابتها في كل مزامنة.
+  Future<void> setRoomImage(String chatId, String? imageData) =>
+      _chats.doc(chatId).update({'image': imageData});
 
   /// خروج المستخدم من محادثة جماعية: يزيل نفسه من الأعضاء (ومن المشرفين).
   /// قواعد Firestore تسمح بإزالة النفس فقط — لا يمكن إخراج غيرك بهذا المسار.
@@ -543,10 +712,18 @@ class ChatService {
           .doc(msgId)
           .update({'text': text.trim(), 'edited': true});
 
-  /// عدد الغرف ذات رسائل غير مقروءة (لشارة الشريط)
+  /// عدد الغرف ذات رسائل غير مقروءة (لشارة الشريط).
+  ///
+  /// تُحسب على ما يراه المستخدم في القائمة تماماً: المخفيّة لا تُعدّ.
+  /// كانت الشارة تعدّها فيرى رقماً لا يقابله شيء في القائمة، ولا يزول
+  /// مهما فتح المحادثات.
   Stream<int> unreadCountStream() {
-    if (!_ready || myUid == null) return Stream.value(0);
-    return myRoomsStream()
-        .map((rooms) => rooms.where((r) => r.hasUnread(myUid!)).length);
+    final uid = myUid;
+    if (!_ready || uid == null) return Stream.value(0);
+    // نلتقط المعرّف هنا: استعمال myUid! داخل البثّ كان يرمي بعد تبديل
+    // الملف (يصير null)، فيتعطّل البثّ ويبقى آخر رقمٍ ظهر عالقاً في
+    // الشارة لا يزول.
+    return myRoomsStream().map((rooms) =>
+        rooms.where((r) => !isHidden(r) && r.hasUnread(uid)).length);
   }
 }

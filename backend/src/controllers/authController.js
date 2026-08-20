@@ -9,6 +9,7 @@ const { deleteAccount: deleteAccountData } = require('../services/accountDeletio
 const { sendSMS } = require('../utils/sms');
 const { isPlatformAdmin } = require('../utils/platformAdmin');
 const { validateArabicFullName } = require('../utils/arabicName');
+const { syncGeneralRoomAsync } = require('../services/chatRooms');
 const logger = require('../utils/logger');
 
 /**
@@ -74,7 +75,22 @@ const issueTokens = async (req, user) => {
 // @access  Public
 exports.requestOTP = async (req, res) => {
   try {
-    const { phoneNumber } = req.body;
+    const { phoneNumber, intent } = req.body;
+
+    // شاشة «إنشاء حساب جديد» ترسل intent=register. الرقم الذي له حساب
+    // يُردّ من هنا بدل أن يمضي في المسار كاملاً — اسماً وملفات ورمز دعوة —
+    // ثم يجد نفسه داخل حسابه القديم بلا تفسير.
+    if (intent === 'register') {
+      const existing = await User.findOne({ phoneNumber }).select('_id');
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          code: 'PHONE_ALREADY_REGISTERED',
+          message:
+            'هذا الرقم له حساب بالفعل — سجّل الدخول بكلمة سرك أو استعدها'
+        });
+      }
+    }
 
     const otp = generateOTP();
 
@@ -164,6 +180,21 @@ exports.login = async (req, res) => {
 // @access  Public
 // ملاحظة أمنية: الدور (role) لا يُقبل من العميل إطلاقاً.
 // كل مستخدم جديد يُسجَّل بدور student، وتُعيَّن الأدوار الأخرى من إدارة الدار.
+/**
+ * يحلّ رمز دعوة الدار إن أُرسل.
+ * @returns {Promise<null|false|Object>} null بلا رمز، false إن كان غير صالح،
+ *          وإلا وثيقة الدار.
+ */
+const resolveInviteCode = async (code) => {
+  if (!code) return null;
+  const institute = await Institute.findOne({
+    inviteCode: String(code).toUpperCase().trim(),
+    isActive: true
+  });
+  if (!institute || !institute.isInviteCodeValid()) return false;
+  return institute;
+};
+
 exports.verifyOTP = async (req, res) => {
   try {
     const { phoneNumber, otp, name, password, newPassword, instituteInviteCode } = req.body;
@@ -173,6 +204,21 @@ exports.verifyOTP = async (req, res) => {
         success: false,
         message: 'رمز التحقق مطلوب'
       });
+    }
+
+    // اسم الدار التي انضمّ إليها الآن بالرمز — ليُخبَر به بدل صمت مربك
+    let joinedInstitute = null;
+
+    // دفاع ثانٍ: رمز التحقق قد يُطلب من مسار آخر، فنفحص النيّة هنا أيضاً
+    if (req.body.intent === 'register') {
+      const existing = await User.findOne({ phoneNumber }).select('_id');
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          code: 'PHONE_ALREADY_REGISTERED',
+          message: 'هذا الرقم له حساب بالفعل — سجّل الدخول بكلمة سرك'
+        });
+      }
     }
 
     const otpRecord = await OTP.findOne({
@@ -207,6 +253,17 @@ exports.verifyOTP = async (req, res) => {
       });
     }
 
+    // رمز الدعوة يُفحص **قبل** استهلاك رمز التحقق: الأخير يُستعمل مرّة
+    // واحدة، فردُّ الطلب لأجل دعوةٍ خاطئة بعد تعليمه مستهلَكاً كان يحرق
+    // رمزاً سليماً ويُلزم صاحبه بطلب رمزٍ جديد بلا ذنب.
+    const invited = await resolveInviteCode(instituteInviteCode);
+    if (invited === false) {
+      return res.status(400).json({
+        success: false,
+        message: 'رمز الدعوة غير صحيح أو منتهي الصلاحية'
+      });
+    }
+
     // Mark OTP as verified (single use)
     otpRecord.verified = true;
     await otpRecord.save();
@@ -236,25 +293,7 @@ exports.verifyOTP = async (req, res) => {
         });
       }
 
-      let instituteId = null;
-
-      // Optionally join an institute via invite code during registration
-      if (instituteInviteCode) {
-        const Institute = require('../models/Institute');
-        const institute = await Institute.findOne({
-          inviteCode: instituteInviteCode.toUpperCase().trim(),
-          isActive: true
-        });
-
-        if (!institute || !institute.isInviteCodeValid()) {
-          return res.status(400).json({
-            success: false,
-            message: 'رمز الدعوة غير صحيح أو منتهي الصلاحية'
-          });
-        }
-
-        instituteId = institute._id;
-      }
+      const instituteId = invited ? invited._id : null;
 
       user = await User.create({
         phoneNumber,
@@ -280,6 +319,19 @@ exports.verifyOTP = async (req, res) => {
         }
         user.password = newPassword; // تُجزّأ تلقائياً في pre-save
       }
+      // رمز الدعوة كان يُتجاهَل لمن له حساب: يدخل الرمز فلا ينضمّ لشيء
+      // ولا يُخبَر بذلك. الآن يُضمّ للدار كعضوٍ جديد ما لم يكن فيها.
+      if (invited && !user.membershipFor(invited._id)) {
+        user.memberships.push({
+          institute: invited._id,
+          role: 'student',
+          group: null
+        });
+        user.setActiveMembership(user.memberships[user.memberships.length - 1]);
+        joinedInstitute = invited.name;
+        syncGeneralRoomAsync(invited._id);
+      }
+
       user.isPhoneVerified = true;
       user.lastLogin = new Date();
       await user.save();
@@ -291,10 +343,13 @@ exports.verifyOTP = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: 'تم تسجيل الدخول بنجاح',
+      message: joinedInstitute
+        ? `تم تسجيل الدخول وانضمامك إلى ${joinedInstitute}`
+        : (isNewUser ? 'تم إنشاء حسابك بنجاح' : 'هذا الرقم مسجَّل — تم الدخول لحسابك'),
       data: {
         ...tokens,
         isNewUser,
+        joinedInstitute,
         user: userPayload(user)
       }
     });
