@@ -77,6 +77,16 @@ service cloud.firestore {
     function canSend(c) {
       return c.get('readOnly', false) == false || isRoomAdmin(c);
     }
+    // إيصال القراءة على الغرفة خريطة مشتركة (uid -> وقت)، ومنها تُحسب
+    // «قرأها الجميع» في التطبيق — فلولا هذا القيد زوّر أي عضو قراءة
+    // الآخرين أو محا إيصالاتهم بكتابة الخريطة كاملةً.
+    function readReceiptIsMine() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+                .hasAny(['lastReadAt'])
+        || request.resource.data.lastReadAt
+             .diff(resource.data.get('lastReadAt', {})).affectedKeys()
+             .hasOnly([request.auth.uid]);
+    }
 
     // حالة الحضور: كل موثَّق يقرأ، ولا يكتب إلا وثيقته هو
     match /presence/{uid} {
@@ -121,6 +131,7 @@ service cloud.firestore {
         //    الإعدادات فقط — لا كتم، ولا إضافة عضو، ولا إخراج عضو.
         || (isRoomAdmin(resource.data)
             && request.auth.uid in resource.data.members
+            && readReceiptIsMine()
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['name', 'description', 'readOnly',
                            'lastMessage', 'lastMessageAt', 'lastReadAt']))
@@ -128,13 +139,18 @@ service cloud.firestore {
         // ٢ب) صورة المجموعة المخصّصة — لمنشئها وحده. صورة الحلقة والدار
         //     العامة يضبطها الخادم من صورة الحلقة/شعار الدار، فلا تُكتب من
         //     الجهاز أصلاً (والمزامنة تمحو ما كُتب).
+        //     والحجم مقيَّد هنا لا في التطبيق وحده: ضغط الصورة على الجهاز
+        //     ليس حاجزاً، ووثيقة الغرفة تُبثّ كاملةً مع كل رسالة.
         || (isRoomAdmin(resource.data)
             && resource.data.get('type', '') == 'custom'
+            && (request.resource.data.image == null
+                || request.resource.data.image.size() < 200000)
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['image']))
 
-        // ٣) عضو عادي: آخر رسالة وإيصال القراءة فقط
+        // ٣) عضو عادي: آخر رسالة وإيصال قراءته هو
         || (request.auth.uid in resource.data.members
+            && readReceiptIsMine()
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['lastMessage', 'lastMessageAt', 'lastReadAt']))
 
