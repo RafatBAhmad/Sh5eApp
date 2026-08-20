@@ -201,13 +201,18 @@ service cloud.firestore {
                    .hasOnly(['text', 'edited']))
         );
 
+        // حذف الرسالة: صاحبها يحذفها، ومسؤول المجموعة يحذف ما شاء **داخل
+        // مجموعته هو**. ولا أحد سوى هذين — لا إدارة الدار ولا شيخ الحلقة
+        // في مجموعة ليس مسؤولها، ولا طرفٌ في محادثة ثنائية يمحو كلام
+        // الطرف الآخر (طرفا المحادثة الثنائية كلاهما في admins، فنستثنيها).
+        //
         // roomExists مقصود حتى لحذف المُرسِل رسالته: رسائل غرفة محذوفة
         // لا تُقرأ أصلاً (القراءة تشترط العضوية ومعها وجود الغرفة)
         allow delete: if signedIn()
           && roomExists(chatId)
           && (resource.data.senderId == request.auth.uid
-              || canModerate(room(chatId))
-              || isRoomAdmin(room(chatId)));
+              || (room(chatId).get('type', '') != 'private'
+                  && isRoomAdmin(room(chatId))));
       }
     }
   }

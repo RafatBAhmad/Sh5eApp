@@ -655,17 +655,26 @@ class ChatService {
 
   /// حذف المجموعة نهائياً مع رسائلها (المشرف فقط).
   /// نحذف الرسائل على دفعات لأن Firestore لا يحذف المجموعات الفرعية تلقائياً.
+  ///
+  /// حذف الرسائل قد يُرفض لمن يملك حذف الغرفة ولا يملك حذف رسائل غيره
+  /// (إدارة الدار في مجموعة ليست مسؤولةً عنها)، فلا نُفشل الحذف كلَّه
+  /// بسببه: الغرفة تُحذف، ورسائل غرفةٍ محذوفة لا تُقرأ أصلاً — قراءتها
+  /// تشترط العضوية في غرفةٍ قائمة.
   Future<void> deleteRoom(String chatId) async {
     final msgs = _chats.doc(chatId).collection('messages');
-    while (true) {
-      final snap = await msgs.limit(300).get();
-      if (snap.docs.isEmpty) break;
-      final batch = _db.batch();
-      for (final d in snap.docs) {
-        batch.delete(d.reference);
+    try {
+      while (true) {
+        final snap = await msgs.limit(300).get();
+        if (snap.docs.isEmpty) break;
+        final batch = _db.batch();
+        for (final d in snap.docs) {
+          batch.delete(d.reference);
+        }
+        await batch.commit();
+        if (snap.docs.length < 300) break;
       }
-      await batch.commit();
-      if (snap.docs.length < 300) break;
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied') rethrow;
     }
     await _chats.doc(chatId).delete();
   }

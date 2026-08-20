@@ -103,6 +103,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   /// (تفرضه قواعد Firestore أيضاً)
   bool get _canModerate => _chat.canModerate(_room);
 
+  /// حذف رسالة غيره: مسؤول المجموعة داخل مجموعته هو وحده.
+  ///
+  /// لا إدارة الدار في مجموعة ليست لها، ولا طرفٌ في محادثة ثنائية يمحو
+  /// كلام الطرف الآخر — وطرفا الثنائية كلاهما في admins فنستثنيها صراحةً.
+  /// وقواعد Firestore تفرض الشيء نفسه، فإخفاء الزرّ وحده ليس حماية.
+  bool get _canDeleteOthers {
+    final r = _room;
+    if (r == null || r.type == 'private') return false;
+    return r.admins.contains(_chat.myUid);
+  }
+
   // ===== الإشارة بـ@ =====
 
   /// نراقب المسودّة: إن كان المؤشّر داخل كلمة تبدأ بـ@ أظهرنا قائمة الأعضاء
@@ -384,20 +395,42 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   _editMessage(m);
                 },
               ),
-            if (mine || _isRoomAdmin)
+            if (mine || _canDeleteOthers)
               ListTile(
                 leading: const Icon(Icons.delete_outline, color: Colors.red),
-                title:
-                    const Text('حذف', style: TextStyle(color: Colors.red)),
+                title: Text(mine ? 'حذف' : 'حذف رسالة العضو',
+                    style: const TextStyle(color: Colors.red)),
                 onTap: () {
                   Navigator.pop(context);
-                  _chat.deleteMessage(widget.chatId, m.id);
+                  _deleteMessage(m, mine);
                 },
               ),
           ],
         ),
       ),
     );
+  }
+
+  /// حذف رسالة. حذف رسالة عضوٍ آخر يُستأذَن فيه: يمحوها عن الجميع بلا رجعة.
+  Future<void> _deleteMessage(ChatMessage m, bool mine) async {
+    if (!mine) {
+      final confirmed = await showConfirmDialog(
+        context,
+        title: 'حذف رسالة عضو',
+        message: 'ستُحذف رسالة ${m.senderName} من المجموعة لجميع الأعضاء '
+            'ولا يمكن التراجع.',
+        confirmText: 'حذف',
+        isDestructive: true,
+      );
+      if (!confirmed) return;
+    }
+    try {
+      await _chat.deleteMessage(widget.chatId, m.id);
+    } catch (e) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر الحذف: $e', isError: true);
+      }
+    }
   }
 
   /// من وضع كل رمز — تُفتح بالضغط على شريط التفاعلات
