@@ -9,9 +9,12 @@ import '../widgets/common.dart';
 /// كان الرابط يُعرض نصاً ميّتاً — لا يُفتح بالضغط ولا يُنسخ — فيضطر من
 /// يريده إلى كتابته بيده حرفاً حرفاً.
 
-/// http(s):// أو www. حتى أول فراغ
-final RegExp _urlPattern =
-    RegExp(r'(https?://\S+|www\.\S+)', caseSensitive: false);
+/// http(s):// أو www. حتى أول فراغ أو أول حرف عربي.
+/// حدّ الحرف العربي مقصود: النصّ عربيّ والرابط يُلصق به بلا مسافة كثيراً،
+/// فبلا هذا الحدّ ابتلع الرابطُ ما بعده من كلام.
+final RegExp _urlPattern = RegExp(
+    r'(https?://|www\.)[^\s\u0600-\u06FF]*',
+    caseSensitive: false);
 
 /// علامات ترقيم تلتصق بآخر الرابط في الكلام ولا تكون منه
 const String _trailing = '.,;:!?،؛؟)]}»"\'';
@@ -33,7 +36,10 @@ List<String> extractLinks(String text) => _urlPattern
 
 /// فتح رابط في المتصفح — يُكمل البادئة إن كُتب بـwww وحدها
 Future<void> openLink(BuildContext context, String raw) async {
-  final url = raw.startsWith('http') ? raw : 'https://$raw';
+  // المقارنة بلا حساسية للحالة: رابطٌ كُتب HTTPS:// كان يُسبَق بـhttps://
+  // مرّةً أخرى فيصير عنواناً معطوباً
+  final url =
+      raw.toLowerCase().startsWith('http') ? raw : 'https://$raw';
   var ok = false;
   try {
     ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);

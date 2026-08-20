@@ -32,13 +32,26 @@ class ImageHelper {
   static String _encode(Uint8List bytes) =>
       'data:image/jpeg;base64,${base64Encode(bytes)}';
 
+  /// ذاكرة صغيرة لنتائج فكّ الترميز: الصورة الواحدة مئات الكيلوبايتات،
+  /// وتُفكّ من جديد مع كل إعادة بناء للودجة — ومحادثةٌ نشطة تعيد البناء
+  /// مع كل رسالة تصل.
+  static final Map<String, Uint8List> _decoded = {};
+  static const int _cacheLimit = 40;
+
   /// يفكّ Data URI إلى بايتات لعرضها بـ Image.memory (أو null إن غير صالح).
   static Uint8List? decode(String? dataUri) {
     if (dataUri == null || dataUri.isEmpty) return null;
+    final cached = _decoded[dataUri];
+    if (cached != null) return cached;
     try {
       final comma = dataUri.indexOf(',');
       final b64 = comma >= 0 ? dataUri.substring(comma + 1) : dataUri;
-      return base64Decode(b64);
+      final bytes = base64Decode(b64);
+      if (_decoded.length >= _cacheLimit) {
+        _decoded.remove(_decoded.keys.first); // الأقدم يخرج
+      }
+      _decoded[dataUri] = bytes;
+      return bytes;
     } catch (_) {
       return null;
     }

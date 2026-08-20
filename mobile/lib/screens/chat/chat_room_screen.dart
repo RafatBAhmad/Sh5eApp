@@ -32,6 +32,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _rec = AudioRecorder();
   final _player = AudioPlayer();
 
+  /// الرسالة الصوتية التي تُشغَّل الآن — مشغّلٌ واحد لكل الفقاعات، فبلا
+  /// هذا يبقى زرّ الفقاعة السابقة على «إيقاف» وقد توقّف صوتها فعلاً
+  final ValueNotifier<String?> _playingId = ValueNotifier(null);
+
   bool _recording = false;
   int _recStartMs = 0;
   bool _searching = false;
@@ -89,6 +93,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     _textC.dispose();
     _rec.dispose();
     _player.dispose();
+    _playingId.dispose();
     super.dispose();
   }
 
@@ -1274,7 +1279,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               errorBuilder: (_, __, ___) => const Icon(Icons.broken_image)),
         );
       case 'voice':
-        return _VoicePlayer(url: m.mediaUrl ?? '', durationMs: m.durationMs, tint: textColor, player: _player);
+        return _VoicePlayer(
+          messageId: m.id,
+          url: m.mediaUrl ?? '',
+          durationMs: m.durationMs,
+          tint: textColor,
+          player: _player,
+          playingId: _playingId,
+        );
       case 'poll':
         return _poll(m, mine);
       default:
@@ -1438,34 +1450,42 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
 /// مشغّل ملاحظة صوتية بسيط
 class _VoicePlayer extends StatefulWidget {
+  final String messageId;
   final String url;
   final int? durationMs;
   final Color tint;
   final AudioPlayer player;
+  final ValueNotifier<String?> playingId;
   const _VoicePlayer(
-      {required this.url,
+      {required this.messageId,
+      required this.url,
       required this.durationMs,
       required this.tint,
-      required this.player});
+      required this.player,
+      required this.playingId});
 
   @override
   State<_VoicePlayer> createState() => _VoicePlayerState();
 }
 
 class _VoicePlayerState extends State<_VoicePlayer> {
-  bool _playing = false;
+  bool get _playing => widget.playingId.value == widget.messageId;
 
   Future<void> _toggle() async {
     if (_playing) {
       await widget.player.stop();
-      setState(() => _playing = false);
-    } else {
-      await widget.player.play(UrlSource(widget.url));
-      setState(() => _playing = true);
-      widget.player.onPlayerComplete.first.then((_) {
-        if (mounted) setState(() => _playing = false);
-      });
+      widget.playingId.value = null;
+      return;
     }
+    // تشغيل ملاحظة أخرى يوقف السابقة — والمؤشّر المشترك يُحدّث فقاعتها
+    await widget.player.stop();
+    await widget.player.play(UrlSource(widget.url));
+    widget.playingId.value = widget.messageId;
+    widget.player.onPlayerComplete.first.then((_) {
+      if (widget.playingId.value == widget.messageId) {
+        widget.playingId.value = null;
+      }
+    });
   }
 
   @override
@@ -1474,12 +1494,19 @@ class _VoicePlayerState extends State<_VoicePlayer> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton(
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(),
-          icon: Icon(_playing ? Icons.pause_circle : Icons.play_circle,
-              color: widget.tint, size: 30),
-          onPressed: _toggle,
+        ValueListenableBuilder<String?>(
+          valueListenable: widget.playingId,
+          builder: (context, playing, _) => IconButton(
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            icon: Icon(
+                playing == widget.messageId
+                    ? Icons.pause_circle
+                    : Icons.play_circle,
+                color: widget.tint,
+                size: 30),
+            onPressed: _toggle,
+          ),
         ),
         const SizedBox(width: 8),
         Icon(Icons.graphic_eq, color: widget.tint, size: 18),

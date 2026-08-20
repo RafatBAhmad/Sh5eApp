@@ -152,6 +152,54 @@ void main() {
     });
   });
 
+  group('البناء من وثائق ناقصة أو قديمة', () {
+    test('وثيقة رسالة بلا أي حقل جديد لا تُسقط البناء', () {
+      final m = ChatMessage.fromMap('m1', const {
+        'senderId': 'a',
+        'senderName': 'أحمد',
+        'text': 'سلام',
+      });
+
+      expect(m.type, 'text');
+      expect(m.reactions, isEmpty);
+      expect(m.pollVotes, isEmpty);
+      expect(m.mentions, isEmpty);
+      expect(m.edited, isFalse);
+    });
+
+    test('صوتٌ بقيمة غير رقمية يُتجاهل ولا يُسقط الرسالة', () {
+      // كتابة ناقصة أو بيانات قديمة كانت تُسقط بناء الرسالة، فينهار بثّ
+      // الغرفة كلها لا الاستفتاء وحده
+      final m = ChatMessage.fromMap('m1', const {
+        'type': 'poll',
+        'pollOptions': ['نعم', 'لا'],
+        'pollVotes': {'a': 1, 'b': null, 'c': 'خطأ'},
+      });
+
+      expect(m.pollVotes, {'a': 1});
+      expect(m.pollCounts, [0, 1]);
+    });
+
+    test('مدّة صوتية غير رقمية تُقرأ فارغة', () {
+      final m = ChatMessage.fromMap(
+          'm1', const {'type': 'voice', 'durationMs': 'كثير'});
+      expect(m.durationMs, isNull);
+    });
+
+    test('وثيقة غرفة بلا أسماء أعضاء أو صورة لا تُسقط البناء', () {
+      final r = ChatRoom.fromMap('r1', const {
+        'type': 'circle',
+        'members': ['me', 'a'],
+        'memberNames': {'me': null},
+      });
+
+      expect(r.members, ['me', 'a']);
+      expect(r.memberNames['me'], '');
+      expect(r.image, isNull);
+      expect(r.hasUnread('me'), isFalse);
+    });
+  });
+
   group('كشف الروابط', () {
     test('يلتقط http و https و www', () {
       final links = extractLinks(
@@ -163,6 +211,10 @@ void main() {
       expect(extractLinks('الرابط https://sh5e.app.'), ['https://sh5e.app']);
       expect(extractLinks('(https://sh5e.app)'), ['https://sh5e.app']);
       expect(extractLinks('هل رأيت https://sh5e.app؟'), ['https://sh5e.app']);
+    });
+
+    test('لا يبتلع الكلام العربي الملتصق بالرابط', () {
+      expect(extractLinks('https://sh5e.appرائع'), ['https://sh5e.app']);
     });
 
     test('نصّ بلا روابط يعطي قائمة فارغة', () {

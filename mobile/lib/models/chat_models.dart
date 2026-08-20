@@ -47,10 +47,14 @@ class ChatRoom {
     this.lastReadAt = const {},
   });
 
-  factory ChatRoom.fromDoc(DocumentSnapshot doc) {
-    final d = doc.data() as Map<String, dynamic>? ?? {};
+  factory ChatRoom.fromDoc(DocumentSnapshot doc) =>
+      ChatRoom.fromMap(doc.id, doc.data() as Map<String, dynamic>? ?? const {});
+
+  /// البناء من خريطة — منفصلٌ عن Firestore ليُختبر، ولأن الوثائق القديمة
+  /// تنقصها حقول أُضيفت لاحقاً فيجب أن يحتمل كلَّ نقص
+  factory ChatRoom.fromMap(String id, Map<String, dynamic> d) {
     return ChatRoom(
-      id: doc.id,
+      id: id,
       type: d['type'] ?? 'custom',
       name: d['name'] ?? '',
       instituteId: d['instituteId'] ?? '',
@@ -182,16 +186,19 @@ class ChatMessage {
     this.pollVotes = const {},
   });
 
-  factory ChatMessage.fromDoc(DocumentSnapshot doc) {
-    final d = doc.data() as Map<String, dynamic>? ?? {};
+  factory ChatMessage.fromDoc(DocumentSnapshot doc) => ChatMessage.fromMap(
+      doc.id, doc.data() as Map<String, dynamic>? ?? const {});
+
+  /// البناء من خريطة — انظر ChatRoom.fromMap
+  factory ChatMessage.fromMap(String id, Map<String, dynamic> d) {
     return ChatMessage(
-      id: doc.id,
+      id: id,
       senderId: d['senderId'] ?? '',
       senderName: d['senderName'] ?? '',
       text: d['text'] ?? '',
       type: d['type'] ?? 'text',
       mediaUrl: d['mediaUrl'],
-      durationMs: d['durationMs'],
+      durationMs: d['durationMs'] is num ? (d['durationMs'] as num).toInt() : null,
       createdAt: _toDate(d['createdAt']),
       readBy: List<String>.from(d['readBy'] ?? const []),
       reactions: ((d['reactions'] ?? const {}) as Map)
@@ -203,8 +210,12 @@ class ChatMessage {
       mentions: List<String>.from(d['mentions'] ?? const []),
       pollQuestion: d['pollQuestion'],
       pollOptions: List<String>.from(d['pollOptions'] ?? const []),
-      pollVotes: ((d['pollVotes'] ?? const {}) as Map)
-          .map((k, v) => MapEntry(k.toString(), (v as num).toInt())),
+      // صوتٌ بقيمة غير رقمية (كتابة ناقصة أو بيانات قديمة) كان يُسقط
+      // بناء الرسالة كلّه، فينهار بثّ الغرفة بأسرها لا الاستفتاء وحده
+      pollVotes: {
+        for (final e in ((d['pollVotes'] ?? const {}) as Map).entries)
+          if (e.value is num) e.key.toString(): (e.value as num).toInt()
+      },
     );
   }
 
