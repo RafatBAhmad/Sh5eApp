@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sh5eapp/models/chat_models.dart';
+import 'package:sh5eapp/services/sticker_service.dart';
 import 'package:sh5eapp/utils/link_text.dart';
 
 /// منطق المحادثات الحسابي: إيصالات القراءة، وتجميع التفاعلات، وعدّ أصوات
@@ -219,6 +220,22 @@ void main() {
 
     test('نصّ بلا روابط يعطي قائمة فارغة', () {
       expect(extractLinks('لا رابط هنا'), isEmpty);
+    });
+  });
+
+  group('استيراد الملصقات', () {
+    test('يشرح ما أُضيف وما رُفض ولماذا', () {
+      const r = StickerImportResult(added: 3, tooLarge: 1, wrongType: 2);
+      expect(r.message, contains('3'));
+      expect(r.message, contains('٦٠٠ ك.ب'));
+      expect(r.message, contains('غير مدعومة'));
+      expect(r.isEmpty, isFalse);
+    });
+
+    test('لا اختيار = لا رسالة إضافة', () {
+      const r = StickerImportResult(added: 0, tooLarge: 0, wrongType: 0);
+      expect(r.isEmpty, isTrue);
+      expect(r.message, 'لم تختر شيئاً');
     });
   });
 }

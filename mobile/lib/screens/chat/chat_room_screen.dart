@@ -11,6 +11,7 @@ import 'package:record/record.dart';
 import '../../models/chat_models.dart';
 import '../../services/chat_service.dart';
 import '../../services/push_notification_service.dart';
+import '../../services/sticker_service.dart';
 import '../../utils/image_helper.dart';
 import '../../utils/link_text.dart';
 import '../../utils/theme.dart';
@@ -300,6 +301,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               },
             ),
             ListTile(
+              leading: const Icon(Icons.emoji_emotions_outlined,
+                  color: AppTheme.primaryColor),
+              title: const Text('ملصق'),
+              subtitle: const Text('لوحتك — واستورد ملصقاتك من الجهاز',
+                  style: TextStyle(fontSize: 12)),
+              onTap: () {
+                Navigator.pop(context);
+                _stickerSheet();
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.poll_outlined,
                   color: AppTheme.primaryColor),
               title: const Text('استفتاء'),
@@ -314,6 +326,117 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ),
       ),
     );
+  }
+
+  /// لوحة الملصقات: ما استورده المستخدم، وزرّ لاستيراد المزيد.
+  ///
+  /// ملصقات واتساب لا تُقرأ من داخله (ملفاته في تخزينه الخاص، والنظام
+  /// يمنع تطبيقاً من قراءة ملفات آخر)، فالطريق أن يحفظها المستخدم من
+  /// واتساب إلى صوره ثم يستوردها هنا مرّة واحدة.
+  Future<void> _stickerSheet() async {
+    var stickers = await StickerService.instance.list();
+    if (!mounted) return;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text('الملصقات',
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.bold)),
+                    ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.add_photo_alternate_outlined,
+                          size: 20),
+                      label: const Text('استيراد'),
+                      onPressed: () async {
+                        final res =
+                            await StickerService.instance.importFromGallery();
+                        stickers = await StickerService.instance.list();
+                        setSheet(() {});
+                        if (ctx.mounted && !res.isEmpty) {
+                          showAppSnackBar(ctx, res.message,
+                              isError: res.added == 0);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+                if (stickers.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Text(
+                      'لا ملصقات بعد.\n'
+                      'من واتساب: افتح الملصق ← مشاركة ← احفظه في الصور،\n'
+                      'ثم اضغط «استيراد» هنا واختره.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 13, height: 1.6),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: GridView.builder(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 4,
+                        mainAxisSpacing: 8,
+                        crossAxisSpacing: 8,
+                      ),
+                      itemCount: stickers.length,
+                      itemBuilder: (context, i) {
+                        final f = stickers[i];
+                        return InkWell(
+                          onTap: () {
+                            Navigator.pop(sheetCtx);
+                            _sendSticker(f);
+                          },
+                          onLongPress: () async {
+                            await StickerService.instance.remove(f);
+                            stickers = await StickerService.instance.list();
+                            setSheet(() {});
+                          },
+                          child: Image.file(f,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) =>
+                                  const Icon(Icons.broken_image)),
+                        );
+                      },
+                    ),
+                  ),
+                if (stickers.isNotEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Text('اضغط مطولاً على الملصق لحذفه من لوحتك',
+                        style: TextStyle(fontSize: 11, color: Colors.grey)),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendSticker(File file) async {
+    try {
+      await _chat.sendSticker(widget.chatId, file,
+          room: _room, replyTo: _takeReply());
+    } catch (e) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر إرسال الملصق: $e', isError: true);
+      }
+    }
   }
 
   /// تسجيل/إيقاف ملاحظة صوتية.
@@ -1069,17 +1192,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final mentionsMe = m.mentions.contains(_chat.myUid);
     final showAvatar = !mine && (_room?.type ?? '') != 'private';
 
+    // الملصق يُعرض عارياً بلا فقاعة ولا لون خلفه — كما في واتساب
+    final bare = m.type == 'sticker';
+
     final bubble = Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: bare
+          ? const EdgeInsets.symmetric(horizontal: 2, vertical: 2)
+          : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       constraints:
           BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.72),
       decoration: BoxDecoration(
-        color: mine ? AppTheme.primaryColor : Colors.white,
+        color: bare
+            ? Colors.transparent
+            : (mine ? AppTheme.primaryColor : Colors.white),
         borderRadius: BorderRadius.circular(16),
         border: mentionsMe
             ? Border.all(color: AppTheme.secondaryColor, width: 2)
-            : (mine
+            : ((mine || bare)
                 ? null
                 : Border.all(color: Colors.grey.withValues(alpha: 0.2))),
       ),
@@ -1103,21 +1233,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 '${m.edited ? ' • مُعدّلة' : ''}',
                 style: TextStyle(
                     fontSize: 10,
-                    color: mine ? Colors.white70 : Colors.grey),
+                    color: (mine && !bare) ? Colors.white70 : Colors.grey),
               ),
               if (mine) ...[
                 const SizedBox(width: 4),
                 Icon(readers > 0 ? Icons.done_all : Icons.done,
                     size: 14,
-                    color:
-                        readByAll ? Colors.lightBlueAccent : Colors.white70),
+                    color: readByAll
+                        ? Colors.lightBlue
+                        : (bare ? Colors.grey : Colors.white70)),
                 // في المجموعات نبيّن كم قرأها، فلا يبقى المُرسِل يخمّن
                 // لماذا لم يزرقّ الصحّان
                 if (expected > 1 && readers > 0 && !readByAll) ...[
                   const SizedBox(width: 2),
                   Text('$readers/$expected',
-                      style: const TextStyle(
-                          fontSize: 9, color: Colors.white70)),
+                      style: TextStyle(
+                          fontSize: 9,
+                          color: bare ? Colors.grey : Colors.white70)),
                 ],
               ],
             ],
@@ -1278,6 +1410,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               width: 200, fit: BoxFit.cover,
               errorBuilder: (_, __, ___) => const Icon(Icons.broken_image)),
         );
+      case 'sticker':
+        return Image.network(m.mediaUrl ?? '',
+            width: 130,
+            height: 130,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) =>
+                const Icon(Icons.broken_image, size: 40));
       case 'voice':
         return _VoicePlayer(
           messageId: m.id,
