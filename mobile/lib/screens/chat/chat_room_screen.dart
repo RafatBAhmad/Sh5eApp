@@ -361,9 +361,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       onPressed: () async {
                         final res =
                             await StickerService.instance.importFromGallery();
-                        stickers = await StickerService.instance.list();
+                        final list = await StickerService.instance.list();
+                        // قد تُغلق اللوحة أثناء الاختيار — لا نُحدّث ما زال
+                        if (!ctx.mounted) return;
+                        stickers = list;
                         setSheet(() {});
-                        if (ctx.mounted && !res.isEmpty) {
+                        if (!res.isEmpty) {
                           showAppSnackBar(ctx, res.message,
                               isError: res.added == 0);
                         }
@@ -402,8 +405,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             _sendSticker(f);
                           },
                           onLongPress: () async {
+                            // حذف نهائي لملفٍ استورده المستخدم بنفسه —
+                            // يُستأذَن فيه ولا يمضي بضغطة عابرة
+                            final ok = await showConfirmDialog(
+                              ctx,
+                              title: 'حذف الملصق',
+                              message: 'سيُحذف من لوحتك، ويلزمك استيراده '
+                                  'من جديد إن أردته.',
+                              confirmText: 'حذف',
+                              isDestructive: true,
+                            );
+                            if (!ok) return;
                             await StickerService.instance.remove(f);
-                            stickers = await StickerService.instance.list();
+                            final list = await StickerService.instance.list();
+                            if (!ctx.mounted) return;
+                            stickers = list;
                             setSheet(() {});
                           },
                           child: Image.file(f,
@@ -1173,6 +1189,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     switch (m.type) {
       case 'image':
         return '📷 صورة';
+      case 'sticker':
+        return '🌟 ملصق';
       case 'voice':
         return '🎙️ ملاحظة صوتية';
       case 'poll':

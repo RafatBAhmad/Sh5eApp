@@ -232,6 +232,14 @@ void main() {
       expect(r.isEmpty, isFalse);
     });
 
+    test('تعذّر الحفظ سببٌ غير الصيغة غير المدعومة', () {
+      const r = StickerImportResult(
+          added: 0, tooLarge: 0, wrongType: 0, failed: 2);
+      expect(r.isEmpty, isFalse);
+      expect(r.message, contains('تعذّر حفظه'));
+      expect(r.message, isNot(contains('غير مدعومة')));
+    });
+
     test('لا اختيار = لا رسالة إضافة', () {
       const r = StickerImportResult(added: 0, tooLarge: 0, wrongType: 0);
       expect(r.isEmpty, isTrue);

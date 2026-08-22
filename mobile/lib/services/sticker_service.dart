@@ -77,6 +77,7 @@ class StickerService {
     var added = 0;
     var tooLarge = 0;
     var wrongType = 0;
+    var failed = 0;
 
     for (final x in picked) {
       final ext = _ext(x.path);
@@ -94,12 +95,17 @@ class StickerService {
         await File(x.path).copy('${d.path}/$name');
         added++;
       } catch (_) {
-        wrongType++;
+        // تعذّر النسخ (تخزين ممتلئ مثلاً) ليس «صيغة غير مدعومة»: خلطهما
+        // يعطي المستخدم سبباً غير سببه فيقضي وقته في تغيير الصيغة عبثاً
+        failed++;
       }
     }
 
     return StickerImportResult(
-        added: added, tooLarge: tooLarge, wrongType: wrongType);
+        added: added,
+        tooLarge: tooLarge,
+        wrongType: wrongType,
+        failed: failed);
   }
 
   Future<void> remove(File sticker) async {
@@ -115,13 +121,18 @@ class StickerImportResult {
   final int tooLarge;
   final int wrongType;
 
+  /// تعذّر نسخه لسبب تقنيّ (تخزين ممتلئ مثلاً) لا لصيغته
+  final int failed;
+
   const StickerImportResult({
     required this.added,
     required this.tooLarge,
     required this.wrongType,
+    this.failed = 0,
   });
 
-  bool get isEmpty => added == 0 && tooLarge == 0 && wrongType == 0;
+  bool get isEmpty =>
+      added == 0 && tooLarge == 0 && wrongType == 0 && failed == 0;
 
   String get message {
     if (isEmpty) return 'لم تختر شيئاً';
@@ -129,6 +140,7 @@ class StickerImportResult {
     if (added > 0) parts.add('أُضيف $added ملصقاً');
     if (tooLarge > 0) parts.add('$tooLarge أكبر من الحدّ (٦٠٠ ك.ب)');
     if (wrongType > 0) parts.add('$wrongType بصيغة غير مدعومة');
+    if (failed > 0) parts.add('$failed تعذّر حفظه على الجهاز');
     return parts.join(' • ');
   }
 }
