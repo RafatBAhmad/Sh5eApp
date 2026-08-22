@@ -57,6 +57,26 @@ class StickerService {
     return dot < 0 ? '' : path.substring(dot + 1).toLowerCase();
   }
 
+  /// امتداد الملف المختار، أو null إن كانت صيغته غير مدعومة.
+  ///
+  /// لا نكتفي بالمسار: المسار المؤقت لملفٍ مختارٍ عبر content:// قد يأتي
+  /// بلا امتداد، فيُرفض ملصق webp سليم بحجّة الصيغة. فنجرّب الاسم المعروض
+  /// ثم نوع المحتوى (mimeType) قبل الحكم.
+  String? _extOf(XFile x) {
+    for (final candidate in [_ext(x.name), _ext(x.path)]) {
+      if (allowedExtensions.contains(candidate)) return candidate;
+    }
+    switch ((x.mimeType ?? '').toLowerCase()) {
+      case 'image/webp':
+        return 'webp';
+      case 'image/png':
+        return 'png';
+      case 'image/gif':
+        return 'gif';
+    }
+    return null;
+  }
+
   /// استيراد ملصقات من معرض الصور/الملفات.
   ///
   /// يُعيد ما استُورد فعلاً وما رُفض ولماذا — فلا يبتلع الرفض بصمت.
@@ -80,8 +100,8 @@ class StickerService {
     var failed = 0;
 
     for (final x in picked) {
-      final ext = _ext(x.path);
-      if (!allowedExtensions.contains(ext)) {
+      final ext = _extOf(x);
+      if (ext == null) {
         wrongType++;
         continue;
       }

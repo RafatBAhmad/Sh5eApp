@@ -1258,7 +1258,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 Icon(readers > 0 ? Icons.done_all : Icons.done,
                     size: 14,
                     color: readByAll
-                        ? Colors.lightBlue
+                        // الملصق بلا فقاعة: الأزرق الفاتح يذوب على أرضية
+                        // الصفحة، فنُغمّقه له وحده
+                        ? (bare ? Colors.lightBlue : Colors.lightBlueAccent)
                         : (bare ? Colors.grey : Colors.white70)),
                 // في المجموعات نبيّن كم قرأها، فلا يبقى المُرسِل يخمّن
                 // لماذا لم يزرقّ الصحّان
