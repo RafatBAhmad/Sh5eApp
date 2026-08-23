@@ -171,8 +171,9 @@ class _MembersScreenState extends State<MembersScreen> {
                 _openProgressReport(member);
               },
             ),
-            // المحفوظ قبل الانضمام للتطبيق — للدور القائمة قبل استخدامه
-            if (member.role == 'student' && canRecordBehavior)
+            // الرصيد قبل الانضمام — لكل حافظ لا للطلاب وحدهم: الشيخ
+            // والمشرف قد ينتسبان لحلقة حافظَين
+            if (member.role != 'parent' && canRecordBehavior)
               ListTile(
                 leading: const Icon(Icons.history_edu_outlined,
                     color: AppTheme.secondaryColor),

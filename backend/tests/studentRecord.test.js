@@ -214,6 +214,21 @@ describe('Prior memorization', () => {
     expect(membership.priorMemorization.parts).toEqual([]);
   });
 
+  it('accepts a teacher who also memorizes in a circle', async () => {
+    // الشيخ عضوٌ في الدار وقد ينتسب لحلقة حافظاً — وكان يُردّ بـ«الطالب
+    // غير موجود» لأن المسار كان مقصوراً على دور «طالب»
+    const res = await request(app)
+      .put(`/api/users/${fx.teacher.id}/prior-memorization`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ parts: [1, 2, 3] });
+
+    expect(res.statusCode).toBe(200);
+
+    const user = await User.findById(fx.teacher.id);
+    const membership = user.membershipFor(fx.institute._id || fx.institute.id);
+    expect(membership.priorMemorization.parts).toEqual([1, 2, 3]);
+  });
+
   it('is closed to students', async () => {
     const res = await request(app)
       .put(`/api/users/${fx.student.id}/prior-memorization`)

@@ -666,12 +666,18 @@ exports.setPriorMemorization = async (req, res) => {
       }
     }
 
+    // أيّ عضو في الدار لا الطلاب وحدهم: الشيخ والمشرف قد ينتسبان لحلقة
+    // حافظَين، ولهما رصيدٌ سابق كغيرهما. تقييده بدور «طالب» كان يردّ
+    // «الطالب غير موجود» على مشرفٍ في حلقة
     const user = await User.findOne({
       _id: req.params.id,
-      ...User.memberQuery(req.user.institute, 'student')
+      ...User.memberQuery(req.user.institute)
     });
     if (!user) {
-      return res.status(404).json({ success: false, message: 'الطالب غير موجود' });
+      return res.status(404).json({
+        success: false,
+        message: 'العضو غير موجود في الدار'
+      });
     }
 
     const membership = membershipOf(user, req.user.institute);
@@ -685,11 +691,17 @@ exports.setPriorMemorization = async (req, res) => {
         institute: req.user.institute,
         teacher: req.user._id
       }).select('_id').lean();
-      const ids = myGroups.map((g) => g._id.toString());
-      if (!membership.group || !ids.includes(membership.group.toString())) {
+      const ids = new Set(myGroups.map((g) => g._id.toString()));
+      // العضو قد ينتسب لأكثر من حلقة — تُفحَص كلها لا الأولى وحدها
+      const memberGroups = [
+        ...(membership.groups || []),
+        ...(membership.group ? [membership.group] : [])
+      ].map((g) => g.toString());
+
+      if (!memberGroups.some((g) => ids.has(g))) {
         return res.status(403).json({
           success: false,
-          message: 'يمكنك تعديل طلاب حلقاتك فقط'
+          message: 'يمكنك تعديل أعضاء حلقاتك فقط'
         });
       }
     }
