@@ -210,6 +210,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  /// محادثة خاصة مع صاحب الرسالة — بالضغط على اسمه في المجموعة
+  Future<void> _openPrivateWith(String uid, String name) async {
+    if (uid.isEmpty || uid == _chat.myUid) return;
+    // نحن في محادثته الخاصة أصلاً — فلا نفتح فوقها نسخةً منها
+    if ((_room?.type ?? '') == 'private') return;
+    try {
+      final id = await _chat.openPrivate(uid, name);
+      if (!mounted) return;
+      context.push('/chat/$id');
+    } catch (e) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر فتح المحادثة: $e', isError: true);
+      }
+    }
+  }
+
   /// يأخذ الرسالة المردود عليها ويُغلق شريط الردّ (استعمال واحد لكل ردّ)
   ChatMessage? _takeReply() {
     final reply = _replyTo;
@@ -1418,11 +1434,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (!mine && m.senderName.isNotEmpty)
-            Text(m.senderName,
-                style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.primaryColor)),
+            // الضغط على الاسم يفتح محادثةً خاصة معه — كما في واتساب
+            GestureDetector(
+              onTap: () => _openPrivateWith(m.senderId, m.senderName),
+              child: Text(m.senderName,
+                  style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.primaryColor)),
+            ),
           if (m.replyToId != null) _quoted(m, mine),
           _content(m, mine),
           const SizedBox(height: 2),
@@ -1477,10 +1497,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             if (showAvatar) ...[
+              // والضغط على صورته يفتحها مكبَّرةً
               AppAvatar(
                 name: m.senderName,
                 imageData: _chat.avatarOf(m.senderId),
                 radius: 14,
+                viewable: true,
               ),
               const SizedBox(width: 6),
             ],

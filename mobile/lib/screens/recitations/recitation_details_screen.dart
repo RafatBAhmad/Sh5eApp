@@ -393,7 +393,13 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
           // النتيجة
           if (r.result != null && (r.status == 'completed' || r.status == 'failed'))
             Card(
-              color: r.result!.passed ? Colors.green[50] : Colors.red[50],
+              // لونٌ فاتح ثابت في الوضع الليلي يُخفي النصّ الفاتح فوقه:
+              // نُلوّن الأرضية بشفافيةٍ من لون النتيجة فتصلح للوضعين
+              color: (r.result!.passed ? Colors.green : Colors.red)
+                  .withValues(
+                      alpha: Theme.of(context).brightness == Brightness.dark
+                          ? 0.16
+                          : 0.10),
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -405,7 +411,13 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
                           r.result!.passed
                               ? Icons.check_circle
                               : Icons.cancel,
-                          color: r.result!.passed ? Colors.green : Colors.red,
+                          color: r.result!.passed
+                              ? (Theme.of(context).brightness == Brightness.dark
+                                  ? Colors.green.shade300
+                                  : Colors.green.shade700)
+                              : (Theme.of(context).brightness == Brightness.dark
+                                  ? Colors.red.shade300
+                                  : Colors.red.shade700),
                         ),
                         const SizedBox(width: 8),
                         Text(
@@ -413,8 +425,15 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
-                            color:
-                                r.result!.passed ? Colors.green : Colors.red,
+                            color: r.result!.passed
+                                ? (Theme.of(context).brightness ==
+                                        Brightness.dark
+                                    ? Colors.green.shade300
+                                    : Colors.green.shade700)
+                                : (Theme.of(context).brightness ==
+                                        Brightness.dark
+                                    ? Colors.red.shade300
+                                    : Colors.red.shade700),
                           ),
                         ),
                       ],
