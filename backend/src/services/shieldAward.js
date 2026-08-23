@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Certificate = require('../models/Certificate');
 const Institute = require('../models/Institute');
 const PrintOrder = require('../models/PrintOrder');
@@ -189,7 +190,10 @@ async function backfillShields({ instituteId } = {}) {
     status: 'completed',
     kind: { $in: ['block_review', 'cumulative_review'] }
   };
-  if (instituteId) match.institute = instituteId;
+  // التجميع لا يُحوّل الأنواع كما تفعل find: المعرّف نصّاً لا يطابق ObjectId
+  if (instituteId) {
+    match.institute = new mongoose.Types.ObjectId(String(instituteId));
+  }
 
   // آخر جلسة سرد لكل (طالب، دار) — إليها يُنسب الدرع
   const pairs = await Recitation.aggregate([
