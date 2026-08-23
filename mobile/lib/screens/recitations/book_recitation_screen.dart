@@ -276,7 +276,11 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
                     value: _selectedStudent == null
                         ? null
                         : _asItem(_selectedStudent!),
-                    items: _students.map(_asItem).toList(),
+                    // من اختير مستمعاً لا يُعرض مسمِّعاً: لا يسمّع المرء لنفسه
+                    items: _students
+                        .where((s) => s.id != _selectedTeacher?.id)
+                        .map(_asItem)
+                        .toList(),
                     onChanged: (picked) {
                       setState(() =>
                           _selectedStudent = _byId(_students, picked.id));
@@ -293,7 +297,10 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
                     value: _selectedTeacher == null
                         ? null
                         : _asItem(_selectedTeacher!),
-                    items: _teachers.map(_asItem).toList(),
+                    items: _teachers
+                        .where((t) => t.id != _selectedStudent?.id)
+                        .map(_asItem)
+                        .toList(),
                     onChanged: (picked) => setState(
                         () => _selectedTeacher = _byId(_teachers, picked.id)),
                   ),
