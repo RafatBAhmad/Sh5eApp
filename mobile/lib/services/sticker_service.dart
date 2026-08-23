@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -162,6 +164,71 @@ class StickerService {
         tooLarge: tooLarge,
         wrongType: wrongType,
         failed: failed);
+  }
+
+  /// حفظ ملصق وصلك في محادثة إلى لوحتك — كـ«إضافة إلى المفضلة» في واتساب.
+  ///
+  /// اسم الملف بصمةٌ لمحتواه، فإضافة الملصق نفسه مرّتين لا تُكرّره في
+  /// اللوحة ولا تُثقل الجهاز بنسخٍ متطابقة.
+  ///
+  /// @returns رسالة تُعرض للمستخدم، وnull إن نجح الحفظ بلا ملاحظة
+  Future<String> saveFromUrl(String url) async {
+    if (url.isEmpty) return 'لا ملف لهذا الملصق';
+
+    Uint8List bytes;
+    String? contentType;
+    try {
+      final res = await http.get(Uri.parse(url));
+      if (res.statusCode != 200) return 'تعذّر جلب الملصق';
+      bytes = res.bodyBytes;
+      contentType = res.headers['content-type'];
+    } catch (_) {
+      return 'تعذّر جلب الملصق — تحقّق من اتصالك';
+    }
+
+    if (bytes.lengthInBytes > maxBytes) return 'الملصق أكبر من الحدّ المسموح';
+
+    final ext = _extFromType(contentType) ?? _extFromUrl(url);
+    if (ext == null) return 'صيغة الملصق غير مدعومة';
+
+    try {
+      final d = await _folder();
+      final file = File('${d.path}/st_${_fingerprint(bytes)}.$ext');
+      if (await file.exists()) return 'الملصق في لوحتك أصلاً';
+      await file.writeAsBytes(bytes);
+      return 'أُضيف الملصق إلى لوحتك';
+    } catch (_) {
+      return 'تعذّر حفظ الملصق على الجهاز';
+    }
+  }
+
+  String? _extFromType(String? contentType) {
+    switch ((contentType ?? '').toLowerCase().split(';').first.trim()) {
+      case 'image/webp':
+        return 'webp';
+      case 'image/png':
+        return 'png';
+      case 'image/gif':
+        return 'gif';
+    }
+    return null;
+  }
+
+  /// رابط التنزيل يحمل المسار مُرمَّزاً (…%2Fstickers%2F123.webp)
+  String? _extFromUrl(String url) {
+    final decoded = Uri.decodeFull(url).split('?').first;
+    final ext = _ext(decoded);
+    return allowedExtensions.contains(ext) ? ext : null;
+  }
+
+  /// بصمة محتوى سريعة (FNV-1a) — تكفي لتمييز الملصقات ومنع تكرارها
+  String _fingerprint(Uint8List bytes) {
+    var hash = 0x811c9dc5;
+    for (final b in bytes) {
+      hash ^= b;
+      hash = (hash * 0x01000193) & 0xFFFFFFFF;
+    }
+    return '${hash.toRadixString(16)}_${bytes.lengthInBytes}';
   }
 
   Future<void> remove(File sticker) async {

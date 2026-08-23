@@ -627,6 +627,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 setState(() => _replyTo = m);
               },
             ),
+            // ملصق وصلك: تحتفظ به في لوحتك فترسله متى شئت — وكان
+            // يُعرض ولا سبيل إلى إعادة استعماله
+            if (m.type == 'sticker')
+              ListTile(
+                leading: const Icon(Icons.emoji_emotions_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('إضافة إلى ملصقاتي'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _saveSticker(m);
+                },
+              ),
             // نسخ النصّ: لم يكن ممكناً أصلاً، فمن أراد رابطاً أو رقماً
             // في رسالة اضطرّ إلى كتابته بيده
             if (copyable.isNotEmpty)
@@ -699,6 +711,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           context, muted ? 'تم كتمك في هذه المحادثة' : '$failure: $e',
           isError: true);
     }
+  }
+
+  /// حفظ ملصق من محادثة إلى لوحة المستخدم
+  Future<void> _saveSticker(ChatMessage m) async {
+    final message =
+        await StickerService.instance.saveFromUrl(m.mediaUrl ?? '');
+    if (!mounted) return;
+    showAppSnackBar(context, message,
+        isError: !message.startsWith('أُضيف') &&
+            !message.startsWith('الملصق في لوحتك'));
   }
 
   Future<void> _copy(String text, String done) async {
