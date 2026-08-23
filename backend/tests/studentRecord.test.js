@@ -222,6 +222,78 @@ describe('Prior memorization', () => {
 
     expect(res.statusCode).toBe(403);
   });
+
+  // ===== السرد قبل الانضمام =====
+
+  it('spares him a block he sarded before the app', async () => {
+    const parts = [1, 2, 3, 4, 5];
+    const res = await request(app)
+      .put(`/api/users/${fx.student.id}/prior-memorization`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ parts, sardParts: parts, sardNote: 'سرد أمام شيخه' });
+
+    expect(res.statusCode).toBe(200);
+
+    const report = await request(app)
+      .get(`/api/reports/students/${fx.student.id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    const m = report.body.data.memorization;
+    expect(m.priorSardParts).toEqual(parts);
+    expect(m.priorSardCount).toBe(5);
+    expect(m.priorSardNote).toBe('سرد أمام شيخه');
+
+    // ولا يُحجب بكتلةٍ سردها من قبل
+    const sard = report.body.data.sard;
+    expect(sard.isBlocked).toBe(false);
+    expect(sard.completedCount).toBe(1);
+    expect(sard.nextJuz).toBe(6);
+  });
+
+  it('refuses a sard outside what he has memorized', async () => {
+    const res = await request(app)
+      .put(`/api/users/${fx.student.id}/prior-memorization`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ parts: [1, 2], sardParts: [1, 2, 3] });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('drops from the sard what is no longer memorized', async () => {
+    const parts = [1, 2, 3, 4, 5];
+    await request(app)
+      .put(`/api/users/${fx.student.id}/prior-memorization`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ parts, sardParts: parts });
+
+    // تُرسَل قائمة الحفظ وحدها (بلا sardParts) فيُقلَّم السرد تبعاً لها
+    await request(app)
+      .put(`/api/users/${fx.student.id}/prior-memorization`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ parts: [1, 2] });
+
+    const user = await User.findById(fx.student.id);
+    const membership = user.membershipFor(fx.institute._id || fx.institute.id);
+    expect(membership.priorSard.parts).toEqual([1, 2]);
+  });
+
+  it('shows the next juz even while a sard is due', async () => {
+    await request(app)
+      .put(`/api/users/${fx.student.id}/prior-memorization`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ parts: [1, 2, 3, 4, 5] });
+
+    const report = await request(app)
+      .get(`/api/reports/students/${fx.student.id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    // المساران مستقلّان: السرد مستحق والحفظ يمضي
+    const sard = report.body.data.sard;
+    expect(sard.isBlocked).toBe(true);
+    expect(sard.nextJuz).toBe(6);
+    expect(sard.nextMemorizationAction).toContain('الجزء 6');
+    expect(sard.nextSardAction).toContain('1–5');
+  });
 });
 
 /** تحليل الوتيرة وفترات الفتور */

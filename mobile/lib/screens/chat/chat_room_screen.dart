@@ -199,8 +199,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     // الردّ يشمل الصورة والصوت أيضاً — كان يُهمَل فيهما فيبقى شريط الردّ
     // معلّقاً ويُرسَل المرفق بلا صلة بما رُدّ عليه
     final reply = _takeReply();
-    await _chat.sendImage(widget.chatId, File(picked.path),
-        room: _room, replyTo: reply);
+    try {
+      await _chat.sendImage(widget.chatId, File(picked.path),
+          room: _room, replyTo: reply);
+    } catch (e) {
+      // بلا هذا يسقط الرفع صامتاً: تُختار الصورة فلا تصل ولا يُقال لِمَ
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر إرسال الصورة — $e', isError: true);
+      }
+    }
   }
 
   /// يأخذ الرسالة المردود عليها ويُغلق شريط الردّ (استعمال واحد لكل ردّ)
@@ -550,7 +557,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       } catch (e) {
         if (mounted) {
           setState(() => _recording = false);
-          showAppSnackBar(context, 'تعذّر إنهاء التسجيل', isError: true);
+          // خطأ الرفع يحمل سببه وحلّه، وخطأ التسجيل نفسه لا يحملهما
+          showAppSnackBar(
+              context,
+              e is ChatMediaException
+                  ? 'تعذّر إرسال الملاحظة — $e'
+                  : 'تعذّر إنهاء التسجيل',
+              isError: true);
         }
       }
       return;

@@ -152,6 +152,36 @@ describe('درع الإتقان', () => {
     expect(await Certificate.countDocuments({ kind: 'shield' })).toBe(2);
   });
 
+  test('يستحق درع ما سرده قبل الانضمام', async () => {
+    const instituteId = fixture.institute._id || fixture.institute.id;
+    const parts = Array.from({ length: 10 }, (_, i) => i + 1);
+
+    // حفظ عشرة أجزاء وسردها في حلقته قبل التطبيق — لا جلسة له هنا
+    await User.updateOne(
+      { _id: fixture.student.id, 'memberships.institute': instituteId },
+      {
+        $set: {
+          'memberships.$.priorMemorization': { parts, note: '', recordedAt: new Date() },
+          'memberships.$.priorSard': { parts, note: '', recordedAt: new Date() }
+        }
+      }
+    );
+
+    const issued = await issueShieldIfDue({
+      student: fixture.student.id,
+      instituteId,
+      recitationId: new mongoose.Types.ObjectId(),
+      requestedBy: fixture.owner.id
+    });
+
+    // كتلتان مسرودتان = درعا الخمسة والعشرة
+    expect(issued).toEqual([5, 10]);
+    const shields = (await Certificate.find({ kind: 'shield' }).lean())
+      .sort((a, b) => a.awardParts - b.awardParts);
+    expect(shields[0].awardRange).toMatchObject({ from: 1, to: 5 });
+    expect(shields[1].awardRange).toMatchObject({ from: 1, to: 10 });
+  });
+
   test('لا درع قبل إتمام كتلة السرد', async () => {
     const instituteId = fixture.institute._id || fixture.institute.id;
     await setPriorMemorization(fixture.student.id, instituteId, [1, 2, 3, 4, 5]);
