@@ -1473,7 +1473,9 @@ class _SardCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text('أتمّ $upTo جزءاً متتالياً',
+                child: Text(
+                    'أتمّ $upTo جزءاً متتالياً'
+                    '${sard['direction'] == 'desc' ? ' (من الثلاثين نزولاً)' : ''}',
                     style: const TextStyle(
                         fontSize: 13, fontWeight: FontWeight.bold)),
               ),

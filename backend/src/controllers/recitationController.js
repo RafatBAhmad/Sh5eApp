@@ -3,6 +3,7 @@ const User = require('../models/User');
 const Certificate = require('../models/Certificate');
 const { notify } = require('../utils/notify');
 const { normalizeParts } = require('../utils/quran');
+const { issueShieldIfDue } = require('../services/shieldAward');
 const withTransaction = require('../utils/withTransaction');
 const logger = require('../utils/logger');
 
@@ -464,6 +465,17 @@ exports.updateRecitationResult = async (req, res) => {
 
       await recitation.save(session ? { session } : {});
     });
+
+    // درع الإتقان: يُستحقّ بإتمام سرد كل خمسة أجزاء، ويُطلب من مطبعة
+    // الدار. خارج المعاملة عمداً — مكافأةٌ تابعة لا تُفشل تسجيل النتيجة.
+    if (passed && review) {
+      await issueShieldIfDue({
+        student: recitation.student,
+        instituteId: recitation.institute,
+        recitationId: recitation._id,
+        requestedBy: req.user._id
+      });
+    }
 
     // Notifications (best-effort, outside the transaction)
     await notify({

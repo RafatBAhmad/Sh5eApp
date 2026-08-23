@@ -1,5 +1,7 @@
-const { sardStatus, requirementsUpTo, consecutiveFromFirst } =
-  require('../src/utils/sardPlan');
+const {
+  sardStatus, requirementsUpTo, consecutiveFromFirst,
+  consecutiveFromLast, memorizationDirection
+} = require('../src/utils/sardPlan');
 
 /**
  * مسار السرد التدريجي:
@@ -38,15 +40,69 @@ describe('Sard plan engine', () => {
       ]);
     });
 
-    it('adds only a block at fifteen — cumulative is every ten', () => {
-      const r = requirementsUpTo(15).slice(-1);
+    // التراكمي يجمع كل ما حُفظ حتى الآن، ويتكرّر مع كل كتلة من العاشر
+    // فصاعداً: 1-10 ثم 1-15 ثم 1-20 … (وكان عند كل عشرة فقط)
+    it('adds a block then a cumulative at fifteen', () => {
+      const r = requirementsUpTo(15).slice(-2);
       expect(r[0]).toMatchObject({ type: 'block_review', from: 11, to: 15 });
+      expect(r[1]).toMatchObject({ type: 'cumulative_review', from: 1, to: 15 });
     });
 
     it('adds block 16-20 and cumulative 1-20 at twenty', () => {
       const r = requirementsUpTo(20).slice(-2);
       expect(r[0]).toMatchObject({ type: 'block_review', from: 16, to: 20 });
       expect(r[1]).toMatchObject({ type: 'cumulative_review', from: 1, to: 20 });
+    });
+  });
+
+  describe('من يحفظ من الجزء الثلاثين نزولاً', () => {
+    const from30 = (count) =>
+      Array.from({ length: count }, (_, i) => 30 - i);
+
+    it('reads the direction from what he has memorized', () => {
+      expect(consecutiveFromLast([30, 29, 28])).toBe(3);
+      expect(consecutiveFromLast([30, 28])).toBe(1);
+      expect(memorizationDirection(from30(15))).toBe('desc');
+      expect(memorizationDirection([1, 2, 3])).toBe('asc');
+      // لا محفوظ بعد → الافتراض صعوداً
+      expect(memorizationDirection([])).toBe('asc');
+    });
+
+    it('orders the milestones the way he memorized them', () => {
+      const s = sardStatus({ memorizedParts: from30(15) });
+      expect(s.direction).toBe('desc');
+      expect(s.memorizedUpTo).toBe(15);
+      expect(s.milestones.map((m) => `${m.from}-${m.to}`)).toEqual([
+        '26-30', '21-25', '21-30', '16-20', '16-30'
+      ]);
+    });
+
+    it('asks for the juz below his last, not the first', () => {
+      const s = sardStatus({
+        memorizedParts: from30(15),
+        reviews: [
+          { kind: 'block_review', from: 26, to: 30 },
+          { kind: 'block_review', from: 21, to: 25 },
+          { kind: 'cumulative_review', from: 21, to: 30 },
+          { kind: 'block_review', from: 16, to: 20 },
+          { kind: 'cumulative_review', from: 16, to: 30 }
+        ]
+      });
+      expect(s.isBlocked).toBe(false);
+      expect(s.nextJuz).toBe(15);
+    });
+
+    it('blocks him on the pending sard just like anyone else', () => {
+      const none = sardStatus({ memorizedParts: from30(15) });
+      expect(none.isBlocked).toBe(true);
+      expect(none.blockedBy).toMatchObject({ from: 26, to: 30 });
+
+      // بعد سرد أول كتلة يصير المستحقّ ما يليها في اتجاهه
+      const after = sardStatus({
+        memorizedParts: from30(15),
+        reviews: [{ kind: 'block_review', from: 26, to: 30 }]
+      });
+      expect(after.blockedBy).toMatchObject({ from: 21, to: 25 });
     });
   });
 
