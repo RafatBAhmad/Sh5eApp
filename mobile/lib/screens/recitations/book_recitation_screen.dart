@@ -142,22 +142,35 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
     final memberProvider = context.read<MemberProvider>();
     final auth = context.read<AuthProvider>();
 
-    await memberProvider.fetchMembers();
+    // من يجوز حجز جلسة معهم — يحسبها الخادم بنطاق العضو، وتشمل الشيخ
+    // الذي ينتسب طالباً لحلقة غيره (وكان لا يظهر في قائمة الطلاب)
+    await memberProvider.fetchPartners();
     if (!mounted) return;
 
+    final me = auth.user;
+    final self = me == null
+        ? null
+        : User(
+            id: me.id,
+            name: '${me.name} (أنت)',
+            phoneNumber: me.phoneNumber,
+            role: me.role,
+          );
+
     setState(() {
-      _students = memberProvider.students;
-      // المُسمِّع قد يكون شيخاً أو مشرفاً أو مدير الدار
-      _teachers = memberProvider.sheikhCandidates;
-      // الشيخ يحجز لنفسه فقط
-      if (auth.user?.isTeacher == true) {
-        _selectedTeacher = User(
-          id: auth.user!.id,
-          name: auth.user!.name,
-          phoneNumber: auth.user!.phoneNumber,
-          role: 'teacher',
-        );
-        _teachers = [_selectedTeacher!];
+      // الطرفان من القائمة نفسها: التسميع بين عضوين لا بين دورين
+      final all = <User>[if (self != null) self, ...memberProvider.partners];
+      _students = all;
+      _teachers = all;
+
+      // الافتراض المعقول: من ليس إدارةً غالباً طرفٌ في الجلسة —
+      // الشيخ يستمع، والطالب يسمّع. ويبقى للجميع تغييره.
+      if (self != null && me?.canManage != true) {
+        if (me?.isTeacher == true) {
+          _selectedTeacher = self;
+        } else {
+          _selectedStudent = self;
+        }
       }
       _loadingMembers = false;
     });
@@ -171,11 +184,16 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
 
   Future<void> _submit() async {
     if (_selectedStudent == null) {
-      showAppSnackBar(context, 'اختر الطالب', isError: true);
+      showAppSnackBar(context, 'اختر من يُسمِّع', isError: true);
       return;
     }
     if (_selectedTeacher == null) {
-      showAppSnackBar(context, 'اختر الشيخ', isError: true);
+      showAppSnackBar(context, 'اختر من يستمع', isError: true);
+      return;
+    }
+    if (_selectedStudent!.id == _selectedTeacher!.id) {
+      showAppSnackBar(context, 'لا يسمّع العضو لنفسه — اختر مستمعاً آخر',
+          isError: true);
       return;
     }
     if (_isReview) {
@@ -237,7 +255,8 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
                   DropdownButtonFormField<User>(
                     value: _selectedStudent,
                     decoration: const InputDecoration(
-                      labelText: 'الطالب',
+                      labelText: 'من يُسمِّع',
+                      helperText: 'الطالب أو الشيخ — التسميع بين أي عضوين',
                       prefixIcon: Icon(Icons.school_outlined),
                     ),
                     items: _students
@@ -257,8 +276,8 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
                   DropdownButtonFormField<User>(
                     value: _selectedTeacher,
                     decoration: const InputDecoration(
-                      labelText: 'الشيخ',
-                      prefixIcon: Icon(Icons.person_outline),
+                      labelText: 'من يستمع',
+                      prefixIcon: Icon(Icons.hearing_outlined),
                     ),
                     items: _teachers
                         .map((t) => DropdownMenuItem(
@@ -266,9 +285,8 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
                               child: Text(t.name),
                             ))
                         .toList(),
-                    onChanged: _teachers.length == 1
-                        ? null
-                        : (value) => setState(() => _selectedTeacher = value),
+                    onChanged: (value) =>
+                        setState(() => _selectedTeacher = value),
                   ),
                   const SizedBox(height: 16),
 

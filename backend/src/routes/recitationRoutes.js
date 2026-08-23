@@ -4,6 +4,7 @@ const { body, param } = require('express-validator');
 const validate = require('../middlewares/validate');
 const {
   createRecitation,
+  getPartners,
   getRecitations,
   getRecitation,
   updateRecitationResult,
@@ -137,11 +138,15 @@ const mongoIdValidation = [
   param('id').isMongoId().withMessage('معرف غير صحيح')
 ];
 
+// من يجوز حجز جلسة معهم — يقرؤها كل عضو لأن الطالب صار يحجز أيضاً
+router.get('/partners', getPartners);
+
 router
   .route('/')
   .get(getRecitations)
+  // الحجز صار متاحاً لكل عضو: الطالب يسمّع لزميله أو لشيخه، والشيخ
+  // يسمّع لشيخ. والتحقق من الأطراف والنطاق داخل createRecitation.
   .post(
-    authorize('super_admin', 'admin', 'teacher'),
     createRecitationValidation,
     validate,
     createRecitation
@@ -163,17 +168,17 @@ router
     deleteRecitation
   );
 
+// النتيجة يسجّلها مستمع الجلسة أياً كان دوره (الطالب يستمع لزميله)
+// أو إدارة الدار — والتحقق داخل المتحكم لأنه يقرأ الجلسة نفسها
 router
   .route('/:id/result')
   .put(
-    authorize('super_admin', 'admin', 'teacher'),
     updateResultValidation,
     validate,
     updateRecitationResult
   )
   // تصحيح نتيجة سُجّلت بالخطأ (تعديلها أو التراجع عنها كلياً)
   .patch(
-    authorize('super_admin', 'admin', 'teacher'),
     [
       param('id').isMongoId(),
       body('passed').optional().isBoolean(),
@@ -184,7 +189,6 @@ router
     amendRecitationResult
   )
   .delete(
-    authorize('super_admin', 'admin', 'teacher'),
     mongoIdValidation,
     validate,
     clearRecitationResult

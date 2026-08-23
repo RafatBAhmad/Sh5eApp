@@ -79,11 +79,16 @@ class PushNotificationService {
         },
       );
 
+      // معرّف القناة مُرقَّم عمداً: أندرويد يُثبّت إعدادات القناة عند أول
+      // إنشاء ولا يقبل تعديلها بعدها، فمن ثبتت عنده القناة القديمة بلا
+      // صوت يبقى بلا صوت مهما غيّرنا. القناة الجديدة تصل إليه بصوتها.
       const channel = AndroidNotificationChannel(
-        'sh5e_default',
-        'إشعارات شيخي',
-        description: 'إشعارات مواعيد التسميع والنتائج والشهادات',
-        importance: Importance.high,
+        'sh5e_alerts_v2',
+        'تنبيهات شيخي',
+        description: 'مواعيد الحلقات والتسميع والنتائج والرسائل',
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
       );
       await _localNotifications
           .resolvePlatformSpecificImplementation<
@@ -106,11 +111,14 @@ class PushNotificationService {
             body,
             const NotificationDetails(
               android: AndroidNotificationDetails(
-                'sh5e_default',
-                'إشعارات شيخي',
-                channelDescription: 'إشعارات مواعيد التسميع والنتائج والشهادات',
-                importance: Importance.high,
+                'sh5e_alerts_v2',
+                'تنبيهات شيخي',
+                channelDescription:
+                    'مواعيد الحلقات والتسميع والنتائج والرسائل',
+                importance: Importance.max,
                 priority: Priority.high,
+                playSound: true,
+                enableVibration: true,
                 icon: '@mipmap/ic_launcher',
               ),
               iOS: DarwinNotificationDetails(

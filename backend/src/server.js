@@ -181,6 +181,8 @@ if (require.main === module) {
   // مهمة الاشتراكات الدورية: تنبيه قرب الانتهاء، مهلة السماح، التجميد
   // التلقائي، وحذف الدور المجدولة بعد انقضاء مهلتها.
   require('./jobs/subscriptionJob').startSubscriptionJob();
+  // تذكير طلاب الحلقات قبل مواعيدها (نصف ساعة، ثم عشر دقائق)
+  require('./jobs/sessionReminderJob').startSessionReminderJob();
 
   // Handle unhandled promise rejections
   process.on('unhandledRejection', (err) => {

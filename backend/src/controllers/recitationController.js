@@ -3,6 +3,7 @@ const User = require('../models/User');
 const Certificate = require('../models/Certificate');
 const { notify } = require('../utils/notify');
 const { normalizeParts } = require('../utils/quran');
+const { issueShieldIfDue } = require('../services/shieldAward');
 const withTransaction = require('../utils/withTransaction');
 const logger = require('../utils/logger');
 
@@ -44,6 +45,83 @@ const findScopedRecitation = (id, user) => {
   return Recitation.findOne({ _id: id, institute: user.institute });
 };
 
+const isManagerRole = (role) => ['super_admin', 'admin'].includes(role);
+
+/**
+ * من يجوز لهذا العضو أن يُسمِّع له أو يَسمع منه.
+ *
+ * التسميع لم يعد «شيخاً يسمع لطالب»: الطالب يسمّع لطالب، والطالب لشيخ،
+ * والشيخ لشيخ — فأطراف الجلسة أعضاء لا أدوار. والنطاق كنطاق المراسلة:
+ * الإدارة ترى كل الدار، وغيرها يرى أهل حلقاته وكلَّ مشايخ الدار وإدارتها.
+ *
+ * @returns {Promise<mongoose.Query>} استعلام أعضاء (بلا المستخدم نفسه)
+ */
+const partnerQuery = (user) => {
+  const institute = user.institute;
+  if (isManagerRole(user.role)) {
+    return { ...User.memberQuery(institute), _id: { $ne: user._id } };
+  }
+
+  const groupIds = user.groupIdsFor ? user.groupIdsFor(institute) : [];
+  const or = [
+    // إدارة الدار ومشايخها: يُسمَّع لهم دائماً
+    {
+      memberships: {
+        $elemMatch: {
+          institute,
+          role: { $in: ['super_admin', 'admin', 'teacher'] }
+        }
+      }
+    }
+  ];
+  if (groupIds.length) {
+    // زملاء الحلقة (الحقل القديم group والجديد groups معاً)
+    or.push({ memberships: { $elemMatch: { institute, group: { $in: groupIds } } } });
+    or.push({ memberships: { $elemMatch: { institute, groups: { $in: groupIds } } } });
+  }
+
+  return { isActive: true, _id: { $ne: user._id }, $or: or };
+};
+
+/** هل يجوز لـ[user] أن يقرن نفسه بـ[otherId] في جلسة؟ */
+const isAllowedPartner = async (user, otherId) => {
+  const found = await User.findOne({
+    ...partnerQuery(user),
+    _id: otherId
+  }).select('_id');
+  return !!found;
+};
+
+// @desc    من يجوز حجز جلسة تسميع معهم (لملء قائمتَي المُسمِّع والمستمع)
+// @route   GET /api/recitations/partners
+// @access  Private (أعضاء الدار)
+exports.getPartners = async (req, res) => {
+  try {
+    const members = await User.find(partnerQuery(req.user))
+      .select('name memberships')
+      .lean();
+
+    const institute = req.user.institute.toString();
+    const data = members
+      .map((m) => {
+        const membership = (m.memberships || []).find(
+          (x) => x.institute?.toString() === institute
+        );
+        return {
+          _id: m._id,
+          name: m.name,
+          role: membership?.role || 'student'
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+
+    res.status(200).json({ success: true, count: data.length, data });
+  } catch (error) {
+    logger.error('Error in getPartners:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب الأعضاء' });
+  }
+};
+
 // @desc    Create recitation booking
 // @route   POST /api/recitations
 // @access  Private (super_admin, admin, teacher)
@@ -83,35 +161,51 @@ exports.createRecitation = async (req, res) => {
 
     const scheduledDateNormalized = normalizeScheduledDate(scheduledDate);
 
-    // الطالب عضو في الدار، والمُسمِّع قد يكون شيخاً أو مشرفاً أو مدير الدار
+    // طرفا الجلسة عضوان في الدار أياً كان دورهما: الشيخ قد يكون طالباً
+    // لشيخٍ آخر، والطالب يُسمِّع لزميله. الأدوار لا تحدّد من يسمّع لمن.
     const [student, teacher] = await Promise.all([
-      User.findOne({ _id: studentId, ...User.memberQuery(req.user.institute, 'student') }),
-      User.findOne({
-        _id: teacherId,
-        ...User.memberQuery(req.user.institute, ['teacher', 'admin', 'super_admin'])
-      })
+      User.findOne({ _id: studentId, ...User.memberQuery(req.user.institute) }),
+      User.findOne({ _id: teacherId, ...User.memberQuery(req.user.institute) })
     ]);
 
     if (!student) {
       return res.status(404).json({
         success: false,
-        message: 'الطالب غير موجود في هذه الدار'
+        message: 'المُسمِّع غير موجود في هذه الدار'
       });
     }
 
     if (!teacher) {
       return res.status(404).json({
         success: false,
-        message: 'الشيخ غير موجود في هذه الدار'
+        message: 'المستمع غير موجود في هذه الدار'
       });
     }
 
-    // A teacher can only book recitations for himself
-    if (req.user.role === 'teacher' && teacherId !== req.user._id.toString()) {
-      return res.status(403).json({
+    if (studentId === teacherId) {
+      return res.status(400).json({
         success: false,
-        message: 'يمكنك حجز التسميع لنفسك فقط كشيخ'
+        message: 'لا يسمّع العضو لنفسه — اختر مستمعاً آخر'
       });
+    }
+
+    // من ليس من إدارة الدار لا يحجز إلا جلسةً هو أحد طرفيها، ولا يقرن
+    // نفسه إلا بمن هو في نطاقه (أهل حلقاته، ومشايخ الدار وإدارتها).
+    if (!isManagerRole(req.user.role)) {
+      const me = req.user._id.toString();
+      if (studentId !== me && teacherId !== me) {
+        return res.status(403).json({
+          success: false,
+          message: 'تحجز جلسةً أنت أحد طرفيها فقط'
+        });
+      }
+      const otherId = studentId === me ? teacherId : studentId;
+      if (!(await isAllowedPartner(req.user, otherId))) {
+        return res.status(403).json({
+          success: false,
+          message: 'هذا العضو خارج نطاقك — اختر من حلقاتك أو من مشايخ الدار'
+        });
+      }
     }
 
     let recitation;
@@ -209,12 +303,14 @@ exports.getRecitations = async (req, res) => {
     // Role-based scoping: students see their own, parents see their children's,
     // teachers see their own sessions; admins see everything in the institute.
     if (req.user.role === 'student') {
-      query.student = req.user._id;
+      // العضو طرفٌ في الجلسة مُسمِّعاً أو مستمعاً — صار الطالب يستمع
+      // لزميله، فلو قصرناها على student لغابت عنه جلسات هو مستمعها
+      query.$or = [{ student: req.user._id }, { teacher: req.user._id }];
     } else if (req.user.role === 'parent') {
       const children = await User.find({ parentId: req.user._id }).select('_id');
       query.student = { $in: children.map((c) => c._id) };
     } else if (req.user.role === 'teacher') {
-      query.teacher = req.user._id;
+      query.$or = [{ teacher: req.user._id }, { student: req.user._id }];
     } else {
       if (studentId) query.student = studentId;
       if (teacherId) query.teacher = teacherId;
@@ -282,10 +378,20 @@ exports.getRecitation = async (req, res) => {
       });
     }
 
-    // Students/parents may only view their own recitations
-    if (req.user.role === 'student' &&
-        recitation.student._id.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ success: false, message: 'غير مصرح لك بعرض هذا التسميع' });
+    // العضو يرى جلسته طرفاً فيها: مُسمِّعاً أو مستمعاً. الاقتصار على
+    // student كان يحجب الطالبَ عن جلسةٍ هو مستمعها — وهي الجلسة التي
+    // يلزمه فتحها ليسجّل نتيجتها.
+    if (req.user.role === 'student') {
+      const me = req.user._id.toString();
+      const isParty = recitation.student._id.toString() === me ||
+        recitation.teacher?._id?.toString() === me ||
+        recitation.teacher?.toString() === me;
+      if (!isParty) {
+        return res.status(403).json({
+          success: false,
+          message: 'غير مصرح لك بعرض هذا التسميع'
+        });
+      }
     }
 
     res.status(200).json({
@@ -318,12 +424,13 @@ exports.updateRecitationResult = async (req, res) => {
       });
     }
 
-    // Only the assigned teacher (or an admin) may record the result
-    if (req.user.role === 'teacher' &&
+    // النتيجة يسجّلها من استمع، لا من كان دوره «شيخاً»: صار الطالب
+    // يستمع لزميله فيلزمه تسجيل نتيجته. وإدارة الدار تسجّل في كل جلسة.
+    if (!isManagerRole(req.user.role) &&
         recitation.teacher.toString() !== req.user._id.toString()) {
       return res.status(403).json({
         success: false,
-        message: 'يمكن للشيخ المكلف فقط تسجيل نتيجة هذا التسميع'
+        message: 'يسجّل النتيجة مستمع هذه الجلسة أو إدارة الدار'
       });
     }
 
@@ -368,6 +475,17 @@ exports.updateRecitationResult = async (req, res) => {
 
       await recitation.save(session ? { session } : {});
     });
+
+    // درع الإتقان: يُستحقّ بإتمام سرد كل خمسة أجزاء، ويُطلب من مطبعة
+    // الدار. خارج المعاملة عمداً — مكافأةٌ تابعة لا تُفشل تسجيل النتيجة.
+    if (passed && review) {
+      await issueShieldIfDue({
+        student: recitation.student,
+        instituteId: recitation.institute,
+        recitationId: recitation._id,
+        requestedBy: req.user._id
+      });
+    }
 
     // Notifications (best-effort, outside the transaction)
     await notify({
@@ -551,8 +669,9 @@ exports.deleteRecitation = async (req, res) => {
 // ============================================================
 
 /** الشيخ المكلّف أو الإدارة فقط */
+// تعديل نتيجة مسجَّلة: إدارة الدار، أو مستمع الجلسة نفسه أياً كان دوره
 const canEditResult = (req, recitation) =>
-  req.user.role !== 'teacher' ||
+  isManagerRole(req.user.role) ||
   recitation.teacher.toString() === req.user._id.toString();
 
 /** حذف شهادة التسميع إن وُجدت (عند الإلغاء أو التحوّل إلى رسوب) */

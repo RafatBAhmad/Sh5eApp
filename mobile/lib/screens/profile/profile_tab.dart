@@ -171,6 +171,93 @@ class _ProfileTabState extends State<ProfileTab> {
   }
 
   /// ربط/تعديل رقم واتساب ليظهر بجانب الاسم للتواصل السريع
+  /// تغيير كلمة السر: الحالية (لمن له كلمة) ثم الجديدة مرتين
+  Future<void> _changePassword() async {
+    final currentC = TextEditingController();
+    final newC = TextEditingController();
+    final confirmC = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final hasPassword = context.read<AuthProvider>().user?.hasPassword ?? true;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تغيير كلمة السر'),
+        content: Form(
+          key: formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (hasPassword) ...[
+                  TextFormField(
+                    controller: currentC,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                        labelText: 'كلمة السر الحالية'),
+                    validator: (v) => (v == null || v.isEmpty)
+                        ? 'أدخل كلمة السر الحالية'
+                        : null,
+                  ),
+                  const SizedBox(height: 8),
+                ] else
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'لا كلمة سر لحسابك بعد — عيّنها الآن.',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                TextFormField(
+                  controller: newC,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                      labelText: 'كلمة السر الجديدة',
+                      helperText: '6 أحرف على الأقل'),
+                  validator: (v) =>
+                      (v == null || v.length < 6) ? '6 أحرف على الأقل' : null,
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: confirmC,
+                  obscureText: true,
+                  decoration:
+                      const InputDecoration(labelText: 'تأكيد كلمة السر'),
+                  validator: (v) =>
+                      v != newC.text ? 'الكلمتان غير متطابقتين' : null,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء')),
+          ElevatedButton(
+            onPressed: () {
+              if (formKey.currentState?.validate() != true) return;
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+
+    if (ok != true || !mounted) return;
+    final auth = context.read<AuthProvider>();
+    final done = await auth.changePassword(
+      currentPassword: hasPassword ? currentC.text : null,
+      newPassword: newC.text,
+    );
+    if (!mounted) return;
+    showAppSnackBar(
+        context,
+        done ? 'تم تغيير كلمة السر' : (auth.error ?? 'تعذّر تغيير كلمة السر'),
+        isError: !done);
+  }
+
   Future<void> _editWhatsApp() async {
     final auth = context.read<AuthProvider>();
     final controller =
@@ -482,6 +569,19 @@ class _ProfileTabState extends State<ProfileTab> {
             ),
             trailing: const Icon(Icons.edit_outlined, size: 18),
             onTap: _editWhatsApp,
+          ),
+        ),
+
+        // تغيير كلمة السر — كلمة السر تخصّ الحساب لا الملف
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.lock_outline,
+                color: AppTheme.primaryColor),
+            title: const Text('تغيير كلمة السر',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: const Text('كلمة سر الحساب — تدخل بها كل ملفاتك'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: _changePassword,
           ),
         ),
 

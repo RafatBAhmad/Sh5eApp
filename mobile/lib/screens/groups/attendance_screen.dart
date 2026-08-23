@@ -435,14 +435,14 @@ class _PortionRow extends StatelessWidget {
             style: const TextStyle(fontSize: 13),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: const InputDecoration(
-              hintText: 'من 10',
+              hintText: 'من 100',
               isDense: true,
               contentPadding:
                   EdgeInsets.symmetric(horizontal: 8, vertical: 8),
             ),
             onChanged: (v) {
               final n = double.tryParse(v);
-              portion['grade'] = (n == null || n < 0 || n > 10) ? null : n;
+              portion['grade'] = (n == null || n < 0 || n > 100) ? null : n;
             },
           ),
         ),

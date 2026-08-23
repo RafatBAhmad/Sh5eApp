@@ -21,6 +21,17 @@ const certificateSchema = new mongoose.Schema({
     required: true,
     unique: true
   },
+  // نوع المكافأة: شهادة تسميع جزء، أو درع إتقان على سرد كل خمسة أجزاء
+  kind: {
+    type: String,
+    enum: ['recitation', 'shield'],
+    default: 'recitation'
+  },
+  // عدد الأجزاء التي استُحقّ بها الدرع (5، 10، … 30) — للدرع وحده
+  awardParts: {
+    type: Number,
+    default: null
+  },
   partsCompleted: [{
     partNumber: Number,
     partName: String
@@ -58,6 +69,11 @@ const certificateSchema = new mongoose.Schema({
 // Indexes
 certificateSchema.index({ student: 1 });
 certificateSchema.index({ institute: 1, status: 1 });
+// درعٌ واحد لكل عدد أجزاء لكل طالب — يمنع تكرار الطلب على المطبعة
+certificateSchema.index(
+  { student: 1, kind: 1, awardParts: 1 },
+  { unique: true, partialFilterExpression: { kind: 'shield' } }
+);
 
 const Certificate = mongoose.model('Certificate', certificateSchema);
 

@@ -157,7 +157,8 @@ exports.getStudentProgress = async (req, res) => {
 
     const studentObjectId = new mongoose.Types.ObjectId(studentId);
 
-    const [recitations, attendanceAgg, behaviorRecords] = await Promise.all([
+    const [recitations, attendanceAgg, sessionRecords, behaviorRecords] =
+      await Promise.all([
       Recitation.find({ student: studentId, status: { $in: ['completed', 'failed'] } })
         .select('parts status result scheduledDate kind reviewRange')
         .sort({ scheduledDate: 1 })
@@ -166,6 +167,12 @@ exports.getStudentProgress = async (req, res) => {
         { $match: { student: studentObjectId } },
         { $group: { _id: '$status', count: { $sum: 1 } } }
       ]),
+      // سجلّ اللقاءات نفسها — منه يُرسم منحنى الحفظ والمراجعة، ويعرف
+      // الطالب علامته وواجبه القادم بلا أن يسأل شيخه
+      Attendance.find({ student: studentObjectId })
+        .select('date status session nextAssignment rating')
+        .sort({ date: 1 })
+        .lean(),
       Behavior.find({ student: studentId, institute: req.user.institute })
         .select('category points date')
         .sort({ date: 1 })
@@ -321,6 +328,27 @@ exports.getStudentProgress = async (req, res) => {
         },
         semester,
         curve,
+        // لقاءات الحلقة: علامة الحفظ وعلامة المراجعة لكل لقاء.
+        // الغياب يبقى نقطةً بلا علامة (null) لا نقطةَ صفر — الصفر يعني
+        // «سمّع فأخفق»، والغياب يعني «لم يكن هناك»، فيُقطع المنحنى عنده.
+        sessions: (sessionRecords || []).map((a) => ({
+          date: a.date,
+          status: a.status,
+          attended: ['present', 'late'].includes(a.status),
+          rating: a.rating ?? null,
+          memorization: {
+            amount: a.session?.memorization?.amount || '',
+            grade: a.session?.memorization?.grade ?? null
+          },
+          review: {
+            amount: a.session?.review?.amount || '',
+            grade: a.session?.review?.grade ?? null
+          },
+          nextAssignment: {
+            memorization: a.nextAssignment?.memorization || '',
+            review: a.nextAssignment?.review || ''
+          }
+        })),
         history: recitations.map((r) => ({
           date: r.scheduledDate,
           parts: r.parts.map((p) => p.partNumber),

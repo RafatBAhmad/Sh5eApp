@@ -3,13 +3,13 @@ const Group = require('../models/Group');
 const User = require('../models/User');
 const logger = require('../utils/logger');
 
-// مقدار الحفظ/المراجعة وعلامته كما يرسلهما التطبيق — نص مقتضب وعلامة من 10
+// مقدار الحفظ/المراجعة وعلامته كما يرسلهما التطبيق — نص مقتضب وعلامة من 100
 const cleanPortion = (portion) => ({
   amount: String(portion?.amount || '').trim().slice(0, 120),
   grade: portion?.grade === null || portion?.grade === undefined ||
     portion?.grade === ''
     ? null
-    : Math.min(10, Math.max(0, Number(portion.grade)))
+    : Math.min(100, Math.max(0, Number(portion.grade)))
 });
 
 const normalizeDate = (dateInput) => {

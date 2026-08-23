@@ -1,5 +1,9 @@
 const mongoose = require('mongoose');
 
+// ملاحظة على التسمية: `student` هو **من يُسمِّع** و`teacher` هو **من
+// يستمع**، لا أكثر. صار الطالب يسمّع لزميله والشيخ يسمّع لشيخ، فالحقلان
+// طرفان في جلسة لا دوران في الدار. أبقينا الاسمين كما هما كي لا تُهاجَر
+// آلاف السجلات القائمة والفهارس المبنية عليها.
 const recitationSchema = new mongoose.Schema({
   student: {
     type: mongoose.Schema.Types.ObjectId,

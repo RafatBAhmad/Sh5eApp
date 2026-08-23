@@ -210,6 +210,46 @@ exports.getGroup = async (req, res) => {
 // @route   PUT /api/groups/:id
 // @access  Private — المدير والمشرف لكل شيء، والشيخ لحلقته في حدود
 //          مواعيد الدوام وتواريخ الفصل والوصف
+const DAY_NAMES_AR = {
+  sunday: 'الأحد', monday: 'الإثنين', tuesday: 'الثلاثاء',
+  wednesday: 'الأربعاء', thursday: 'الخميس', friday: 'الجمعة',
+  saturday: 'السبت'
+};
+
+/** وصف نصّي لجدول الحلقة — للمقارنة وللإشعار معاً */
+const scheduleLabel = (schedule = []) =>
+  (schedule || [])
+    .map((s) => `${DAY_NAMES_AR[s.day] || s.day} ${s.startTime || ''}`.trim())
+    .join('، ');
+
+/** إخبار طلاب الحلقة (وأولياء أمورهم) بموعدها الجديد فور تغيّره */
+const notifyScheduleChange = async (group, senderId) => {
+  try {
+    const members = await User.find(
+      User.inGroupQuery(group.institute, group._id)
+    ).select('_id parentId').lean();
+
+    const recipients = [];
+    for (const m of members) {
+      recipients.push(m._id);
+      if (m.parentId) recipients.push(m.parentId);
+    }
+    if (recipients.length === 0) return;
+
+    await notify({
+      recipient: recipients,
+      sender: senderId,
+      type: 'general',
+      title: `تغيّر موعد حلقة ${group.name}`,
+      message: `الموعد الجديد: ${scheduleLabel(group.schedule) || 'بلا موعد محدّد'}`,
+      data: { groupId: group._id.toString() }
+    });
+  } catch (error) {
+    // الإشعار ثانوي — لا يُفشل تحديث الحلقة
+    logger.error('notifyScheduleChange failed', { error: error.message });
+  }
+};
+
 exports.updateGroup = async (req, res) => {
   try {
     const { name, description, teacherId, schedule, maxStudents, isActive, semesterOverride, term } = req.body;
@@ -283,12 +323,21 @@ exports.updateGroup = async (req, res) => {
 
     if (name) group.name = name.trim();
     if (description !== undefined) group.description = description;
+
+    // تغيّر الموعد يُخبَر به الطلاب فوراً: الشيخ يعدّله فيحضر من لم يعلم
+    // في الموعد القديم. نقارن قبل الكتابة لنعرف أتغيّر فعلاً.
+    const scheduleBefore = scheduleLabel(group.schedule);
     if (schedule) group.schedule = schedule;
+    const scheduleChanged =
+      !!schedule && scheduleLabel(group.schedule) !== scheduleBefore;
+
     if (maxStudents) group.maxStudents = maxStudents;
     if (isActive !== undefined) group.isActive = isActive;
 
     await group.save();
     await group.populate('teacher', 'name');
+
+    if (scheduleChanged) notifyScheduleChange(group, req.user._id);
 
     // تغيّر الشيخ أو الاسم → تُحدَّث غرفة المحادثة تبعاً له
     syncCircleRoomAsync(group._id);

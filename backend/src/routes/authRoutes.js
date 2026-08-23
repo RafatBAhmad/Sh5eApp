@@ -16,7 +16,8 @@ const {
   createProfile,
   deleteProfile,
   previewAccountDeletion,
-  deleteAccount
+  deleteAccount,
+  changePassword
 } = require('../controllers/authController');
 const { protect } = require('../middlewares/auth');
 
@@ -80,6 +81,19 @@ router.post('/fcm-token', protect, registerFcmToken);
 router.get('/profiles', protect, getProfiles);
 router.post('/profiles', protect, createProfile);
 router.delete('/profiles/:id', protect, deleteProfile);
+
+// تغيير كلمة السر من داخل الحساب
+router.post(
+  '/change-password',
+  protect,
+  // يقارن كلمة السر الحالية، فيلزمه حدّ محاولات كالدخول: رمزٌ مسروق
+  // بلا حدٍّ هنا يجرّب كلمة السر آلاف المرات من داخل الحساب
+  loginLimiter,
+  [body('newPassword').isLength({ min: 6 })
+    .withMessage('كلمة السر الجديدة 6 أحرف على الأقل')],
+  validate,
+  changePassword
+);
 
 // حذف الحساب نهائياً — متطلّب App Store 5.1.1(v).
 // المعاينة تُخبر المستخدم بما سيُحذف، والتنفيذ يطلب كلمة تأكيد + كلمة السر.
