@@ -175,7 +175,8 @@ describe('Sard plan engine', () => {
       const reviews = [];
       for (let m = 5; m <= 30; m += 5) {
         reviews.push(block(m - 4, m));
-        if (m % 10 === 0) reviews.push(cumulative(m));
+        // التراكمي مع كل كتلة من العاشر فصاعداً (1-10، 1-15، 1-20…)
+        if (m >= 10) reviews.push(cumulative(m));
       }
       const s = sardStatus({ memorizedParts: parts, reviews });
       expect(s.isBlocked).toBe(false);
