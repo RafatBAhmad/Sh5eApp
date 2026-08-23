@@ -155,7 +155,7 @@ describe('Recitation API', () => {
       const graded = await request(app)
         .put(`/api/recitations/${id}/result`)
         .set('Authorization', `Bearer ${fixture.student.token}`)
-        .send({ passed: true, grade: 'ممتاز', score: 95 });
+        .send({ passed: true, grade: 'excellent', score: 95 });
       expect(graded.statusCode).toBe(200);
     });
 
