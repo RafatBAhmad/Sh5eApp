@@ -1,7 +1,8 @@
 rules_version = '2';
 
 // قواعد Cloud Storage لوسائط محادثات "تطبيق شيخي".
-// الصور والملاحظات الصوتية تُرفع تحت المسار: chats/{chatId}/{images|voice}/...
+// الصور والملاحظات الصوتية والملصقات تُرفع تحت المسار:
+// chats/{chatId}/{images|voice|stickers}/...
 // المستخدم موثَّق عبر Custom Token صادر من خادم Railway (request.auth != null).
 service firebase.storage {
   match /b/{bucket}/o {

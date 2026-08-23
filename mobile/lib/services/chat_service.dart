@@ -308,6 +308,8 @@ class ChatService {
         return '📷 صورة';
       case 'voice':
         return '🎙️ ملاحظة صوتية';
+      case 'sticker':
+        return '🌟 ملصق';
       case 'poll':
         return '📊 ${m.pollQuestion ?? 'استفتاء'}';
       default:
@@ -373,6 +375,27 @@ class ChatService {
       'reactions': {},
       ..._replyFields(replyTo),
     }, preview: '📷 صورة', room: room);
+  }
+
+  /// إرسال ملصق — يُرفع كما تُرفع الصورة، فيراه بقية الأعضاء وإن لم
+  /// يكن الملصق في لوحاتهم. نحفظ الامتداد كما هو كي تبقى الحركة في
+  /// الملصق المتحرك (webp).
+  Future<void> sendSticker(String chatId, File file,
+      {ChatRoom? room, ChatMessage? replyTo}) async {
+    final dot = file.path.lastIndexOf('.');
+    final ext = dot < 0 ? 'webp' : file.path.substring(dot + 1).toLowerCase();
+    final url = await _upload(chatId, file, 'stickers', ext);
+    await _appendMessage(chatId, {
+      'senderId': myUid,
+      'senderName': myName,
+      'text': '',
+      'type': 'sticker',
+      'mediaUrl': url,
+      'createdAt': FieldValue.serverTimestamp(),
+      'readBy': [myUid],
+      'reactions': {},
+      ..._replyFields(replyTo),
+    }, preview: '🌟 ملصق', room: room);
   }
 
   Future<void> sendVoice(String chatId, File file, int durationMs,
