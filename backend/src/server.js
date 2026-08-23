@@ -185,11 +185,11 @@ if (require.main === module) {
   require('./jobs/sessionReminderJob').startSessionReminderJob();
 
   // استدراك دروع السرد: الجلسات التي سُجّلت نتائجها قبل هذه الميزة لم
-  // يُصدر لها درع وأصحابها يستحقّونه. مرّةً بعد الإقلاع — والإصدار لا
-  // يتكرّر (درعٌ واحد لكل عدد أجزاء)، فالمرور آمنٌ ولو أُعيد كل إقلاع.
+  // يُصدر لها درع وأصحابها يستحقّونه. مرّةٌ واحدة في عمر المنصّة (تُعلَّم
+  // في إعدادات المنصّة)، وما بعدها يلتقطه تسجيل النتيجة أو زرّ المدير.
   const backfillTimer = setTimeout(() => {
     require('./services/shieldAward')
-      .backfillShields()
+      .runShieldBackfillOnce()
       .catch((error) =>
         logger.error('Shield backfill failed', { error: error.message })
       );

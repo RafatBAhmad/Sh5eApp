@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const { createInstituteFixture } = require('./helpers');
 const Certificate = require('../src/models/Certificate');
 const Recitation = require('../src/models/Recitation');
@@ -118,6 +119,28 @@ describe('درع الإتقان', () => {
     });
 
     expect(issued).toEqual([5]);
+  });
+
+  test('العضو في دارين يستحق درع كلٍّ منهما', async () => {
+    // نضمن بناء الفهارس قبل الاعتماد عليها (بناؤها في الخلفية عادةً)
+    await Certificate.syncIndexes();
+    const instituteId = fixture.institute._id || fixture.institute.id;
+    const other = new mongoose.Types.ObjectId();
+
+    const shield = (institute, suffix) => ({
+      student: fixture.student.id,
+      institute,
+      recitation: new mongoose.Types.ObjectId(),
+      certificateNumber: `SHIELD-5-${suffix}`,
+      kind: 'shield',
+      awardParts: 5,
+      status: 'requested'
+    });
+
+    await Certificate.create(shield(instituteId, 'a'));
+    // الفهرس الفريد يشمل الدار، فلا يمنع درع الدار الأخرى
+    await expect(Certificate.create(shield(other, 'b'))).resolves.toBeDefined();
+    expect(await Certificate.countDocuments({ kind: 'shield' })).toBe(2);
   });
 
   test('لا درع قبل إتمام كتلة السرد', async () => {

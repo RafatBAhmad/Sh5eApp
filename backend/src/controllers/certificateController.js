@@ -1,5 +1,6 @@
 const Certificate = require('../models/Certificate');
 const Recitation = require('../models/Recitation');
+const { backfillShields: runBackfill } = require('../services/shieldAward');
 const { notify } = require('../utils/notify');
 const logger = require('../utils/logger');
 
@@ -207,8 +208,7 @@ exports.deleteCertificate = async (req, res) => {
 // درعاً صدر، فإعادته لا تضرّ.
 exports.backfillShields = async (req, res) => {
   try {
-    const { backfillShields } = require('../services/shieldAward');
-    const result = await backfillShields({ instituteId: req.user.institute });
+    const result = await runBackfill({ instituteId: req.user.institute });
 
     res.status(200).json({
       success: true,

@@ -42,14 +42,20 @@ async function issueShieldIfDue({ student, instituteId, recitationId, requestedB
     const studentId = student._id || student;
 
     // ما حفظه (تسميعاً وقبل الانضمام) وما سرده — منهما تُعرف المحطات
-    const [user, reviews] = await Promise.all([
+    const [user, reviews, passed] = await Promise.all([
       User.findById(studentId).select('name memberships').lean(),
       Recitation.find({
         student: studentId,
         institute: instituteId,
         status: 'completed',
         kind: { $in: ['block_review', 'cumulative_review'] }
-      }).select('kind reviewRange').lean()
+      }).select('kind reviewRange').lean(),
+      Recitation.find({
+        student: studentId,
+        institute: instituteId,
+        status: 'completed',
+        kind: 'memorization'
+      }).select('parts').lean()
     ]);
     if (!user) return [];
 
@@ -57,13 +63,6 @@ async function issueShieldIfDue({ student, instituteId, recitationId, requestedB
       (m) => m.institute?.toString() === instituteId.toString()
     );
     const prior = (membership?.priorMemorization?.parts || []).map(Number);
-
-    const passed = await Recitation.find({
-      student: studentId,
-      institute: instituteId,
-      status: 'completed',
-      kind: 'memorization'
-    }).select('parts').lean();
 
     // ما سُرد فهو محفوظ بالضرورة — لا يسرد المرء ما لم يحفظ. نضمّه إلى
     // المحفوظ كي لا يضيع الدرع على من سُجّل سرده ولم يُسجَّل حفظه السابق
@@ -121,49 +120,54 @@ async function issueShieldIfDue({ student, instituteId, recitationId, requestedB
 
     const issued = [];
     for (const p of due) {
-      const certificate = await Certificate.create({
-        student: studentId,
-        institute: instituteId,
-        recitation: recitationId,
-        certificateNumber: `SHIELD-${p}-${Date.now()}-${String(studentId).slice(-6)}`,
-        kind: 'shield',
-        awardParts: p,
-        partsCompleted: [],
-        status: 'requested',
-        notes: `درع إتقان ${p} أجزاء`
-      });
+      // كل محطة على حدة: تعثّر العاشرة لا يمحو أن الخامسة صدرت فعلاً،
+      // وإلا أبلغنا المدير بعددٍ أقل مما في القاعدة
+      try {
+        const certificate = await Certificate.create({
+          student: studentId,
+          institute: instituteId,
+          recitation: recitationId,
+          certificateNumber: `SHIELD-${p}-${Date.now()}-${String(studentId).slice(-6)}`,
+          kind: 'shield',
+          awardParts: p,
+          partsCompleted: [],
+          status: 'requested',
+          notes: `درع إتقان ${p} أجزاء`
+        });
+        issued.push(p);
+        logger.info(`Shield issued: ${p} parts for ${studentId}`);
 
-      // مطبعة الدار — إن لم تكن مرتبطة تبقى الشهادة مطلوبةً بلا طلب طباعة.
-      // وفشل الطلب لا يُلغي الدرع: يبقى مطلوباً في الشهادات
-      let sentToPress = false;
-      if (institute?.press && requester) {
-        try {
-          await PrintOrder.create({
-            press: institute.press,
-            institute: instituteId,
-            certificate: certificate._id,
-            requestedBy: requester,
-            notes: `درع إتقان ${p} أجزاء — ${user.name}`
-          });
-          sentToPress = true;
-        } catch (error) {
-          logger.error('Shield print order failed', { error: error.message });
+        // مطبعة الدار — إن لم تكن مرتبطة تبقى الشهادة مطلوبةً بلا طلب طباعة.
+        // وفشل الطلب لا يُلغي الدرع: يبقى مطلوباً في الشهادات
+        let sentToPress = false;
+        if (institute?.press && requester) {
+          try {
+            await PrintOrder.create({
+              press: institute.press,
+              institute: instituteId,
+              certificate: certificate._id,
+              requestedBy: requester,
+              notes: `درع إتقان ${p} أجزاء — ${user.name}`
+            });
+            sentToPress = true;
+          } catch (error) {
+            logger.error('Shield print order failed', { error: error.message });
+          }
         }
+
+        await notify({
+          recipient: [studentId, ...managers.map((m) => m._id)],
+          sender: requester,
+          type: 'certificate_ready',
+          title: `درع إتقان ${p} أجزاء`,
+          message: sentToPress
+            ? `أتمّ ${user.name} سرد ${p} أجزاء — أُرسل طلب الدرع إلى المطبعة`
+            : `أتمّ ${user.name} سرد ${p} أجزاء — يستحق درعاً (اربط مطبعة الدار لإرسال الطلب)`,
+          data: { certificateId: certificate._id.toString() }
+        });
+      } catch (error) {
+        logger.error(`Shield ${p} failed for ${studentId}`, { error: error.message });
       }
-
-      await notify({
-        recipient: [studentId, ...managers.map((m) => m._id)],
-        sender: requester,
-        type: 'certificate_ready',
-        title: `درع إتقان ${p} أجزاء`,
-        message: sentToPress
-          ? `أتمّ ${user.name} سرد ${p} أجزاء — أُرسل طلب الدرع إلى المطبعة`
-          : `أتمّ ${user.name} سرد ${p} أجزاء — يستحق درعاً (اربط مطبعة الدار لإرسال الطلب)`,
-        data: { certificateId: certificate._id.toString() }
-      });
-
-      logger.info(`Shield issued: ${p} parts for ${studentId}`);
-      issued.push(p);
     }
 
     return issued;
@@ -229,4 +233,31 @@ async function backfillShields({ instituteId } = {}) {
   return { students, shields };
 }
 
-module.exports = { issueShieldIfDue, backfillShields, sardedParts };
+/**
+ * الاستدراك الشامل مرّةً واحدة في عمر المنصّة.
+ *
+ * الميزة أُضيفت بعد أن سُجّلت جلسات سردٍ ناجحة، فيلزم مرورٌ واحد يُنصف
+ * أصحابها. أمّا تكراره في كل إقلاع فمسحٌ لكل السجلات بلا طائل: ما بعده
+ * يلتقطه تسجيل النتيجة نفسه، وما شذّ يلتقطه زرّ المدير.
+ */
+async function runShieldBackfillOnce() {
+  const PlatformSettings = require('../models/PlatformSettings');
+  const settings = await PlatformSettings.get();
+  if (settings.shieldBackfillAt) return null;
+
+  const result = await backfillShields();
+  settings.shieldBackfillAt = new Date();
+  await settings.save();
+
+  logger.info(
+    `Shield backfill (one-time): ${result.shields} shields for ${result.students} students`
+  );
+  return result;
+}
+
+module.exports = {
+  issueShieldIfDue,
+  backfillShields,
+  runShieldBackfillOnce,
+  sardedParts
+};

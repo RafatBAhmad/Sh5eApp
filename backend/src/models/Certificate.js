@@ -78,9 +78,11 @@ certificateSchema.virtual('title').get(function () {
 // Indexes
 certificateSchema.index({ student: 1 });
 certificateSchema.index({ institute: 1, status: 1 });
-// درعٌ واحد لكل عدد أجزاء لكل طالب — يمنع تكرار الطلب على المطبعة
+// درعٌ واحد لكل عدد أجزاء لكل طالب **في كل دار** — يمنع تكرار الطلب على
+// المطبعة. والدار في المفتاح لأن العضو قد ينتسب لدارين، فيسرد في كلٍّ
+// منهما ويستحق درعها؛ ولو أُغفلت لسقط درع الدار الثانية بخطأ تكرار
 certificateSchema.index(
-  { student: 1, kind: 1, awardParts: 1 },
+  { student: 1, institute: 1, kind: 1, awardParts: 1 },
   { unique: true, partialFilterExpression: { kind: 'shield' } }
 );
 
