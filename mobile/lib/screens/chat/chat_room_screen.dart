@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -10,9 +11,11 @@ import 'package:record/record.dart';
 
 import '../../models/chat_models.dart';
 import '../../services/chat_service.dart';
+import '../../providers/settings_provider.dart';
 import '../../services/push_notification_service.dart';
 import '../../services/sticker_service.dart';
 import '../../utils/image_helper.dart';
+import '../../widgets/chat_background.dart';
 import '../../utils/link_text.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -320,6 +323,65 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               onTap: () {
                 Navigator.pop(context);
                 _sendPoll();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// اختيار خلفية المحادثات — تخصّ الجهاز وتسري على كل المحادثات
+  Future<void> _backgroundSheet() async {
+    final settings = context.read<SettingsProvider>();
+    await showModalBottomSheet(
+      context: context,
+      builder: (sheetCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('خلفية المحادثات',
+                  style:
+                      TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+            RadioListTile<String>(
+              value: 'pattern',
+              groupValue: settings.chatBackgroundIsImage
+                  ? 'image'
+                  : settings.chatBackground,
+              title: const Text('نقوش إسلامية'),
+              onChanged: (_) {
+                Navigator.pop(sheetCtx);
+                settings.setChatBackground('pattern');
+              },
+            ),
+            RadioListTile<String>(
+              value: 'plain',
+              groupValue: settings.chatBackgroundIsImage
+                  ? 'image'
+                  : settings.chatBackground,
+              title: const Text('سادة'),
+              onChanged: (_) {
+                Navigator.pop(sheetCtx);
+                settings.setChatBackground('plain');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.image_outlined,
+                  color: AppTheme.primaryColor),
+              title: const Text('صورة من جهازي'),
+              trailing: settings.chatBackgroundIsImage
+                  ? const Icon(Icons.check_circle,
+                      color: AppTheme.primaryColor)
+                  : null,
+              onTap: () async {
+                Navigator.pop(sheetCtx);
+                final picked = await ImagePicker()
+                    .pickImage(source: ImageSource.gallery, imageQuality: 70);
+                if (picked == null) return;
+                await settings.setChatBackground(picked.path);
               },
             ),
           ],
@@ -745,6 +807,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 },
               ),
             ListTile(
+              leading: const Icon(Icons.wallpaper_outlined),
+              title: const Text('خلفية المحادثات'),
+              subtitle: const Text('نقوش إسلامية أو صورة من جهازك',
+                  style: TextStyle(fontSize: 12)),
+              onTap: () {
+                Navigator.pop(context);
+                _backgroundSheet();
+              },
+            ),
+            ListTile(
               leading: const Icon(Icons.group_outlined),
               title: Text(_canModerate ? 'الأعضاء والكتم' : 'الأعضاء'),
               onTap: () {
@@ -1017,7 +1089,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           IconButton(icon: const Icon(Icons.more_vert), onPressed: _roomMenu),
         ],
       ),
-      body: Column(
+      body: ChatBackground(
+        mode: context.watch<SettingsProvider>().chatBackground,
+        child: Column(
         children: [
           Expanded(
             // لا نبدأ الاستماع قبل جاهزية الجلسة: بثٌّ يبدأ بلا هوية يُرفض
@@ -1083,6 +1157,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           if (_replyTo != null) _replyBar(),
           _inputBar(),
         ],
+        ),
       ),
     );
   }
@@ -1131,7 +1206,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     return Container(
       constraints: const BoxConstraints(maxHeight: 200),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Theme.of(context).cardColor,
         border: Border(top: BorderSide(color: Colors.grey.shade300)),
       ),
       child: ListView(
@@ -1154,7 +1229,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Widget _replyBar() {
     final m = _replyTo!;
     return Container(
-      color: Colors.grey[100],
+      color: Theme.of(context).cardColor,
       padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
       child: Row(
         children: [
@@ -1223,7 +1298,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       decoration: BoxDecoration(
         color: bare
             ? Colors.transparent
-            : (mine ? AppTheme.primaryColor : Colors.white),
+            : (mine
+                ? AppTheme.primaryColor
+                : Theme.of(context).cardColor),
         borderRadius: BorderRadius.circular(16),
         border: mentionsMe
             ? Border.all(color: AppTheme.secondaryColor, width: 2)
@@ -1421,7 +1498,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Widget _content(ChatMessage m, bool mine) {
-    final textColor = mine ? Colors.white : Colors.black87;
+    final textColor = mine
+        ? Colors.white
+        : (Theme.of(context).textTheme.bodyLarge?.color ?? Colors.black87);
     switch (m.type) {
       case 'image':
         return ClipRRect(
@@ -1568,7 +1647,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     return SafeArea(
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        color: Colors.white,
+        color: Theme.of(context).cardColor,
         child: Row(
           children: [
             IconButton(

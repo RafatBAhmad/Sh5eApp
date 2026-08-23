@@ -437,6 +437,42 @@ class AuthProvider with ChangeNotifier {
     // إعادة تحميل الإشعارات وبيانات الدار تتم في الشاشات المعنية
   }
 
+  /// تغيير كلمة سر الحساب. [currentPassword] مطلوبة لمن له كلمة سر.
+  Future<bool> changePassword({
+    String? currentPassword,
+    required String newPassword,
+  }) async {
+    _error = null;
+    _errorCode = null;
+    try {
+      final res = await _apiService.post(
+        '/auth/change-password',
+        {
+          if (currentPassword != null && currentPassword.isNotEmpty)
+            'currentPassword': currentPassword,
+          'newPassword': newPassword,
+        },
+        requiresAuth: true,
+      );
+      if (res['success'] == true) {
+        // الحساب صار له كلمة سر الآن إن لم تكن له
+        await getCurrentUser();
+        return true;
+      }
+      _error = res['message']?.toString();
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      _errorCode = e.code;
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _error = 'حدث خطأ في تغيير كلمة السر';
+      notifyListeners();
+      return false;
+    }
+  }
+
   /// تحديث الملف الشخصي (الاسم و/أو الصورة الشخصية كـ Data URI)
   Future<bool> updateProfile(
       {String? name, String? avatar, String? whatsapp}) async {

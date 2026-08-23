@@ -14,6 +14,7 @@ import 'providers/notification_provider.dart';
 import 'providers/press_provider.dart';
 import 'providers/recitation_provider.dart';
 import 'providers/report_provider.dart';
+import 'providers/settings_provider.dart';
 import 'providers/competition_provider.dart';
 import 'providers/study_plan_provider.dart';
 import 'router.dart';
@@ -104,6 +105,7 @@ class Sh5eApp extends StatefulWidget {
 
 class _Sh5eAppState extends State<Sh5eApp> {
   late final AuthProvider _authProvider;
+  late final SettingsProvider _settings;
   late final GoRouter _router;
 
   /// وجهة إشعار وصلت قبل جاهزية الجلسة — تُنفَّذ حين تجهز
@@ -154,6 +156,7 @@ class _Sh5eAppState extends State<Sh5eApp> {
   void initState() {
     super.initState();
     _authProvider = AuthProvider();
+    _settings = SettingsProvider()..load();
     _router = createRouter(_authProvider);
 
     // الانتقال للوجهة عند الضغط على إشعار.
@@ -193,6 +196,7 @@ class _Sh5eAppState extends State<Sh5eApp> {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: _authProvider),
+        ChangeNotifierProvider.value(value: _settings),
         ChangeNotifierProvider(create: (_) => RecitationProvider()),
         ChangeNotifierProvider(create: (_) => NotificationProvider()),
         ChangeNotifierProvider(create: (_) => MemberProvider()),
@@ -204,12 +208,15 @@ class _Sh5eAppState extends State<Sh5eApp> {
         ChangeNotifierProvider(create: (_) => StudyPlanProvider()),
         ChangeNotifierProvider(create: (_) => CompetitionProvider()),
       ],
-      child: MaterialApp.router(
+      // الوضع (نهاري/ليلي) يتبدّل من زرّ الصفحة الرئيسية، فيُبنى التطبيق
+      // من جديد عند تغيّره
+      child: Consumer<SettingsProvider>(
+        builder: (context, settings, _) => MaterialApp.router(
         title: 'تطبيق شيخي',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.lightTheme,
         darkTheme: AppTheme.darkTheme,
-        themeMode: ThemeMode.light,
+        themeMode: settings.themeMode,
         routerConfig: _router,
 
         // دعم RTL والعربية
@@ -223,6 +230,7 @@ class _Sh5eAppState extends State<Sh5eApp> {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
+        ),
       ),
     );
   }

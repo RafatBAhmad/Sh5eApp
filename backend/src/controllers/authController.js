@@ -750,6 +750,68 @@ exports.deleteProfile = async (req, res) => {
 
 // @desc    ماذا سيُحذف مع حسابي؟ (تُعرض للمستخدم قبل التأكيد)
 // @route   GET /api/auth/delete-account/preview
+// @desc    تغيير كلمة السر من داخل الحساب
+// @route   POST /api/auth/change-password
+// @access  Private
+//
+// كلمة السر تخصّ الحساب لا الملف: الملفات الفرعية (الإخوة والأبناء) تدخل
+// بكلمة سرٍ واحدة، فنقرأها ونكتبها على المالك أياً كان الملف المفتوح.
+exports.changePassword = async (req, res) => {
+  try {
+    const owner = await User.findById(accountOwnerId(req)).select('+password');
+    if (!owner) {
+      return res.status(404).json({ success: false, message: 'الحساب غير موجود' });
+    }
+
+    const newPassword = `${req.body.newPassword ?? ''}`;
+    if (newPassword.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'كلمة السر الجديدة 6 أحرف على الأقل'
+      });
+    }
+
+    // من له كلمة سر يُثبت أنه صاحبها: بلا هذا يكفي أن يترك جهازه مفتوحاً
+    // لحظةً ليأخذ غيرُه الحساب كلَّه. ومن لا كلمة له (حساب أنشأته الإدارة)
+    // يعيّنها الآن بلا سؤال عن قديمة لا وجود لها.
+    if (owner.password) {
+      const current = `${req.body.currentPassword ?? ''}`;
+      if (!current) {
+        return res.status(400).json({
+          success: false,
+          code: 'CURRENT_PASSWORD_REQUIRED',
+          message: 'أدخل كلمة السر الحالية'
+        });
+      }
+      const ok = await owner.comparePassword(current);
+      if (!ok) {
+        return res.status(401).json({
+          success: false,
+          code: 'CURRENT_PASSWORD_WRONG',
+          message: 'كلمة السر الحالية غير صحيحة'
+        });
+      }
+      if (current === newPassword) {
+        return res.status(400).json({
+          success: false,
+          message: 'كلمة السر الجديدة مطابقة للحالية'
+        });
+      }
+    }
+
+    owner.password = newPassword; // تُجزّأ في pre-save
+    await owner.save();
+
+    // جلسات الأجهزة الأخرى تبقى قائمة عمداً: تغيير كلمة السر هنا ليس
+    // «فقدتُها»، وإخراج المستخدم من كل أجهزته يفاجئه بلا سبب.
+    logger.info(`Password changed for account ${owner._id}`);
+    res.status(200).json({ success: true, message: 'تم تغيير كلمة السر' });
+  } catch (error) {
+    logger.error('Error in changePassword:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في تغيير كلمة السر' });
+  }
+};
+
 // @access  Private
 exports.previewAccountDeletion = async (req, res) => {
   try {

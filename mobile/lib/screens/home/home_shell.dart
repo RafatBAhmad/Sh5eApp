@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../providers/notification_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../../services/chat_service.dart';
 import '../../widgets/common.dart';
 import 'dashboard_tab.dart';
@@ -94,6 +95,16 @@ class _HomeShellState extends State<HomeShell> {
           ],
         ),
         actions: [
+          // الوضع النهاري/الليلي: شمس أو هلال حسب الوضع القائم
+          Consumer<SettingsProvider>(
+            builder: (context, settings, _) => IconButton(
+              tooltip: settings.isDark ? 'الوضع النهاري' : 'الوضع الليلي',
+              icon: Icon(settings.isDark
+                  ? Icons.wb_sunny_outlined
+                  : Icons.nightlight_round),
+              onPressed: settings.toggleTheme,
+            ),
+          ),
           StreamBuilder<int>(
             // مفتاحٌ بالملف المفتوح: بلا هذا يبقى بثّ الملف السابق بعد
             // التبديل، فتعرض الشارة رقم غيره
