@@ -66,6 +66,9 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
           final curve = List<Map<String, dynamic>>.from(report['curve'] ?? []);
           final pace = (report['pace'] as Map?) ?? const {};
           final sard = (report['sard'] as Map?) ?? const {};
+          // لقاءات الحلقة: علامة الحفظ والمراجعة وواجب اللقاء القادم
+          final sessions =
+              List<Map<String, dynamic>>.from(report['sessions'] ?? const []);
           // شبكة الأجزاء تُظهر المحفوظ كله: المسمَّع + السابق
           final partsPassed = List<int>.from(
               memorization['partsAll'] ?? memorization['partsPassed'] ?? []);
@@ -252,6 +255,21 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
                       ),
                     ),
 
+                  // آخر لقاء: علامته وواجب اللقاء القادم — كان الطالب
+                  // لا يرى ما سجّله شيخه عنه ولا ما هو مطلوب منه
+                  if (sessions.isNotEmpty)
+                    FadeInUp(
+                      delay: const Duration(milliseconds: 138),
+                      child: _LastSessionCard(session: sessions.last),
+                    ),
+
+                  // منحنى العلامات: الحفظ والمراجعة عبر اللقاءات
+                  if (sessions.length >= 2)
+                    FadeInUp(
+                      delay: const Duration(milliseconds: 140),
+                      child: _SessionsChartCard(sessions: sessions),
+                    ),
+
                   // مسار السرد: المطلوب الآن والمحطات المنجزة
                   if (sard.isNotEmpty)
                     FadeInUp(
@@ -387,6 +405,253 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
       ),
     );
   }
+}
+
+/// آخر لقاء: علامته وواجبه القادم.
+///
+/// الطالب كان لا يرى ما سجّله شيخه عنه في الحلقة ولا ما طُلب منه للمرة
+/// القادمة، فيسأل عنه أو ينساه.
+class _LastSessionCard extends StatelessWidget {
+  final Map<String, dynamic> session;
+  const _LastSessionCard({required this.session});
+
+  String _gradeText(dynamic grade) =>
+      grade == null ? '—' : '${(grade as num).toStringAsFixed(0)} / 100';
+
+  Widget _gradeTile(String label, String value, Color color) => Column(
+        children: [
+          Text(value,
+              style: TextStyle(
+                  fontSize: 18, fontWeight: FontWeight.bold, color: color)),
+          Text(label,
+              style: const TextStyle(fontSize: 12, color: Colors.grey)),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final memo = (session['memorization'] as Map?) ?? const {};
+    final review = (session['review'] as Map?) ?? const {};
+    final next = (session['nextAssignment'] as Map?) ?? const {};
+    final attended = session['attended'] == true;
+    final date = DateTime.tryParse('${session['date']}');
+    final dateText =
+        date == null ? '' : '${date.year}/${date.month}/${date.day}';
+
+    final nextMemo = '${next['memorization'] ?? ''}'.trim();
+    final nextReview = '${next['review'] ?? ''}'.trim();
+
+    return GlassCard(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SectionTitle(
+              icon: Icons.assignment_turned_in_outlined,
+              title: 'آخر لقاء${dateText.isEmpty ? '' : ' — $dateText'}'),
+          const SizedBox(height: 12),
+          if (!attended)
+            Text(
+              session['status'] == 'excused' ? 'كنت مستأذناً' : 'لم تحضر',
+              style: TextStyle(color: Colors.grey[700]),
+            )
+          else ...[
+            Row(
+              children: [
+                Expanded(
+                  child: _gradeTile(
+                      'الحفظ', _gradeText(memo['grade']), AppTheme.primaryColor),
+                ),
+                Expanded(
+                  child: _gradeTile('المراجعة', _gradeText(review['grade']),
+                      AppTheme.secondaryColor),
+                ),
+              ],
+            ),
+            if ('${memo['amount'] ?? ''}'.trim().isNotEmpty ||
+                '${review['amount'] ?? ''}'.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                'سمّعت: ${memo['amount'] ?? ''}'
+                '${'${review['amount'] ?? ''}'.trim().isEmpty ? '' : ' • راجعت: ${review['amount']}'}',
+                style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+              ),
+            ],
+          ],
+          if (nextMemo.isNotEmpty || nextReview.isNotEmpty) ...[
+            const Divider(height: 20),
+            const Text('واجب اللقاء القادم',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            const SizedBox(height: 4),
+            if (nextMemo.isNotEmpty)
+              Row(children: [
+                const Icon(Icons.menu_book_outlined,
+                    size: 16, color: AppTheme.primaryColor),
+                const SizedBox(width: 6),
+                Expanded(child: Text('حفظ: $nextMemo')),
+              ]),
+            if (nextReview.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(children: [
+                  const Icon(Icons.repeat,
+                      size: 16, color: AppTheme.secondaryColor),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text('مراجعة: $nextReview')),
+                ]),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// منحنى علامات اللقاءات: خطّ للحفظ وخطّ للمراجعة.
+///
+/// يوم الغياب فراغٌ في الخطّ لا نقطةُ صفر: الصفر يقول «سمّع فأخفق»،
+/// والغياب يقول «لم يكن هناك» — والخلط بينهما يشوّه القراءة كلها.
+class _SessionsChartCard extends StatelessWidget {
+  final List<Map<String, dynamic>> sessions;
+  const _SessionsChartCard({required this.sessions});
+
+  List<FlSpot> _spots(String key) {
+    final out = <FlSpot>[];
+    for (var i = 0; i < sessions.length; i++) {
+      final part = (sessions[i][key] as Map?) ?? const {};
+      final grade = part['grade'];
+      out.add(grade == null
+          ? FlSpot.nullSpot
+          : FlSpot(i.toDouble(), (grade as num).toDouble()));
+    }
+    return out;
+  }
+
+  int _countWith(String key) => sessions
+      .where((s) => ((s[key] as Map?) ?? const {})['grade'] != null)
+      .length;
+
+  double _averageOf(String key) {
+    final values = sessions
+        .map((s) => ((s[key] as Map?) ?? const {})['grade'])
+        .whereType<num>()
+        .toList();
+    if (values.isEmpty) return 0;
+    return values.reduce((a, b) => a + b) / values.length;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final absences = sessions.where((s) => s['attended'] != true).length;
+
+    return GlassCard(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _SectionTitle(
+              icon: Icons.stacked_line_chart, title: 'علاماتك عبر اللقاءات'),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _legendDot(AppTheme.primaryColor, 'الحفظ'),
+              const SizedBox(width: 14),
+              _legendDot(AppTheme.secondaryColor, 'المراجعة'),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 190,
+            child: LineChart(
+              LineChartData(
+                minY: 0,
+                maxY: 100,
+                gridData: const FlGridData(show: true, horizontalInterval: 25),
+                titlesData: FlTitlesData(
+                  topTitles:
+                      const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  rightTitles:
+                      const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  bottomTitles:
+                      const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 32,
+                      interval: 25,
+                      getTitlesWidget: (v, _) => Text('${v.toInt()}',
+                          style: const TextStyle(fontSize: 10)),
+                    ),
+                  ),
+                ),
+                borderData: FlBorderData(show: false),
+                lineBarsData: [
+                  LineChartBarData(
+                    isCurved: true,
+                    preventCurveOverShooting: true,
+                    color: AppTheme.primaryColor,
+                    barWidth: 3,
+                    dotData: const FlDotData(show: true),
+                    spots: _spots('memorization'),
+                  ),
+                  LineChartBarData(
+                    isCurved: true,
+                    preventCurveOverShooting: true,
+                    color: AppTheme.secondaryColor,
+                    barWidth: 3,
+                    dotData: const FlDotData(show: true),
+                    spots: _spots('review'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            children: [
+              _chip('متوسط الحفظ',
+                  '${_averageOf('memorization').toStringAsFixed(0)}/100'),
+              _chip('متوسط المراجعة',
+                  '${_averageOf('review').toStringAsFixed(0)}/100'),
+              _chip('لقاءات مُقيَّمة', '${_countWith('memorization')}'),
+              if (absences > 0) _chip('غياب', '$absences'),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'الفراغ في الخطّ يوم لم تحضر فيه — لا علامة صفر.',
+            style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _legendDot(Color color, String label) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+              width: 10,
+              height: 10,
+              decoration:
+                  BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: 5),
+          Text(label, style: const TextStyle(fontSize: 12)),
+        ],
+      );
+
+  Widget _chip(String label, String value) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: AppTheme.primaryColor.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text('$label: $value',
+            style: const TextStyle(
+                fontSize: 11, fontWeight: FontWeight.bold)),
+      );
 }
 
 /// بطاقة البطل: حلقة تقدم دائرية + النسبة (مع احتفال عند بلوغ 15 جزءاً).

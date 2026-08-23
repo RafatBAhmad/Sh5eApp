@@ -39,13 +39,15 @@ const attendanceSchema = new mongoose.Schema({
   // ما أنجزه الطالب في هذه الجلسة: الحفظ الجديد ومراجعة القديم، ولكلٍّ
   // مقداره (نص حر: «صفحة»، «من الآية 5 إلى 20»، «جزء عمّ») وعلامته من 10
   session: {
+    // العلامة من 100 — كانت من 10 وطلبت الدور مقياساً أدقّ، والسجلات
+    // القديمة تبقى صحيحة (علامةٌ من 10 تقع ضمن 100 ولا تُكسر شيئاً)
     memorization: {
       amount: { type: String, trim: true, default: '' },
-      grade: { type: Number, min: 0, max: 10, default: null }
+      grade: { type: Number, min: 0, max: 100, default: null }
     },
     review: {
       amount: { type: String, trim: true, default: '' },
-      grade: { type: Number, min: 0, max: 10, default: null }
+      grade: { type: Number, min: 0, max: 100, default: null }
     }
   },
   // واجب الحلقة القادمة الذي حدده الشيخ لهذا الطالب
