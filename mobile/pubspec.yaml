@@ -65,6 +65,12 @@ dependencies:
   # فتح روابط واتساب/خارجية
   url_launcher: ^6.3.0
 
+  # انتقاء ملفات من الجهاز (استيراد الملصقات).
+  # لا يكفي منتقي الصور: ملصقات واتساب ملفات webp في
+  # Android/media/com.whatsapp/... لا تظهر في معرض الصور، ولا يعطي
+  # واتساب زرّ حفظٍ للملصق — فيلزم تصفّح الملفات نفسها.
+  file_picker: ^8.1.2
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

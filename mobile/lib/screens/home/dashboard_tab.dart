@@ -663,7 +663,8 @@ class _DashboardTabState extends State<DashboardTab> {
     showModalBottomSheet(
       context: context,
       showDragHandle: true,
-      backgroundColor: Colors.white,
+      // لا نُثبّت الأبيض: في الوضع الليلي يصير النصّ الفاتح فوقه غير مقروء
+      backgroundColor: Theme.of(context).cardColor,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),

@@ -191,7 +191,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.warmBackground,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(title: const Text('تفاصيل المحادثة')),
       body: StreamBuilder<ChatRoom?>(
         stream: _chat.roomStream(widget.chatId),

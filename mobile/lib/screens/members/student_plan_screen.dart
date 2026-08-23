@@ -118,7 +118,7 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
     final canEdit = user?.canManage == true || user?.isTeacher == true;
 
     return Scaffold(
-      backgroundColor: AppTheme.warmBackground,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: Text('خطة ${widget.studentName ?? 'الطالب'}'),
         actions: [

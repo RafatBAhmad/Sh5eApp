@@ -1,15 +1,24 @@
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// لوحة ملصقات المستخدم.
 ///
-/// ملصقات واتساب لا تُقرأ من داخله: ملفاته في تخزينٍ خاص بتطبيقه، وأندرويد
-/// وiOS يمنعان تطبيقاً من قراءة ملفات آخر. وواجهة واتساب المعلنة للملصقات
-/// تعمل باتجاه واحد — إدخالها إليه لا إخراجها منه. فالطريق الممكن أن يحفظ
-/// المستخدم الملصق من واتساب (مشاركة ← حفظ في الصور/الملفات) ثم يستورده
-/// هنا مرّة واحدة، فيبقى في لوحته يرسله بكبسة.
+/// ملصقات واتساب لا تُقرأ من داخل التطبيق: واجهته المعلنة تعمل باتجاه
+/// واحد (إدخال الملصقات إليه لا إخراجها)، وهو لا يعطي الملصق زرّ حفظٍ
+/// ولا مشاركة أصلاً.
+///
+/// لكن الملفات نفسها في متناول اليد: واتساب يحفظ وسائطه في
+/// `Android/media/com.whatsapp/WhatsApp/Media/` — ومجلد `Android/media`،
+/// بخلاف `Android/data`، يبقى مفتوحاً لمنتقي ملفات النظام. فمن هناك
+/// يختار المستخدم ملصقاته مرّة واحدة:
+///   WhatsApp Stickers            (الثابتة)
+///   WhatsApp Animated Stickers   (المتحركة)
+/// ويبقى ما اختاره في لوحته يرسله بكبسة.
 ///
 /// اللوحة محليّة على الجهاز: الملصق ملفٌّ صغير يخصّ صاحبه، ورفع لوحة كاملة
 /// لكل عضو إلى الخادم كلفةٌ بلا فائدة — وما يُرسَل في محادثة يُرفع وقتها
@@ -77,7 +86,32 @@ class StickerService {
     return null;
   }
 
-  /// استيراد ملصقات من معرض الصور/الملفات.
+  /// استيراد من **ملفات** الجهاز — وهو طريق ملصقات واتساب.
+  ///
+  /// منتقي النظام يفتح على التخزين كاملاً، فيصل المستخدم إلى مجلد
+  /// واتساب ويختار ملصقاته مباشرةً. ولا نُقيّد الأنواع في المنتقي:
+  /// تقييدها على أندرويد يعتمد على نوع المحتوى المسجَّل للملف، وملفات
+  /// webp كثيراً ما تُخفى به فيبدو المجلد فارغاً — نقبل الاختيار ثم
+  /// نفحص الصيغة بأنفسنا ونشرح ما رُفض.
+  Future<StickerImportResult> importFromFiles() async {
+    FilePickerResult? picked;
+    try {
+      picked = await FilePicker.platform.pickFiles(allowMultiple: true);
+    } catch (_) {
+      return const StickerImportResult(added: 0, tooLarge: 0, wrongType: 0);
+    }
+    final files = (picked?.files ?? const <PlatformFile>[])
+        .where((f) => f.path != null)
+        .map((f) => XFile(f.path!, name: f.name))
+        .toList();
+    if (files.isEmpty) {
+      return const StickerImportResult(added: 0, tooLarge: 0, wrongType: 0);
+    }
+    return _importAll(files);
+  }
+
+  /// استيراد من معرض الصور — لملصقٍ حفظه المستخدم في صوره، أو لصورة يريدها
+  /// ملصقاً. يبقى خياراً ثانياً: ملصقات واتساب لا تظهر في المعرض.
   ///
   /// يُعيد ما استُورد فعلاً وما رُفض ولماذا — فلا يبتلع الرفض بصمت.
   Future<StickerImportResult> importFromGallery() async {
@@ -92,7 +126,11 @@ class StickerService {
     if (picked.isEmpty) {
       return const StickerImportResult(added: 0, tooLarge: 0, wrongType: 0);
     }
+    return _importAll(picked);
+  }
 
+  /// نسخ ما اختير إلى لوحة المستخدم بعد فحص الصيغة والحجم
+  Future<StickerImportResult> _importAll(List<XFile> picked) async {
     final d = await _folder();
     var added = 0;
     var tooLarge = 0;
@@ -126,6 +164,71 @@ class StickerService {
         tooLarge: tooLarge,
         wrongType: wrongType,
         failed: failed);
+  }
+
+  /// حفظ ملصق وصلك في محادثة إلى لوحتك — كـ«إضافة إلى المفضلة» في واتساب.
+  ///
+  /// اسم الملف بصمةٌ لمحتواه، فإضافة الملصق نفسه مرّتين لا تُكرّره في
+  /// اللوحة ولا تُثقل الجهاز بنسخٍ متطابقة.
+  ///
+  /// @returns رسالة تُعرض للمستخدم، وnull إن نجح الحفظ بلا ملاحظة
+  Future<String> saveFromUrl(String url) async {
+    if (url.isEmpty) return 'لا ملف لهذا الملصق';
+
+    Uint8List bytes;
+    String? contentType;
+    try {
+      final res = await http.get(Uri.parse(url));
+      if (res.statusCode != 200) return 'تعذّر جلب الملصق';
+      bytes = res.bodyBytes;
+      contentType = res.headers['content-type'];
+    } catch (_) {
+      return 'تعذّر جلب الملصق — تحقّق من اتصالك';
+    }
+
+    if (bytes.lengthInBytes > maxBytes) return 'الملصق أكبر من الحدّ المسموح';
+
+    final ext = _extFromType(contentType) ?? _extFromUrl(url);
+    if (ext == null) return 'صيغة الملصق غير مدعومة';
+
+    try {
+      final d = await _folder();
+      final file = File('${d.path}/st_${_fingerprint(bytes)}.$ext');
+      if (await file.exists()) return 'الملصق في لوحتك أصلاً';
+      await file.writeAsBytes(bytes);
+      return 'أُضيف الملصق إلى لوحتك';
+    } catch (_) {
+      return 'تعذّر حفظ الملصق على الجهاز';
+    }
+  }
+
+  String? _extFromType(String? contentType) {
+    switch ((contentType ?? '').toLowerCase().split(';').first.trim()) {
+      case 'image/webp':
+        return 'webp';
+      case 'image/png':
+        return 'png';
+      case 'image/gif':
+        return 'gif';
+    }
+    return null;
+  }
+
+  /// رابط التنزيل يحمل المسار مُرمَّزاً (…%2Fstickers%2F123.webp)
+  String? _extFromUrl(String url) {
+    final decoded = Uri.decodeFull(url).split('?').first;
+    final ext = _ext(decoded);
+    return allowedExtensions.contains(ext) ? ext : null;
+  }
+
+  /// بصمة محتوى سريعة (FNV-1a) — تكفي لتمييز الملصقات ومنع تكرارها
+  String _fingerprint(Uint8List bytes) {
+    var hash = 0x811c9dc5;
+    for (final b in bytes) {
+      hash ^= b;
+      hash = (hash * 0x01000193) & 0xFFFFFFFF;
+    }
+    return '${hash.toRadixString(16)}_${bytes.lengthInBytes}';
   }
 
   Future<void> remove(File sticker) async {

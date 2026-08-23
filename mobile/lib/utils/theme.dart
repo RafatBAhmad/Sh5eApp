@@ -119,6 +119,17 @@ class AppTheme {
     ),
   );
 
+  // ===== الوضع الليلي =====
+  //
+  // كان تعريفه ناقصاً (شريط علوي وبطاقة فقط)، فبقيت بقية العناصر على
+  // ألوان الوضع النهاري: شريط تنقّل أبيض على أسود لا يكاد يُرى، ولوحات
+  // سفلية بيضاء بنصٍّ فاتح، وحقول إدخال بيضاء. هذه ألوانه كاملة.
+  static const Color darkBackground = Color(0xFF121212);
+  static const Color darkSurface = Color(0xFF1E1E1E);
+  static const Color darkSurfaceHigh = Color(0xFF262626);
+  static const Color darkText = Color(0xFFE9E6E1);
+  static const Color darkTextMuted = Color(0xFF9E9A94);
+
   static ThemeData darkTheme = ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
@@ -130,26 +141,141 @@ class AppTheme {
       primary: primaryColor,
       secondary: secondaryColor,
       error: errorColor,
+      surface: darkSurface,
     ),
+    scaffoldBackgroundColor: darkBackground,
+    canvasColor: darkBackground,
+    cardColor: darkSurface,
+    dividerColor: const Color(0xFF333333),
 
     appBarTheme: const AppBarTheme(
-      backgroundColor: Color(0xFF1E1E1E),
+      backgroundColor: darkSurface,
+      foregroundColor: darkText,
       elevation: 0,
       centerTitle: true,
+      iconTheme: IconThemeData(color: darkText),
       titleTextStyle: TextStyle(
-        color: Colors.white,
+        color: darkText,
         fontSize: 20,
         fontWeight: FontWeight.bold,
         fontFamily: fontFamily,
       ),
     ),
 
-    cardTheme: CardThemeData(
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: primaryColor,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 15),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+        textStyle: const TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.bold,
+          fontFamily: fontFamily,
+        ),
       ),
-      color: const Color(0xFF1E1E1E),
     ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: accentColor),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: darkText,
+        side: const BorderSide(color: Color(0xFF3A3A3A)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+      ),
+    ),
+
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      backgroundColor: primaryColor,
+      foregroundColor: Colors.white,
+    ),
+
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: darkSurfaceHigh,
+      hintStyle: const TextStyle(color: darkTextMuted),
+      labelStyle: const TextStyle(color: darkTextMuted),
+      helperStyle: const TextStyle(color: darkTextMuted),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: Color(0xFF3A3A3A)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: accentColor, width: 2),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: errorColor),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+    ),
+
+    cardTheme: CardThemeData(
+      elevation: 0,
+      color: darkSurface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radiusLg),
+      ),
+      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+    ),
+
+    // شريط التنقّل السفلي: كان يرث ألوان النهار فيختفي على الأسود
+    bottomNavigationBarTheme: const BottomNavigationBarThemeData(
+      backgroundColor: darkSurface,
+      selectedItemColor: secondaryColor,
+      unselectedItemColor: darkTextMuted,
+      type: BottomNavigationBarType.fixed,
+      elevation: 0,
+    ),
+
+    // اللوحات السفلية والحوارات: كانت بيضاء بنصٍّ فاتح فوقها
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: darkSurface,
+      surfaceTintColor: Colors.transparent,
+      modalBackgroundColor: darkSurface,
+    ),
+    dialogTheme: const DialogThemeData(
+      backgroundColor: darkSurface,
+      surfaceTintColor: Colors.transparent,
+    ),
+    popupMenuTheme: const PopupMenuThemeData(color: darkSurfaceHigh),
+    listTileTheme: const ListTileThemeData(
+      textColor: darkText,
+      iconColor: darkTextMuted,
+    ),
+    dividerTheme: const DividerThemeData(color: Color(0xFF333333)),
+    snackBarTheme: const SnackBarThemeData(
+      backgroundColor: darkSurfaceHigh,
+      contentTextStyle: TextStyle(color: darkText, fontFamily: fontFamily),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? accentColor : null),
+    ),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(
+      color: accentColor,
+    ),
+    iconTheme: const IconThemeData(color: darkText),
+    textTheme: const TextTheme(
+      bodyLarge: TextStyle(color: darkText),
+      bodyMedium: TextStyle(color: darkText),
+      bodySmall: TextStyle(color: darkTextMuted),
+      titleLarge: TextStyle(color: darkText),
+      titleMedium: TextStyle(color: darkText),
+      titleSmall: TextStyle(color: darkText),
+      labelLarge: TextStyle(color: darkText),
+    ).apply(fontFamily: fontFamily),
   );
 }

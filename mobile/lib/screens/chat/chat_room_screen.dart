@@ -403,7 +403,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       context: context,
       isScrollControlled: true,
       builder: (sheetCtx) => StatefulBuilder(
-        builder: (ctx, setSheet) => SafeArea(
+        builder: (ctx, setSheet) {
+          Future<void> importInto(
+              Future<StickerImportResult> Function() run) async {
+            final res = await run();
+            final list = await StickerService.instance.list();
+            // قد تُغلق اللوحة أثناء الاختيار — لا نُحدّث ما زال
+            if (!ctx.mounted) return;
+            stickers = list;
+            setSheet(() {});
+            if (!res.isEmpty) {
+              showAppSnackBar(ctx, res.message, isError: res.added == 0);
+            }
+          }
+
+          return SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -416,35 +430,35 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           style: TextStyle(
                               fontSize: 16, fontWeight: FontWeight.bold)),
                     ),
+                    // ملصقات واتساب ملفات لا صور معرض: المنتقي الأول
+                    // يفتح على الملفات، والثاني للصور المحفوظة
                     TextButton.icon(
+                      icon: const Icon(Icons.folder_open, size: 20),
+                      label: const Text('من الملفات'),
+                      onPressed: () => importInto(
+                          () => StickerService.instance.importFromFiles()),
+                    ),
+                    IconButton(
+                      tooltip: 'من الصور',
                       icon: const Icon(Icons.add_photo_alternate_outlined,
                           size: 20),
-                      label: const Text('استيراد'),
-                      onPressed: () async {
-                        final res =
-                            await StickerService.instance.importFromGallery();
-                        final list = await StickerService.instance.list();
-                        // قد تُغلق اللوحة أثناء الاختيار — لا نُحدّث ما زال
-                        if (!ctx.mounted) return;
-                        stickers = list;
-                        setSheet(() {});
-                        if (!res.isEmpty) {
-                          showAppSnackBar(ctx, res.message,
-                              isError: res.added == 0);
-                        }
-                      },
+                      onPressed: () => importInto(
+                          () => StickerService.instance.importFromGallery()),
                     ),
                   ],
                 ),
                 if (stickers.isEmpty)
                   const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20),
+                    padding: EdgeInsets.symmetric(vertical: 16),
                     child: Text(
-                      'لا ملصقات بعد.\n'
-                      'من واتساب: افتح الملصق ← مشاركة ← احفظه في الصور،\n'
-                      'ثم اضغط «استيراد» هنا واختره.',
+                      'لا ملصقات بعد.\n\n'
+                      'ملصقات واتساب لا تُحفظ من داخله (لا زرّ حفظ لها)،\n'
+                      'لكن ملفاتها على جهازك. اضغط «من الملفات» ثم:\n'
+                      'Android ← media ← com.whatsapp ← WhatsApp ← Media\n'
+                      '← WhatsApp Stickers (أو WhatsApp Animated Stickers)\n'
+                      'واختر ما تريد — يمكنك اختيار عدة ملصقات معاً.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, height: 1.6),
+                      style: TextStyle(fontSize: 12.5, height: 1.7),
                     ),
                   )
                 else
@@ -501,7 +515,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ],
             ),
           ),
-        ),
+        );
+        },
       ),
     );
   }
@@ -612,6 +627,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 setState(() => _replyTo = m);
               },
             ),
+            // ملصق وصلك: تحتفظ به في لوحتك فترسله متى شئت — وكان
+            // يُعرض ولا سبيل إلى إعادة استعماله
+            if (m.type == 'sticker')
+              ListTile(
+                leading: const Icon(Icons.emoji_emotions_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('إضافة إلى ملصقاتي'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _saveSticker(m);
+                },
+              ),
             // نسخ النصّ: لم يكن ممكناً أصلاً، فمن أراد رابطاً أو رقماً
             // في رسالة اضطرّ إلى كتابته بيده
             if (copyable.isNotEmpty)
@@ -686,6 +713,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  /// حفظ ملصق من محادثة إلى لوحة المستخدم
+  Future<void> _saveSticker(ChatMessage m) async {
+    final message =
+        await StickerService.instance.saveFromUrl(m.mediaUrl ?? '');
+    if (!mounted) return;
+    showAppSnackBar(context, message,
+        isError: !message.startsWith('أُضيف') &&
+            !message.startsWith('الملصق في لوحتك'));
+  }
+
   Future<void> _copy(String text, String done) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (mounted) showAppSnackBar(context, done);
@@ -711,6 +748,87 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         showAppSnackBar(context, 'تعذّر الحذف: $e', isError: true);
       }
     }
+  }
+
+  /// من صوّت في الاستفتاء ولأيّ خيار.
+  ///
+  /// العدد وحده لا يكفي الشيخ: يريد أن يعرف من أجاب ومن لم يجب بعد.
+  void _showPollVoters(ChatMessage m) {
+    final names = _room?.memberNames ?? const <String, String>{};
+    final counts = m.pollCounts;
+
+    // من لم يصوّت بعد — يظهرون في آخر القائمة
+    final voted = m.pollVotes.keys.toSet();
+    final pending = (_room?.members ?? const <String>[])
+        .where((uid) => !voted.contains(uid))
+        .toList();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Text(m.pollQuestion ?? 'الاستفتاء',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+            for (var i = 0; i < m.pollOptions.length; i++) ...[
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                child: Text('${m.pollOptions[i]} — ${counts[i]}',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+              ),
+              ...m.pollVotes.entries
+                  .where((e) => e.value == i)
+                  .map((e) => ListTile(
+                        dense: true,
+                        leading: AppAvatar(
+                          name: names[e.key] ?? '',
+                          imageData: _chat.avatarOf(e.key),
+                          radius: 16,
+                        ),
+                        title: Text(e.key == _chat.myUid
+                            ? '${names[e.key] ?? 'أنت'} (أنت)'
+                            : (names[e.key] ?? 'عضو')),
+                      )),
+              if (counts[i] == 0)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Text('لا أحد', style: TextStyle(color: Colors.grey)),
+                ),
+            ],
+            if (pending.isNotEmpty) ...[
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                color: Colors.grey.withValues(alpha: 0.12),
+                child: Text('لم يصوّتوا بعد — ${pending.length}',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+              ),
+              ...pending.map((uid) => ListTile(
+                    dense: true,
+                    leading: AppAvatar(
+                      name: names[uid] ?? '',
+                      imageData: _chat.avatarOf(uid),
+                      radius: 16,
+                    ),
+                    title: Text(names[uid] ?? 'عضو'),
+                  )),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   /// من وضع كل رمز — تُفتح بالضغط على شريط التفاعلات
@@ -1617,10 +1735,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
           );
         }),
-        Text(total == 0 ? 'لا أصوات بعد' : 'صوّت $total',
-            style: TextStyle(
-                fontSize: 11,
-                color: mine ? Colors.white70 : Colors.grey[600])),
+        // الضغط يُظهر من صوّت ولمن — كما في واتساب. كان العدد وحده
+        // يظهر فلا يعرف الشيخ من أجاب ومن لم يجب.
+        InkWell(
+          onTap: total == 0 ? null : () => _showPollVoters(m),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(total == 0 ? 'لا أصوات بعد' : 'صوّت $total — اعرض',
+                  style: TextStyle(
+                      fontSize: 11,
+                      decoration:
+                          total == 0 ? null : TextDecoration.underline,
+                      color: mine ? Colors.white70 : Colors.grey[600])),
+            ],
+          ),
+        ),
       ],
     );
   }

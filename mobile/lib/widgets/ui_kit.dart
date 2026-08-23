@@ -108,20 +108,23 @@ class GlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final base = tint ?? (dark ? Colors.white : Colors.white);
+    // في الليل تُبنى البطاقة من سطح داكن لا من أبيض شفّاف: الأبيض ولو
+    // بشفافية 10% يُفتّح الخلفية فيصير النصّ الفاتح فوقه بلا تباين
+    final base = tint ?? (dark ? AppTheme.darkSurfaceHigh : Colors.white);
     final card = ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
         child: Material(
-          color: base.withValues(alpha: dark ? 0.10 : 0.65),
+          color: base.withValues(alpha: dark ? 0.92 : 0.65),
           child: InkWell(
             onTap: onTap,
             child: Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(radius),
                 border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.35), width: 1),
+                    color: Colors.white.withValues(alpha: dark ? 0.06 : 0.35),
+                    width: 1),
               ),
               padding: padding,
               child: child,
