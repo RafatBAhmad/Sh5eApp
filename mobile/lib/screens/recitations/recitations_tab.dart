@@ -152,7 +152,9 @@ class _RecitationsTabState extends State<RecitationsTab> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final canBook = auth.user?.canManage == true || auth.user?.isTeacher == true;
+    // الحجز صار لكل عضو: الطالب يحجز جلسةً يسمّع فيها لزميله أو لشيخه،
+    // والخادم يتحقق أنه أحد طرفيها وأن الطرف الآخر في نطاقه.
+    final canBook = auth.user?.role != 'parent';
     // الإخفاء متاح لمن يحجز: الإدارة لكل المواعيد، والشيخ لمواعيده
     final canHide = canBook;
 

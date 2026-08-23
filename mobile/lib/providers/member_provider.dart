@@ -32,6 +32,35 @@ class MemberProvider with ChangeNotifier {
           m.role == 'teacher' || m.role == 'admin' || m.role == 'super_admin')
       .toList();
 
+  /// من يجوز حجز جلسة تسميع معهم — يحسبها الخادم بنطاق العضو.
+  ///
+  /// لا نستعمل /users هنا: الشيخ لا يرى فيها إلا الطلاب، والتسميع صار
+  /// بين أي عضوين (طالب لطالب، طالب لشيخ، شيخ لشيخ).
+  final List<User> _partners = [];
+  List<User> get partners => _partners;
+
+  Future<void> fetchPartners() async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final res = await _apiService.get('/recitations/partners',
+          requiresAuth: true);
+      if (res['success'] == true) {
+        final List<dynamic> data = res['data'] ?? const [];
+        _partners
+          ..clear()
+          ..addAll(data.map((j) => User.fromJson(j)));
+      }
+    } on AppException catch (e) {
+      _error = e.message;
+    } catch (_) {
+      _error = 'تعذّر جلب الأعضاء';
+    }
+    _isLoading = false;
+    notifyListeners();
+  }
+
   /// جلب أعضاء الدار (مع فلترة بالدور أو البحث)
   Future<void> fetchMembers({String? role, String? search}) async {
     _isLoading = true;
