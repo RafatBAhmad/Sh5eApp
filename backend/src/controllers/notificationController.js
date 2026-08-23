@@ -11,7 +11,11 @@ exports.getNotifications = async (req, res) => {
   try {
     const { page, limit, unreadOnly } = req.query;
 
-    const query = { recipient: req.user._id };
+    // ما انقضى أجله لا يُعرض ولو لم يحذفه فهرس TTL بعد (يمرّ كل دقيقة)
+    const query = {
+      recipient: req.user._id,
+      $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }]
+    };
     if (unreadOnly === 'true') query.isRead = false;
 
     const pageNumber = Math.max(parseInt(page) || 1, 1);
@@ -19,7 +23,7 @@ exports.getNotifications = async (req, res) => {
 
     const [total, unreadCount, notifications] = await Promise.all([
       Notification.countDocuments(query),
-      Notification.countDocuments({ recipient: req.user._id, isRead: false }),
+      Notification.countDocuments({ ...query, isRead: false }),
       Notification.find(query)
         .populate('sender', 'name')
         .sort({ createdAt: -1 })
@@ -150,7 +154,10 @@ exports.sendCampaign = async (req, res) => {
       type: 'general',
       title: title.trim(),
       message: body.trim(),
-      data
+      data,
+      // إعلان الدار عابر: يختفي بعد يوم من إرساله فلا تتراكم لوحة
+      // الإشعارات بإعلانات انقضى وقتها. وأرشيف الحملات يبقى للإدارة.
+      expiresInHours: 24
     });
 
     const campaign = await NotificationCampaign.create({

@@ -37,8 +37,12 @@ exports.deepLinkFor = deepLinkFor;
  * @param {string} options.message
  * @param {Object} [options.data]
  * @param {ClientSession} [options.session] - optional mongoose session (transaction)
+ * @param {number} [options.expiresInHours] - يختفي الإشعار بعدها من تلقائه
  */
-exports.notify = async ({ recipient, sender, type, title, message, data = {}, session = null }) => {
+exports.notify = async ({
+  recipient, sender, type, title, message,
+  data = {}, session = null, expiresInHours = null
+}) => {
   const recipients = Array.isArray(recipient) ? recipient : [recipient];
   if (recipients.length === 0) return [];
 
@@ -46,13 +50,18 @@ exports.notify = async ({ recipient, sender, type, title, message, data = {}, se
   const link = deepLinkFor(data);
   if (link) data = { ...data, deepLink: link };
 
+  const expiresAt = expiresInHours
+    ? new Date(Date.now() + expiresInHours * 60 * 60 * 1000)
+    : null;
+
   const docs = recipients.map((r) => ({
     recipient: r,
     sender,
     type,
     title,
     message,
-    data
+    data,
+    expiresAt
   }));
 
   const notifications = await Notification.insertMany(docs, session ? { session } : {});

@@ -69,9 +69,11 @@ exports.sendPush = async ({ tokens, title, body, data = {} }) => {
       data: dataPayload,
       android: {
         priority: 'high',
-        // يوجّه إشعارات الخلفية/الدرج لقناة عالية الأهمية (تطابق قناة التطبيق)
+        // يوجّه إشعارات الخلفية/الدرج لقناة عالية الأهمية (تطابق قناة
+        // التطبيق: sh5e_alerts_v2 — رُقّمت لأن أندرويد يُثبّت إعدادات
+        // القناة عند إنشائها فلا يعود الصوت يُضاف لقناةٍ قائمة)
         notification: {
-          channelId: 'sh5e_default',
+          channelId: 'sh5e_alerts_v2',
           sound: 'default',
           defaultSound: true,
           priority: 'high',

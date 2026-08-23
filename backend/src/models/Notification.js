@@ -32,6 +32,16 @@ const notificationSchema = new mongoose.Schema({
   },
   readAt: {
     type: Date
+  },
+  // متى يختفي الإشعار من تلقائه.
+  //
+  // إشعارات الدار (الإعلانات) تعيش يوماً واحداً: لوحة الإشعارات كانت
+  // تتراكم فيها إعلانات قديمة لا معنى لها، ويبقى إعلان «حلقة اليوم»
+  // أسبوعاً. غيرها (نتيجة، شهادة، موعد) يبقى بلا انتهاء — هو سجلّ لا
+  // إعلان عابر، فحقل فارغ = لا انتهاء (فهرس TTL يتجاهل ما ليس تاريخاً).
+  expiresAt: {
+    type: Date,
+    default: null
   }
 }, {
   timestamps: true
@@ -40,6 +50,8 @@ const notificationSchema = new mongoose.Schema({
 // Indexes
 notificationSchema.index({ recipient: 1, isRead: 1 });
 notificationSchema.index({ createdAt: -1 });
+// حذف تلقائي عند بلوغ expiresAt (المهلة صفر: الوقت مكتوب في الحقل نفسه)
+notificationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 const Notification = mongoose.model('Notification', notificationSchema);
 
