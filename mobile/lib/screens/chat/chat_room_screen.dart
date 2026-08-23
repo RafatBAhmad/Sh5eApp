@@ -403,7 +403,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       context: context,
       isScrollControlled: true,
       builder: (sheetCtx) => StatefulBuilder(
-        builder: (ctx, setSheet) => SafeArea(
+        builder: (ctx, setSheet) {
+          Future<void> importInto(
+              Future<StickerImportResult> Function() run) async {
+            final res = await run();
+            final list = await StickerService.instance.list();
+            // قد تُغلق اللوحة أثناء الاختيار — لا نُحدّث ما زال
+            if (!ctx.mounted) return;
+            stickers = list;
+            setSheet(() {});
+            if (!res.isEmpty) {
+              showAppSnackBar(ctx, res.message, isError: res.added == 0);
+            }
+          }
+
+          return SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
@@ -416,35 +430,35 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           style: TextStyle(
                               fontSize: 16, fontWeight: FontWeight.bold)),
                     ),
+                    // ملصقات واتساب ملفات لا صور معرض: المنتقي الأول
+                    // يفتح على الملفات، والثاني للصور المحفوظة
                     TextButton.icon(
+                      icon: const Icon(Icons.folder_open, size: 20),
+                      label: const Text('من الملفات'),
+                      onPressed: () => importInto(
+                          () => StickerService.instance.importFromFiles()),
+                    ),
+                    IconButton(
+                      tooltip: 'من الصور',
                       icon: const Icon(Icons.add_photo_alternate_outlined,
                           size: 20),
-                      label: const Text('استيراد'),
-                      onPressed: () async {
-                        final res =
-                            await StickerService.instance.importFromGallery();
-                        final list = await StickerService.instance.list();
-                        // قد تُغلق اللوحة أثناء الاختيار — لا نُحدّث ما زال
-                        if (!ctx.mounted) return;
-                        stickers = list;
-                        setSheet(() {});
-                        if (!res.isEmpty) {
-                          showAppSnackBar(ctx, res.message,
-                              isError: res.added == 0);
-                        }
-                      },
+                      onPressed: () => importInto(
+                          () => StickerService.instance.importFromGallery()),
                     ),
                   ],
                 ),
                 if (stickers.isEmpty)
                   const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20),
+                    padding: EdgeInsets.symmetric(vertical: 16),
                     child: Text(
-                      'لا ملصقات بعد.\n'
-                      'من واتساب: افتح الملصق ← مشاركة ← احفظه في الصور،\n'
-                      'ثم اضغط «استيراد» هنا واختره.',
+                      'لا ملصقات بعد.\n\n'
+                      'ملصقات واتساب لا تُحفظ من داخله (لا زرّ حفظ لها)،\n'
+                      'لكن ملفاتها على جهازك. اضغط «من الملفات» ثم:\n'
+                      'Android ← media ← com.whatsapp ← WhatsApp ← Media\n'
+                      '← WhatsApp Stickers (أو WhatsApp Animated Stickers)\n'
+                      'واختر ما تريد — يمكنك اختيار عدة ملصقات معاً.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, height: 1.6),
+                      style: TextStyle(fontSize: 12.5, height: 1.7),
                     ),
                   )
                 else
@@ -501,7 +515,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ],
             ),
           ),
-        ),
+        );
+        },
       ),
     );
   }

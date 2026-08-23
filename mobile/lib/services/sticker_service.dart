@@ -1,15 +1,22 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// لوحة ملصقات المستخدم.
 ///
-/// ملصقات واتساب لا تُقرأ من داخله: ملفاته في تخزينٍ خاص بتطبيقه، وأندرويد
-/// وiOS يمنعان تطبيقاً من قراءة ملفات آخر. وواجهة واتساب المعلنة للملصقات
-/// تعمل باتجاه واحد — إدخالها إليه لا إخراجها منه. فالطريق الممكن أن يحفظ
-/// المستخدم الملصق من واتساب (مشاركة ← حفظ في الصور/الملفات) ثم يستورده
-/// هنا مرّة واحدة، فيبقى في لوحته يرسله بكبسة.
+/// ملصقات واتساب لا تُقرأ من داخل التطبيق: واجهته المعلنة تعمل باتجاه
+/// واحد (إدخال الملصقات إليه لا إخراجها)، وهو لا يعطي الملصق زرّ حفظٍ
+/// ولا مشاركة أصلاً.
+///
+/// لكن الملفات نفسها في متناول اليد: واتساب يحفظ وسائطه في
+/// `Android/media/com.whatsapp/WhatsApp/Media/` — ومجلد `Android/media`،
+/// بخلاف `Android/data`، يبقى مفتوحاً لمنتقي ملفات النظام. فمن هناك
+/// يختار المستخدم ملصقاته مرّة واحدة:
+///   WhatsApp Stickers            (الثابتة)
+///   WhatsApp Animated Stickers   (المتحركة)
+/// ويبقى ما اختاره في لوحته يرسله بكبسة.
 ///
 /// اللوحة محليّة على الجهاز: الملصق ملفٌّ صغير يخصّ صاحبه، ورفع لوحة كاملة
 /// لكل عضو إلى الخادم كلفةٌ بلا فائدة — وما يُرسَل في محادثة يُرفع وقتها
@@ -77,7 +84,32 @@ class StickerService {
     return null;
   }
 
-  /// استيراد ملصقات من معرض الصور/الملفات.
+  /// استيراد من **ملفات** الجهاز — وهو طريق ملصقات واتساب.
+  ///
+  /// منتقي النظام يفتح على التخزين كاملاً، فيصل المستخدم إلى مجلد
+  /// واتساب ويختار ملصقاته مباشرةً. ولا نُقيّد الأنواع في المنتقي:
+  /// تقييدها على أندرويد يعتمد على نوع المحتوى المسجَّل للملف، وملفات
+  /// webp كثيراً ما تُخفى به فيبدو المجلد فارغاً — نقبل الاختيار ثم
+  /// نفحص الصيغة بأنفسنا ونشرح ما رُفض.
+  Future<StickerImportResult> importFromFiles() async {
+    FilePickerResult? picked;
+    try {
+      picked = await FilePicker.platform.pickFiles(allowMultiple: true);
+    } catch (_) {
+      return const StickerImportResult(added: 0, tooLarge: 0, wrongType: 0);
+    }
+    final files = (picked?.files ?? const <PlatformFile>[])
+        .where((f) => f.path != null)
+        .map((f) => XFile(f.path!, name: f.name))
+        .toList();
+    if (files.isEmpty) {
+      return const StickerImportResult(added: 0, tooLarge: 0, wrongType: 0);
+    }
+    return _importAll(files);
+  }
+
+  /// استيراد من معرض الصور — لملصقٍ حفظه المستخدم في صوره، أو لصورة يريدها
+  /// ملصقاً. يبقى خياراً ثانياً: ملصقات واتساب لا تظهر في المعرض.
   ///
   /// يُعيد ما استُورد فعلاً وما رُفض ولماذا — فلا يبتلع الرفض بصمت.
   Future<StickerImportResult> importFromGallery() async {
@@ -92,7 +124,11 @@ class StickerService {
     if (picked.isEmpty) {
       return const StickerImportResult(added: 0, tooLarge: 0, wrongType: 0);
     }
+    return _importAll(picked);
+  }
 
+  /// نسخ ما اختير إلى لوحة المستخدم بعد فحص الصيغة والحجم
+  Future<StickerImportResult> _importAll(List<XFile> picked) async {
     final d = await _folder();
     var added = 0;
     var tooLarge = 0;
