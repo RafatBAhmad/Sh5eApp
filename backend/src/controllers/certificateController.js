@@ -210,10 +210,18 @@ exports.backfillShields = async (req, res) => {
   try {
     const result = await runBackfill({ instituteId: req.user.institute });
 
+    const parts = [];
+    if (result.shields > 0) {
+      parts.push(`أُصدر ${result.shields} درعاً لـ ${result.students} من الطلاب`);
+    }
+    if (result.repaired > 0) {
+      parts.push(`وأُكمل مدى ${result.repaired} درعاً سابقاً`);
+    }
+
     res.status(200).json({
       success: true,
-      message: result.shields > 0
-        ? `أُصدر ${result.shields} درعاً لـ ${result.students} من الطلاب`
+      message: parts.length > 0
+        ? parts.join(' ')
         : 'لا دروع مستحقة — كل من أتمّ سرداً نال درعه',
       data: result
     });

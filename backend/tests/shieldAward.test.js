@@ -3,7 +3,11 @@ const { createInstituteFixture } = require('./helpers');
 const Certificate = require('../src/models/Certificate');
 const Recitation = require('../src/models/Recitation');
 const User = require('../src/models/User');
-const { issueShieldIfDue, backfillShields } = require('../src/services/shieldAward');
+const {
+  issueShieldIfDue,
+  backfillShields,
+  repairShieldRanges
+} = require('../src/services/shieldAward');
 
 /**
  * درع الإتقان: يُستحقّ بسرد كل خمسة أجزاء، ويُستدرك لمن سرد قبل الميزة.
@@ -70,6 +74,11 @@ describe('درع الإتقان', () => {
     expect(shields).toHaveLength(1);
     expect(shields[0].awardParts).toBe(5);
     expect(shields[0].status).toBe('requested');
+    // المدى لا العدد المجرّد: النازل خمسته ٢٦–٣٠ لا ١–٥
+    expect(shields[0].awardRange).toMatchObject({ from: 26, to: 30 });
+    expect(shields[0].partsCompleted.map((p) => p.partNumber))
+      .toEqual([26, 27, 28, 29, 30]);
+    expect(shields[0].notes).toContain('من الجزء 26 إلى الجزء 30');
   });
 
   test('لا يُكرَّر درعٌ صدر لنفس العدد', async () => {
@@ -174,11 +183,11 @@ describe('درع الإتقان', () => {
     });
 
     const first = await backfillShields({ instituteId });
-    expect(first).toEqual({ students: 1, shields: 1 });
+    expect(first).toEqual({ students: 1, shields: 1, repaired: 0 });
 
     // المرور ثانيةً لا يُصدر شيئاً
     const second = await backfillShields({ instituteId });
-    expect(second).toEqual({ students: 0, shields: 0 });
+    expect(second).toEqual({ students: 0, shields: 0, repaired: 0 });
     expect(await Certificate.countDocuments({ kind: 'shield' })).toBe(1);
   });
 
@@ -208,9 +217,45 @@ describe('درع الإتقان', () => {
     const result = await backfillShields({ instituteId });
     expect(result.shields).toBe(2);
 
-    const parts = (await Certificate.find({ kind: 'shield' }).lean())
-      .map((c) => c.awardParts)
-      .sort((a, b) => a - b);
-    expect(parts).toEqual([5, 10]);
+    const shields = (await Certificate.find({ kind: 'shield' }).lean())
+      .sort((a, b) => a.awardParts - b.awardParts);
+    expect(shields.map((c) => c.awardParts)).toEqual([5, 10]);
+    // الخمسة هي الكتلة الأولى، والعشرة تضمّها والكتلة التالية
+    expect(shields[0].awardRange).toMatchObject({ from: 26, to: 30 });
+    expect(shields[1].awardRange).toMatchObject({ from: 21, to: 30 });
+  });
+
+  test('يُكمل مدى درعٍ صدر بعددٍ مجرّد', async () => {
+    const instituteId = fixture.institute._id || fixture.institute.id;
+    await completedReview({
+      student: fixture.student.id,
+      teacher: fixture.teacher.id,
+      institute: instituteId,
+      from: 26,
+      to: 30
+    });
+
+    // درعٌ قديم بلا مدى (كما صدر قبل هذا التحديث)
+    const old = await Certificate.create({
+      student: fixture.student.id,
+      institute: instituteId,
+      recitation: new mongoose.Types.ObjectId(),
+      certificateNumber: 'SHIELD-5-legacy',
+      kind: 'shield',
+      awardParts: 5,
+      status: 'requested',
+      notes: 'درع إتقان 5 أجزاء'
+    });
+
+    const fixed = await repairShieldRanges({ instituteId });
+    expect(fixed).toBe(1);
+
+    const updated = await Certificate.findById(old._id).lean();
+    expect(updated.awardRange).toMatchObject({ from: 26, to: 30 });
+    expect(updated.partsCompleted).toHaveLength(5);
+    expect(updated.notes).toContain('من الجزء 26 إلى الجزء 30');
+
+    // ولا يُعاد إصلاح ما استقام
+    expect(await repairShieldRanges({ instituteId })).toBe(0);
   });
 });

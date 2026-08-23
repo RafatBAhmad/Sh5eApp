@@ -32,6 +32,12 @@ const certificateSchema = new mongoose.Schema({
     type: Number,
     default: null
   },
+  // مدى السرد الذي استُحقّ به الدرع. العدد وحده لا يُعرِّف المطبعة أيَّ
+  // أجزاء تنقش: النازل يبدأ من ٣٠، فخمسته «٢٦–٣٠» لا «١–٥»
+  awardRange: {
+    from: { type: Number, min: 1, max: 30, default: null },
+    to: { type: Number, min: 1, max: 30, default: null }
+  },
   partsCompleted: [{
     partNumber: Number,
     partName: String
@@ -69,7 +75,10 @@ const certificateSchema = new mongoose.Schema({
 /// وصفٌ عربي للمكرمة — تعرضه المطبعة على طلب الطباعة لتعرف ما تطبع
 certificateSchema.virtual('title').get(function () {
   if (this.kind === 'shield') {
-    return `درع إتقان ${this.awardParts || 0} أجزاء`;
+    const { from, to } = this.awardRange || {};
+    return from && to
+      ? `درع إتقان ${this.awardParts || 0} أجزاء — من الجزء ${from} إلى الجزء ${to}`
+      : `درع إتقان ${this.awardParts || 0} أجزاء`;
   }
   const count = (this.partsCompleted || []).length;
   return count > 0 ? `شهادة إتمام ${count} جزء` : 'شهادة تسميع';

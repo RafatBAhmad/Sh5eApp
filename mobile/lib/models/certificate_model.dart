@@ -21,6 +21,10 @@ class Certificate {
   /// عدد الأجزاء التي استُحقّ بها الدرع (للدرع وحده)
   final int? awardParts;
 
+  /// مدى السرد الذي استُحقّ به الدرع — «من ٢٦ إلى ٣٠»
+  final int? awardFrom;
+  final int? awardTo;
+
   Certificate({
     required this.id,
     required this.certificateNumber,
@@ -36,6 +40,8 @@ class Certificate {
     this.notes,
     this.kind = 'recitation',
     this.awardParts,
+    this.awardFrom,
+    this.awardTo,
   });
 
   factory Certificate.fromJson(Map<String, dynamic> json) {
@@ -76,6 +82,12 @@ class Certificate {
       notes: json['notes'],
       kind: json['kind'] ?? 'recitation',
       awardParts: (json['awardParts'] as num?)?.toInt(),
+      awardFrom: json['awardRange'] is Map
+          ? (json['awardRange']['from'] as num?)?.toInt()
+          : null,
+      awardTo: json['awardRange'] is Map
+          ? (json['awardRange']['to'] as num?)?.toInt()
+          : null,
     );
   }
 
@@ -84,8 +96,18 @@ class Certificate {
 
   bool get isShield => kind == 'shield';
 
-  /// وصف المكرمة: الدرع بعدد أجزائه، والشهادة بعدد أجزاء تسميعها
-  String get title => isShield
-      ? 'درع إتقان ${awardParts ?? 0} أجزاء'
-      : '${partsCompleted.length} جزء';
+  /// مدى الدرع نصّاً — «من الجزء ٢٦ إلى الجزء ٣٠»
+  String? get awardRangeText => (awardFrom != null && awardTo != null)
+      ? 'من الجزء $awardFrom إلى الجزء $awardTo'
+      : null;
+
+  /// وصف المكرمة: الدرع بعدد أجزائه ومداه، والشهادة بعدد أجزاء تسميعها.
+  /// العدد وحده لا يكفي: النازل خمسته «٢٦–٣٠» لا «١–٥»
+  String get title {
+    if (!isShield) return '${partsCompleted.length} جزء';
+    final range = awardRangeText;
+    return range == null
+        ? 'درع إتقان ${awardParts ?? 0} أجزاء'
+        : 'درع إتقان ${awardParts ?? 0} أجزاء — $range';
+  }
 }
