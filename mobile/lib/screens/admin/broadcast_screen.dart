@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/api_service.dart';
+import '../../utils/arabic_search.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -242,10 +243,7 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
         return false;
       }
       if (_memberFilter == 'frozen' && !(dues?['frozen'] == true)) return false;
-      if (_searchQuery.isNotEmpty &&
-          !'${u['name'] ?? ''}'.contains(_searchQuery)) {
-        return false;
-      }
+      if (!arabicMatches('${u['name'] ?? ''}', _searchQuery)) return false;
       return true;
     }).toList();
   }

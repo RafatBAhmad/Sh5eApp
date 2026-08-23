@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../services/chat_service.dart';
+import '../../utils/arabic_search.dart';
 import '../../utils/constants.dart';
 import '../../widgets/common.dart';
 
@@ -67,9 +68,9 @@ class _NewChatScreenState extends State<NewChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // بحثٌ متسامح: «احمد» تجد «أحمد»، و«محمد الضاني» تجد «محمد سائد الضاني»
     final list = _members
-        .where((u) =>
-            _search.isEmpty || '${u['name'] ?? ''}'.contains(_search))
+        .where((u) => arabicMatches('${u['name'] ?? ''}', _search))
         .toList();
     return Scaffold(
       appBar: AppBar(

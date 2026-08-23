@@ -12,6 +12,7 @@ import '../../utils/time_format.dart';
 import '../../utils/image_helper.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/member_picker.dart';
 
 /// تفاصيل الحلقة: الشيخ والطلاب + محادثة الحلقة + إسناد طلاب وتسجيل الحضور.
 /// الطالب يرى حلقته ومن فيها، ويفتح محادثة خاصة بالضغط على أي اسم.
@@ -434,72 +435,24 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
       return;
     }
 
-    final selected = <String>{};
-    final confirmed = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => DraggableScrollableSheet(
-          initialChildSize: 0.7,
-          expand: false,
-          builder: (context, scrollController) => Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  'ضمّ أعضاء إلى الحلقة (${selected.length})',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                ),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  controller: scrollController,
-                  itemCount: candidates.length,
-                  itemBuilder: (context, index) {
-                    final student = candidates[index];
-                    final isSelected = selected.contains(student.id);
-                    return CheckboxListTile(
-                      value: isSelected,
-                      title: Text(student.name),
-                      subtitle: student.groupName != null
-                          ? Text('حالياً في: ${student.groupName}')
-                          : null,
-                      onChanged: (value) {
-                        setSheetState(() {
-                          if (value == true) {
-                            selected.add(student.id);
-                          } else {
-                            selected.remove(student.id);
-                          }
-                        });
-                      },
-                    );
-                  },
-                ),
-              ),
-              SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: selected.isEmpty
-                          ? null
-                          : () => Navigator.pop(sheetContext, true),
-                      child: const Text('إسناد'),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    // منتقٍ ببحث: التمرير في عشرات الأسماء يُتعب، والبحث يبلغ المراد بحرفين
+    final selected = await showMembersPicker(
+      context,
+      title: 'ضمّ أعضاء إلى الحلقة',
+      confirmText: 'إسناد',
+      items: candidates
+          .map((s) => PickerItem(
+                id: s.id,
+                name: s.name,
+                subtitle: s.groupName != null
+                    ? 'حالياً في: ${s.groupName}'
+                    : s.roleArabic,
+                avatar: s.avatar,
+              ))
+          .toList(),
     );
 
-    if (confirmed != true || selected.isEmpty || !mounted) return;
+    if (selected == null || selected.isEmpty || !mounted) return;
 
     final provider = context.read<GroupProvider>();
     final success =

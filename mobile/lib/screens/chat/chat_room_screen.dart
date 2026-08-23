@@ -16,9 +16,11 @@ import '../../services/push_notification_service.dart';
 import '../../services/sticker_service.dart';
 import '../../utils/image_helper.dart';
 import '../../widgets/chat_background.dart';
+import '../../utils/constants.dart';
 import '../../utils/link_text.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/member_picker.dart';
 
 /// شاشة المحادثة: رسائل نصية/صور/صوت/استفتاءات + ردّ وإشارة @ + تفاعلات
 /// مجمَّعة + خطّ فاصل لغير المقروء + إيصالات قراءة + إدارة الغرفة.
@@ -1015,48 +1017,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       return;
     }
 
-    final selected = <String>{};
-    final ok = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetCtx) => StatefulBuilder(
-        builder: (ctx, setSheet) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text('ضمّ أعضاء',
-                    style:
-                        TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              ),
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: dir.map((u) {
-                    final id = '${u['_id']}';
-                    return CheckboxListTile(
-                      value: selected.contains(id),
-                      title: Text('${u['name'] ?? ''}'),
-                      onChanged: (v) => setSheet(() =>
-                          v == true ? selected.add(id) : selected.remove(id)),
-                    );
-                  }).toList(),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(sheetCtx, true),
-                  child: const Text('ضمّ المحدَّدين'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    // منتقٍ ببحث: دليل الدار يبلغ عشرات الأسماء، والتمرير فيه عناء
+    final selected = await showMembersPicker(
+      context,
+      title: 'ضمّ أعضاء',
+      confirmText: 'ضمّ المحدَّدين',
+      items: dir
+          .map((u) => PickerItem(
+                id: '${u['_id']}',
+                name: '${u['name'] ?? ''}',
+                subtitle: AppConstants.roleName('${u['role'] ?? ''}'),
+                avatar: u['avatar'] is String ? u['avatar'] as String : null,
+              ))
+          .toList(),
     );
-    if (ok != true || selected.isEmpty || !mounted) return;
+    if (selected == null || selected.isEmpty || !mounted) return;
     try {
       await _chat.addRoomMembers(widget.chatId, selected.toList());
       if (mounted) showAppSnackBar(context, 'تمت إضافة الأعضاء');

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart' as intl;
 import 'package:provider/provider.dart';
 
 import '../../providers/group_provider.dart';
+import '../../utils/arabic_search.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -30,6 +31,17 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   // studentId -> {student, status}
   List<Map<String, dynamic>> _sheet = [];
 
+  // بحث بالاسم: الحلقة قد تضمّ عشرات الطلاب، والتمرير إلى اسمٍ بعينه عناء.
+  // البحث يُصفّي المعروض فقط — والحفظ يبقى على كل من في الكشف
+  final _searchC = TextEditingController();
+  String _query = '';
+
+  List<Map<String, dynamic>> get _visible => _query.trim().isEmpty
+      ? _sheet
+      : _sheet
+          .where((e) => arabicMatches('${e['student']?['name'] ?? ''}', _query))
+          .toList();
+
   static const _statuses = [
     ('present', 'حاضر', Colors.green),
     ('absent', 'غائب', Colors.red),
@@ -41,6 +53,12 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   void initState() {
     super.initState();
     _loadSheet();
+  }
+
+  @override
+  void dispose() {
+    _searchC.dispose();
+    super.dispose();
   }
 
   Future<void> _loadSheet() async {
@@ -172,17 +190,45 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                     ],
                   ),
                 ),
+                if (_sheet.length > 6)
+                  Padding(
+                    padding:
+                        const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                    child: TextField(
+                      controller: _searchC,
+                      decoration: InputDecoration(
+                        hintText: 'ابحث عن طالب',
+                        prefixIcon: const Icon(Icons.search),
+                        isDense: true,
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                icon: const Icon(Icons.close),
+                                onPressed: () {
+                                  _searchC.clear();
+                                  setState(() => _query = '');
+                                },
+                              ),
+                      ),
+                      onChanged: (v) => setState(() => _query = v),
+                    ),
+                  ),
                 Expanded(
                   child: _sheet.isEmpty
                       ? const EmptyState(
                           icon: Icons.groups_outlined,
                           message: 'لا يوجد طلاب في هذه الحلقة',
                         )
+                      : _visible.isEmpty
+                      ? const EmptyState(
+                          icon: Icons.search_off,
+                          message: 'لا طالب بهذا الاسم',
+                        )
                       : ListView.builder(
                           padding: const EdgeInsets.only(bottom: 88),
-                          itemCount: _sheet.length,
+                          itemCount: _visible.length,
                           itemBuilder: (context, index) {
-                            final entry = _sheet[index];
+                            final entry = _visible[index];
                             final student = entry['student'];
                             final status = entry['status'];
 

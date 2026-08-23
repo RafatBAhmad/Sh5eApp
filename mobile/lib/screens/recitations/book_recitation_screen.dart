@@ -12,6 +12,7 @@ import '../../utils/time_format.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/member_picker.dart';
 
 /// شاشة حجز موعد تسميع
 class BookRecitationScreen extends StatefulWidget {
@@ -176,6 +177,21 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
     });
   }
 
+  /// عضوٌ في صورة عنصر منتقٍ — بصورته ودوره ليُميَّز المتشابهون بالأسماء
+  PickerItem _asItem(User u) => PickerItem(
+        id: u.id,
+        name: u.name,
+        subtitle: u.roleArabic,
+        avatar: u.avatar,
+      );
+
+  User? _byId(List<User> from, String id) {
+    for (final u in from) {
+      if (u.id == id) return u;
+    }
+    return null;
+  }
+
   String get _timeString {
     final h = _selectedTime.hour.toString().padLeft(2, '0');
     final m = _selectedTime.minute.toString().padLeft(2, '0');
@@ -251,42 +267,35 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // اختيار الطالب
-                  DropdownButtonFormField<User>(
-                    value: _selectedStudent,
-                    decoration: const InputDecoration(
-                      labelText: 'من يُسمِّع',
-                      helperText: 'الطالب أو الشيخ — التسميع بين أي عضوين',
-                      prefixIcon: Icon(Icons.school_outlined),
-                    ),
-                    items: _students
-                        .map((s) => DropdownMenuItem(
-                              value: s,
-                              child: Text(s.name),
-                            ))
-                        .toList(),
-                    onChanged: (value) {
-                      setState(() => _selectedStudent = value);
+                  // اختيار الطالب — بحثٌ بالاسم، فالدار فيها عشرات الطلاب
+                  MemberPickerField(
+                    label: 'من يُسمِّع',
+                    helperText: 'الطالب أو الشيخ — التسميع بين أي عضوين',
+                    icon: Icons.school_outlined,
+                    pickerTitle: 'من يُسمِّع',
+                    value: _selectedStudent == null
+                        ? null
+                        : _asItem(_selectedStudent!),
+                    items: _students.map(_asItem).toList(),
+                    onChanged: (picked) {
+                      setState(() =>
+                          _selectedStudent = _byId(_students, picked.id));
                       _loadSard();
                     },
                   ),
                   const SizedBox(height: 16),
 
                   // اختيار الشيخ
-                  DropdownButtonFormField<User>(
-                    value: _selectedTeacher,
-                    decoration: const InputDecoration(
-                      labelText: 'من يستمع',
-                      prefixIcon: Icon(Icons.hearing_outlined),
-                    ),
-                    items: _teachers
-                        .map((t) => DropdownMenuItem(
-                              value: t,
-                              child: Text(t.name),
-                            ))
-                        .toList(),
-                    onChanged: (value) =>
-                        setState(() => _selectedTeacher = value),
+                  MemberPickerField(
+                    label: 'من يستمع',
+                    icon: Icons.hearing_outlined,
+                    pickerTitle: 'من يستمع',
+                    value: _selectedTeacher == null
+                        ? null
+                        : _asItem(_selectedTeacher!),
+                    items: _teachers.map(_asItem).toList(),
+                    onChanged: (picked) => setState(
+                        () => _selectedTeacher = _byId(_teachers, picked.id)),
                   ),
                   const SizedBox(height: 16),
 
