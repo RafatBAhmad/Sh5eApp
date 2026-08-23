@@ -6,7 +6,8 @@ const {
   getCertificates,
   getCertificate,
   updateCertificateStatus,
-  deleteCertificate
+  deleteCertificate,
+  backfillShields
 } = require('../controllers/certificateController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
@@ -17,6 +18,14 @@ const mongoIdValidation = [
 ];
 
 router.get('/', getCertificates);
+
+// استدراك دروع السرد الفائتة (لجلسات سُجّلت قبل إضافة الدرع)
+router.post(
+  '/shields/backfill',
+  authorize('super_admin', 'admin'),
+  backfillShields
+);
+
 router.get('/:id', mongoIdValidation, validate, getCertificate);
 
 router.put(

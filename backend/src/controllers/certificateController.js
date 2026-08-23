@@ -197,3 +197,28 @@ exports.deleteCertificate = async (req, res) => {
     res.status(500).json({ success: false, message: 'حدث خطأ في حذف الشهادة' });
   }
 };
+
+// @desc    استدراك دروع السرد المستحقة في الدار
+// @route   POST /api/certificates/shields/backfill
+// @access  Private (super_admin, admin)
+//
+// الجلسات التي سُجّلت نتائجها قبل إضافة الدرع لم يُصدر لها شيء، وأصحابها
+// يستحقّونه. هذا المسار يمرّ على سرد الدار كله فيُصدر ما فات — ولا يُكرّر
+// درعاً صدر، فإعادته لا تضرّ.
+exports.backfillShields = async (req, res) => {
+  try {
+    const { backfillShields } = require('../services/shieldAward');
+    const result = await backfillShields({ instituteId: req.user.institute });
+
+    res.status(200).json({
+      success: true,
+      message: result.shields > 0
+        ? `أُصدر ${result.shields} درعاً لـ ${result.students} من الطلاب`
+        : 'لا دروع مستحقة — كل من أتمّ سرداً نال درعه',
+      data: result
+    });
+  } catch (error) {
+    logger.error('Error in backfillShields:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في استدراك الدروع' });
+  }
+};

@@ -21,6 +21,7 @@ class CertificatesTab extends StatefulWidget {
 
 class _CertificatesTabState extends State<CertificatesTab> {
   String? _statusFilter;
+  bool _backfilling = false;
 
   static const _filters = [
     (null, 'الكل'),
@@ -46,6 +47,21 @@ class _CertificatesTabState extends State<CertificatesTab> {
       context,
       ok ? 'تم إرسال الشهادة للمطبعة' : (press.error ?? 'تعذّر الإرسال'),
       isError: !ok,
+    );
+  }
+
+  /// إصدار الدروع الفائتة: من أتمّ سرد خمسة أجزاء (أو عشرة…) قبل إضافة
+  /// الدرع لم يُرسل له شيء إلى المطبعة. لا يُكرَّر درعٌ صدر
+  Future<void> _backfillShields() async {
+    setState(() => _backfilling = true);
+    final provider = context.read<CertificateProvider>();
+    final message = await provider.backfillShields();
+    if (!mounted) return;
+    setState(() => _backfilling = false);
+    showAppSnackBar(
+      context,
+      message ?? (provider.error ?? 'تعذّر استدراك الدروع'),
+      isError: message == null,
     );
   }
 
@@ -92,9 +108,14 @@ class _CertificatesTabState extends State<CertificatesTab> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: const Icon(Icons.workspace_premium,
+              leading: Icon(
+                  certificate.isShield
+                      ? Icons.shield_moon_outlined
+                      : Icons.workspace_premium,
                   color: AppTheme.secondaryColor),
-              title: Text('شهادة ${certificate.studentName}'),
+              title: Text(certificate.isShield
+                  ? '${certificate.title} — ${certificate.studentName}'
+                  : 'شهادة ${certificate.studentName}'),
               subtitle: Text(
                   '${certificate.certificateNumber} • ${certificate.statusArabic}'),
             ),
@@ -231,6 +252,22 @@ class _CertificatesTabState extends State<CertificatesTab> {
 
     return Column(
       children: [
+        // استدراك الدروع: لمن أتمّ سرداً قبل إضافة الدرع فلم ينله
+        if (canManage)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: OutlinedButton.icon(
+              icon: _backfilling
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.shield_moon_outlined, size: 18),
+              label: const Text('استدراك الدروع المستحقة'),
+              onPressed: _backfilling ? null : _backfillShields,
+            ),
+          ),
         // فلاتر الحالة (للمشرفين)
         if (canManage)
           SizedBox(
@@ -287,10 +324,14 @@ class _CertificatesTabState extends State<CertificatesTab> {
                       margin: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 6),
                       child: ListTile(
+                        // الدرع يُميَّز عن الشهادة برمزه — فهو على السرد
                         leading: CircleAvatar(
                           backgroundColor:
                               AppTheme.secondaryColor.withOpacity(0.15),
-                          child: const Icon(Icons.workspace_premium,
+                          child: Icon(
+                              certificate.isShield
+                                  ? Icons.shield_moon_outlined
+                                  : Icons.workspace_premium,
                               color: AppTheme.secondaryColor),
                         ),
                         title: Text(
@@ -302,7 +343,7 @@ class _CertificatesTabState extends State<CertificatesTab> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                                '${certificate.partsCompleted.length} جزء • ${intl.DateFormat('yyyy/MM/dd').format(certificate.issueDate)}'),
+                                '${certificate.title} • ${intl.DateFormat('yyyy/MM/dd').format(certificate.issueDate)}'),
                             Text(certificate.certificateNumber,
                                 style: TextStyle(
                                     fontSize: 11,

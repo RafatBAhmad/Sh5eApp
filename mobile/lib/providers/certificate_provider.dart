@@ -48,6 +48,31 @@ class CertificateProvider with ChangeNotifier {
     }
   }
 
+  /// استدراك دروع السرد المستحقة — لجلسات سُجّلت قبل إضافة الدرع.
+  /// يعيد رسالة الخادم (أو الخطأ) ليعرضها الطالب لها
+  Future<String?> backfillShields() async {
+    _error = null;
+    try {
+      final response = await _apiService.post(
+        '/certificates/shields/backfill',
+        {},
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        await fetchCertificates(status: _statusFilter);
+        return response['message'] ?? 'تمّ';
+      }
+      _error = response['message'] ?? 'تعذّر استدراك الدروع';
+      return null;
+    } on AppException catch (e) {
+      _error = e.message;
+      return null;
+    } catch (e) {
+      _error = 'تعذّر استدراك الدروع';
+      return null;
+    }
+  }
+
   /// جلب شهادة واحدة بتفاصيلها الكاملة (للطباعة)
   Future<Certificate?> fetchCertificate(String id) async {
     try {

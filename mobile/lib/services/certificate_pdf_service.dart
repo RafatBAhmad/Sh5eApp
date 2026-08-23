@@ -73,7 +73,8 @@ class CertificatePdfService {
                     ),
                   pw.SizedBox(height: 20),
                   pw.Text(
-                    'شهادة إتمام حفظ',
+                    // الدرع على السرد لا على الحفظ — فلا يُسمّى شهادة حفظ
+                    certificate.isShield ? 'درع الإتقان' : 'شهادة إتمام حفظ',
                     style: pw.TextStyle(
                         font: boldFont, fontSize: 36, color: gold),
                   ),
@@ -90,7 +91,9 @@ class CertificatePdfService {
                   ),
                   pw.SizedBox(height: 8),
                   pw.Text(
-                    'قد أتم بحمد الله تسميع: $partsText',
+                    certificate.isShield
+                        ? 'قد أتمّ بحمد الله سرد ${certificate.awardParts ?? 0} أجزاء من كتاب الله'
+                        : 'قد أتم بحمد الله تسميع: $partsText',
                     style: pw.TextStyle(font: regularFont, fontSize: 16),
                     textAlign: pw.TextAlign.center,
                   ),

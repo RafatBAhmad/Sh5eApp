@@ -66,6 +66,15 @@ const certificateSchema = new mongoose.Schema({
   timestamps: true
 });
 
+/// وصفٌ عربي للمكرمة — تعرضه المطبعة على طلب الطباعة لتعرف ما تطبع
+certificateSchema.virtual('title').get(function () {
+  if (this.kind === 'shield') {
+    return `درع إتقان ${this.awardParts || 0} أجزاء`;
+  }
+  const count = (this.partsCompleted || []).length;
+  return count > 0 ? `شهادة إتمام ${count} جزء` : 'شهادة تسميع';
+});
+
 // Indexes
 certificateSchema.index({ student: 1 });
 certificateSchema.index({ institute: 1, status: 1 });
