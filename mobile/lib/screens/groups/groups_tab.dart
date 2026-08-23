@@ -8,6 +8,7 @@ import '../../providers/member_provider.dart';
 import '../../utils/image_helper.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/member_picker.dart';
 
 /// تبويب/شاشة الحلقات
 class GroupsTab extends StatefulWidget {
@@ -76,19 +77,32 @@ class _GroupsTabState extends State<GroupsTab> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  value: teacherId,
-                  decoration: const InputDecoration(
-                    labelText: 'الشيخ المسؤول',
-                    prefixIcon: Icon(Icons.person_outline),
-                  ),
+                MemberPickerField(
+                  label: 'الشيخ المسؤول',
+                  icon: Icons.person_outline,
+                  pickerTitle: 'اختر الشيخ',
+                  value: () {
+                    for (final t in teachers) {
+                      if (t.id == teacherId) {
+                        return PickerItem(
+                            id: t.id,
+                            name: t.name,
+                            subtitle: t.roleArabic,
+                            avatar: t.avatar);
+                      }
+                    }
+                    return null;
+                  }(),
                   items: teachers
-                      .map((t) => DropdownMenuItem(
-                            value: t.id,
-                            child: Text(t.name),
+                      .map((t) => PickerItem(
+                            id: t.id,
+                            name: t.name,
+                            subtitle: t.roleArabic,
+                            avatar: t.avatar,
                           ))
                       .toList(),
-                  onChanged: (v) => setSheetState(() => teacherId = v),
+                  onChanged: (picked) =>
+                      setSheetState(() => teacherId = picked.id),
                 ),
                 const SizedBox(height: 20),
                 ElevatedButton(

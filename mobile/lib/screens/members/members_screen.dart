@@ -11,6 +11,7 @@ import '../../providers/group_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../providers/report_provider.dart';
 import '../../services/chat_service.dart';
+import '../../utils/arabic_search.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../utils/whatsapp.dart';
@@ -40,7 +41,8 @@ class _MembersScreenState extends State<MembersScreen> {
     final q = _search.trim().toLowerCase();
     if (q.isEmpty) return members;
     return members.where((m) {
-      return m.name.toLowerCase().contains(q) ||
+      // البحث بالاسم متسامح مع صور الهمزة والتاء المربوطة والتشكيل
+      return arabicMatches(m.name, q) ||
           m.phoneNumber.toLowerCase().contains(q) ||
           m.roleArabic.contains(q) ||
           m.role.toLowerCase().contains(q);
