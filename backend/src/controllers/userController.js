@@ -161,6 +161,13 @@ exports.getUsers = async (req, res) => {
         priorNote: role === 'student'
           ? (m?.priorMemorization?.note || '')
           : undefined,
+        // والمسرود قبل الانضمام — محطاته تُحتسب منجزةً في مسار السرد
+        priorSardParts: role === 'student'
+          ? (m?.priorSard?.parts || [])
+          : undefined,
+        priorSardNote: role === 'student'
+          ? (m?.priorSard?.note || '')
+          : undefined,
         // اسم ولي الأمر للطالب
         parentName: u.parentId?.name || null,
         parentId: u.parentId?._id || u.parentId || null,
@@ -603,9 +610,12 @@ exports.deactivateUser = async (req, res) => {
 //
 // الدار تعمل على أرض الواقع قبل التطبيق، فالطالب ينضم ومعه رصيد حفظ
 // لا تسميعات مسجَّلة له. هنا نُثبّت رصيده كي تعكس النِّسب واقعه.
+//
+// ومعه كذلك ما **سرده** قبل الانضمام: لو أُغفل لأُلزم بسرد ما سرده في
+// حلقته من قبل. يُرسل في sardParts، وتُحتسب محطاته منجزةً.
 exports.setPriorMemorization = async (req, res) => {
   try {
-    const { parts, note } = req.body;
+    const { parts, note, sardParts, sardNote } = req.body;
 
     if (!Array.isArray(parts)) {
       return res.status(400).json({
@@ -614,15 +624,46 @@ exports.setPriorMemorization = async (req, res) => {
       });
     }
 
-    // أرقام أجزاء صحيحة وفريدة ومرتّبة
-    const clean = [...new Set(
-      parts.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 30)
-    )].sort((a, b) => a - b);
-    if (clean.length !== parts.length) {
+    /** أرقام أجزاء صحيحة وفريدة ومرتّبة، أو null إن كان فيها ما لا يصحّ */
+    const cleanParts = (list) => {
+      const out = [...new Set(
+        list.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 30)
+      )].sort((a, b) => a - b);
+      return out.length === list.length ? out : null;
+    };
+
+    const clean = cleanParts(parts);
+    if (clean === null) {
       return res.status(400).json({
         success: false,
         message: 'أرقام الأجزاء يجب أن تكون بين 1 و30 وبلا تكرار'
       });
+    }
+
+    // السرد السابق اختياري: من لم يرسله لا تُمَسّ قيمته المحفوظة
+    let cleanSard = null;
+    if (sardParts !== undefined) {
+      if (!Array.isArray(sardParts)) {
+        return res.status(400).json({
+          success: false,
+          message: 'أرسل قائمة أرقام الأجزاء المسرودة (sardParts)'
+        });
+      }
+      cleanSard = cleanParts(sardParts);
+      if (cleanSard === null) {
+        return res.status(400).json({
+          success: false,
+          message: 'أرقام أجزاء السرد يجب أن تكون بين 1 و30 وبلا تكرار'
+        });
+      }
+      // لا يُسرد ما لم يُحفظ — والقائمتان تُرسلان معاً فيُفحص التناسق
+      const memorized = new Set(clean);
+      if (cleanSard.some((n) => !memorized.has(n))) {
+        return res.status(400).json({
+          success: false,
+          message: 'أجزاء السرد السابق يجب أن تكون ضمن المحفوظ السابق'
+        });
+      }
     }
 
     const user = await User.findOne({
@@ -659,18 +700,40 @@ exports.setPriorMemorization = async (req, res) => {
       recordedAt: new Date(),
       recordedBy: req.user._id
     };
+
+    if (cleanSard !== null) {
+      membership.priorSard = {
+        parts: cleanSard,
+        note: (sardNote ?? '').toString().trim().slice(0, 300),
+        recordedAt: new Date(),
+        recordedBy: req.user._id
+      };
+    } else if (membership.priorSard?.parts?.length) {
+      // ما لم يعد محفوظاً لا يصحّ أن يبقى مسروداً
+      const memorized = new Set(clean);
+      membership.priorSard.parts = membership.priorSard.parts
+        .map(Number)
+        .filter((n) => memorized.has(n));
+    }
+
     await user.save();
 
     logger.info(
       `Prior memorization set for student ${user._id}: ${clean.length} parts`
     );
 
+    const sardCount = membership.priorSard?.parts?.length || 0;
     res.status(200).json({
       success: true,
       message: clean.length === 0
         ? 'تم مسح المحفوظ السابق'
-        : `تم تسجيل ${clean.length} جزءاً محفوظاً سابقاً`,
-      data: { id: user._id, priorMemorization: membership.priorMemorization }
+        : `تم تسجيل ${clean.length} جزءاً محفوظاً سابقاً`
+          + (sardCount > 0 ? ` و${sardCount} جزءاً مسروداً` : ''),
+      data: {
+        id: user._id,
+        priorMemorization: membership.priorMemorization,
+        priorSard: membership.priorSard
+      }
     });
   } catch (error) {
     logger.error('Error in setPriorMemorization:', { error: error.message });

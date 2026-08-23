@@ -10,6 +10,14 @@ import '../models/chat_models.dart';
 import 'api_service.dart';
 import 'secure_storage_service.dart';
 
+/// خطأ رفع وسائط بصيغة مفهومة — تُعرض نصّاً للمستخدم كما هي
+class ChatMediaException implements Exception {
+  final String message;
+  const ChatMediaException(this.message);
+  @override
+  String toString() => message;
+}
+
 /// خدمة المحادثات: توثيق Firebase عبر رمز مخصّص من Railway، ثم كل العمليات
 /// على Firestore/Storage مباشرة (بلا حِمل على الخادم الرئيسي).
 class ChatService {
@@ -431,12 +439,55 @@ class ChatService {
     } catch (_) {}
   }
 
+  /// نوع المحتوى من الامتداد — بدونه يُخزَّن الملف مجهول النوع فلا يعرضه
+  /// المتصفّح ولا يُعرف امتداده عند حفظه
+  static const Map<String, String> _mimeTypes = {
+    'webp': 'image/webp',
+    'png': 'image/png',
+    'gif': 'image/gif',
+    'jpg': 'image/jpeg',
+    'jpeg': 'image/jpeg',
+    'm4a': 'audio/mp4',
+  };
+
   Future<String> _upload(
       String chatId, File file, String folder, String ext) async {
+    // ملفٌ اختفى من الجهاز يرفعه SDK بخطأ «لا كائن في هذا الموضع» — وهو
+    // خطأ مُضلّل يوجّه التهمة إلى الخادم، فنفحصه هنا ونقول سببه
+    if (!await file.exists()) {
+      throw ChatMediaException('لم يعد الملف موجوداً على الجهاز');
+    }
+
     final ref = FirebaseStorage.instance.ref(
         'chats/$chatId/$folder/${DateTime.now().millisecondsSinceEpoch}.$ext');
-    await ref.putFile(file);
-    return ref.getDownloadURL();
+    try {
+      await ref.putFile(
+        file,
+        SettableMetadata(contentType: _mimeTypes[ext]),
+      );
+      return await ref.getDownloadURL();
+    } on FirebaseException catch (e) {
+      throw ChatMediaException(_storageMessage(e));
+    }
+  }
+
+  /// شرحٌ عربي لأخطاء التخزين — الرسالة الإنجليزية الخام لا تدلّ على عمل
+  static String _storageMessage(FirebaseException e) {
+    switch (e.code) {
+      case 'object-not-found':
+      case 'unauthorized':
+      case 'unauthenticated':
+        // كلاهما يعود إلى قواعد Cloud Storage: المنع في القراءة يردّ 404
+        return 'تعذّر رفع الملف — صلاحيات التخزين في Firebase تمنع ذلك '
+            '(انشر قواعد storage.rules)';
+      case 'retry-limit-exceeded':
+      case 'canceled':
+        return 'انقطع الرفع — تحقّق من اتصالك وأعد المحاولة';
+      case 'quota-exceeded':
+        return 'امتلأت مساحة التخزين في Firebase';
+      default:
+        return 'تعذّر رفع الملف (${e.code})';
+    }
   }
 
   Future<void> _appendMessage(String chatId, Map<String, dynamic> data,

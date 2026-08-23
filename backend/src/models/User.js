@@ -91,6 +91,18 @@ const userSchema = new mongoose.Schema({
         ref: 'User',
         default: null
       }
+    },
+    // المسرود قبل الانضمام: قد يكون سرد في حلقته عشرة أجزاء قبل التطبيق،
+    // فلو بدأنا به من الصفر لأُلزم بسردها ثانيةً. تُحتسب محطاته منجزةً.
+    priorSard: {
+      parts: [{ type: Number, min: 1, max: 30 }],
+      note: { type: String, trim: true, default: '' },
+      recordedAt: { type: Date, default: null },
+      recordedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+        default: null
+      }
     }
   }],
   parentId: {

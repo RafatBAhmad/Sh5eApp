@@ -732,7 +732,10 @@ class _DashboardTabState extends State<DashboardTab> {
               margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: Colors.white,
+                // سطح البطاقة من السمة لا أبيضَ ثابتاً: الأبيض في الوضع
+                // الليلي يُخفي النصّ الفاتح فوقه
+                color: Theme.of(context).cardTheme.color ??
+                    Theme.of(context).cardColor,
                 borderRadius: BorderRadius.circular(AppTheme.radiusLg),
                 border: Border.all(
                     color: AppTheme.primaryColor.withValues(alpha: 0.12)),

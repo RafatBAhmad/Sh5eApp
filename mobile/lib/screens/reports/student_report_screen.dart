@@ -5,9 +5,12 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../providers/auth_provider.dart';
+import '../../providers/member_provider.dart';
 import '../../providers/report_provider.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/prior_record_sheet.dart';
 import '../../widgets/ui_kit.dart';
 
 /// تقرير تقدم الطالب: رحلة الحفظ (شبكة/مسار)، النتائج، الحضور، السلوك.
@@ -73,6 +76,13 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
           final partsPassed = List<int>.from(
               memorization['partsAll'] ?? memorization['partsPassed'] ?? []);
           final priorParts = List<int>.from(memorization['priorParts'] ?? []);
+          final priorSardParts =
+              List<int>.from(memorization['priorSardParts'] ?? []);
+          // الشيخ والمشرف ومالك الدار يُثبّتون رصيد ما قبل التطبيق —
+          // والشيخ لا يبلغ شاشة الأعضاء أصلاً فمن هنا مدخله
+          final viewer = context.read<AuthProvider>().user;
+          final canEditPrior = viewer?.canManage == true ||
+              viewer?.isTeacher == true;
           final passedCount = (memorization['totalMemorized'] ??
               memorization['partsPassedCount'] ??
               partsPassed.length) as int;
@@ -215,43 +225,24 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
                       ),
                     ),
 
-                  // المحفوظ السابق — رصيد ما قبل التطبيق
-                  if (priorParts.isNotEmpty)
+                  // الرصيد السابق — ما حفظه وما سرده قبل التطبيق.
+                  // يظهر لمن يملك تعديله ولو كان فارغاً، فمن هنا يُثبَّت
+                  if (priorParts.isNotEmpty || canEditPrior)
                     FadeInUp(
                       delay: const Duration(milliseconds: 140),
-                      child: GlassCard(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.history_edu_outlined,
-                                color: AppTheme.secondaryColor),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    '${priorParts.length} جزءاً محفوظاً قبل الانضمام',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.bold),
-                                  ),
-                                  Text(
-                                    '${memorization['partsPassedCount'] ?? 0} جزءاً '
-                                    'مسمَّعاً داخل التطبيق',
-                                    style: TextStyle(
-                                        fontSize: 12, color: Colors.grey[600]),
-                                  ),
-                                  if ('${memorization['priorNote'] ?? ''}'.isNotEmpty)
-                                    Text('${memorization['priorNote']}',
-                                        style: TextStyle(
-                                            fontSize: 11,
-                                            fontStyle: FontStyle.italic,
-                                            color: Colors.grey[600])),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
+                      child: _PriorRecordCard(
+                        studentId: widget.studentId,
+                        studentName: widget.studentName ?? 'الطالب',
+                        priorParts: priorParts,
+                        priorNote: '${memorization['priorNote'] ?? ''}',
+                        priorSardParts: priorSardParts,
+                        priorSardNote: '${memorization['priorSardNote'] ?? ''}',
+                        passedCount:
+                            (memorization['partsPassedCount'] ?? 0) as int,
+                        canEdit: canEditPrior,
+                        onSaved: () => context
+                            .read<ReportProvider>()
+                            .fetchStudentReport(widget.studentId),
                       ),
                     ),
 
@@ -1399,6 +1390,164 @@ class _PaceChip extends StatelessWidget {
       );
 }
 
+/// الرصيد السابق: ما حفظه وما سرده قبل التطبيق.
+/// يعرضه للجميع، ويفتح محرّره لمن يملكه — والشيخ منهم
+class _PriorRecordCard extends StatelessWidget {
+  final String studentId;
+  final String studentName;
+  final List<int> priorParts;
+  final String priorNote;
+  final List<int> priorSardParts;
+  final String priorSardNote;
+  final int passedCount;
+  final bool canEdit;
+  final VoidCallback onSaved;
+
+  const _PriorRecordCard({
+    required this.studentId,
+    required this.studentName,
+    required this.priorParts,
+    required this.priorNote,
+    required this.priorSardParts,
+    required this.priorSardNote,
+    required this.passedCount,
+    required this.canEdit,
+    required this.onSaved,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final empty = priorParts.isEmpty && priorSardParts.isEmpty;
+    return GlassCard(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.history_edu_outlined,
+                  color: AppTheme.secondaryColor),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      empty
+                          ? 'لا رصيد مسجَّل قبل الانضمام'
+                          : '${priorParts.length} جزءاً محفوظاً قبل الانضمام',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      '$passedCount جزءاً مسمَّعاً داخل التطبيق',
+                      style:
+                          TextStyle(fontSize: 12, color: Colors.grey[600]),
+                    ),
+                    if (priorSardParts.isNotEmpty)
+                      Text(
+                        'ومنها ${priorSardParts.length} جزءاً سردها قبل الانضمام',
+                        style: TextStyle(
+                            fontSize: 12, color: Colors.grey[600]),
+                      ),
+                    if (priorNote.isNotEmpty)
+                      Text(priorNote,
+                          style: TextStyle(
+                              fontSize: 11,
+                              fontStyle: FontStyle.italic,
+                              color: Colors.grey[600])),
+                    if (priorSardNote.isNotEmpty)
+                      Text(priorSardNote,
+                          style: TextStyle(
+                              fontSize: 11,
+                              fontStyle: FontStyle.italic,
+                              color: Colors.grey[600])),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (canEdit) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: PriorRecordButton(
+                studentName: studentName,
+                memorized: priorParts,
+                note: priorNote,
+                sarded: priorSardParts,
+                sardNote: priorSardNote,
+                onSave: (record) => context
+                    .read<MemberProvider>()
+                    .setPriorMemorization(
+                      studentId,
+                      record.memorized,
+                      note: record.note,
+                      sardParts: record.sarded,
+                      sardNote: record.sardNote,
+                      refresh: false,
+                    ),
+                onSaved: onSaved,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// سطر مسار: أيقونة وعنوان صغير ونصّ عريض — للحفظ وللسرد
+class _TrackRow extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String label;
+  final String text;
+  final String? hint;
+
+  const _TrackRow({
+    required this.icon,
+    required this.color,
+    required this.label,
+    required this.text,
+    this.hint,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label,
+                    style:
+                        TextStyle(fontSize: 11, color: Colors.grey[700])),
+                Text(text,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 14)),
+                if (hint != null)
+                  Text(hint!,
+                      style: TextStyle(
+                          fontSize: 11, color: Colors.grey[600])),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// مسار السرد التدريجي.
 /// القاعدة: يسمّع حتى يُتمّ جزءاً فيسرده، وكل خمسة أجزاء يسردها في جلسة
 /// واحدة، وكل عشرة يسرد ما قبلها تراكمياً من الجزء الأول.
@@ -1426,46 +1575,23 @@ class _SardCard extends StatelessWidget {
               icon: Icons.route_outlined, title: 'مسار السرد'),
           const SizedBox(height: 12),
 
-          // ===== المطلوب الآن =====
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: (blocked ? Colors.orange : AppTheme.primaryColor)
-                  .withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  blocked ? Icons.pending_actions : Icons.play_circle_outline,
-                  color: blocked ? Colors.orange : AppTheme.primaryColor,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(blocked ? 'مطلوب الآن — سردٌ مستحق' : 'الخطوة التالية',
-                          style: TextStyle(
-                              fontSize: 11,
-                              color: blocked
-                                  ? Colors.orange[800]
-                                  : Colors.grey[700])),
-                      Text('${sard['nextAction'] ?? ''}',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 14)),
-                      if (blocked && blockedBy != null)
-                        Text(
-                          'لا ينتقل للجزء التالي قبل اجتياز هذا السرد',
-                          style: TextStyle(
-                              fontSize: 11, color: Colors.grey[600]),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+          // ===== المساران: الحفظ والسرد =====
+          // كلٌّ يمضي في طريقه: السرد المستحق لا يُخفي جزء الحفظ التالي
+          _TrackRow(
+            icon: Icons.play_circle_outline,
+            color: AppTheme.primaryColor,
+            label: 'مسار الحفظ — التالي',
+            text: '${sard['nextMemorizationAction'] ?? sard['nextAction'] ?? ''}',
+          ),
+          const SizedBox(height: 8),
+          _TrackRow(
+            icon: blocked ? Icons.pending_actions : Icons.check_circle_outline,
+            color: blocked ? Colors.orange : Colors.green,
+            label: blocked ? 'مسار السرد — مستحق الآن' : 'مسار السرد',
+            text: '${sard['nextSardAction'] ?? (blocked ? (blockedBy?['label'] ?? '') : 'لا سردَ مستحقّاً الآن')}',
+            hint: blocked && blockedBy != null
+                ? 'يُنجزه متى تيسّر — والحفظ يمضي في طريقه'
+                : null,
           ),
           const SizedBox(height: 12),
 

@@ -282,28 +282,39 @@ class MemberProvider with ChangeNotifier {
   }
 
   /// إزالة عضو من الدار
-  /// تسجيل المحفوظ السابق لطالب (قبل انضمامه للتطبيق).
+  /// تسجيل رصيد الطالب قبل انضمامه للتطبيق: ما حفظه وما سرده.
   /// تُعيد null عند النجاح ونص الخطأ عند الفشل.
+  ///
+  /// [refresh] يُطفأ حين يُستدعى من خارج شاشة الأعضاء (تقرير الطالب مثلاً)
+  /// فلا نُحمّل قائمةً لا تُعرض — وقد لا يملك الشيخ جلبها أصلاً.
   Future<String?> setPriorMemorization(
     String studentId,
     List<int> parts, {
     String? note,
+    List<int>? sardParts,
+    String? sardNote,
+    bool refresh = true,
   }) async {
     try {
       final response = await _apiService.put(
         '/users/$studentId/prior-memorization',
-        {'parts': parts, if (note != null) 'note': note},
+        {
+          'parts': parts,
+          if (note != null) 'note': note,
+          if (sardParts != null) 'sardParts': sardParts,
+          if (sardNote != null) 'sardNote': sardNote,
+        },
         requiresAuth: true,
       );
       if (response['success'] == true) {
-        await fetchMembers(role: _roleFilter);
+        if (refresh) await fetchMembers(role: _roleFilter);
         return null;
       }
       return response['message'] ?? 'حدث خطأ';
     } on AppException catch (e) {
       return e.message;
     } catch (_) {
-      return 'حدث خطأ في حفظ المحفوظ السابق';
+      return 'حدث خطأ في حفظ الرصيد السابق';
     }
   }
 

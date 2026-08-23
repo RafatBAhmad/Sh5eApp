@@ -44,6 +44,10 @@ class User {
   /// أجزاء حفظها الطالب قبل الانضمام للتطبيق (سجّلتها الإدارة)
   final List<int>? priorParts;
   final String? priorNote;
+
+  /// أجزاء سردها قبل الانضمام — محطاتها تُحتسب منجزةً في مسار السرد
+  final List<int>? priorSardParts;
+  final String? priorSardNote;
   final String? avatar;
   final String? whatsapp;
   final String? parentId;
@@ -75,6 +79,8 @@ class User {
     this.groupImage,
     this.priorParts,
     this.priorNote,
+    this.priorSardParts,
+    this.priorSardNote,
     this.avatar,
     this.whatsapp,
     this.parentId,
@@ -142,6 +148,11 @@ class User {
           .where((e) => e > 0)
           .toList(),
       priorNote: json['priorNote'],
+      priorSardParts: (json['priorSardParts'] as List?)
+          ?.map((e) => int.tryParse('$e') ?? 0)
+          .where((e) => e > 0)
+          .toList(),
+      priorSardNote: json['priorSardNote'],
       avatar: json['avatar'],
       whatsapp: json['whatsapp'],
       parentId: refId(json['parentId']),
