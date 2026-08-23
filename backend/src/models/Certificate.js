@@ -66,12 +66,23 @@ const certificateSchema = new mongoose.Schema({
   timestamps: true
 });
 
+/// وصفٌ عربي للمكرمة — تعرضه المطبعة على طلب الطباعة لتعرف ما تطبع
+certificateSchema.virtual('title').get(function () {
+  if (this.kind === 'shield') {
+    return `درع إتقان ${this.awardParts || 0} أجزاء`;
+  }
+  const count = (this.partsCompleted || []).length;
+  return count > 0 ? `شهادة إتمام ${count} جزء` : 'شهادة تسميع';
+});
+
 // Indexes
 certificateSchema.index({ student: 1 });
 certificateSchema.index({ institute: 1, status: 1 });
-// درعٌ واحد لكل عدد أجزاء لكل طالب — يمنع تكرار الطلب على المطبعة
+// درعٌ واحد لكل عدد أجزاء لكل طالب **في كل دار** — يمنع تكرار الطلب على
+// المطبعة. والدار في المفتاح لأن العضو قد ينتسب لدارين، فيسرد في كلٍّ
+// منهما ويستحق درعها؛ ولو أُغفلت لسقط درع الدار الثانية بخطأ تكرار
 certificateSchema.index(
-  { student: 1, kind: 1, awardParts: 1 },
+  { student: 1, institute: 1, kind: 1, awardParts: 1 },
   { unique: true, partialFilterExpression: { kind: 'shield' } }
 );
 

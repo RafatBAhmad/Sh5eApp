@@ -184,6 +184,18 @@ if (require.main === module) {
   // تذكير طلاب الحلقات قبل مواعيدها (نصف ساعة، ثم عشر دقائق)
   require('./jobs/sessionReminderJob').startSessionReminderJob();
 
+  // استدراك دروع السرد: الجلسات التي سُجّلت نتائجها قبل هذه الميزة لم
+  // يُصدر لها درع وأصحابها يستحقّونه. مرّةٌ واحدة في عمر المنصّة (تُعلَّم
+  // في إعدادات المنصّة)، وما بعدها يلتقطه تسجيل النتيجة أو زرّ المدير.
+  const backfillTimer = setTimeout(() => {
+    require('./services/shieldAward')
+      .runShieldBackfillOnce()
+      .catch((error) =>
+        logger.error('Shield backfill failed', { error: error.message })
+      );
+  }, 30000);
+  backfillTimer.unref?.();
+
   // Handle unhandled promise rejections
   process.on('unhandledRejection', (err) => {
     logger.error(`Unhandled Promise Rejection: ${err.message}`, { stack: err.stack });

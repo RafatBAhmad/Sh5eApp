@@ -1,0 +1,216 @@
+const mongoose = require('mongoose');
+const { createInstituteFixture } = require('./helpers');
+const Certificate = require('../src/models/Certificate');
+const Recitation = require('../src/models/Recitation');
+const User = require('../src/models/User');
+const { issueShieldIfDue, backfillShields } = require('../src/services/shieldAward');
+
+/**
+ * درع الإتقان: يُستحقّ بسرد كل خمسة أجزاء، ويُستدرك لمن سرد قبل الميزة.
+ */
+
+let fixture;
+
+/** يجعل الطالب حافظاً لأجزاء بعينها قبل انضمامه */
+async function setPriorMemorization(studentId, instituteId, parts) {
+  await User.updateOne(
+    { _id: studentId, 'memberships.institute': instituteId },
+    { $set: { 'memberships.$.priorMemorization': { parts, note: '', recordedAt: new Date() } } }
+  );
+}
+
+/** جلسة سرد ناجحة مكتملة (كما تُسجَّل نتيجتها) */
+function completedReview({ student, teacher, institute, from, to, kind = 'block_review' }) {
+  return Recitation.create({
+    student,
+    teacher,
+    supervisor: teacher,
+    institute,
+    kind,
+    reviewRange: { from, to },
+    scheduledDate: new Date(),
+    scheduledTime: '10:00',
+    status: 'completed',
+    result: { passed: true, grade: 'excellent', score: 95, completedAt: new Date() }
+  });
+}
+
+beforeEach(async () => {
+  fixture = await createInstituteFixture();
+});
+
+describe('درع الإتقان', () => {
+  test('يُصدر درع خمسة أجزاء بعد سرد كتلة كاملة', async () => {
+    const instituteId = fixture.institute._id || fixture.institute.id;
+    // حفظه نازل: من الجزء 30 إلى 16
+    await setPriorMemorization(
+      fixture.student.id,
+      instituteId,
+      Array.from({ length: 15 }, (_, i) => 16 + i)
+    );
+
+    const recitation = await completedReview({
+      student: fixture.student.id,
+      teacher: fixture.teacher.id,
+      institute: instituteId,
+      from: 26,
+      to: 30
+    });
+
+    const issued = await issueShieldIfDue({
+      student: fixture.student.id,
+      instituteId,
+      recitationId: recitation._id,
+      requestedBy: fixture.owner.id
+    });
+
+    expect(issued).toEqual([5]);
+
+    const shields = await Certificate.find({ kind: 'shield' }).lean();
+    expect(shields).toHaveLength(1);
+    expect(shields[0].awardParts).toBe(5);
+    expect(shields[0].status).toBe('requested');
+  });
+
+  test('لا يُكرَّر درعٌ صدر لنفس العدد', async () => {
+    const instituteId = fixture.institute._id || fixture.institute.id;
+    await setPriorMemorization(
+      fixture.student.id,
+      instituteId,
+      Array.from({ length: 15 }, (_, i) => 16 + i)
+    );
+    const recitation = await completedReview({
+      student: fixture.student.id,
+      teacher: fixture.teacher.id,
+      institute: instituteId,
+      from: 26,
+      to: 30
+    });
+
+    const args = {
+      student: fixture.student.id,
+      instituteId,
+      recitationId: recitation._id,
+      requestedBy: fixture.owner.id
+    };
+    await issueShieldIfDue(args);
+    const second = await issueShieldIfDue(args);
+
+    expect(second).toEqual([]);
+    expect(await Certificate.countDocuments({ kind: 'shield' })).toBe(1);
+  });
+
+  test('السرد وحده يكفي ولو لم يُسجَّل الحفظ السابق', async () => {
+    const instituteId = fixture.institute._id || fixture.institute.id;
+    // لا priorMemorization ولا تسميع حفظ — جلسة سرد فحسب
+    const recitation = await completedReview({
+      student: fixture.student.id,
+      teacher: fixture.teacher.id,
+      institute: instituteId,
+      from: 26,
+      to: 30
+    });
+
+    const issued = await issueShieldIfDue({
+      student: fixture.student.id,
+      instituteId,
+      recitationId: recitation._id,
+      requestedBy: fixture.owner.id
+    });
+
+    expect(issued).toEqual([5]);
+  });
+
+  test('العضو في دارين يستحق درع كلٍّ منهما', async () => {
+    // نضمن بناء الفهارس قبل الاعتماد عليها (بناؤها في الخلفية عادةً)
+    await Certificate.syncIndexes();
+    const instituteId = fixture.institute._id || fixture.institute.id;
+    const other = new mongoose.Types.ObjectId();
+
+    const shield = (institute, suffix) => ({
+      student: fixture.student.id,
+      institute,
+      recitation: new mongoose.Types.ObjectId(),
+      certificateNumber: `SHIELD-5-${suffix}`,
+      kind: 'shield',
+      awardParts: 5,
+      status: 'requested'
+    });
+
+    await Certificate.create(shield(instituteId, 'a'));
+    // الفهرس الفريد يشمل الدار، فلا يمنع درع الدار الأخرى
+    await expect(Certificate.create(shield(other, 'b'))).resolves.toBeDefined();
+    expect(await Certificate.countDocuments({ kind: 'shield' })).toBe(2);
+  });
+
+  test('لا درع قبل إتمام كتلة السرد', async () => {
+    const instituteId = fixture.institute._id || fixture.institute.id;
+    await setPriorMemorization(fixture.student.id, instituteId, [1, 2, 3, 4, 5]);
+
+    const issued = await issueShieldIfDue({
+      student: fixture.student.id,
+      instituteId,
+      recitationId: null,
+      requestedBy: fixture.owner.id
+    });
+
+    expect(issued).toEqual([]);
+    expect(await Certificate.countDocuments({ kind: 'shield' })).toBe(0);
+  });
+
+  test('الاستدراك يُصدر دروع الجلسات السابقة ولا يكرّرها', async () => {
+    const instituteId = fixture.institute._id || fixture.institute.id;
+    await setPriorMemorization(
+      fixture.student.id,
+      instituteId,
+      Array.from({ length: 15 }, (_, i) => 16 + i)
+    );
+    await completedReview({
+      student: fixture.student.id,
+      teacher: fixture.teacher.id,
+      institute: instituteId,
+      from: 26,
+      to: 30
+    });
+
+    const first = await backfillShields({ instituteId });
+    expect(first).toEqual({ students: 1, shields: 1 });
+
+    // المرور ثانيةً لا يُصدر شيئاً
+    const second = await backfillShields({ instituteId });
+    expect(second).toEqual({ students: 0, shields: 0 });
+    expect(await Certificate.countDocuments({ kind: 'shield' })).toBe(1);
+  });
+
+  test('يُصدر المحطات الفائتة كلها لا الأخيرة وحدها', async () => {
+    const instituteId = fixture.institute._id || fixture.institute.id;
+    await setPriorMemorization(
+      fixture.student.id,
+      instituteId,
+      Array.from({ length: 15 }, (_, i) => 16 + i)
+    );
+    // سرد كتلتين قبل إضافة الميزة: 26–30 و21–25
+    await completedReview({
+      student: fixture.student.id,
+      teacher: fixture.teacher.id,
+      institute: instituteId,
+      from: 26,
+      to: 30
+    });
+    await completedReview({
+      student: fixture.student.id,
+      teacher: fixture.teacher.id,
+      institute: instituteId,
+      from: 21,
+      to: 25
+    });
+
+    const result = await backfillShields({ instituteId });
+    expect(result.shields).toBe(2);
+
+    const parts = (await Certificate.find({ kind: 'shield' }).lean())
+      .map((c) => c.awardParts)
+      .sort((a, b) => a - b);
+    expect(parts).toEqual([5, 10]);
+  });
+});

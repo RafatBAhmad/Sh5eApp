@@ -49,6 +49,8 @@ const platformSettingsSchema = new mongoose.Schema({
   expiryNoticeDays: { type: Number, default: 3, min: 0 },
   // رقم واتساب التواصل مع المطوّر للدفع والتفعيل
   contactWhatsapp: { type: String, default: '+970598662581', trim: true },
+  // متى جرى استدراك دروع السرد الشامل — يُجرى مرّةً واحدة لا في كل إقلاع
+  shieldBackfillAt: { type: Date, default: null },
   updatedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',

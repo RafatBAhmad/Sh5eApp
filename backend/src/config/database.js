@@ -33,6 +33,19 @@ const connectDB = async () => {
       logger.warn(`phoneNumber index migration skipped: ${e.message}`);
     }
 
+    // ترحيل: فهرس الدرع الفريد صار يشمل الدار. القديم بلا دار يمنع درع
+    // الدار الثانية لعضوٍ في دارين، فنُسقطه ليُبنى الجديد مكانه.
+    try {
+      const certs = conn.connection.db.collection('certificates');
+      const names = (await certs.indexes()).map((i) => i.name);
+      if (names.includes('student_1_kind_1_awardParts_1')) {
+        await certs.dropIndex('student_1_kind_1_awardParts_1');
+        logger.info('Dropped institute-less shield index (recreating with institute)');
+      }
+    } catch (e) {
+      logger.warn(`shield index migration skipped: ${e.message}`);
+    }
+
     // Connection event handlers
     mongoose.connection.on('error', (err) => {
       logger.error('MongoDB connection error:', err);

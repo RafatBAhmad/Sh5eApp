@@ -214,7 +214,8 @@ exports.getPressOrders = async (req, res) => {
       .populate('institute', 'name logo')
       .populate({
         path: 'certificate',
-        select: 'certificateNumber juzNumbers title student',
+        // kind وawardParts وpartsCompleted يبني منها الوصف (virtual)
+        select: 'certificateNumber kind awardParts partsCompleted student',
         populate: { path: 'student', select: 'name' }
       })
       .sort({ createdAt: -1 })

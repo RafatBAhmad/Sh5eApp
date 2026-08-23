@@ -15,6 +15,12 @@ class Certificate {
   final num? score;
   final String? notes;
 
+  /// نوع المكرمة: 'certificate' شهادة تسميع، 'shield' درع إتقان السرد
+  final String kind;
+
+  /// عدد الأجزاء التي استُحقّ بها الدرع (للدرع وحده)
+  final int? awardParts;
+
   Certificate({
     required this.id,
     required this.certificateNumber,
@@ -28,6 +34,8 @@ class Certificate {
     this.grade,
     this.score,
     this.notes,
+    this.kind = 'recitation',
+    this.awardParts,
   });
 
   factory Certificate.fromJson(Map<String, dynamic> json) {
@@ -66,9 +74,18 @@ class Certificate {
       grade: grade,
       score: score,
       notes: json['notes'],
+      kind: json['kind'] ?? 'recitation',
+      awardParts: (json['awardParts'] as num?)?.toInt(),
     );
   }
 
   String get statusArabic => AppConstants.certificateStatusName(status);
   String get gradeArabic => AppConstants.gradeName(grade);
+
+  bool get isShield => kind == 'shield';
+
+  /// وصف المكرمة: الدرع بعدد أجزائه، والشهادة بعدد أجزاء تسميعها
+  String get title => isShield
+      ? 'درع إتقان ${awardParts ?? 0} أجزاء'
+      : '${partsCompleted.length} جزء';
 }
