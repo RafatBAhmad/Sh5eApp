@@ -92,7 +92,9 @@ class CertificatePdfService {
                   pw.SizedBox(height: 8),
                   pw.Text(
                     certificate.isShield
-                        ? 'قد أتمّ بحمد الله سرد ${certificate.awardParts ?? 0} أجزاء من كتاب الله'
+                        ? 'قد أتمّ بحمد الله سرد ${certificate.awardParts ?? 0} أجزاء'
+                            '${certificate.awardRangeText != null ? ' ${certificate.awardRangeText}' : ''}'
+                            ' من كتاب الله'
                         : 'قد أتم بحمد الله تسميع: $partsText',
                     style: pw.TextStyle(font: regularFont, fontSize: 16),
                     textAlign: pw.TextAlign.center,
