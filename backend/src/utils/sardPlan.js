@@ -114,9 +114,13 @@ function sardStatus({ memorizedParts = [], reviews = [], direction = null } = {}
   const pending = required.filter((r) => !r.completed);
   const blockedBy = pending.length > 0 ? pending[0] : null;
 
-  // الجزء التالي المسموح بحفظه — محجوب ما دام هناك سرد مستحق.
-  // في الاتجاه النازل هو ما دون آخر محفوظ: من حفظ 30…16 التالي عنده 15.
-  const nextJuz = blockedBy || memorizedUpTo >= TOTAL_JUZ
+  // الجزء التالي في مسار الحفظ. في الاتجاه النازل هو ما دون آخر محفوظ:
+  // من حفظ 30…16 التالي عنده 15.
+  //
+  // المساران مستقلّان: كان السرد المستحق يُخفي الجزء التالي فيقرأ الطالب
+  // تقريره ولا يدري ما يحفظ. السرد يبقى مستحقاً يُنبَّه عليه، والحفظ
+  // يمضي في طريقه.
+  const nextJuz = memorizedUpTo >= TOTAL_JUZ
     ? null
     : (dir === 'desc' ? TOTAL_JUZ - memorizedUpTo : memorizedUpTo + 1);
 
@@ -141,6 +145,12 @@ function sardStatus({ memorizedParts = [], reviews = [], direction = null } = {}
     nextJuz,
     nextMilestone,
     partsToNextMilestone: nextMilestone ? nextMilestone - memorizedUpTo : null,
+    // مسار الحفظ: ما الجزء التالي؟ — يُعرض ولو كان عليه سردٌ مستحق
+    nextMemorizationAction: nextJuz
+      ? `حفظ الجزء ${nextJuz} ثم سرده كاملاً`
+      : 'أتمّ الثلاثين جزءاً — بارك الله فيه',
+    // مسار السرد: ما المستحق عليه الآن؟
+    nextSardAction: blockedBy ? blockedBy.label : 'لا سردَ مستحقّاً الآن',
     // ماذا يفعل الطالب الآن؟ جملة واحدة تُعرض في التقرير
     nextAction: blockedBy
       ? blockedBy.label
@@ -150,8 +160,34 @@ function sardStatus({ memorizedParts = [], reviews = [], direction = null } = {}
   };
 }
 
+/**
+ * سرد ما قبل التطبيق في صورة سجلّات سرد.
+ *
+ * الدار تعمل قبل التطبيق: ينضم الطالب وقد سرد عشرة أجزاء في حلقته، فلو
+ * بدأنا به من الصفر لأُلزم بسردها ثانيةً. تُسجَّل الإدارة الأجزاء التي
+ * سردها، ونعتبر كل محطة يغطّيها ما سُجّل منجزةً.
+ *
+ * @param {number[]} sardedParts الأجزاء التي سردها قبل الانضمام
+ * @param {string} direction اتجاه حفظه (asc/desc)
+ * @returns {Array<{kind:string, from:number, to:number}>}
+ */
+function priorSardReviews(sardedParts = [], direction = 'asc') {
+  const set = new Set(sardedParts.map(Number));
+  if (set.size === 0) return [];
+
+  return requirementsUpTo(TOTAL_JUZ, direction)
+    .filter((r) => {
+      for (let n = r.from; n <= r.to; n += 1) {
+        if (!set.has(n)) return false;
+      }
+      return true;
+    })
+    .map((r) => ({ kind: r.type, from: r.from, to: r.to }));
+}
+
 module.exports = {
   sardStatus,
+  priorSardReviews,
   requirementsUpTo,
   consecutiveFromFirst,
   consecutiveFromLast,

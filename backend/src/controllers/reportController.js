@@ -6,7 +6,11 @@ const User = require('../models/User');
 const Institute = require('../models/Institute');
 const Group = require('../models/Group');
 const logger = require('../utils/logger');
-const { sardStatus } = require('../utils/sardPlan');
+const {
+  sardStatus,
+  priorSardReviews,
+  memorizationDirection
+} = require('../utils/sardPlan');
 const {
   scopedStudentIds,
   canViewStudent,
@@ -274,9 +278,20 @@ exports.getStudentProgress = async (req, res) => {
         from: r.reviewRange.from,
         to: r.reviewRange.to
       }));
+    // ما سرده قبل الانضمام يُحتسب محطاتٍ منجزة — وإلا أُلزم بسرده ثانيةً
+    const priorSardParts = [...new Set(
+      (membershipForPrior?.priorSard?.parts || []).map(Number)
+    )].sort((a, b) => a - b);
+
     const sard = sardStatus({
       memorizedParts: allMemorized,
-      reviews: passedReviews
+      reviews: [
+        ...priorSardReviews(
+          priorSardParts,
+          memorizationDirection(allMemorized)
+        ),
+        ...passedReviews
+      ]
     });
 
     res.status(200).json({
@@ -295,6 +310,10 @@ exports.getStudentProgress = async (req, res) => {
           priorParts,
           priorPartsCount: priorParts.length,
           priorNote: membershipForPrior?.priorMemorization?.note || '',
+          // ما سرده قبل الانضمام (محطاته محسوبةٌ منجزة في مسار السرد)
+          priorSardParts,
+          priorSardCount: priorSardParts.length,
+          priorSardNote: membershipForPrior?.priorSard?.note || '',
           // المجموع الفعلي = الاثنان بلا تكرار — هو أساس النسبة
           totalMemorized: allMemorized.length,
           partsAll: allMemorized,

@@ -199,8 +199,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     // الردّ يشمل الصورة والصوت أيضاً — كان يُهمَل فيهما فيبقى شريط الردّ
     // معلّقاً ويُرسَل المرفق بلا صلة بما رُدّ عليه
     final reply = _takeReply();
-    await _chat.sendImage(widget.chatId, File(picked.path),
-        room: _room, replyTo: reply);
+    try {
+      await _chat.sendImage(widget.chatId, File(picked.path),
+          room: _room, replyTo: reply);
+    } catch (e) {
+      // بلا هذا يسقط الرفع صامتاً: تُختار الصورة فلا تصل ولا يُقال لِمَ
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر إرسال الصورة — $e', isError: true);
+      }
+    }
   }
 
   /// يأخذ الرسالة المردود عليها ويُغلق شريط الردّ (استعمال واحد لكل ردّ)
@@ -529,7 +536,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           room: _room, replyTo: _takeReply());
     } catch (e) {
       if (mounted) {
-        showAppSnackBar(context, 'تعذّر إرسال الملصق: $e', isError: true);
+        showAppSnackBar(context, 'تعذّر إرسال الملصق — $e', isError: true);
       }
     }
   }
@@ -550,7 +557,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       } catch (e) {
         if (mounted) {
           setState(() => _recording = false);
-          showAppSnackBar(context, 'تعذّر إنهاء التسجيل', isError: true);
+          // خطأ الرفع يحمل سببه وحلّه، وخطأ التسجيل نفسه لا يحملهما
+          showAppSnackBar(
+              context,
+              e is ChatMediaException
+                  ? 'تعذّر إرسال الملاحظة — $e'
+                  : 'تعذّر إنهاء التسجيل',
+              isError: true);
         }
       }
       return;
@@ -1596,11 +1609,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         : (Theme.of(context).textTheme.bodyLarge?.color ?? Colors.black87);
     switch (m.type) {
       case 'image':
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: Image.network(m.mediaUrl ?? '',
-              width: 200, fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => const Icon(Icons.broken_image)),
+        // الضغط يفتحها مكبَّرةً في الوسط كما تُفتح صورة العضو
+        return GestureDetector(
+          onTap: () => showAvatarViewer(context,
+              name: m.senderName, imageData: m.mediaUrl),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.network(m.mediaUrl ?? '',
+                width: 200, fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const Icon(Icons.broken_image)),
+          ),
         );
       case 'sticker':
         return Image.network(m.mediaUrl ?? '',
@@ -1773,7 +1791,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   hintText: _recording ? '...جارٍ التسجيل' : 'اكتب رسالة',
                   isDense: true,
                   filled: true,
-                  fillColor: Colors.grey[100],
+                  // رمادي فاتح ثابت يُعمي النصّ الفاتح في الوضع الليلي
+                  fillColor: Theme.of(context).brightness == Brightness.dark
+                      ? Colors.white.withValues(alpha: 0.07)
+                      : Colors.grey[100],
                   border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(24),
                       borderSide: BorderSide.none),

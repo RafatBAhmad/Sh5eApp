@@ -1,6 +1,6 @@
 const {
   sardStatus, requirementsUpTo, consecutiveFromFirst,
-  consecutiveFromLast, memorizationDirection
+  consecutiveFromLast, memorizationDirection, priorSardReviews
 } = require('../src/utils/sardPlan');
 
 /**
@@ -117,8 +117,11 @@ describe('Sard plan engine', () => {
     it('blocks at five until the 1-5 block is recited', () => {
       const s = sardStatus({ memorizedParts: [1, 2, 3, 4, 5] });
       expect(s.isBlocked).toBe(true);
-      expect(s.nextJuz).toBeNull();
       expect(s.blockedBy).toMatchObject({ type: 'block_review', from: 1, to: 5 });
+      // المساران مستقلّان: السرد المستحق لا يُخفي جزء الحفظ التالي
+      expect(s.nextJuz).toBe(6);
+      expect(s.nextMemorizationAction).toContain('الجزء 6');
+      expect(s.nextSardAction).toContain('1–5');
     });
 
     it('unblocks to juz six once the block passes', () => {
@@ -182,6 +185,59 @@ describe('Sard plan engine', () => {
       expect(s.isBlocked).toBe(false);
       expect(s.nextJuz).toBeNull();
       expect(s.nextAction).toContain('أتمّ الثلاثين');
+    });
+  });
+
+  describe('السرد قبل الانضمام', () => {
+    it('credits a block fully covered by the prior sard', () => {
+      expect(priorSardReviews([1, 2, 3, 4, 5])).toEqual([
+        { kind: 'block_review', from: 1, to: 5 }
+      ]);
+    });
+
+    it('credits nothing when the block is incomplete', () => {
+      expect(priorSardReviews([1, 2, 3, 4])).toEqual([]);
+      expect(priorSardReviews([])).toEqual([]);
+    });
+
+    it('credits the cumulative once its whole range is covered', () => {
+      const ten = Array.from({ length: 10 }, (_, i) => i + 1);
+      expect(priorSardReviews(ten)).toEqual([
+        { kind: 'block_review', from: 1, to: 5 },
+        { kind: 'block_review', from: 6, to: 10 },
+        { kind: 'cumulative_review', from: 1, to: 10 }
+      ]);
+    });
+
+    it('credits the same block whichever way he memorizes', () => {
+      // الكتل الخماسية واحدة في الاتجاهين (1–5 … 26–30)، وإنما يختلف
+      // التراكمي: الصاعد من الأول، والنازل إلى الثلاثين
+      const parts = [26, 27, 28, 29, 30];
+      const block = { kind: 'block_review', from: 26, to: 30 };
+      expect(priorSardReviews(parts, 'desc')).toEqual([block]);
+      expect(priorSardReviews(parts, 'asc')).toEqual([block]);
+
+      const half = Array.from({ length: 15 }, (_, i) => 16 + i);
+      expect(priorSardReviews(half, 'desc')).toContainEqual(
+        { kind: 'cumulative_review', from: 16, to: 30 }
+      );
+      expect(priorSardReviews(half, 'asc')).not.toContainEqual(
+        expect.objectContaining({ kind: 'cumulative_review' })
+      );
+    });
+
+    it('spares the student a sard he already did before the app', () => {
+      const memorized = Array.from({ length: 10 }, (_, i) => i + 1);
+      const blocked = sardStatus({ memorizedParts: memorized });
+      expect(blocked.isBlocked).toBe(true);
+
+      const spared = sardStatus({
+        memorizedParts: memorized,
+        reviews: priorSardReviews(memorized)
+      });
+      expect(spared.isBlocked).toBe(false);
+      expect(spared.completedCount).toBe(3);
+      expect(spared.nextJuz).toBe(11);
     });
   });
 });

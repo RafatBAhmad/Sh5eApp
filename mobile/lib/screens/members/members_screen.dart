@@ -16,6 +16,7 @@ import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../utils/whatsapp.dart';
 import '../../widgets/common.dart';
+import '../../widgets/prior_record_sheet.dart';
 
 /// شاشة إدارة أعضاء الدار
 class MembersScreen extends StatefulWidget {
@@ -88,108 +89,29 @@ class _MembersScreenState extends State<MembersScreen> {
     }
   }
 
-  /// تسجيل الأجزاء التي حفظها الطالب قبل انضمامه للتطبيق.
-  /// الدار تعمل على أرض الواقع قبل التطبيق، فرصيد الطالب لا تسميعات له هنا.
+  /// رصيد الطالب قبل انضمامه للتطبيق: ما حفظه وما سرده.
+  /// المحرّر نفسه يُفتح من تقرير الطالب، فالشيخ يبلغه من هناك
   Future<void> _editPriorMemorization(User member) async {
     final provider = context.read<MemberProvider>();
-    final current = <int>{...(member.priorParts ?? const <int>[])};
-    final noteC = TextEditingController(text: member.priorNote ?? '');
-
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.only(
-              bottom: MediaQuery.of(sheetContext).viewInsets.bottom),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('المحفوظ السابق — ${member.name}',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleLarge
-                        ?.copyWith(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 6),
-                Text(
-                  'اختر الأجزاء التي حفظها قبل الانضمام. تُحتسب ضمن نسبة '
-                  'حفظه وتُميَّز عن الأجزاء المسمَّعة داخل التطبيق.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: List.generate(30, (i) {
-                    final part = i + 1;
-                    final selected = current.contains(part);
-                    return FilterChip(
-                      label: Text('$part'),
-                      selected: selected,
-                      onSelected: (v) => setSheetState(() {
-                        if (v) {
-                          current.add(part);
-                        } else {
-                          current.remove(part);
-                        }
-                      }),
-                      selectedColor:
-                          AppTheme.primaryColor.withValues(alpha: 0.18),
-                      checkmarkColor: AppTheme.primaryColor,
-                    );
-                  }),
-                ),
-                const SizedBox(height: 10),
-                Text('المحدَّد: ${current.length} جزءاً',
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: noteC,
-                  maxLength: 300,
-                  decoration: const InputDecoration(
-                    labelText: 'ملاحظة (اختياري)',
-                    hintText: 'مثال: حفظ في دار سابقة، مُتقن',
-                  ),
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextButton(
-                        onPressed: () =>
-                            setSheetState(() => current.clear()),
-                        child: const Text('مسح الكل'),
-                      ),
-                    ),
-                    Expanded(
-                      child: ElevatedButton(
-                        onPressed: () => Navigator.pop(sheetContext, true),
-                        child: const Text('حفظ'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+    final record = await showPriorRecordSheet(
+      context,
+      studentName: member.name,
+      memorized: member.priorParts ?? const [],
+      note: member.priorNote ?? '',
+      sarded: member.priorSardParts ?? const [],
+      sardNote: member.priorSardNote ?? '',
     );
-
-    noteC.dispose();
-    if (saved != true || !mounted) return;
+    if (record == null || !mounted) return;
 
     final err = await provider.setPriorMemorization(
       member.id,
-      current.toList()..sort(),
-      note: noteC.text.trim(),
+      record.memorized,
+      note: record.note,
+      sardParts: record.sarded,
+      sardNote: record.sardNote,
     );
     if (!mounted) return;
-    showAppSnackBar(context, err ?? 'تم حفظ المحفوظ السابق', isError: err != null);
+    showAppSnackBar(context, err ?? 'تم حفظ الرصيد السابق', isError: err != null);
   }
 
   Future<void> _showMemberActions(User member) async {
@@ -254,9 +176,9 @@ class _MembersScreenState extends State<MembersScreen> {
               ListTile(
                 leading: const Icon(Icons.history_edu_outlined,
                     color: AppTheme.secondaryColor),
-                title: const Text('المحفوظ السابق'),
+                title: const Text('الرصيد السابق'),
                 subtitle: const Text(
-                    'أجزاء حفظها قبل الانضمام للتطبيق',
+                    'ما حفظه وما سرده قبل الانضمام للتطبيق',
                     style: TextStyle(fontSize: 11)),
                 onTap: () {
                   Navigator.pop(sheetContext);

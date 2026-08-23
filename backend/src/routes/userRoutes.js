@@ -104,7 +104,10 @@ router.put(
   [
     param('id').isMongoId().withMessage('معرف غير صحيح'),
     body('parts').isArray({ max: 30 }).withMessage('أرسل قائمة الأجزاء'),
-    body('note').optional().trim().isLength({ max: 300 })
+    body('note').optional().trim().isLength({ max: 300 }),
+    body('sardParts').optional().isArray({ max: 30 })
+      .withMessage('أرسل قائمة أجزاء السرد السابق'),
+    body('sardNote').optional().trim().isLength({ max: 300 })
   ],
   validate,
   setPriorMemorization

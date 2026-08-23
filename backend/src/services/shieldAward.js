@@ -7,7 +7,12 @@ const User = require('../models/User');
 const logger = require('../utils/logger');
 const { notify } = require('../utils/notify');
 const { normalizeParts } = require('../utils/quran');
-const { sardStatus, BLOCK } = require('../utils/sardPlan');
+const {
+  sardStatus,
+  priorSardReviews,
+  memorizationDirection,
+  BLOCK
+} = require('../utils/sardPlan');
 
 /**
  * درع الإتقان: عند إتمام سرد كل خمسة أجزاء يُجهَّز للطالب درع.
@@ -113,13 +118,19 @@ async function studentSardStatus(studentId, instituteId) {
     ])
   ];
 
+  // ما سرده قبل الانضمام محطاتٌ منجزة كذلك — يستحق درعها كمن سردها هنا
+  const priorSarded = (membership?.priorSard?.parts || []).map(Number);
+
   const status = sardStatus({
     memorizedParts,
-    reviews: reviews.map((r) => ({
-      kind: r.kind,
-      from: r.reviewRange?.from,
-      to: r.reviewRange?.to
-    }))
+    reviews: [
+      ...priorSardReviews(priorSarded, memorizationDirection(memorizedParts)),
+      ...reviews.map((r) => ({
+        kind: r.kind,
+        from: r.reviewRange?.from,
+        to: r.reviewRange?.to
+      }))
+    ]
   });
 
   return { user, status };
