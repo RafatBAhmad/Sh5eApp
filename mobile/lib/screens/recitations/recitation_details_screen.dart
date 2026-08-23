@@ -62,10 +62,12 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
         _recitation!.status == 'rescheduled';
     if (!isActive) return false;
     if (user.canManage) return true;
-    return user.isTeacher && _recitation!.teacherId == user.id;
+    // من استمع يسجّل، أياً كان دوره: التسميع صار بين أي عضوين، فاشتراط
+    // دور «شيخ» كان يمنع الطالب من تسجيل ما استمع إليه من زميله
+    return _recitation!.teacherId == user.id;
   }
 
-  /// من يملك تصحيح نتيجة مسجَّلة: نفس من يملك تسجيلها (الشيخ المكلّف أو الإدارة)
+  /// من يملك تصحيح نتيجة مسجَّلة: نفس من يملك تسجيلها (مستمع الجلسة أو الإدارة)
   bool get _canAmend {
     final user = context.read<AuthProvider>().user;
     if (user == null || _recitation == null) return false;
@@ -73,7 +75,7 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
         _recitation!.status == 'failed';
     if (!hasResult) return false;
     if (user.canManage) return true;
-    return user.isTeacher && _recitation!.teacherId == user.id;
+    return _recitation!.teacherId == user.id;
   }
 
   /// تعديل نتيجة سُجّلت بالخطأ (تُزامَن الشهادة مع النتيجة الجديدة)

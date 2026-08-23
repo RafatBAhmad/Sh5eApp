@@ -52,6 +52,12 @@ notificationSchema.index({ recipient: 1, isRead: 1 });
 notificationSchema.index({ createdAt: -1 });
 // حذف تلقائي عند بلوغ expiresAt (المهلة صفر: الوقت مكتوب في الحقل نفسه)
 notificationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+// مفتاح التذكير: تبحث عنه مهمّة تذكير الحلقات كل خمس دقائق، فبلا فهرس
+// يصير مسحاً لكل الإشعارات المتراكمة لا لتذكيرات اليوم
+notificationSchema.index(
+  { type: 1, 'data.reminderKey': 1 },
+  { sparse: true }
+);
 
 const Notification = mongoose.model('Notification', notificationSchema);
 

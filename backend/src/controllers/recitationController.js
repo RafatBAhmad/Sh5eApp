@@ -378,10 +378,20 @@ exports.getRecitation = async (req, res) => {
       });
     }
 
-    // Students/parents may only view their own recitations
-    if (req.user.role === 'student' &&
-        recitation.student._id.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ success: false, message: 'غير مصرح لك بعرض هذا التسميع' });
+    // العضو يرى جلسته طرفاً فيها: مُسمِّعاً أو مستمعاً. الاقتصار على
+    // student كان يحجب الطالبَ عن جلسةٍ هو مستمعها — وهي الجلسة التي
+    // يلزمه فتحها ليسجّل نتيجتها.
+    if (req.user.role === 'student') {
+      const me = req.user._id.toString();
+      const isParty = recitation.student._id.toString() === me ||
+        recitation.teacher?._id?.toString() === me ||
+        recitation.teacher?.toString() === me;
+      if (!isParty) {
+        return res.status(403).json({
+          success: false,
+          message: 'غير مصرح لك بعرض هذا التسميع'
+        });
+      }
     }
 
     res.status(200).json({

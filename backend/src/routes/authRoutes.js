@@ -86,6 +86,9 @@ router.delete('/profiles/:id', protect, deleteProfile);
 router.post(
   '/change-password',
   protect,
+  // يقارن كلمة السر الحالية، فيلزمه حدّ محاولات كالدخول: رمزٌ مسروق
+  // بلا حدٍّ هنا يجرّب كلمة السر آلاف المرات من داخل الحساب
+  loginLimiter,
   [body('newPassword').isLength({ min: 6 })
     .withMessage('كلمة السر الجديدة 6 أحرف على الأقل')],
   validate,

@@ -131,6 +131,63 @@ describe('Recitation API', () => {
       expect(res.statusCode).toBe(201);
     });
 
+    it('the student-listener can open and grade the session', async () => {
+      // الطالب مستمعاً لشيخه: يفتح الجلسة ويسجّل نتيجتها — كان الفتح
+      // يُردّ بـ403 والتسجيل مقصوراً على دور «شيخ»
+      const booked = await request(app)
+        .post('/api/recitations')
+        .set('Authorization', `Bearer ${fixture.student.token}`)
+        .send({
+          studentId: fixture.teacher.id, // الشيخ يُسمِّع
+          teacherId: fixture.student.id, // والطالب يستمع
+          parts: [{ partNumber: 2 }],
+          scheduledDate: '2030-03-01',
+          scheduledTime: '09:00'
+        });
+      expect(booked.statusCode).toBe(201);
+      const id = booked.body.data._id || booked.body.data.id;
+
+      const opened = await request(app)
+        .get(`/api/recitations/${id}`)
+        .set('Authorization', `Bearer ${fixture.student.token}`);
+      expect(opened.statusCode).toBe(200);
+
+      const graded = await request(app)
+        .put(`/api/recitations/${id}/result`)
+        .set('Authorization', `Bearer ${fixture.student.token}`)
+        .send({ passed: true, grade: 'ممتاز', score: 95 });
+      expect(graded.statusCode).toBe(200);
+    });
+
+    it('a member who is not a party may not open the session', async () => {
+      const booked = await request(app)
+        .post('/api/recitations')
+        .set('Authorization', `Bearer ${fixture.owner.token}`)
+        .send({
+          studentId: fixture.student.id,
+          teacherId: fixture.teacher.id,
+          parts: [{ partNumber: 3 }],
+          scheduledDate: '2030-03-02',
+          scheduledTime: '09:00'
+        });
+      const id = booked.body.data._id || booked.body.data.id;
+
+      const outsider = await loginUser({
+        phoneNumber: '+966500000034',
+        name: 'راشد عماد فوزي الرابع'
+      });
+      await request(app)
+        .post('/api/institutes/join')
+        .set('Authorization', `Bearer ${outsider.token}`)
+        .send({ inviteCode: fixture.institute.inviteCode });
+      const refreshed = await loginUser({ phoneNumber: '+966500000034' });
+
+      const res = await request(app)
+        .get(`/api/recitations/${id}`)
+        .set('Authorization', `Bearer ${refreshed.token}`);
+      expect(res.statusCode).toBe(403);
+    });
+
     it('a member may not book a session between two other members', async () => {
       const res = await request(app)
         .post('/api/recitations')
