@@ -40,7 +40,7 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.warmBackground,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: Text('تقرير ${widget.studentName ?? 'الطالب'}'),
       ),

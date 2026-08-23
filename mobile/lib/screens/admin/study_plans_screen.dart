@@ -60,7 +60,7 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.warmBackground,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: Text(widget.groupId == null
             ? 'الخطط الدراسية'

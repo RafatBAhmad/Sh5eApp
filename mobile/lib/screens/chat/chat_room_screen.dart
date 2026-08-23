@@ -750,6 +750,87 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  /// من صوّت في الاستفتاء ولأيّ خيار.
+  ///
+  /// العدد وحده لا يكفي الشيخ: يريد أن يعرف من أجاب ومن لم يجب بعد.
+  void _showPollVoters(ChatMessage m) {
+    final names = _room?.memberNames ?? const <String, String>{};
+    final counts = m.pollCounts;
+
+    // من لم يصوّت بعد — يظهرون في آخر القائمة
+    final voted = m.pollVotes.keys.toSet();
+    final pending = (_room?.members ?? const <String>[])
+        .where((uid) => !voted.contains(uid))
+        .toList();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Text(m.pollQuestion ?? 'الاستفتاء',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+            for (var i = 0; i < m.pollOptions.length; i++) ...[
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                child: Text('${m.pollOptions[i]} — ${counts[i]}',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+              ),
+              ...m.pollVotes.entries
+                  .where((e) => e.value == i)
+                  .map((e) => ListTile(
+                        dense: true,
+                        leading: AppAvatar(
+                          name: names[e.key] ?? '',
+                          imageData: _chat.avatarOf(e.key),
+                          radius: 16,
+                        ),
+                        title: Text(e.key == _chat.myUid
+                            ? '${names[e.key] ?? 'أنت'} (أنت)'
+                            : (names[e.key] ?? 'عضو')),
+                      )),
+              if (counts[i] == 0)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Text('لا أحد', style: TextStyle(color: Colors.grey)),
+                ),
+            ],
+            if (pending.isNotEmpty) ...[
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                color: Colors.grey.withValues(alpha: 0.12),
+                child: Text('لم يصوّتوا بعد — ${pending.length}',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+              ),
+              ...pending.map((uid) => ListTile(
+                    dense: true,
+                    leading: AppAvatar(
+                      name: names[uid] ?? '',
+                      imageData: _chat.avatarOf(uid),
+                      radius: 16,
+                    ),
+                    title: Text(names[uid] ?? 'عضو'),
+                  )),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   /// من وضع كل رمز — تُفتح بالضغط على شريط التفاعلات
   void _showReactors(ChatMessage m) {
     final groups = m.reactionGroups;
@@ -1654,10 +1735,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
           );
         }),
-        Text(total == 0 ? 'لا أصوات بعد' : 'صوّت $total',
-            style: TextStyle(
-                fontSize: 11,
-                color: mine ? Colors.white70 : Colors.grey[600])),
+        // الضغط يُظهر من صوّت ولمن — كما في واتساب. كان العدد وحده
+        // يظهر فلا يعرف الشيخ من أجاب ومن لم يجب.
+        InkWell(
+          onTap: total == 0 ? null : () => _showPollVoters(m),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(total == 0 ? 'لا أصوات بعد' : 'صوّت $total — اعرض',
+                  style: TextStyle(
+                      fontSize: 11,
+                      decoration:
+                          total == 0 ? null : TextDecoration.underline,
+                      color: mine ? Colors.white70 : Colors.grey[600])),
+            ],
+          ),
+        ),
       ],
     );
   }
