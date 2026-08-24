@@ -1,5 +1,7 @@
 const request = require('supertest');
-const { createInstituteFixture, app } = require('./helpers');
+const {
+  createInstituteFixture, approveInstitute, loginUser, app
+} = require('./helpers');
 const Group = require('../src/models/Group');
 
 /**
@@ -87,6 +89,28 @@ describe('كشف الطالب بين تاريخين', () => {
       .set('Authorization', `Bearer ${fx.student.token}`);
 
     expect(res.statusCode).toBe(200);
+  });
+
+  it('is closed to an admin of another institute', async () => {
+    // المدير يرى «كل» طلاب داره — والفحص كان يقف عند الدور لا الدار،
+    // فيقرأ مديرُ دارٍ كشفَ طالبٍ في دارٍ أخرى
+    const stranger = await loginUser({
+      phoneNumber: '+966500000099',
+      name: 'مدير دار أخرى'
+    });
+    const created = await request(app)
+      .post('/api/institutes')
+      .set('Authorization', `Bearer ${stranger.token}`)
+      .send({ name: 'دار الغرباء', description: 'دار أخرى' });
+    await approveInstitute(created.body.data._id || created.body.data.id);
+    const other = await loginUser({ phoneNumber: '+966500000099' });
+
+    const res = await request(app)
+      .get(`/api/reports/students/${fx.student.id}/log`)
+      .set('Authorization', `Bearer ${other.token}`);
+
+    expect([403, 404]).toContain(res.statusCode);
+    expect(res.body.data).toBeUndefined();
   });
 
   it('refuses a range that ends before it starts', async () => {

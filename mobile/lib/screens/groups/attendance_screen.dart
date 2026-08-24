@@ -345,7 +345,13 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                           }),
                                         ],
                                       ),
+                                      // مفتاحٌ لكل طالب: الحقل يحمل حالته
+                                      // (متحكّم النصّ)، وبلا مفتاح يُعاد
+                                      // استعماله لطالبٍ آخر عند البحث
+                                      // فتظهر علامة غيره
                                       _PortionRow(
+                                        key: ValueKey(
+                                            'mem_${student['_id']}'),
                                         label: 'الحفظ',
                                         icon: Icons.menu_book_outlined,
                                         entry: entry,
@@ -354,6 +360,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                       ),
                                       const SizedBox(height: 6),
                                       _PortionRow(
+                                        key: ValueKey(
+                                            'rev_${student['_id']}'),
                                         label: 'المراجعة',
                                         icon: Icons.repeat,
                                         entry: entry,
@@ -470,6 +478,7 @@ class _PortionRow extends StatefulWidget {
   final GradingRules rules;
 
   const _PortionRow({
+    super.key,
     required this.label,
     required this.icon,
     required this.entry,

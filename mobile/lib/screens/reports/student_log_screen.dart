@@ -41,8 +41,12 @@ class _StudentLogScreenState extends State<StudentLogScreen> {
     _load();
   }
 
-  String _iso(DateTime d) =>
-      DateTime(d.year, d.month, d.day).toIso8601String();
+  /// تاريخٌ مجرّد (YYYY-MM-DD): الخادم يقرؤه منتصفَ ليلٍ عالميّاً كما
+  /// تُخزَّن أيام الحضور. ولو أرسلنا وقتاً بلا منطقة لاختلف حدّ اليوم
+  /// بين جهازٍ وخادم
+  String _iso(DateTime d) => '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
 
   Future<void> _load() async {
     setState(() {

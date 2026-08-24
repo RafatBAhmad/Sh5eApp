@@ -1038,6 +1038,21 @@ exports.getMonthlyAwards = async (req, res) => {
 exports.getStudentLog = async (req, res) => {
   try {
     const studentId = req.params.id;
+
+    // عضويّة الدار أولاً: canViewStudent تُرجع «الكلّ» للمدير والمشرف بلا
+    // نظرٍ إلى دارهما، والعضو قد ينتسب لدارين — فبدونها يقرأ مشرفُ دارٍ
+    // كشفَ طالبٍ في دارٍ أخرى
+    const member = await User.exists({
+      _id: studentId,
+      ...User.memberQuery(req.user.institute)
+    });
+    if (!member) {
+      return res.status(404).json({
+        success: false,
+        message: 'العضو غير موجود في الدار'
+      });
+    }
+
     if (!(await canViewStudent(req, studentId))) {
       return res.status(403).json({
         success: false,
@@ -1064,6 +1079,8 @@ exports.getStudentLog = async (req, res) => {
     const [sessions, recitations] = await Promise.all([
       Attendance.find({
         student: studentId,
+        // حصانةٌ ثانية: لا تُقرأ لقاءات دارٍ أخرى ولو نفذ أحدٌ من الأولى
+        institute: req.user.institute,
         date: { $gte: from, $lte: toEnd }
       })
         .select('date status session nextAssignment rating notes')

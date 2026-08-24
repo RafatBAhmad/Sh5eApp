@@ -5,7 +5,10 @@ const Institute = require('../models/Institute');
 const { notify } = require('../utils/notify');
 const { normalizeParts } = require('../utils/quran');
 const { scoreFromErrors, cleanErrors, rulesOf } = require('../utils/grading');
-const { sessionContentLabel } = require('../utils/sessionLabel');
+const {
+  sessionContentLabel,
+  isReviewSession
+} = require('../utils/sessionLabel');
 const { issueShieldIfDue } = require('../services/shieldAward');
 const withTransaction = require('../utils/withTransaction');
 const logger = require('../utils/logger');
@@ -25,10 +28,6 @@ const formatDateArabic = (date) => {
     year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC'
   });
 };
-
-// جلسة سرد (كتلة أو تراكمي) لا جلسة حفظ
-const isReviewSession = (recitation) =>
-  ['block_review', 'cumulative_review'].includes(recitation.kind);
 
 // Load a recitation scoped to the caller's institute (IDOR-safe)
 const findScopedRecitation = (id, user) => {
