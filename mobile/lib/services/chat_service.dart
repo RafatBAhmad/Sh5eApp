@@ -2,8 +2,6 @@ import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-// FirebaseException كانت تصل عبر firebase_storage — وقد استغنينا عنه
-import 'package:firebase_core/firebase_core.dart';
 
 import 'dart:convert';
 
@@ -532,7 +530,9 @@ class ChatService {
         },
         requiresAuth: true,
       );
-      final url = res['success'] == true ? res['data']?['url'] : null;
+      // بلا ثلاثيّةٍ فيها ?[ : المحلّل يخلط بين «؟» الشرط و«؟[» الفهرسة
+      final payload = res['success'] == true ? res['data'] : null;
+      final url = payload is Map ? payload['url'] : null;
       if (url is String && url.isNotEmpty) return url;
       throw ChatMediaException(
           (res['message'] ?? 'تعذّر رفع الملف').toString());
