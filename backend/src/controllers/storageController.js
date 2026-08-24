@@ -202,7 +202,9 @@ exports.deleteChatMedia = async (req, res) => {
     }
     await media.deleteOne();
 
-    logger.warn(`Chat media deleted by platform admin: ${req.params.id}`);
+    logger.warn(
+      `Platform admin ${req.user.phoneNumber} deleted chat media ${req.params.id}`
+    );
     res.status(200).json({
       success: true,
       message: 'حُذف الملف',
@@ -246,8 +248,9 @@ exports.purgeChatMedia = async (req, res) => {
     const count = summary[0]?.count || 0;
     const bytes = summary[0]?.bytes || 0;
 
-    // معاينة: نقول ماذا سيُحذف ولا نحذف
-    if (dryRun) {
+    // معاينة: نقول ماذا سيُحذف ولا نحذف.
+    // مقارنةٌ صريحة: المسار الآخر لا رجعة فيه، فلا يُسلك بقيمةٍ «تُشبه» الصدق.
+    if (dryRun === true) {
       return res.status(200).json({
         success: true,
         message: count === 0
@@ -259,8 +262,8 @@ exports.purgeChatMedia = async (req, res) => {
 
     const result = await ChatMedia.deleteMany(query);
     logger.warn(
-      `Chat media purged by platform admin: ${result.deletedCount} files ` +
-      `older than ${days} days (${human(bytes)})`
+      `Platform admin ${req.user.phoneNumber} purged ${result.deletedCount} ` +
+      `chat media files older than ${days} days (${human(bytes)})`
     );
 
     res.status(200).json({

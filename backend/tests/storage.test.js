@@ -131,10 +131,46 @@ describe('مساحة القاعدة', () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it('refuses a dryRun that is a string, not a boolean', async () => {
+    // "false" نصّاً صادقٌ في جافاسكربت: لو مرّ لقُرئ طلبُ الحذف معاينةً
+    await media({ ageDays: 120 });
+
+    const res = await asAdmin('post', '/api/admin/storage/media/purge')
+      .send({ olderThanDays: 90, dryRun: 'false' });
+
+    expect(res.statusCode).toBe(400);
+    expect(await ChatMedia.countDocuments()).toBe(1);
+  });
+
   it('is closed to everyone but the platform admin', async () => {
     const res = await request(app)
       .get('/api/admin/storage')
       .set('Authorization', `Bearer ${fx.owner.token}`);
     expect(res.statusCode).toBe(403);
+  });
+
+  // المساران المتلفان يعتمدان على نفس الحارس، لكنّ ما لا يُختبر يُكسَر
+  it('closes the destructive routes to non-platform-admins too', async () => {
+    const m = await media();
+
+    const del = await request(app)
+      .delete(`/api/admin/storage/media/${m._id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+    const purge = await request(app)
+      .post('/api/admin/storage/media/purge')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ olderThanDays: 1 });
+
+    expect(del.statusCode).toBe(403);
+    expect(purge.statusCode).toBe(403);
+    // ولم يُمسّ شيء
+    expect(await ChatMedia.countDocuments()).toBe(1);
+  });
+
+  it('404s on a well-formed id that matches nothing', async () => {
+    const res = await asAdmin(
+      'delete', '/api/admin/storage/media/6a8cc1b03172dc50cf792698'
+    );
+    expect(res.statusCode).toBe(404);
   });
 });

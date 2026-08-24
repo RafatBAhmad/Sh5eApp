@@ -59,7 +59,9 @@ router.post(
       .withMessage('حدّد عدد الأيام (يوم فأكثر)'),
     body('instituteId').optional().isMongoId(),
     body('kind').optional().isIn(['image', 'voice', 'sticker', 'file']),
-    body('dryRun').optional().isBoolean()
+    // strict: وإلا قَبِل النصّ "false" — وهو صادقٌ في جافاسكربت، فتُقرأ
+    // معاينةً طلبَ حذفٍ صريح. نردّه ٤٠٠ ولا نخمّن مراد صاحبه.
+    body('dryRun').optional().isBoolean({ strict: true })
   ],
   validate,
   purgeChatMedia

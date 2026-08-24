@@ -65,10 +65,11 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
-		<!-- رسائل المحادثات -->
+		<!-- رسائل المحادثات: صنفها عند آبل «رسائل» في محتوى المستخدم،
+		     لا CustomerSupport — ذاك لما يُنشأ حين يراسل المستخدم الدعم. -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
-			<string>NSPrivacyCollectedDataTypeCustomerSupport</string>
+			<string>NSPrivacyCollectedDataTypeEmailsOrTextMessages</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
 			<true/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>
