@@ -14,9 +14,30 @@ const {
   removeRoomMember,
   notifyMessage
 } = require('../controllers/chatController');
+const { uploadChatMedia } = require('../controllers/chatMediaController');
 const { protect, requireInstitute, authorize } = require('../middlewares/auth');
 
 router.use(protect, requireInstitute);
+
+// رفع وسيطة محادثة (صورة/صوت/ملصق) — بديلٌ عن Firebase Storage.
+//
+// محلّل جسمٍ خاصّ بحدٍّ أوسع: المحتوى base64 وهو يزيد الحجم ثلثاً،
+// والحدّ العام (ميغابايت) يردّ ملاحظةً صوتيةً قصيرة. الحدّ الحقيقي لكل
+// نوع يُفحص في المتحكّم بعد فكّ الترميز.
+router.post(
+  '/media',
+  express.json({ limit: '8mb' }),
+  [
+    body('chatId').isString().trim().notEmpty().withMessage('معرّف المحادثة مطلوب'),
+    body('kind').isIn(['image', 'voice', 'sticker', 'file'])
+      .withMessage('نوع الوسيطة غير معروف'),
+    body('contentType').isString().trim().notEmpty()
+      .withMessage('نوع المحتوى مطلوب'),
+    body('data').isString().notEmpty().withMessage('محتوى الملف مطلوب')
+  ],
+  validate,
+  uploadChatMedia
+);
 
 // رمز توثيق المحادثات (Firebase Custom Token)
 router.post('/token', getChatToken);

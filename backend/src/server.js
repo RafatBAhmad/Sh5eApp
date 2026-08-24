@@ -82,8 +82,16 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 
-// Body parser middleware
-app.use(express.json({ limit: '1mb' }));
+// Body parser middleware.
+//
+// رفع وسائط المحادثة يُستثنى من الحدّ العام: المحتوى يُرسَل بترميز
+// base64 (وهو يزيد الحجم ثلثاً)، فملاحظةٌ صوتية قصيرة تتجاوز الميغابايت
+// وتُردّ قبل أن تبلغ مسارها. له محلّله الخاص بحدٍّ أوسع في مساره.
+const jsonParser = express.json({ limit: '1mb' });
+app.use((req, res, next) => {
+  if (req.path === '/api/chat/media') return next();
+  return jsonParser(req, res, next);
+});
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // Data sanitization against NoSQL injection
@@ -118,6 +126,13 @@ app.use('/api/certificates', require('./routes/certificateRoutes'));
 app.use('/api/attendance', require('./routes/attendanceRoutes'));
 app.use('/api/reports', require('./routes/reportRoutes'));
 app.use('/api/behaviors', require('./routes/behaviorRoutes'));
+// خدمة وسيطة المحادثة: بلا جلسة عمداً — يطلبها عارض الصور ومشغّل الصوت
+// بلا ترويسة تفويض، والحراسة في مفتاحها الحامل. تُسجَّل قبل مسارات
+// المحادثة كي لا يبتلعها protect المفروض عليها كلها.
+app.get(
+  '/api/chat/media/:id',
+  require('./controllers/chatMediaController').getChatMedia
+);
 app.use('/api/chat', require('./routes/chatRoutes'));
 app.use('/api/study-plans', require('./routes/studyPlanRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));

@@ -146,6 +146,22 @@ class PushNotificationService {
         });
       }
 
+      // وإشعارٌ **محلّي** عُرض والتطبيق مفتوح ثم قُتلت العملية قبل الضغط
+      // عليه: ضغطته لا تصل إلى onDidReceiveNotificationResponse — تُقرأ
+      // من تفاصيل الإقلاع وحدها. وبلا هذا كان يفتح التطبيق بلا وجهة.
+      final launch = await _localNotifications.getNotificationAppLaunchDetails();
+      final payload = launch?.notificationResponse?.payload;
+      if (launch?.didNotificationLaunchApp == true &&
+          payload != null &&
+          payload.isNotEmpty) {
+        Future.delayed(const Duration(milliseconds: 700), () {
+          try {
+            onNotificationTap?.call(
+                jsonDecode(payload) as Map<String, dynamic>);
+          } catch (_) {}
+        });
+      }
+
       _initialized = true;
       if (kDebugMode) debugPrint('✅ Push notifications initialized');
     } catch (e) {
