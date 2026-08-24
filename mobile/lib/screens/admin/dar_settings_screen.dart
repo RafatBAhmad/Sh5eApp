@@ -186,7 +186,8 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
         '(${score >= pass ? 'ناجح' : 'راسب'})';
   }
 
-  Widget _numField(TextEditingController c, String label, String hint) =>
+  /// حقل وزنٍ في قاعدة العلامات — يُعيد بناء المثال الحيّ مع كل حرف
+  Widget _gradeField(TextEditingController c, String label, String hint) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: TextField(
@@ -391,13 +392,13 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
                             TextStyle(fontSize: 12, color: Colors.grey[600]),
                       ),
                       const SizedBox(height: 12),
-                      _numField(_passScoreC, 'علامة النجاح',
+                      _gradeField(_passScoreC, 'علامة النجاح',
                           'ما دونها راسب'),
-                      _numField(_openC, 'خصم الفتح',
+                      _gradeField(_openC, 'خصم الفتح',
                           'توقّف فلقّنه الشيخ الكلمة التالية'),
-                      _numField(_hesitationC, 'خصم التعتّة',
+                      _gradeField(_hesitationC, 'خصم التعتّة',
                           'تردّد وتلعثم ثم مضى'),
-                      _numField(_promptC, 'خصم التنبيه',
+                      _gradeField(_promptC, 'خصم التنبيه',
                           'نبّهه على لحنٍ يسير فصحّحه'),
                       Container(
                         padding: const EdgeInsets.all(10),
