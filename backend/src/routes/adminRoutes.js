@@ -26,6 +26,12 @@ const {
   requestDeletion,
   cancelDeletion
 } = require('../controllers/subscriptionController');
+const {
+  getStorageUsage,
+  listChatMedia,
+  deleteChatMedia,
+  purgeChatMedia
+} = require('../controllers/storageController');
 const { protect, requirePlatformAdmin } = require('../middlewares/auth');
 
 // كل المسارات لمطوّر المنصة فقط
@@ -33,6 +39,31 @@ router.use(protect, requirePlatformAdmin);
 
 router.get('/overview', getOverview);
 router.get('/institutes', getInstitutes);
+
+// ===== مساحة القاعدة ووسائط المحادثة =====
+//
+// الوسائط صارت تُحفظ عندنا لا في Firebase Storage، وهي أثقل ما في
+// القاعدة — فمن يدير المنصّة يرى الرقم ويملك تقليمه.
+router.get('/storage', getStorageUsage);
+router.get('/storage/media', listChatMedia);
+router.delete(
+  '/storage/media/:id',
+  [param('id').isMongoId().withMessage('معرّف غير صحيح')],
+  validate,
+  deleteChatMedia
+);
+router.post(
+  '/storage/media/purge',
+  [
+    body('olderThanDays').isInt({ min: 1 })
+      .withMessage('حدّد عدد الأيام (يوم فأكثر)'),
+    body('instituteId').optional().isMongoId(),
+    body('kind').optional().isIn(['image', 'voice', 'sticker', 'file']),
+    body('dryRun').optional().isBoolean()
+  ],
+  validate,
+  purgeChatMedia
+);
 
 router.post(
   '/users',
