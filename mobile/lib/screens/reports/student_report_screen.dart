@@ -254,8 +254,10 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
                       child: _LastSessionCard(session: sessions.last),
                     ),
 
-                  // منحنى العلامات: الحفظ والمراجعة عبر اللقاءات
-                  if (sessions.length >= 2)
+                  // منحنى العلامات: الحفظ والمراجعة عبر اللقاءات.
+                  // يظهر بلقاءٍ مُقيَّمٍ واحد — كان يشترط لقاءين فيغيب
+                  // القسم كلّه عمّن له لقاءٌ واحد بلا بيان
+                  if (sessions.isNotEmpty)
                     FadeInUp(
                       delay: const Duration(milliseconds: 140),
                       child: _SessionsChartCard(sessions: sessions),
@@ -506,7 +508,13 @@ class _SessionsChartCard extends StatelessWidget {
   final List<Map<String, dynamic>> sessions;
   const _SessionsChartCard({required this.sessions});
 
+  /// نقاط مسارٍ واحد — والفراغ (nullSpot) يوم لا علامة فيه.
+  ///
+  /// تُعاد فارغةً إن لم يكن في المسار علامةٌ واحدة: قائمةٌ كلها فراغات
+  /// تُسقط fl_chart بـLateInitializationError على mostRightSpot، فالطالب
+  /// الذي سمّع ولم يراجع كان تقريره يعرض مربّعاً أحمر بدل منحناه.
   List<FlSpot> _spots(String key) {
+    if (_countWith(key) == 0) return const [];
     final out = <FlSpot>[];
     for (var i = 0; i < sessions.length; i++) {
       final part = (sessions[i][key] as Map?) ?? const {};
@@ -516,6 +524,20 @@ class _SessionsChartCard extends StatelessWidget {
           : FlSpot(i.toDouble(), (grade as num).toDouble()));
     }
     return out;
+  }
+
+  /// خطّ مسارٍ للرسم، أو null إن لم يكن فيه ما يُرسم
+  LineChartBarData? _bar(String key, Color color) {
+    final spots = _spots(key);
+    if (spots.isEmpty) return null;
+    return LineChartBarData(
+      isCurved: true,
+      preventCurveOverShooting: true,
+      color: color,
+      barWidth: 3,
+      dotData: const FlDotData(show: true),
+      spots: spots,
+    );
   }
 
   int _countWith(String key) => sessions
@@ -534,6 +556,28 @@ class _SessionsChartCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final absences = sessions.where((s) => s['attended'] != true).length;
+    final memBar = _bar('memorization', AppTheme.primaryColor);
+    final revBar = _bar('review', AppTheme.secondaryColor);
+    final bars = [if (memBar != null) memBar, if (revBar != null) revBar];
+
+    // لا علامة بعد: لا منحنى يُرسم — ونقول ذلك بدل بطاقةٍ فارغة
+    if (bars.isEmpty) {
+      return GlassCard(
+        margin: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _SectionTitle(
+                icon: Icons.stacked_line_chart, title: 'علاماتك عبر اللقاءات'),
+            const SizedBox(height: 10),
+            Text(
+              'لم تُسجَّل علامات بعد — يظهر المنحنى مع أول لقاءٍ مُقيَّم.',
+              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+            ),
+          ],
+        ),
+      );
+    }
 
     return GlassCard(
       margin: const EdgeInsets.only(bottom: 12),
@@ -543,11 +587,13 @@ class _SessionsChartCard extends StatelessWidget {
           const _SectionTitle(
               icon: Icons.stacked_line_chart, title: 'علاماتك عبر اللقاءات'),
           const SizedBox(height: 12),
+          // لا نُعلِّم مساراً لا خطّ له
           Row(
             children: [
-              _legendDot(AppTheme.primaryColor, 'الحفظ'),
-              const SizedBox(width: 14),
-              _legendDot(AppTheme.secondaryColor, 'المراجعة'),
+              if (memBar != null) _legendDot(AppTheme.primaryColor, 'الحفظ'),
+              if (memBar != null && revBar != null) const SizedBox(width: 14),
+              if (revBar != null)
+                _legendDot(AppTheme.secondaryColor, 'المراجعة'),
             ],
           ),
           const SizedBox(height: 12),
@@ -576,24 +622,7 @@ class _SessionsChartCard extends StatelessWidget {
                   ),
                 ),
                 borderData: FlBorderData(show: false),
-                lineBarsData: [
-                  LineChartBarData(
-                    isCurved: true,
-                    preventCurveOverShooting: true,
-                    color: AppTheme.primaryColor,
-                    barWidth: 3,
-                    dotData: const FlDotData(show: true),
-                    spots: _spots('memorization'),
-                  ),
-                  LineChartBarData(
-                    isCurved: true,
-                    preventCurveOverShooting: true,
-                    color: AppTheme.secondaryColor,
-                    barWidth: 3,
-                    dotData: const FlDotData(show: true),
-                    spots: _spots('review'),
-                  ),
-                ],
+                lineBarsData: bars,
               ),
             ),
           ),
@@ -602,11 +631,16 @@ class _SessionsChartCard extends StatelessWidget {
             spacing: 10,
             runSpacing: 6,
             children: [
-              _chip('متوسط الحفظ',
-                  '${_averageOf('memorization').toStringAsFixed(0)}/100'),
-              _chip('متوسط المراجعة',
-                  '${_averageOf('review').toStringAsFixed(0)}/100'),
-              _chip('لقاءات مُقيَّمة', '${_countWith('memorization')}'),
+              // متوسط مسارٍ بلا علامات ليس صفراً — بل لا شيء
+              if (memBar != null)
+                _chip('متوسط الحفظ',
+                    '${_averageOf('memorization').toStringAsFixed(0)}/100'),
+              if (revBar != null)
+                _chip('متوسط المراجعة',
+                    '${_averageOf('review').toStringAsFixed(0)}/100'),
+              _chip(
+                  'لقاءات مُقيَّمة',
+                  '${_countWith('memorization') > _countWith('review') ? _countWith('memorization') : _countWith('review')}'),
               if (absences > 0) _chip('غياب', '$absences'),
             ],
           ),
