@@ -55,10 +55,11 @@ exports.sendPush = async ({ tokens, title, body, data = {} }) => {
   }
 
   try {
-    // click_action مطلوب حتى يوجّه Flutter الضغط على الإشعار للراوتر
+    // لا click_action: كان يُضاف ظنّاً أنه يوجّه الضغط إلى الراوتر، وهو
+    // إرثٌ من واجهة FCM القديمة لا تقرؤه firebase_messaging الحديثة.
+    // (وضرره في نظيره أدناه — انظر التعليق عند android.notification)
     const dataPayload = Object.fromEntries(
-      Object.entries({ ...data, click_action: 'FLUTTER_NOTIFICATION_CLICK' })
-        .map(([k, v]) => [k, String(v)])
+      Object.entries(data).map(([k, v]) => [k, String(v)])
     );
 
     const message = {
@@ -72,12 +73,18 @@ exports.sendPush = async ({ tokens, title, body, data = {} }) => {
         // يوجّه إشعارات الخلفية/الدرج لقناة عالية الأهمية (تطابق قناة
         // التطبيق: sh5e_alerts_v2 — رُقّمت لأن أندرويد يُثبّت إعدادات
         // القناة عند إنشائها فلا يعود الصوت يُضاف لقناةٍ قائمة)
+        //
+        // ولا clickAction هنا: هو يضبط **فعل النيّة** التي يُطلقها أندرويد
+        // عند الضغط. ولا نشاط في التطبيق يُعلن الفعل
+        // FLUTTER_NOTIFICATION_CLICK، فكان أندرويد لا يجد له وجهةً —
+        // يُسقط الإشعار بصمت ولا يفتح شيئاً. وبحذفه يعود الضغط إلى نيّة
+        // الإقلاع الافتراضية، فتصل الرسالة إلى onMessageOpenedApp
+        // وgetInitialMessage كما ينبغي.
         notification: {
           channelId: 'sh5e_alerts_v2',
           sound: 'default',
           defaultSound: true,
-          priority: 'high',
-          clickAction: 'FLUTTER_NOTIFICATION_CLICK'
+          priority: 'high'
         }
       },
       apns: {
