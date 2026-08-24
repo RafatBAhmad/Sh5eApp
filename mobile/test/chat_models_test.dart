@@ -31,7 +31,8 @@ ChatRoom room({
 ChatMessage message({
   Map<String, String> reactions = const {},
   List<String> pollOptions = const [],
-  Map<String, int> pollVotes = const {},
+  Map<String, List<int>> pollVotes = const {},
+  bool pollMulti = false,
   String type = 'text',
 }) =>
     ChatMessage(
@@ -43,6 +44,7 @@ ChatMessage message({
       reactions: reactions,
       pollOptions: pollOptions,
       pollVotes: pollVotes,
+      pollMulti: pollMulti,
     );
 
 void main() {
@@ -126,9 +128,15 @@ void main() {
       final m = message(
         type: 'poll',
         pollOptions: const ['نعم', 'لا'],
-        pollVotes: const {'a': 0, 'b': 1, 'c': 0},
+        pollVotes: const {
+          'a': [0],
+          'b': [1],
+          'c': [0]
+        },
       );
       expect(m.pollCounts, [2, 1]);
+      expect(m.pollVoterCount, 3);
+      expect(m.votersOf(0), ['a', 'c']);
       expect(m.isPoll, isTrue);
     });
 
@@ -136,9 +144,58 @@ void main() {
       final m = message(
         type: 'poll',
         pollOptions: const ['نعم', 'لا'],
-        pollVotes: const {'a': 5, 'b': -1, 'c': 1},
+        pollVotes: const {
+          'a': [5],
+          'b': [-1],
+          'c': [1]
+        },
       );
       expect(m.pollCounts, [0, 1]);
+    });
+
+    test('الاختيار المتعدد يُحسب لكل خياراته ومصوّته واحد', () {
+      final m = message(
+        type: 'poll',
+        pollMulti: true,
+        pollOptions: const ['الأحد', 'الاثنين', 'الثلاثاء'],
+        pollVotes: const {
+          'a': [0, 2],
+          'b': [2]
+        },
+      );
+      expect(m.pollCounts, [1, 0, 2]);
+      // مصوّتان لا ثلاثة أصوات: النسبة على من صوّت
+      expect(m.pollVoterCount, 2);
+      expect(m.votersOf(2), ['a', 'b']);
+    });
+  });
+
+  group('من يكتب الآن', () {
+    ChatRoom typingRoom(Map<String, dynamic> typing) => ChatRoom.fromMap('r1', {
+          'type': 'custom',
+          'members': const ['me', 'a', 'b'],
+          'typing': typing,
+        });
+
+    test('يُستثنى صاحب الجهاز', () {
+      final r = typingRoom({'me': DateTime.now().toIso8601String()});
+      expect(r.typingNow('me'), isEmpty);
+    });
+
+    test('من ضرب مفتاحاً الآن يُعدّ كاتباً', () {
+      final r = typingRoom({'a': DateTime.now().toIso8601String()});
+      expect(r.typingNow('me'), ['a']);
+    });
+
+    test('من طال صمته لا يبقى «يكتب» إلى الأبد', () {
+      final old = DateTime.now().subtract(const Duration(minutes: 5));
+      final r = typingRoom({'a': old.toIso8601String()});
+      expect(r.typingNow('me'), isEmpty);
+    });
+
+    test('قيمة غير صالحة لا تُسقط البناء', () {
+      final r = typingRoom({'a': 'خطأ'});
+      expect(r.typingNow('me'), isEmpty);
     });
   });
 
@@ -177,8 +234,51 @@ void main() {
         'pollVotes': {'a': 1, 'b': null, 'c': 'خطأ'},
       });
 
-      expect(m.pollVotes, {'a': 1});
+      // الصوت القديم رقمٌ مجرّد — يُقرأ قائمةً من واحد
+      expect(m.pollVotes, {
+        'a': [1]
+      });
       expect(m.pollCounts, [0, 1]);
+      expect(m.pollMulti, isFalse);
+    });
+
+    test('خيارٌ مكرّر في صوتٍ واحد لا يُضخّم عدّاده', () {
+      // القواعد تحرس مفتاح صاحب الصوت لا شكل قيمته، فكتابةٌ مباشرة
+      // بقائمةٍ مكرّرة كانت ترفع العدّاد بلا وجه حقّ
+      final m = ChatMessage.fromMap('m1', const {
+        'type': 'poll',
+        'pollMulti': true,
+        'pollOptions': ['نعم', 'لا'],
+        'pollVotes': {
+          'a': [0, 0, 0]
+        },
+      });
+
+      expect(m.pollVotes, {
+        'a': [0]
+      });
+      expect(m.pollCounts, [1, 0]);
+      expect(m.pollVoterCount, 1);
+    });
+
+    test('صوتٌ قائمةً يُقرأ كما هو، والقيم الفاسدة فيه تُطرح', () {
+      final m = ChatMessage.fromMap('m1', const {
+        'type': 'poll',
+        'pollMulti': true,
+        'pollOptions': ['نعم', 'لا', 'ربما'],
+        'pollVotes': {
+          'a': [0, 2],
+          'b': [1, 'خطأ'],
+          'c': []
+        },
+      });
+
+      expect(m.pollMulti, isTrue);
+      expect(m.pollVotes, {
+        'a': [0, 2],
+        'b': [1]
+      });
+      expect(m.pollCounts, [1, 1, 1]);
     });
 
     test('مدّة صوتية غير رقمية تُقرأ فارغة', () {
