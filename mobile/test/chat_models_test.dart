@@ -242,6 +242,25 @@ void main() {
       expect(m.pollMulti, isFalse);
     });
 
+    test('خيارٌ مكرّر في صوتٍ واحد لا يُضخّم عدّاده', () {
+      // القواعد تحرس مفتاح صاحب الصوت لا شكل قيمته، فكتابةٌ مباشرة
+      // بقائمةٍ مكرّرة كانت ترفع العدّاد بلا وجه حقّ
+      final m = ChatMessage.fromMap('m1', const {
+        'type': 'poll',
+        'pollMulti': true,
+        'pollOptions': ['نعم', 'لا'],
+        'pollVotes': {
+          'a': [0, 0, 0]
+        },
+      });
+
+      expect(m.pollVotes, {
+        'a': [0]
+      });
+      expect(m.pollCounts, [1, 0]);
+      expect(m.pollVoterCount, 1);
+    });
+
     test('صوتٌ قائمةً يُقرأ كما هو، والقيم الفاسدة فيه تُطرح', () {
       final m = ChatMessage.fromMap('m1', const {
         'type': 'poll',

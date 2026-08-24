@@ -366,24 +366,29 @@ class ChatService {
     final uid = myUid;
     if (uid == null) return;
     final ref = _chats.doc(chatId).collection('messages').doc(msgId);
-    final snap = await ref.get();
-    final data = snap.data() ?? const {};
-    final multi = data['pollMulti'] == true;
 
-    final raw = (data['pollVotes'] ?? const {}) as Map;
-    final mine = ChatMessage.choicesOf(raw[uid]);
+    // في معاملة: القراءة والكتابة معاً. ضغطتان متتاليتان على خيارين قبل
+    // اكتمال الأولى كانتا تُسقطان إحداهما — وهو أظهر في الاختيار المتعدد
+    await _db.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      final data = snap.data() ?? const <String, dynamic>{};
+      final multi = data['pollMulti'] == true;
 
-    late final List<int> next;
-    if (multi) {
-      next = mine.contains(option)
-          ? (mine.where((o) => o != option).toList())
-          : ([...mine, option]..sort());
-    } else {
-      next = mine.contains(option) ? const [] : [option];
-    }
+      final raw = (data['pollVotes'] ?? const {}) as Map;
+      final mine = ChatMessage.choicesOf(raw[uid]);
 
-    await ref.update({
-      'pollVotes.$uid': next.isEmpty ? FieldValue.delete() : next,
+      final List<int> next;
+      if (multi) {
+        next = mine.contains(option)
+            ? (mine.where((o) => o != option).toList())
+            : ([...mine, option]..sort());
+      } else {
+        next = mine.contains(option) ? const [] : [option];
+      }
+
+      tx.update(ref, {
+        'pollVotes.$uid': next.isEmpty ? FieldValue.delete() : next,
+      });
     });
   }
 

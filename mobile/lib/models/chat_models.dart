@@ -254,14 +254,18 @@ class ChatMessage {
     );
   }
 
-  /// اختيارات صوتٍ واحد: رقماً كان (قديماً) أو قائمةً (متعدّداً)
+  /// اختيارات صوتٍ واحد: رقماً كان (قديماً) أو قائمةً (متعدّداً).
+  ///
+  /// بلا تكرار: قائمةٌ فيها الخيار مرّتين تُضخّم عدّاده — والقواعد تحرس
+  /// مفتاح صاحب الصوت لا شكل قيمته، فالحراسة هنا
   static List<int> choicesOf(dynamic value) {
     if (value is num) return [value.toInt()];
     if (value is List) {
-      return [
-        for (final v in value)
-          if (v is num) v.toInt()
-      ];
+      final seen = <int>{};
+      for (final v in value) {
+        if (v is num) seen.add(v.toInt());
+      }
+      return seen.toList()..sort();
     }
     return const [];
   }
