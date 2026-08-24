@@ -4,6 +4,7 @@ const User = require('../src/models/User');
 const Institute = require('../src/models/Institute');
 const Recitation = require('../src/models/Recitation');
 const RefreshToken = require('../src/models/RefreshToken');
+const ChatMedia = require('../src/models/ChatMedia');
 const {
   loginUser,
   createInstituteFixture,
@@ -158,6 +159,67 @@ describe('Self-service account deletion', () => {
       expect(teacher.memberships).toHaveLength(0);
       expect(student.memberships).toHaveLength(0);
       expect(student.institute).toBeNull();
+    });
+
+    // وسائط المحادثة أثقل ما في القاعدة. لو نجت من الحذف لبقيت إلى
+    // الأبد: لا دار تُنسب إليها ولا واجهة تصل إليها — ونكون قد وعدنا
+    // في سياسة الخصوصية بحذفٍ لم يقع.
+    it('deletes the chat media of a purged institute', async () => {
+      const fx = await createInstituteFixture();
+      const instituteId = fx.institute._id || fx.institute.id;
+
+      await ChatMedia.create({
+        institute: instituteId,
+        uploadedBy: fx.student.id,
+        chatId: 'room-1',
+        kind: 'image',
+        contentType: 'image/jpeg',
+        size: 1024,
+        accessKey: 'k1',
+        data: Buffer.from('x')
+      });
+
+      await request(app)
+        .post('/api/auth/delete-account')
+        .set('Authorization', `Bearer ${fx.owner.token}`)
+        .send({ confirm: 'حذف', password: TEST_PASSWORD });
+
+      expect(await ChatMedia.countDocuments({ institute: instituteId })).toBe(0);
+    });
+
+    it('deletes media a leaving member uploaded, keeping the rest', async () => {
+      const fx = await createInstituteFixture();
+      const instituteId = fx.institute._id || fx.institute.id;
+
+      await ChatMedia.create({
+        institute: instituteId,
+        uploadedBy: fx.student.id,
+        chatId: 'room-1',
+        kind: 'voice',
+        contentType: 'audio/mp4',
+        size: 2048,
+        accessKey: 'k2',
+        data: Buffer.from('x')
+      });
+      await ChatMedia.create({
+        institute: instituteId,
+        uploadedBy: fx.teacher.id,
+        chatId: 'room-1',
+        kind: 'image',
+        contentType: 'image/jpeg',
+        size: 512,
+        accessKey: 'k3',
+        data: Buffer.from('y')
+      });
+
+      await request(app)
+        .post('/api/auth/delete-account')
+        .set('Authorization', `Bearer ${fx.student.token}`)
+        .send({ confirm: 'حذف', password: TEST_PASSWORD });
+
+      // ملفّه هو وحده — ووسائط الدار الباقية لم تُمسّ
+      expect(await ChatMedia.countDocuments({ uploadedBy: fx.student.id })).toBe(0);
+      expect(await ChatMedia.countDocuments({ uploadedBy: fx.teacher.id })).toBe(1);
     });
 
     it('lets a member delete their account without touching the institute', async () => {
