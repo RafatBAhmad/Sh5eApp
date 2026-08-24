@@ -98,6 +98,29 @@ describe('كشف الطالب بين تاريخين', () => {
     expect(res.statusCode).toBe(400);
   });
 
+  it('accepts a grade out of a hundred', async () => {
+    // الفحص كان يردّ العلامة فوق العشرة — والعلامة صارت من مئة
+    const res = await markOn(new Date(), {
+      memorization: { amount: 'ق', grade: 95 },
+      review: { amount: 'جزء عمّ', grade: 100 }
+    });
+
+    expect(res.statusCode).toBe(200);
+
+    const log = await request(app)
+      .get(`/api/reports/students/${fx.student.id}/log`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+    expect(log.body.data.days[0].memorization.grade).toBe(95);
+    expect(log.body.data.days[0].review.grade).toBe(100);
+  });
+
+  it('still refuses a grade above a hundred', async () => {
+    const res = await markOn(new Date(), {
+      memorization: { amount: 'ق', grade: 120 }
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
   it('records the counted errors with the grade', async () => {
     const day = new Date();
     day.setDate(day.getDate() - 1);
