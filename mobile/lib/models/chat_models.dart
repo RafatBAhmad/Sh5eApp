@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 DateTime? _toDate(dynamic v) {
   if (v is Timestamp) return v.toDate();
   if (v is DateTime) return v;
+  // نصّاً كذلك: وثيقةٌ كُتبت من غير هذا التطبيق قد تحمل تاريخاً نصّياً،
+  // ولا يصحّ أن يُسقط ذلك بناء الغرفة
+  if (v is String) return DateTime.tryParse(v);
   return null;
 }
 
@@ -28,6 +31,10 @@ class ChatRoom {
   final DateTime? lastMessageAt;
   final Map<String, dynamic> lastReadAt; // uid -> Timestamp
 
+  /// من يكتب الآن: uid -> وقت آخر ضربة مفتاح. الحداثة تُفحص عند العرض،
+  /// فمن أغلق التطبيق وهو يكتب لا يبقى «يكتب» إلى الأبد
+  final Map<String, dynamic> typing;
+
   ChatRoom({
     required this.id,
     required this.type,
@@ -45,6 +52,7 @@ class ChatRoom {
     this.lastMessage,
     this.lastMessageAt,
     this.lastReadAt = const {},
+    this.typing = const {},
   });
 
   factory ChatRoom.fromDoc(DocumentSnapshot doc) =>
@@ -74,7 +82,25 @@ class ChatRoom {
       lastMessage: d['lastMessage'],
       lastMessageAt: _toDate(d['lastMessageAt']),
       lastReadAt: Map<String, dynamic>.from(d['lastReadAt'] ?? const {}),
+      typing: Map<String, dynamic>.from(d['typing'] ?? const {}),
     );
+  }
+
+  /// متى قرأ العضو المحادثة آخر مرّة (أو null إن لم يُسجَّل له إيصال)
+  DateTime? lastReadAtOf(String uid) => _toDate(lastReadAt[uid]);
+
+  /// من يكتب الآن غيري — ومن مضى على ضربته أكثر من ثوانٍ معدودة لا يُعدّ
+  /// كاتباً: قد يكون أغلق التطبيق أو انصرف
+  List<String> typingNow(String? myUid, {int withinSeconds = 8}) {
+    final now = DateTime.now();
+    final out = <String>[];
+    typing.forEach((uid, at) {
+      if (uid == myUid) return;
+      final t = _toDate(at);
+      if (t == null) return;
+      if (now.difference(t).inSeconds.abs() <= withinSeconds) out.add(uid);
+    });
+    return out;
   }
 
   /// اسم العرض: للخاصة اسم الطرف الآخر، وإلا اسم الغرفة
@@ -160,10 +186,16 @@ class ChatMessage {
   /// معرّفات من أُشير إليهم بـ@ في النصّ
   final List<String> mentions;
 
-  /// استفتاء: سؤال وخيارات، والأصوات uid -> رقم الخيار
+  /// استفتاء: سؤال وخيارات، والأصوات uid -> اختياراته.
+  ///
+  /// الصوت قائمةٌ دائماً: الاستفتاء المفرد قائمةٌ من واحد. والسجلات
+  /// القديمة تحمل رقماً مجرّداً فتُقرأ قائمةً من واحد كذلك.
   final String? pollQuestion;
   final List<String> pollOptions;
-  final Map<String, int> pollVotes;
+  final Map<String, List<int>> pollVotes;
+
+  /// هل يُسمح باختيار أكثر من خيار؟
+  final bool pollMulti;
 
   ChatMessage({
     required this.id,
@@ -184,6 +216,7 @@ class ChatMessage {
     this.pollQuestion,
     this.pollOptions = const [],
     this.pollVotes = const {},
+    this.pollMulti = false,
   });
 
   factory ChatMessage.fromDoc(DocumentSnapshot doc) => ChatMessage.fromMap(
@@ -210,13 +243,27 @@ class ChatMessage {
       mentions: List<String>.from(d['mentions'] ?? const []),
       pollQuestion: d['pollQuestion'],
       pollOptions: List<String>.from(d['pollOptions'] ?? const []),
-      // صوتٌ بقيمة غير رقمية (كتابة ناقصة أو بيانات قديمة) كان يُسقط
+      // صوتٌ بقيمة غير مفهومة (كتابة ناقصة أو بيانات قديمة) كان يُسقط
       // بناء الرسالة كلّه، فينهار بثّ الغرفة بأسرها لا الاستفتاء وحده
       pollVotes: {
         for (final e in ((d['pollVotes'] ?? const {}) as Map).entries)
-          if (e.value is num) e.key.toString(): (e.value as num).toInt()
+          if (choicesOf(e.value).isNotEmpty)
+            e.key.toString(): choicesOf(e.value)
       },
+      pollMulti: d['pollMulti'] == true,
     );
+  }
+
+  /// اختيارات صوتٍ واحد: رقماً كان (قديماً) أو قائمةً (متعدّداً)
+  static List<int> choicesOf(dynamic value) {
+    if (value is num) return [value.toInt()];
+    if (value is List) {
+      return [
+        for (final v in value)
+          if (v is num) v.toInt()
+      ];
+    }
+    return const [];
   }
 
   bool get isPoll => type == 'poll';
@@ -233,11 +280,22 @@ class ChatMessage {
   /// عدد أصوات كل خيار في الاستفتاء
   List<int> get pollCounts {
     final counts = List<int>.filled(pollOptions.length, 0);
-    for (final v in pollVotes.values) {
-      if (v >= 0 && v < counts.length) counts[v] += 1;
+    for (final choices in pollVotes.values) {
+      for (final v in choices) {
+        if (v >= 0 && v < counts.length) counts[v] += 1;
+      }
     }
     return counts;
   }
+
+  /// من صوّت لخيارٍ بعينه
+  List<String> votersOf(int option) => [
+        for (final e in pollVotes.entries)
+          if (e.value.contains(option)) e.key
+      ];
+
+  /// عدد المصوّتين (لا عدد الأصوات — قد يختار الواحد أكثر من خيار)
+  int get pollVoterCount => pollVotes.length;
 }
 
 /// حالة حضور عضو: متصل الآن أو آخر ظهور.

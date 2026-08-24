@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
@@ -95,6 +96,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   void dispose() {
+    _typingStop?.cancel();
+    // لا نترك «يكتب» معلّقاً على من خرج من الشاشة
+    if (_typingSentAt != null) _chat.setTyping(widget.chatId, false);
     _textC.removeListener(_onDraftChanged);
     _textC.dispose();
     _rec.dispose();
@@ -134,7 +138,39 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   // ===== الإشارة بـ@ =====
 
   /// نراقب المسودّة: إن كان المؤشّر داخل كلمة تبدأ بـ@ أظهرنا قائمة الأعضاء
+  // ===== «يكتب الآن» =====
+  //
+  // إعلانٌ خفيف: نكتب مرّةً كل بضع ثوانٍ لا مع كل حرف، ونمحوه بعد صمتٍ
+  // قصير أو عند الإرسال. وكتابته تُبتلع أخطاؤها في الخدمة — مؤشّرٌ
+  // تجميلي لا يصحّ أن يُفشل شيئاً.
+  DateTime? _typingSentAt;
+  Timer? _typingStop;
+
+  void _announceTyping() {
+    if (_textC.text.trim().isEmpty) {
+      _clearTyping();
+      return;
+    }
+    final now = DateTime.now();
+    final last = _typingSentAt;
+    if (last == null || now.difference(last).inSeconds >= 4) {
+      _typingSentAt = now;
+      _chat.setTyping(widget.chatId, true);
+    }
+    _typingStop?.cancel();
+    _typingStop = Timer(const Duration(seconds: 6), _clearTyping);
+  }
+
+  void _clearTyping() {
+    _typingStop?.cancel();
+    _typingStop = null;
+    if (_typingSentAt == null) return;
+    _typingSentAt = null;
+    _chat.setTyping(widget.chatId, false);
+  }
+
   void _onDraftChanged() {
+    _announceTyping();
     final r = _room;
     if (r == null || r.type == 'private') return;
     final sel = _textC.selection.baseOffset;
@@ -183,6 +219,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final mentions = _mentionsIn(t);
     final reply = _replyTo;
     _textC.clear();
+    _clearTyping();
     _draftMentions.clear();
     setState(() {
       _replyTo = null;
@@ -237,6 +274,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Future<void> _sendPoll() async {
     final questionC = TextEditingController();
     final optionCs = [TextEditingController(), TextEditingController()];
+    var multi = false;
 
     final ok = await showDialog<bool>(
       context: context,
@@ -274,6 +312,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           setDialog(() => optionCs.add(TextEditingController())),
                     ),
                   ),
+                // سؤالٌ قد يحتمل أكثر من جواب: «أيّ الأيام تناسبك؟»
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('اختيار متعدد',
+                      style: TextStyle(fontSize: 14)),
+                  subtitle: const Text('يختار العضو أكثر من خيار',
+                      style: TextStyle(fontSize: 11)),
+                  value: multi,
+                  onChanged: (v) => setDialog(() => multi = v),
+                ),
               ],
             ),
           ),
@@ -298,6 +347,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         optionCs.map((c) => c.text).toList(),
         room: _room,
         replyTo: _takeReply(),
+        multi: multi,
       );
     } catch (e) {
       if (mounted) {
@@ -658,6 +708,19 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 setState(() => _replyTo = m);
               },
             ),
+            // من رآها ومن لم يرها بعد — لصاحب الرسالة في المجموعات
+            if (mine && (_room?.type ?? '') != 'private')
+              ListTile(
+                leading: const Icon(Icons.info_outline,
+                    color: AppTheme.primaryColor),
+                title: const Text('معلومات'),
+                subtitle: const Text('من رأى الرسالة ومن لم يرها',
+                    style: TextStyle(fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _messageInfo(m);
+                },
+              ),
             // ملصق وصلك: تحتفظ به في لوحتك فترسله متى شئت — وكان
             // يُعرض ولا سبيل إلى إعادة استعماله
             if (m.type == 'sticker')
@@ -784,6 +847,99 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   /// من صوّت في الاستفتاء ولأيّ خيار.
   ///
   /// العدد وحده لا يكفي الشيخ: يريد أن يعرف من أجاب ومن لم يجب بعد.
+  /// من رأى الرسالة ومن لم يرها بعد.
+  ///
+  /// «قرأها» لا «وصلت»: التطبيق يسجّل القراءة ولا يسجّل التسليم، فلا
+  /// نزعم علماً ليس عندنا. ومن فتح المحادثة بعد الرسالة يُحسب قارئاً.
+  void _messageInfo(ChatMessage m) {
+    final room = _room;
+    if (room == null) return;
+    final names = room.memberNames;
+
+    // إيصال الرسالة نفسها يحمل آخر عشرين غير مقروءة؛ ومن فتح المحادثة
+    // بعدها فقد رآها ولو لم يُسجَّل اسمه فيها — فنجمع الدليلين
+    final seen = <String>{...m.readBy};
+    final at = m.createdAt;
+    if (at != null) {
+      for (final uid in room.lastReadAt.keys) {
+        final t = room.lastReadAtOf(uid);
+        if (t != null && !t.isBefore(at)) seen.add(uid);
+      }
+    }
+
+    final others = room.members.where((u) => u != m.senderId).toList();
+    final read = others.where(seen.contains).toList();
+    final unread = others.where((u) => !seen.contains(u)).toList();
+
+    Widget group(String title, IconData icon, Color color, List<String> uids) {
+      if (uids.isEmpty) return const SizedBox.shrink();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            color: color.withValues(alpha: 0.10),
+            child: Row(
+              children: [
+                Icon(icon, size: 16, color: color),
+                const SizedBox(width: 6),
+                Text('$title — ${uids.length}',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold, color: color)),
+              ],
+            ),
+          ),
+          ...uids.map((uid) => ListTile(
+                dense: true,
+                leading: AppAvatar(
+                  name: names[uid] ?? '',
+                  imageData: _chat.avatarOf(uid),
+                  radius: 16,
+                ),
+                title: Text(names[uid] ?? 'عضو'),
+              )),
+        ],
+      );
+    }
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.only(bottom: 12),
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('معلومات الرسالة',
+                  textAlign: TextAlign.center,
+                  style:
+                      TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+            group('قرأها', Icons.done_all, Colors.lightBlue, read),
+            group('لم يقرأها بعد', Icons.done, Colors.grey, unread),
+            if (others.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('لا أعضاء غيرك في هذه المحادثة',
+                    textAlign: TextAlign.center),
+              ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: Text(
+                'التطبيق يسجّل القراءة لا التسليم — فمن لم يقرأها قد تكون '
+                'وصلته ولم يفتحها.',
+                style: TextStyle(fontSize: 11, color: Colors.grey),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showPollVoters(ChatMessage m) {
     final names = _room?.memberNames ?? const <String, String>{};
     final counts = m.pollCounts;
@@ -818,18 +974,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 child: Text('${m.pollOptions[i]} — ${counts[i]}',
                     style: const TextStyle(fontWeight: FontWeight.bold)),
               ),
-              ...m.pollVotes.entries
-                  .where((e) => e.value == i)
-                  .map((e) => ListTile(
+              // الصوت قائمة — والعضو قد يظهر تحت أكثر من خيار
+              ...m.votersOf(i).map((uid) => ListTile(
                         dense: true,
                         leading: AppAvatar(
-                          name: names[e.key] ?? '',
-                          imageData: _chat.avatarOf(e.key),
+                          name: names[uid] ?? '',
+                          imageData: _chat.avatarOf(uid),
                           radius: 16,
                         ),
-                        title: Text(e.key == _chat.myUid
-                            ? '${names[e.key] ?? 'أنت'} (أنت)'
-                            : (names[e.key] ?? 'عضو')),
+                        title: Text(uid == _chat.myUid
+                            ? '${names[uid] ?? 'أنت'} (أنت)'
+                            : (names[uid] ?? 'عضو')),
                       )),
               if (counts[i] == 0)
                 const Padding(
@@ -1275,6 +1430,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               },
             ),
           ),
+          _typingBar(),
           if (_mentionQuery != null) _mentionSuggestions(),
           if (_replyTo != null) _replyBar(),
           _inputBar(),
@@ -1434,14 +1590,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (!mine && m.senderName.isNotEmpty)
-            // الضغط على الاسم يفتح محادثةً خاصة معه — كما في واتساب
+            // الضغط على الاسم يفتح محادثةً خاصة معه — كما في واتساب.
+            // والاسم صغير (١١ نقطة)، فنوسّع مساحة اللمس حوله ونجعلها
+            // مصمتة كي لا تفلت الكبسة إلى الفقاعة تحته
             GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTap: () => _openPrivateWith(m.senderId, m.senderName),
-              child: Text(m.senderName,
-                  style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.primaryColor)),
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 4, left: 12),
+                child: Text(m.senderName,
+                    style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.primaryColor)),
+              ),
             ),
           if (m.replyToId != null) _quoted(m, mine),
           _content(m, mine),
@@ -1679,9 +1841,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   /// فقاعة الاستفتاء: الخيارات بنسبها، والضغط يصوّت أو يسحب الصوت
   Widget _poll(ChatMessage m, bool mine) {
     final counts = m.pollCounts;
-    final total = m.pollVotes.length;
-    final myVote = m.pollVotes[_chat.myUid];
-    final fg = mine ? Colors.white : Colors.black87;
+    final total = m.pollVoterCount;
+    final mineChoices = m.pollVotes[_chat.myUid] ?? const <int>[];
+    // أسودُ ثابت على فقاعةٍ داكنة لا يُقرأ — نأخذ لون النصّ من السمة
+    final fg = mine
+        ? Colors.white
+        : (Theme.of(context).textTheme.bodyLarge?.color ?? Colors.black87);
+    final faded = mine
+        ? Colors.white70
+        : (Theme.of(context).textTheme.bodySmall?.color ?? Colors.grey);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1701,7 +1869,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         const SizedBox(height: 6),
         ...List.generate(m.pollOptions.length, (i) {
           final ratio = total == 0 ? 0.0 : counts[i] / total;
-          final chosen = myVote == i;
+          final chosen = mineChoices.contains(i);
           return Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: InkWell(
@@ -1714,12 +1882,19 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 children: [
                   Row(
                     children: [
+                      // مربّعٌ للمتعدد ودائرةٌ للمفرد — كما تُفهم العادة
                       Icon(
                           chosen
-                              ? Icons.check_circle
-                              : Icons.radio_button_unchecked,
+                              ? (m.pollMulti
+                                  ? Icons.check_box
+                                  : Icons.check_circle)
+                              : (m.pollMulti
+                                  ? Icons.check_box_outline_blank
+                                  : Icons.radio_button_unchecked),
                           size: 16,
-                          color: fg),
+                          color: chosen
+                              ? (mine ? Colors.white : AppTheme.primaryColor)
+                              : faded),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(m.pollOptions[i],
@@ -1740,7 +1915,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       minHeight: 6,
                       backgroundColor: mine
                           ? Colors.white.withValues(alpha: 0.25)
-                          : Colors.grey.withValues(alpha: 0.2),
+                          : AppTheme.primaryColor.withValues(alpha: 0.18),
                       valueColor: AlwaysStoppedAnimation(
                           mine ? Colors.white : AppTheme.primaryColor),
                     ),
@@ -1757,16 +1932,72 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(total == 0 ? 'لا أصوات بعد' : 'صوّت $total — اعرض',
+              Text(
+                  total == 0
+                      ? (m.pollMulti
+                          ? 'لا أصوات بعد — الاختيار متعدد'
+                          : 'لا أصوات بعد')
+                      : 'صوّت $total — اعرض'
+                          '${m.pollMulti ? ' (اختيار متعدد)' : ''}',
                   style: TextStyle(
                       fontSize: 11,
                       decoration:
                           total == 0 ? null : TextDecoration.underline,
-                      color: mine ? Colors.white70 : Colors.grey[600])),
+                      color: faded)),
             ],
           ),
         ),
       ],
+    );
+  }
+
+  /// «فلان يكتب…» فوق حقل الكتابة — بصورته كما في واتساب.
+  ///
+  /// الحداثة تُفحص عند العرض لا عند الكتابة: من أغلق التطبيق وهو يكتب
+  /// كان يبقى «يكتب» إلى الأبد لو اعتمدنا على محوه لإعلانه.
+  Widget _typingBar() {
+    final r = _room;
+    if (r == null) return const SizedBox.shrink();
+    final uids = r.typingNow(_chat.myUid);
+    if (uids.isEmpty) return const SizedBox.shrink();
+
+    final names = uids
+        .map((u) => r.memberNames[u] ?? 'عضو')
+        .toList();
+    final label = r.type == 'private'
+        ? 'يكتب…'
+        : (names.length == 1
+            ? '${names.first} يكتب…'
+            : (names.length == 2
+                ? '${names[0]} و${names[1]} يكتبان…'
+                : '${names.length} أعضاء يكتبون…'));
+
+    return Container(
+      width: double.infinity,
+      color: Theme.of(context).cardColor.withValues(alpha: 0.85),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Row(
+        children: [
+          // صور من يكتبون — حتى ثلاثة، كما تفعل المجموعات
+          ...uids.take(3).map((u) => Padding(
+                padding: const EdgeInsetsDirectional.only(end: 4),
+                child: AppAvatar(
+                  name: r.memberNames[u] ?? '',
+                  imageData: _chat.avatarOf(u),
+                  radius: 10,
+                ),
+              )),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(label,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 12,
+                    fontStyle: FontStyle.italic,
+                    color: AppTheme.primaryColor)),
+          ),
+        ],
+      ),
     );
   }
 

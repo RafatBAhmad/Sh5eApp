@@ -87,6 +87,15 @@ service cloud.firestore {
              .diff(resource.data.get('lastReadAt', {})).affectedKeys()
              .hasOnly([request.auth.uid]);
     }
+    // «يكتب الآن» خريطة مشتركة كذلك (uid -> وقت): يكتب المرء مفتاحه هو،
+    // فلا يُوهم الغرفة أن فلاناً يكتب ولا يمحو إعلان غيره
+    function typingIsMine() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+                .hasAny(['typing'])
+        || request.resource.data.get('typing', {})
+             .diff(resource.data.get('typing', {})).affectedKeys()
+             .hasOnly([request.auth.uid]);
+    }
 
     // حالة الحضور: كل موثَّق يقرأ، ولا يكتب إلا وثيقته هو
     match /presence/{uid} {
@@ -132,9 +141,11 @@ service cloud.firestore {
         || (isRoomAdmin(resource.data)
             && request.auth.uid in resource.data.members
             && readReceiptIsMine()
+            && typingIsMine()
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['name', 'description', 'readOnly',
-                           'lastMessage', 'lastMessageAt', 'lastReadAt']))
+                           'lastMessage', 'lastMessageAt', 'lastReadAt',
+                           'typing']))
 
         // ٢ب) صورة المجموعة المخصّصة — لمنشئها وحده. صورة الحلقة والدار
         //     العامة يضبطها الخادم من صورة الحلقة/شعار الدار، فلا تُكتب من
@@ -148,11 +159,13 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(['image']))
 
-        // ٣) عضو عادي: آخر رسالة وإيصال قراءته هو
+        // ٣) عضو عادي: آخر رسالة وإيصال قراءته هو وإعلان كتابته هو
         || (request.auth.uid in resource.data.members
             && readReceiptIsMine()
+            && typingIsMine()
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(['lastMessage', 'lastMessageAt', 'lastReadAt']))
+                 .hasOnly(['lastMessage', 'lastMessageAt', 'lastReadAt',
+                           'typing']))
 
         // ٤) الخروج الذاتي: قائمة الأعضاء الجديدة = القديمة ناقص المستخدم
         //    نفسه فقط — فلا يستطيع إخراج غيره ولا إدخال نفسه بهذا المسار.

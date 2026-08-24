@@ -328,7 +328,7 @@ class ChatService {
   /// إرسال استفتاء — سؤال وخيارات، والأصوات تُجمع في الرسالة نفسها
   Future<void> sendPoll(
       String chatId, String question, List<String> options,
-      {ChatRoom? room, ChatMessage? replyTo}) async {
+      {ChatRoom? room, ChatMessage? replyTo, bool multi = false}) async {
     final q = question.trim();
     final opts = options
         .map((o) => o.trim())
@@ -345,7 +345,8 @@ class ChatService {
       'type': 'poll',
       'pollQuestion': q,
       'pollOptions': opts,
-      'pollVotes': <String, int>{},
+      'pollVotes': <String, dynamic>{},
+      'pollMulti': multi,
       'createdAt': FieldValue.serverTimestamp(),
       'readBy': [myUid],
       'reactions': {},
@@ -356,17 +357,52 @@ class ChatService {
   /// التصويت في استفتاء — كبسة على الخيار نفسه تسحب الصوت.
   /// نكتب مفتاح المستخدم وحده (لا الخريطة كاملةً) لأن القواعد تمنع المساس
   /// بأصوات غيره، ولئلا يُمحى صوتٌ وصل بيننا وبين القراءة.
+  /// تصويت: يُضيف الخيار أو يسحبه.
+  ///
+  /// الصوت قائمةٌ دائماً — والمفرد قائمةٌ من واحد يحلّ محلّ سابقه. ونكتب
+  /// مفتاح المستخدم وحده لا الخريطة كاملةً، فقواعد Firestore تمنع المساس
+  /// بأصوات غيره أصلاً.
   Future<void> votePoll(String chatId, String msgId, int option) async {
     final uid = myUid;
     if (uid == null) return;
     final ref = _chats.doc(chatId).collection('messages').doc(msgId);
     final snap = await ref.get();
-    final votes = Map<String, dynamic>.from(snap.data()?['pollVotes'] ?? {});
-    final current = votes[uid];
+    final data = snap.data() ?? const {};
+    final multi = data['pollMulti'] == true;
+
+    final raw = (data['pollVotes'] ?? const {}) as Map;
+    final mine = ChatMessage.choicesOf(raw[uid]);
+
+    late final List<int> next;
+    if (multi) {
+      next = mine.contains(option)
+          ? (mine.where((o) => o != option).toList())
+          : ([...mine, option]..sort());
+    } else {
+      next = mine.contains(option) ? const [] : [option];
+    }
+
     await ref.update({
-      'pollVotes.$uid':
-          current == option ? FieldValue.delete() : option,
+      'pollVotes.$uid': next.isEmpty ? FieldValue.delete() : next,
     });
+  }
+
+  // ===== «يكتب الآن» =====
+
+  /// يُعلن أن صاحب الجهاز يكتب في هذه الغرفة (أو يمحو الإعلان).
+  ///
+  /// كتابةٌ خفيفة على وثيقة الغرفة بمفتاح المستخدم وحده. وتُبتلع أخطاؤها:
+  /// مؤشّرٌ تجميلي لا يصحّ أن يُفشل الكتابة نفسها — ولا أن يُزعج من لم
+  /// تُنشَر عنده قواعد Firestore الجديدة بعد.
+  Future<void> setTyping(String chatId, bool typing) async {
+    final uid = myUid;
+    if (uid == null) return;
+    try {
+      await _chats.doc(chatId).update({
+        'typing.$uid':
+            typing ? FieldValue.serverTimestamp() : FieldValue.delete(),
+      });
+    } catch (_) {}
   }
 
   Future<void> sendImage(String chatId, File file,
