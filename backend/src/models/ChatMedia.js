@@ -40,6 +40,11 @@ const chatMediaSchema = new mongoose.Schema({
 chatMediaSchema.index({ institute: 1, createdAt: -1 });
 // القراءة بالمعرّف والمفتاح معاً
 chatMediaSchema.index({ accessKey: 1 });
+// صفحة المساحة تُستعمل حين تكبر المجموعة — وهذان ترتيباها. والمركّب
+// أعلاه لا يخدم واحداً منهما: الحذف بالمدّة على المنصّة كلها لا يذكر
+// institute، و«الأكبر أولاً» ترتيبٌ في الذاكرة بلا فهرس.
+chatMediaSchema.index({ createdAt: 1 });
+chatMediaSchema.index({ size: -1 });
 
 const ChatMedia = mongoose.model('ChatMedia', chatMediaSchema);
 

@@ -15,7 +15,10 @@ const logger = require('../utils/logger');
 const INSTITUTE_SCOPED = [
   'Recitation', 'Attendance', 'Behavior', 'Certificate',
   'Group', 'Notification', 'SessionCancellation',
-  'NotificationCampaign', 'StudyPlan', 'PrintOrder'
+  'NotificationCampaign', 'StudyPlan', 'PrintOrder',
+  // وسائط المحادثة: أثقل ما في القاعدة، ولو بقيت بعد حذف الدار لبقيت
+  // إلى الأبد — لا دار تُنسب إليها ولا واجهة تصل إليها.
+  'ChatMedia'
 ];
 
 /** تحميل نموذج بأمان (بعض النماذج قد تُحذف/تُعاد تسميتها لاحقاً) */
@@ -203,6 +206,11 @@ async function deleteAccount(ownerId) {
       { $set: { createdBy: null } }
     );
   }
+
+  // وسائط رفعها الحساب في دورٍ لا يملكها: الدار باقية والملفات ملكه،
+  // فتُحذف معه. (وسائط داره المملوكة سبق حذفها في purgeInstitute.)
+  const ChatMedia = model('ChatMedia');
+  if (ChatMedia) await ChatMedia.deleteMany({ uploadedBy: { $in: ids } });
 
   const Notification = model('Notification');
   if (Notification) {

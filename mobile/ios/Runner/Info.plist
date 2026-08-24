@@ -28,10 +28,14 @@
 	<string></string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- التطبيق لا يستعمل تشفيراً غير HTTPS القياسي، وهو مُعفى. بدون هذا
+	     المفتاح يسأل App Store Connect عن الامتثال التصديري مع كل رفعة. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>يُستخدم لالتقاط صورة للملف الشخصي أو شعار الدار</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>يُستخدم لاختيار صورة الملف الشخصي وشعار الدار</string>
+	<string>يُستخدم لاختيار صورة الملف الشخصي وشعار الدار وإرسال الصور في محادثات الدار</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>يُستخدم لتسجيل الملاحظات الصوتية داخل محادثات الدار</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
