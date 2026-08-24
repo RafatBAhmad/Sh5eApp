@@ -3,7 +3,9 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:provider/provider.dart';
 
+import '../../models/grading_rules.dart';
 import '../../providers/group_provider.dart';
+import '../../services/api_service.dart';
 import '../../utils/arabic_search.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -31,6 +33,9 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   // studentId -> {student, status}
   List<Map<String, dynamic>> _sheet = [];
 
+  // قاعدة العلامات في هذه الدار — بها يُحتسب الخصم من عدد الأخطاء
+  GradingRules _rules = const GradingRules();
+
   // بحث بالاسم: الحلقة قد تضمّ عشرات الطلاب، والتمرير إلى اسمٍ بعينه عناء.
   // البحث يُصفّي المعروض فقط — والحفظ يبقى على كل من في الكشف
   final _searchC = TextEditingController();
@@ -52,7 +57,21 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   @override
   void initState() {
     super.initState();
+    _loadRules();
     _loadSheet();
+  }
+
+  /// أوزان الأخطاء وعلامة النجاح — بها تُحسب العلامة أمام الشيخ فوراً
+  Future<void> _loadRules() async {
+    try {
+      final res = await ApiService().get('/institutes/me', requiresAuth: true);
+      if (res['success'] == true && mounted) {
+        setState(() => _rules = GradingRules.fromJson(
+            (res['data']?['gradingRules'] as Map?)?.cast<String, dynamic>()));
+      }
+    } catch (_) {
+      // الافتراضي يكفي — والشيخ يكتب العلامة بيده إن لزم
+    }
   }
 
   @override
@@ -117,10 +136,14 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                   ? '${entry['memorization']?['amount'] ?? ''}'
                   : '',
               'grade': attended ? (entry['memorization']?['grade']) : null,
+              // عدد الأخطاء يُحفظ كما يُحفظ المقدار — منه تُراجَع العلامة
+              'errors':
+                  attended ? (entry['memorization']?['errors']) : null,
             },
             'review': {
               'amount': attended ? '${entry['review']?['amount'] ?? ''}' : '',
               'grade': attended ? (entry['review']?['grade']) : null,
+              'errors': attended ? (entry['review']?['errors']) : null,
             },
             'nextMemorization':
                 attended ? '${entry['nextMemorization'] ?? ''}' : '',
@@ -322,18 +345,28 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                           }),
                                         ],
                                       ),
+                                      // مفتاحٌ لكل طالب: الحقل يحمل حالته
+                                      // (متحكّم النصّ)، وبلا مفتاح يُعاد
+                                      // استعماله لطالبٍ آخر عند البحث
+                                      // فتظهر علامة غيره
                                       _PortionRow(
+                                        key: ValueKey(
+                                            'mem_${student['_id']}'),
                                         label: 'الحفظ',
                                         icon: Icons.menu_book_outlined,
                                         entry: entry,
                                         field: 'memorization',
+                                        rules: _rules,
                                       ),
                                       const SizedBox(height: 6),
                                       _PortionRow(
+                                        key: ValueKey(
+                                            'rev_${student['_id']}'),
                                         label: 'المراجعة',
                                         icon: Icons.repeat,
                                         entry: entry,
                                         field: 'review',
+                                        rules: _rules,
                                       ),
                                       const SizedBox(height: 10),
                                       Text('واجب الحلقة القادمة',
@@ -435,64 +468,201 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 }
 
 /// سطر «مقدار + علامة» للحفظ أو للمراجعة داخل كشف الحضور
-class _PortionRow extends StatelessWidget {
+class _PortionRow extends StatefulWidget {
   final String label;
   final IconData icon;
   final Map<String, dynamic> entry;
   final String field;
 
-  // الكتابة تُحدِّث خريطة الكشف مباشرةً، وهي نفسها التي يقرأها الحفظ،
-  // فلا حاجة لإعادة بناء الواجهة عند كل حرف.
+  /// قاعدة الدار — بها يُحتسب الخصم من عدد الأخطاء
+  final GradingRules rules;
+
   const _PortionRow({
+    super.key,
     required this.label,
     required this.icon,
     required this.entry,
     required this.field,
+    required this.rules,
   });
 
   @override
-  Widget build(BuildContext context) {
-    final portion = (entry[field] as Map?) ?? {};
-    entry[field] = portion;
+  State<_PortionRow> createState() => _PortionRowState();
+}
 
-    return Row(
+class _PortionRowState extends State<_PortionRow> {
+  late final TextEditingController _gradeC;
+
+  /// خريطة القسم داخل سجلّ الطالب — تُحوَّل مرّةً ثم تُعدَّل في مكانها،
+  /// فالحفظ يقرأ الخريطة نفسها التي تكتب فيها الواجهة
+  Map<String, dynamic> get _portion {
+    final raw = widget.entry[widget.field];
+    if (raw is Map<String, dynamic>) return raw;
+    final converted = <String, dynamic>{};
+    if (raw is Map) {
+      raw.forEach((k, v) => converted['$k'] = v);
+    }
+    widget.entry[widget.field] = converted;
+    return converted;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _gradeC = TextEditingController(
+        text: _portion['grade'] == null
+            ? ''
+            : _fmt(_portion['grade'] as num));
+  }
+
+  @override
+  void dispose() {
+    _gradeC.dispose();
+    super.dispose();
+  }
+
+  static String _fmt(num v) =>
+      v == v.roundToDouble() ? '${v.round()}' : '$v';
+
+  int _count(String key) {
+    final v = ((_portion['errors'] as Map?) ?? const {})[key];
+    final n = int.tryParse('${v ?? 0}') ?? 0;
+    return n < 0 ? 0 : n;
+  }
+
+  /// تعديل عدد خطأ وإعادة احتساب العلامة — يرى الشيخ الأثر فوراً
+  void _bump(String key, int delta) {
+    final errors = Map<String, dynamic>.from(
+        (_portion['errors'] as Map?) ?? const {});
+    final next = (_count(key) + delta).clamp(0, 99);
+    errors[key] = next;
+    _portion['errors'] = errors;
+
+    if (widget.rules.enabled) {
+      final score = widget.rules.score(
+        open: _count('open'),
+        hesitation: _count('hesitation'),
+        prompt: _count('prompt'),
+      );
+      _portion['grade'] = score;
+      _gradeC.text = '$score';
+    }
+    setState(() {});
+  }
+
+  bool get _hasErrors =>
+      _count('open') + _count('hesitation') + _count('prompt') > 0 ||
+      (_portion['errors'] as Map?)?.isNotEmpty == true;
+
+  @override
+  Widget build(BuildContext context) {
+    final portion = _portion;
+    final passing = widget.rules.passScore;
+    final grade = portion['grade'];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 16, color: AppTheme.primaryColor),
-        const SizedBox(width: 6),
-        SizedBox(width: 52, child: Text(label, style: const TextStyle(fontSize: 12))),
-        Expanded(
-          flex: 3,
-          child: TextFormField(
-            initialValue: '${portion['amount'] ?? ''}',
-            style: const TextStyle(fontSize: 13),
-            decoration: const InputDecoration(
-              hintText: 'المقدار',
-              isDense: true,
-              contentPadding:
-                  EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        Row(
+          children: [
+            Icon(widget.icon, size: 16, color: AppTheme.primaryColor),
+            const SizedBox(width: 6),
+            SizedBox(
+                width: 52,
+                child: Text(widget.label,
+                    style: const TextStyle(fontSize: 12))),
+            Expanded(
+              flex: 3,
+              child: TextFormField(
+                initialValue: '${portion['amount'] ?? ''}',
+                style: const TextStyle(fontSize: 13),
+                decoration: const InputDecoration(
+                  hintText: 'المقدار',
+                  isDense: true,
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                ),
+                onChanged: (v) => portion['amount'] = v,
+              ),
             ),
-            onChanged: (v) => portion['amount'] = v,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: TextFormField(
-            initialValue: portion['grade']?.toString() ?? '',
-            style: const TextStyle(fontSize: 13),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(
-              hintText: 'من 100',
-              isDense: true,
-              contentPadding:
-                  EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextFormField(
+                controller: _gradeC,
+                style: const TextStyle(fontSize: 13),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  hintText: 'من 100',
+                  isDense: true,
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                ),
+                onChanged: (v) {
+                  final n = double.tryParse(v);
+                  portion['grade'] =
+                      (n == null || n < 0 || n > 100) ? null : n;
+                },
+              ),
             ),
-            onChanged: (v) {
-              final n = double.tryParse(v);
-              portion['grade'] = (n == null || n < 0 || n > 100) ? null : n;
-            },
-          ),
+          ],
         ),
+        // عدّ الأخطاء: الشيخ لا يفكّر بعلامةٍ وهو يسمع، بل يعدّ ما وقع
+        if (widget.rules.enabled)
+          Padding(
+            padding: const EdgeInsets.only(right: 74, top: 4),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _counter('فتح', 'open'),
+                _counter('تعتّة', 'hesitation'),
+                _counter('تنبيه', 'prompt'),
+                if (_hasErrors && grade is num)
+                  Text(
+                    grade >= passing ? 'ناجح' : 'راسب',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: grade >= passing ? Colors.green : Colors.red,
+                    ),
+                  ),
+              ],
+            ),
+          ),
       ],
+    );
+  }
+
+  Widget _counter(String label, String key) {
+    final n = _count(key);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: BoxDecoration(
+        color: AppTheme.primaryColor.withValues(alpha: n > 0 ? 0.14 : 0.05),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: n > 0 ? () => _bump(key, -1) : null,
+            child: Icon(Icons.remove,
+                size: 15, color: n > 0 ? null : Colors.grey[400]),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            child: Text('$label $n',
+                style: const TextStyle(
+                    fontSize: 11, fontWeight: FontWeight.bold)),
+          ),
+          InkWell(
+            onTap: () => _bump(key, 1),
+            child: const Icon(Icons.add, size: 15),
+          ),
+        ],
+      ),
     );
   }
 }

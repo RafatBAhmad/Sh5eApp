@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:provider/provider.dart';
 
+import '../../models/grading_rules.dart';
 import '../../models/recitation_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/recitation_provider.dart';
@@ -28,10 +29,26 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
   bool _loading = true;
   String? _error;
 
+  // قاعدة العلامات في الدار — بها تُحتسب الدرجة من عدد الأخطاء
+  GradingRules _rules = const GradingRules();
+
   @override
   void initState() {
     super.initState();
+    _loadRules();
     _load();
+  }
+
+  Future<void> _loadRules() async {
+    try {
+      final res = await ApiService().get('/institutes/me', requiresAuth: true);
+      if (res['success'] == true && mounted) {
+        setState(() => _rules = GradingRules.fromJson(
+            (res['data']?['gradingRules'] as Map?)?.cast<String, dynamic>()));
+      }
+    } catch (_) {
+      // الافتراضي يكفي — والمستمع يضبط الدرجة بيده إن لزم
+    }
   }
 
   Future<void> _load() async {
@@ -89,6 +106,8 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
         initialGrade: r.result?.grade,
         initialScore: r.result?.score?.toDouble(),
         initialNotes: r.result?.notes,
+        initialErrors: r.result?.errors,
+        rules: _rules,
         title: 'تعديل النتيجة',
         submitLabel: 'حفظ التعديل',
       ),
@@ -102,6 +121,7 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
       grade: edited['grade'],
       score: edited['score'],
       notes: edited['notes'],
+      errors: edited['errors'],
     );
 
     if (!mounted) return;
@@ -206,7 +226,7 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
     final result = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
-      builder: (context) => const _ResultSheet(),
+      builder: (context) => _ResultSheet(rules: _rules),
     );
     if (result == null || !mounted) return;
 
@@ -217,6 +237,7 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
       grade: result['grade'],
       score: result['score'],
       notes: result['notes'],
+      errors: result['errors'],
     );
 
     if (!mounted) return;
@@ -443,6 +464,11 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
                       Text('التقدير: ${r.result!.gradeArabic}'),
                     if (r.result!.score != null)
                       Text('الدرجة: ${r.result!.score!.toInt()} / 100'),
+                    // بيان الدرجة: ممّ خُصمت — فلا تبقى رقماً بلا سند
+                    if (r.result!.errorsSummary != null)
+                      Text('ما وقع: ${r.result!.errorsSummary}',
+                          style: TextStyle(
+                              fontSize: 12, color: Colors.grey[600])),
                     if (r.result!.notes != null &&
                         r.result!.notes!.isNotEmpty)
                       Text('ملاحظات الشيخ: ${r.result!.notes}'),
@@ -506,6 +532,8 @@ class _ResultSheet extends StatefulWidget {
   final String? initialGrade;
   final double? initialScore;
   final String? initialNotes;
+  final Map<String, dynamic>? initialErrors;
+  final GradingRules rules;
   final String title;
   final String submitLabel;
 
@@ -514,6 +542,8 @@ class _ResultSheet extends StatefulWidget {
     this.initialGrade,
     this.initialScore,
     this.initialNotes,
+    this.initialErrors,
+    this.rules = const GradingRules(),
     this.title = 'تسجيل نتيجة التسميع',
     this.submitLabel = 'حفظ النتيجة',
   });
@@ -530,6 +560,47 @@ class _ResultSheetState extends State<_ResultSheet> {
   late double _score = widget.initialScore ?? 90;
   late final _notesController =
       TextEditingController(text: widget.initialNotes ?? '');
+
+  // ما وقع في التسميع — منه تُحتسب الدرجة بأوزان الدار
+  late final Map<String, int> _errors = {
+    'open': _initial('open'),
+    'hesitation': _initial('hesitation'),
+    'prompt': _initial('prompt'),
+  };
+  late bool _counted = widget.initialErrors != null &&
+      ['open', 'hesitation', 'prompt']
+          .any((k) => widget.initialErrors![k] != null);
+
+  int _initial(String key) {
+    final v = widget.initialErrors?[key];
+    if (v is num) return v.toInt();
+    return int.tryParse('${v ?? 0}') ?? 0;
+  }
+
+  /// عدّ الأخطاء يُعيد حساب الدرجة والنجاح والتقدير أمام المستمع
+  void _bump(String key, int delta) {
+    setState(() {
+      _errors[key] = (_errors[key]! + delta).clamp(0, 99);
+      _counted = true;
+      final score = widget.rules.score(
+        open: _errors['open']!,
+        hesitation: _errors['hesitation']!,
+        prompt: _errors['prompt']!,
+      );
+      _score = score.toDouble();
+      _passed = widget.rules.passes(score);
+      _grade = _gradeFor(score);
+    });
+  }
+
+  /// تقديرٌ يوافق الدرجة — فلا يتناقض «ممتاز» مع خمسين
+  String _gradeFor(int score) {
+    if (!widget.rules.passes(score)) return 'fail';
+    if (score >= 95) return 'excellent';
+    if (score >= 85) return 'very_good';
+    if (score >= 75) return 'good';
+    return 'acceptable';
+  }
 
   @override
   void dispose() {
@@ -581,6 +652,37 @@ class _ResultSheetState extends State<_ResultSheet> {
             ),
             const SizedBox(height: 16),
 
+            // عدّ الأخطاء — الشيخ يعدّ ما وقع والتطبيق يحسب الدرجة
+            if (widget.rules.enabled) ...[
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text('ما وقع في التسميع',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.grey[700])),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _errorCounter('فتح', 'open'),
+                  _errorCounter('تعتّة', 'hesitation'),
+                  _errorCounter('تنبيه', 'prompt'),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _counted
+                    ? 'الدرجة محسوبة: ${_score.toInt()} من 100 — '
+                        '${_passed ? 'ناجح' : 'راسب'}'
+                    : 'عُدَّ الأخطاء لتُحسب الدرجة، أو اضبطها بيدك أدناه',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+              ),
+              const SizedBox(height: 12),
+            ],
+
             // التقدير
             DropdownButtonFormField<String>(
               value: _grade,
@@ -623,6 +725,7 @@ class _ResultSheetState extends State<_ResultSheet> {
                   'grade': _grade,
                   'score': _score.toInt(),
                   'notes': _notesController.text.trim(),
+                  if (_counted) 'errors': Map<String, int>.from(_errors),
                 });
               },
               child: Padding(
@@ -630,6 +733,49 @@ class _ResultSheetState extends State<_ResultSheet> {
                 child: Text(widget.submitLabel,
                     style: const TextStyle(fontSize: 16)),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _errorCounter(String label, String key) {
+    final n = _errors[key]!;
+    return Expanded(
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 3),
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        decoration: BoxDecoration(
+          color: AppTheme.primaryColor.withValues(alpha: n > 0 ? 0.14 : 0.05),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          children: [
+            Text(label, style: const TextStyle(fontSize: 11)),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  constraints:
+                      const BoxConstraints(minWidth: 30, minHeight: 30),
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.remove, size: 16),
+                  onPressed: n > 0 ? () => _bump(key, -1) : null,
+                ),
+                Text('$n',
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.bold)),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  constraints:
+                      const BoxConstraints(minWidth: 30, minHeight: 30),
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.add, size: 16),
+                  onPressed: () => _bump(key, 1),
+                ),
+              ],
             ),
           ],
         ),

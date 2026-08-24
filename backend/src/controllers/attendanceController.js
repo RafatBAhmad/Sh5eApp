@@ -1,16 +1,32 @@
 const Attendance = require('../models/Attendance');
 const Group = require('../models/Group');
+const Institute = require('../models/Institute');
 const User = require('../models/User');
 const logger = require('../utils/logger');
+const { scoreFromErrors, cleanErrors, rulesOf } = require('../utils/grading');
 
-// مقدار الحفظ/المراجعة وعلامته كما يرسلهما التطبيق — نص مقتضب وعلامة من 100
-const cleanPortion = (portion) => ({
-  amount: String(portion?.amount || '').trim().slice(0, 120),
-  grade: portion?.grade === null || portion?.grade === undefined ||
+// مقدار الحفظ/المراجعة وعلامته كما يرسلهما التطبيق — نص مقتضب وعلامة من 100.
+//
+// وللشيخ أن يرسل عدد الأخطاء بدل العلامة (فتحٌ وتعتّةٌ وتنبيه)، فتُحتسب
+// العلامة بأوزان الدار. وما كتبه الشيخ بيده يبقى مقدَّماً على الاحتساب:
+// قد يرى في الطالب ما لا يقع تحت العدّ.
+const cleanPortion = (portion, rules) => {
+  const errors = cleanErrors(portion?.errors);
+  const computed = rules?.enabled === false
+    ? null
+    : scoreFromErrors(portion?.errors, rules);
+
+  const explicit = portion?.grade === null || portion?.grade === undefined ||
     portion?.grade === ''
     ? null
-    : Math.min(100, Math.max(0, Number(portion.grade)))
-});
+    : Math.min(100, Math.max(0, Number(portion.grade)));
+
+  return {
+    amount: String(portion?.amount || '').trim().slice(0, 120),
+    grade: explicit ?? (computed ? computed.score : null),
+    ...(errors ? { errors } : {})
+  };
+};
 
 const normalizeDate = (dateInput) => {
   const d = new Date(dateInput);
@@ -40,6 +56,11 @@ exports.markAttendance = async (req, res) => {
 
     const sessionDate = normalizeDate(date);
 
+    // قاعدة العلامات في هذه الدار — بها تُحتسب الأخطاء علاماتٍ
+    const institute = await Institute.findById(req.user.institute)
+      .select('gradingRules').lean();
+    const rules = rulesOf(institute);
+
     // Validate that all students are members of the institute
     const studentIds = records.map((r) => r.studentId);
     // منتسبو هذه الحلقة — قد يكون بينهم شيخ انتسب طالباً لحلقة غيره
@@ -64,8 +85,8 @@ exports.markAttendance = async (req, res) => {
                 : null,
               // ما أنجزه في الجلسة: حفظ ومراجعة، لكلٍّ مقداره وعلامته
               session: {
-                memorization: cleanPortion(r.memorization),
-                review: cleanPortion(r.review)
+                memorization: cleanPortion(r.memorization, rules),
+                review: cleanPortion(r.review, rules)
               },
               // واجب الحلقة القادمة
               nextAssignment: {

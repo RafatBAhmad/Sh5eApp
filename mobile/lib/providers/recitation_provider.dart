@@ -160,6 +160,7 @@ class RecitationProvider with ChangeNotifier {
     int? score,
     String? notes,
     List<Map<String, String>>? mistakes,
+    Map<String, dynamic>? errors,
   }) async {
     _error = null;
 
@@ -172,6 +173,8 @@ class RecitationProvider with ChangeNotifier {
           if (score != null) 'score': score,
           if (notes != null && notes.isNotEmpty) 'notes': notes,
           if (mistakes != null && mistakes.isNotEmpty) 'mistakes': mistakes,
+          // عدد ما وقع في الجلسة — يُحفظ ليُراجَع أثر العلامة
+          if (errors != null) 'errors': errors,
         },
         requiresAuth: true,
       );
@@ -199,6 +202,7 @@ class RecitationProvider with ChangeNotifier {
     String? grade,
     int? score,
     String? notes,
+    Map<String, dynamic>? errors,
   }) async {
     _error = null;
     try {
@@ -209,6 +213,7 @@ class RecitationProvider with ChangeNotifier {
           if (grade != null) 'grade': grade,
           if (score != null) 'score': score,
           if (notes != null) 'notes': notes,
+          if (errors != null) 'errors': errors,
         },
         requiresAuth: true,
       );

@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
@@ -46,6 +47,16 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: Text('تقرير ${widget.studentName ?? 'الطالب'}'),
+        actions: [
+          // كشفٌ بمدىً يختاره: علامات كل يوم وما طُلب فيه
+          IconButton(
+            tooltip: 'كشف بين تاريخين',
+            icon: const Icon(Icons.date_range_outlined),
+            onPressed: () => context.push(
+                '/reports/student/${widget.studentId}/log'
+                '?name=${Uri.encodeComponent(widget.studentName ?? '')}'),
+          ),
+        ],
       ),
       body: Consumer<ReportProvider>(
         builder: (context, provider, child) {

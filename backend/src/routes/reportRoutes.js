@@ -7,7 +7,8 @@ const {
   getInstituteOverview,
   getStats,
   getChildren,
-  getMonthlyAwards
+  getMonthlyAwards,
+  getStudentLog
 } = require('../controllers/reportController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
@@ -26,6 +27,14 @@ router.get(
   [param('id').isMongoId().withMessage('معرف غير صحيح')],
   validate,
   getStudentProgress
+);
+
+// كشف لقاءات الطالب بين تاريخين: علاماته وما طُلب منه في كل يوم
+router.get(
+  '/students/:id/log',
+  [param('id').isMongoId().withMessage('معرف غير صحيح')],
+  validate,
+  getStudentLog
 );
 
 // أبناء ولي أمر — لفتح تقرير التقدم لكل ابن

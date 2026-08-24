@@ -396,6 +396,69 @@ exports.updateSemesterRules = async (req, res) => {
   }
 };
 
+// @desc    تحديث قاعدة احتساب العلامة من الأخطاء
+// @route   PUT /api/institutes/me/grading-rules
+// @access  Private (super_admin, admin)
+//
+// الشيخ يعدّ الفتح والتعتّة والتنبيه، والتطبيق يحسب العلامة من مئة
+// ويحكم بالنجاح. أوزان كل خطأ وعلامة النجاح تضبطها الدار من هنا.
+exports.updateGradingRules = async (req, res) => {
+  try {
+    const institute = await Institute.findById(req.user.institute);
+    if (!institute) {
+      return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
+    }
+
+    const current = institute.gradingRules?.toObject
+      ? institute.gradingRules.toObject()
+      : (institute.gradingRules || {});
+    const next = { ...current };
+
+    const numbers = [
+      'passScore', 'openPenalty', 'hesitationPenalty', 'promptPenalty'
+    ];
+    for (const f of numbers) {
+      if (req.body[f] === undefined) continue;
+      const v = Number(req.body[f]);
+      if (!Number.isFinite(v) || v < 0 || v > 100) {
+        return res.status(400).json({
+          success: false,
+          message: 'قيم العلامات يجب أن تكون بين 0 و100'
+        });
+      }
+      next[f] = v;
+    }
+
+    if (req.body.enabled !== undefined) {
+      next.enabled = req.body.enabled === true || req.body.enabled === 'true';
+    }
+
+    // خصمٌ معدوم في الأخطاء الثلاثة يجعل كل تسميع مئةً — وهو ليس ضبطاً
+    if (next.openPenalty === 0 && next.hesitationPenalty === 0 &&
+        next.promptPenalty === 0 && next.enabled) {
+      return res.status(400).json({
+        success: false,
+        message: 'اجعل لواحدٍ من الأخطاء وزناً على الأقل، أو أطفئ الاحتساب التلقائي'
+      });
+    }
+
+    institute.gradingRules = next;
+    await institute.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'تم تحديث قاعدة العلامات',
+      data: institute.gradingRules
+    });
+  } catch (error) {
+    logger.error('Error in updateGradingRules:', { error: error.message });
+    res.status(500).json({
+      success: false,
+      message: 'حدث خطأ في تحديث قاعدة العلامات'
+    });
+  }
+};
+
 // @desc    تحديث بانر الإعلان العام (إضافة/تعديل/تفعيل/حذف)
 // @route   PUT /api/institutes/me/banner
 // @access  Private (super_admin, admin)

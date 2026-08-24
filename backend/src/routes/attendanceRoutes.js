@@ -45,17 +45,34 @@ router.post(
       .optional({ nullable: true })
       .isInt({ min: 1, max: 5 })
       .withMessage('التقييم من نجمة إلى خمس'),
-    // مقدار الحفظ والمراجعة في هذه الجلسة وعلامتاهما
+    // مقدار الحفظ والمراجعة في هذه الجلسة وعلامتاهما.
+    // العلامة من 100: صارت كذلك في النموذج والواجهة، وبقي هذا الفحص على
+    // العشرة القديمة فيردّ كشفاً صحيحاً بخطأٍ لا سبب له
     body('records.*.memorization.amount').optional().trim().isLength({ max: 120 }),
     body('records.*.memorization.grade')
       .optional({ nullable: true })
-      .isFloat({ min: 0, max: 10 })
-      .withMessage('العلامة من 0 إلى 10'),
+      .isFloat({ min: 0, max: 100 })
+      .withMessage('العلامة من 0 إلى 100'),
     body('records.*.review.amount').optional().trim().isLength({ max: 120 }),
     body('records.*.review.grade')
       .optional({ nullable: true })
-      .isFloat({ min: 0, max: 10 })
-      .withMessage('العلامة من 0 إلى 10'),
+      .isFloat({ min: 0, max: 100 })
+      .withMessage('العلامة من 0 إلى 100'),
+    // عدد ما وقع في التسميع — منه تُحتسب العلامة بأوزان الدار
+    body('records.*.memorization.errors').optional({ nullable: true }).isObject(),
+    body('records.*.memorization.errors.open')
+      .optional({ nullable: true }).isInt({ min: 0, max: 999 }),
+    body('records.*.memorization.errors.hesitation')
+      .optional({ nullable: true }).isInt({ min: 0, max: 999 }),
+    body('records.*.memorization.errors.prompt')
+      .optional({ nullable: true }).isInt({ min: 0, max: 999 }),
+    body('records.*.review.errors').optional({ nullable: true }).isObject(),
+    body('records.*.review.errors.open')
+      .optional({ nullable: true }).isInt({ min: 0, max: 999 }),
+    body('records.*.review.errors.hesitation')
+      .optional({ nullable: true }).isInt({ min: 0, max: 999 }),
+    body('records.*.review.errors.prompt')
+      .optional({ nullable: true }).isInt({ min: 0, max: 999 }),
     // واجب الحلقة القادمة
     body('records.*.nextMemorization').optional().trim().isLength({ max: 120 }),
     body('records.*.nextReview').optional().trim().isLength({ max: 120 })

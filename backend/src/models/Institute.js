@@ -57,6 +57,21 @@ const instituteSchema = new mongoose.Schema({
     termStartDate: { type: Date, default: null },
     termEndDate: { type: Date, default: null }
   },
+  // قاعدة احتساب العلامة من الأخطاء. الشيخ يعدّ ما وقع في التسميع —
+  // فتحاً وتعتّةً وتنبيهاً — والتطبيق يحسب الباقي من مئة ويحكم بالنجاح.
+  // الأوزان هنا لا في الشيفرة: لكل دارٍ ميزانها.
+  gradingRules: {
+    // ما دونها راسب
+    passScore: { type: Number, default: 60, min: 0, max: 100 },
+    // الفتح: توقّف فلقّنه الشيخ الكلمة التالية
+    openPenalty: { type: Number, default: 5, min: 0, max: 100 },
+    // التعتّة: تردّد وتلعثم ثم مضى
+    hesitationPenalty: { type: Number, default: 3, min: 0, max: 100 },
+    // التنبيه: نبّهه على لحنٍ يسير فصحّحه
+    promptPenalty: { type: Number, default: 2, min: 0, max: 100 },
+    // إن أُطفئ كتب الشيخ العلامة بيده كما كان
+    enabled: { type: Boolean, default: true }
+  },
   // بانر إعلان عام يظهر أعلى الصفحة الرئيسية لكل الأعضاء
   banner: {
     title: { type: String, trim: true, default: '' },

@@ -103,6 +103,12 @@ const recitationSchema = new mongoose.Schema({
       },
       description: String
     }],
+    // ما عدّه المستمع في الجلسة — منه تُحتسب العلامة بأوزان الدار
+    errors: {
+      open: { type: Number, min: 0, default: null },
+      hesitation: { type: Number, min: 0, default: null },
+      prompt: { type: Number, min: 0, default: null }
+    },
     completedAt: Date
   },
   // Certificate tracking
