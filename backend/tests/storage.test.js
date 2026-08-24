@@ -28,12 +28,14 @@ describe('مساحة القاعدة', () => {
       accessKey: 'k'.repeat(48),
       data: Buffer.alloc(size, 1)
     });
-    // العمر يُضبط بعد الإنشاء: timestamps تكتب createdAt عند الإدراج
+    // العمر يُضبط بعد الإنشاء، ومن السائق الأصلي لا من mongoose:
+    // خيار timestamps تكتب createdAt عند الإدراج، وmongoose يُعلِّم الحقل
+    // immutable فيُسقط أي $set عليه **بلا خطأ** — فتبقى الوسيطة جديدة
+    // ويمرّ الاختبار على وهم. والسائق الأصلي لا يعرف هذه الطبقة.
     if (ageDays > 0) {
-      await ChatMedia.updateOne(
+      await ChatMedia.collection.updateOne(
         { _id: doc._id },
-        { $set: { createdAt: new Date(Date.now() - ageDays * DAY) } },
-        { timestamps: false }
+        { $set: { createdAt: new Date(Date.now() - ageDays * DAY) } }
       );
     }
     return doc;
