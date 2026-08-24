@@ -96,7 +96,8 @@ describe('كشف الطالب بين تاريخين', () => {
     // فيقرأ مديرُ دارٍ كشفَ طالبٍ في دارٍ أخرى
     const stranger = await loginUser({
       phoneNumber: '+966500000099',
-      name: 'مدير دار أخرى'
+      // الاسم الرباعي شرطٌ في التسجيل
+      name: 'سعيد خالد سعيد الغريب'
     });
     const created = await request(app)
       .post('/api/institutes')
