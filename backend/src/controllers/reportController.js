@@ -17,6 +17,7 @@ const {
   leaderboardStudentIds
 } = require('../utils/studentScope');
 const { resolveSemester } = require('../utils/semester');
+const { sessionContentLabel } = require('../utils/sessionLabel');
 const { monthlyPlanScores } = require('../utils/planScoring');
 
 // @desc    Student progress report: parts passed, scores, attendance
@@ -1024,5 +1025,116 @@ exports.getMonthlyAwards = async (req, res) => {
   } catch (error) {
     logger.error('Error in getMonthlyAwards:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في جوائز الشهر' });
+  }
+};
+
+// @desc    كشف لقاءات الطالب بين تاريخين — علاماته وما طُلب منه
+// @route   GET /api/reports/students/:id/log?from=&to=
+// @access  Private (الطالب نفسه، ووليّه، وشيخه، وإدارة الدار)
+//
+// «كيف كان ابني في رمضان؟» و«ماذا طُلب منه يوم كذا؟» سؤالان لا يجيب
+// عنهما منحنىً عام. هنا كشفٌ بالمدى: لكل يومٍ علامتاه وما سمّعه وما
+// طُلب منه للقاء التالي — يقرؤه الطالب ووليّه كما يقرؤه الشيخ.
+exports.getStudentLog = async (req, res) => {
+  try {
+    const studentId = req.params.id;
+    if (!(await canViewStudent(req, studentId))) {
+      return res.status(403).json({
+        success: false,
+        message: 'لا تملك صلاحية عرض هذا التقرير'
+      });
+    }
+
+    // المدى: الشهر المنصرم افتراضاً، وتاريخ النهاية يشمل يومه كاملاً
+    const now = new Date();
+    const from = req.query.from ? new Date(req.query.from) : new Date(now.getTime() - 30 * 24 * 3600 * 1000);
+    const to = req.query.to ? new Date(req.query.to) : now;
+    if (isNaN(from.getTime()) || isNaN(to.getTime())) {
+      return res.status(400).json({ success: false, message: 'تاريخ غير صحيح' });
+    }
+    if (from > to) {
+      return res.status(400).json({
+        success: false,
+        message: 'تاريخ البداية يجب أن يسبق تاريخ النهاية'
+      });
+    }
+    const toEnd = new Date(to);
+    toEnd.setUTCHours(23, 59, 59, 999);
+
+    const [sessions, recitations] = await Promise.all([
+      Attendance.find({
+        student: studentId,
+        date: { $gte: from, $lte: toEnd }
+      })
+        .select('date status session nextAssignment rating notes')
+        .sort({ date: 1 })
+        .lean(),
+      Recitation.find({
+        student: studentId,
+        institute: req.user.institute,
+        scheduledDate: { $gte: from, $lte: toEnd },
+        status: { $in: ['completed', 'failed'] }
+      })
+        .select('scheduledDate kind parts passages reviewRange result')
+        .sort({ scheduledDate: 1 })
+        .lean()
+    ]);
+
+    const days = sessions.map((s) => ({
+      date: s.date,
+      status: s.status,
+      attended: s.status === 'present' || s.status === 'late',
+      rating: s.rating ?? null,
+      memorization: {
+        amount: s.session?.memorization?.amount || '',
+        grade: s.session?.memorization?.grade ?? null,
+        errors: s.session?.memorization?.errors || null
+      },
+      review: {
+        amount: s.session?.review?.amount || '',
+        grade: s.session?.review?.grade ?? null,
+        errors: s.session?.review?.errors || null
+      },
+      nextAssignment: {
+        memorization: s.nextAssignment?.memorization || '',
+        review: s.nextAssignment?.review || ''
+      },
+      notes: s.notes || ''
+    }));
+
+    const graded = days.filter((d) => d.memorization.grade != null);
+    const gradedReview = days.filter((d) => d.review.grade != null);
+    const average = (list, key) => list.length === 0
+      ? null
+      : Number((list.reduce((a, d) => a + d[key].grade, 0) / list.length).toFixed(1));
+
+    res.status(200).json({
+      success: true,
+      data: {
+        from,
+        to: toEnd,
+        days,
+        // جلسات التسميع المسجّلة في المدى نفسه (خارج كشف الحلقة)
+        recitations: recitations.map((r) => ({
+          date: r.scheduledDate,
+          kind: r.kind,
+          label: sessionContentLabel(r),
+          passed: r.result?.passed ?? null,
+          score: r.result?.score ?? null,
+          grade: r.result?.grade || null,
+          errors: r.result?.errors || null
+        })),
+        summary: {
+          sessions: days.length,
+          attended: days.filter((d) => d.attended).length,
+          absences: days.filter((d) => !d.attended).length,
+          memorizationAverage: average(graded, 'memorization'),
+          reviewAverage: average(gradedReview, 'review')
+        }
+      }
+    });
+  } catch (error) {
+    logger.error('Error in getStudentLog:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب الكشف' });
   }
 };

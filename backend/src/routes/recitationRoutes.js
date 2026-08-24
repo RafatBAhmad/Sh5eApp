@@ -94,9 +94,15 @@ const updateResultValidation = [
   param('id')
     .isMongoId()
     .withMessage('معرف التسميع غير صحيح'),
+  // النجاح يُحتسب من الأخطاء إن لم يُرسَل صراحةً
   body('passed')
+    .optional()
     .isBoolean()
     .withMessage('حالة النجاح يجب أن تكون true أو false'),
+  body('errors').optional().isObject().withMessage('الأخطاء يجب أن تكون كائناً'),
+  body('errors.open').optional({ nullable: true }).isInt({ min: 0, max: 999 }),
+  body('errors.hesitation').optional({ nullable: true }).isInt({ min: 0, max: 999 }),
+  body('errors.prompt').optional({ nullable: true }).isInt({ min: 0, max: 999 }),
   body('grade')
     .optional()
     .isIn(['excellent', 'very_good', 'good', 'acceptable', 'fail'])

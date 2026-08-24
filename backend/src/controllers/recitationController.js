@@ -1,8 +1,11 @@
 const Recitation = require('../models/Recitation');
 const User = require('../models/User');
 const Certificate = require('../models/Certificate');
+const Institute = require('../models/Institute');
 const { notify } = require('../utils/notify');
 const { normalizeParts } = require('../utils/quran');
+const { scoreFromErrors, cleanErrors, rulesOf } = require('../utils/grading');
+const { sessionContentLabel } = require('../utils/sessionLabel');
 const { issueShieldIfDue } = require('../services/shieldAward');
 const withTransaction = require('../utils/withTransaction');
 const logger = require('../utils/logger');
@@ -26,19 +29,6 @@ const formatDateArabic = (date) => {
 // جلسة سرد (كتلة أو تراكمي) لا جلسة حفظ
 const isReviewSession = (recitation) =>
   ['block_review', 'cumulative_review'].includes(recitation.kind);
-
-// وصف محتوى الجلسة للإشعارات
-const sessionContentLabel = (recitation) => {
-  if (!isReviewSession(recitation)) {
-    return `${recitation.parts?.length || 0} جزء`;
-  }
-  const from = recitation.reviewRange?.from;
-  const to = recitation.reviewRange?.to;
-  const range = from === to ? `الجزء ${from}` : `الأجزاء ${from}–${to}`;
-  return recitation.kind === 'cumulative_review'
-    ? `سرد تراكمي من الجزء 1 إلى ${to}`
-    : `سرد ${range}`;
-};
 
 // Load a recitation scoped to the caller's institute (IDOR-safe)
 const findScopedRecitation = (id, user) => {
@@ -412,7 +402,30 @@ exports.getRecitation = async (req, res) => {
 // @access  Private (super_admin, admin, or the assigned teacher)
 exports.updateRecitationResult = async (req, res) => {
   try {
-    const { passed, grade, score, notes, mistakes } = req.body;
+    const { grade, notes, mistakes } = req.body;
+    let { passed, score } = req.body;
+
+    // الشيخ يعدّ ما وقع — فتحاً وتعتّةً وتنبيهاً — والعلامة تُحتسب بأوزان
+    // الدار. وما كتبه بيده مقدَّم: قد يرى ما لا يقع تحت العدّ.
+    const institute = await Institute.findById(req.user.institute)
+      .select('gradingRules').lean();
+    const rules = rulesOf(institute);
+    const errors = cleanErrors(req.body.errors);
+    const computed = rules.enabled ? scoreFromErrors(req.body.errors, rules) : null;
+
+    if (computed) {
+      if (score === undefined || score === null || score === '') {
+        score = computed.score;
+      }
+      if (passed === undefined || passed === null) passed = computed.passed;
+    }
+
+    if (passed === undefined || passed === null) {
+      return res.status(400).json({
+        success: false,
+        message: 'سجّل عدد الأخطاء أو حدّد النجاح صراحةً'
+      });
+    }
 
     const recitation = await findScopedRecitation(req.params.id, req.user)
       .populate('student', 'name phoneNumber parentId');
@@ -452,6 +465,7 @@ exports.updateRecitationResult = async (req, res) => {
         score,
         notes,
         mistakes: mistakes || [],
+        ...(errors ? { errors } : {}),
         completedAt: new Date()
       };
       recitation.status = passed ? 'completed' : 'failed';

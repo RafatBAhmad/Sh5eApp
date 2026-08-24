@@ -165,12 +165,16 @@ class Result {
   final String? notes;
   final DateTime? completedAt;
 
+  /// ما عدّه المستمع في الجلسة: فتحٌ وتعتّةٌ وتنبيه — منه حُسبت الدرجة
+  final Map<String, dynamic>? errors;
+
   Result({
     required this.passed,
     required this.grade,
     this.score,
     this.notes,
     this.completedAt,
+    this.errors,
   });
 
   factory Result.fromJson(Map<String, dynamic> json) {
@@ -182,7 +186,31 @@ class Result {
       completedAt: json['completedAt'] != null
           ? DateTime.parse(json['completedAt'])
           : null,
+      errors: (json['errors'] as Map?)?.cast<String, dynamic>(),
     );
+  }
+
+  /// «فتحان وتعتّة» — أو null إن لم يُعدّ شيء
+  String? get errorsSummary {
+    final e = errors;
+    if (e == null) return null;
+    int n(String k) {
+      final v = e[k];
+      return v is num ? v.toInt() : (int.tryParse('${v ?? 0}') ?? 0);
+    }
+
+    final parts = <String>[
+      if (n('open') > 0) 'فتح ${n('open')}',
+      if (n('hesitation') > 0) 'تعتّة ${n('hesitation')}',
+      if (n('prompt') > 0) 'تنبيه ${n('prompt')}',
+    ];
+    if (parts.isEmpty) {
+      return n('open') + n('hesitation') + n('prompt') == 0 &&
+              e.values.any((v) => v != null)
+          ? 'بلا أخطاء'
+          : null;
+    }
+    return parts.join(' • ');
   }
 
   String get gradeArabic {

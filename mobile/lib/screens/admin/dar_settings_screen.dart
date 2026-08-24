@@ -28,6 +28,13 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
   DateTime? _termStart;
   DateTime? _termEnd;
 
+  // قاعدة العلامات: الشيخ يعدّ الأخطاء والتطبيق يحسب العلامة
+  final _passScoreC = TextEditingController();
+  final _openC = TextEditingController();
+  final _hesitationC = TextEditingController();
+  final _promptC = TextEditingController();
+  bool _gradingEnabled = true;
+
   // الإعلان
   final _bannerTitleC = TextEditingController();
   final _bannerBodyC = TextEditingController();
@@ -46,7 +53,8 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
   void dispose() {
     for (final c in [
       _thresholdC, _belowMonthsC, _belowSessionsC, _aboveMonthsC,
-      _aboveSessionsC, _bannerTitleC, _bannerBodyC
+      _aboveSessionsC, _passScoreC, _openC, _hesitationC, _promptC,
+      _bannerTitleC, _bannerBodyC
     ]) {
       c.dispose();
     }
@@ -66,6 +74,12 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
         _aboveSessionsC.text = '${sr['atOrAboveSessions'] ?? 12}';
         _termStart = _parseDate(sr['termStartDate']);
         _termEnd = _parseDate(sr['termEndDate']);
+        final gr = d['gradingRules'] ?? {};
+        _passScoreC.text = '${gr['passScore'] ?? 60}';
+        _openC.text = '${gr['openPenalty'] ?? 5}';
+        _hesitationC.text = '${gr['hesitationPenalty'] ?? 3}';
+        _promptC.text = '${gr['promptPenalty'] ?? 2}';
+        _gradingEnabled = gr['enabled'] != false;
         final banner = d['banner'] ?? {};
         _bannerTitleC.text = (banner['title'] ?? '').toString();
         _bannerBodyC.text = (banner['body'] ?? '').toString();
@@ -139,6 +153,54 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
       if (mounted) showAppSnackBar(context, 'تعذّر الحفظ', isError: true);
     }
   }
+
+  Future<void> _saveGrading() async {
+    try {
+      final res = await _api.put('/institutes/me/grading-rules', {
+        'passScore': int.tryParse(_passScoreC.text) ?? 60,
+        'openPenalty': int.tryParse(_openC.text) ?? 5,
+        'hesitationPenalty': int.tryParse(_hesitationC.text) ?? 3,
+        'promptPenalty': int.tryParse(_promptC.text) ?? 2,
+        'enabled': _gradingEnabled,
+      }, requiresAuth: true);
+      if (!mounted) return;
+      showAppSnackBar(
+          context,
+          res['success'] == true
+              ? 'تم حفظ قاعدة العلامات'
+              : (res['message'] ?? 'خطأ'),
+          isError: res['success'] != true);
+    } catch (_) {
+      if (mounted) showAppSnackBar(context, 'تعذّر الحفظ', isError: true);
+    }
+  }
+
+  /// مثالٌ حيّ بالأوزان المكتوبة الآن — يرى المشرف أثر ضبطه قبل حفظه
+  String get _gradingExample {
+    final open = int.tryParse(_openC.text) ?? 0;
+    final hes = int.tryParse(_hesitationC.text) ?? 0;
+    final prompt = int.tryParse(_promptC.text) ?? 0;
+    final pass = int.tryParse(_passScoreC.text) ?? 60;
+    final score = (100 - (2 * open + hes + prompt)).clamp(0, 100);
+    return 'مثال: فتحان وتعتّة وتنبيه ← $score من 100 '
+        '(${score >= pass ? 'ناجح' : 'راسب'})';
+  }
+
+  Widget _numField(TextEditingController c, String label, String hint) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: TextField(
+          controller: c,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            labelText: label,
+            helperText: hint,
+            isDense: true,
+          ),
+        ),
+      );
 
   Widget _dateField(String label, DateTime? value,
       {required VoidCallback onPick, VoidCallback? onClear}) {
@@ -311,6 +373,55 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
                             onPressed: _saveSemester,
                             child: const Text('حفظ إعدادات الفصل')),
                       ),
+                    ],
+                  ),
+                ),
+
+                // قاعدة العلامات
+                _sectionCard(
+                  icon: Icons.rule_outlined,
+                  title: 'احتساب العلامة من الأخطاء',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'الشيخ يعدّ ما وقع في التسميع، والتطبيق يحسب العلامة '
+                        'من 100 ويحكم بالنجاح.',
+                        style:
+                            TextStyle(fontSize: 12, color: Colors.grey[600]),
+                      ),
+                      const SizedBox(height: 12),
+                      _numField(_passScoreC, 'علامة النجاح',
+                          'ما دونها راسب'),
+                      _numField(_openC, 'خصم الفتح',
+                          'توقّف فلقّنه الشيخ الكلمة التالية'),
+                      _numField(_hesitationC, 'خصم التعتّة',
+                          'تردّد وتلعثم ثم مضى'),
+                      _numField(_promptC, 'خصم التنبيه',
+                          'نبّهه على لحنٍ يسير فصحّحه'),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color:
+                              AppTheme.primaryColor.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(_gradingExample,
+                            style: const TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.bold)),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('الاحتساب التلقائي'),
+                        subtitle: const Text(
+                            'إن أُطفئ كتب الشيخ العلامة بيده',
+                            style: TextStyle(fontSize: 11)),
+                        value: _gradingEnabled,
+                        onChanged: (v) => setState(() => _gradingEnabled = v),
+                      ),
+                      ElevatedButton(
+                          onPressed: _saveGrading,
+                          child: const Text('حفظ قاعدة العلامات')),
                     ],
                   ),
                 ),

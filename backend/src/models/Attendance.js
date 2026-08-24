@@ -43,11 +43,22 @@ const attendanceSchema = new mongoose.Schema({
     // القديمة تبقى صحيحة (علامةٌ من 10 تقع ضمن 100 ولا تُكسر شيئاً)
     memorization: {
       amount: { type: String, trim: true, default: '' },
-      grade: { type: Number, min: 0, max: 100, default: null }
+      grade: { type: Number, min: 0, max: 100, default: null },
+      // ما عدّه الشيخ في التسميع — منه تُحتسب العلامة بأوزان الدار
+      errors: {
+        open: { type: Number, min: 0, default: null },
+        hesitation: { type: Number, min: 0, default: null },
+        prompt: { type: Number, min: 0, default: null }
+      }
     },
     review: {
       amount: { type: String, trim: true, default: '' },
-      grade: { type: Number, min: 0, max: 100, default: null }
+      grade: { type: Number, min: 0, max: 100, default: null },
+      errors: {
+        open: { type: Number, min: 0, default: null },
+        hesitation: { type: Number, min: 0, default: null },
+        prompt: { type: Number, min: 0, default: null }
+      }
     }
   },
   // واجب الحلقة القادمة الذي حدده الشيخ لهذا الطالب

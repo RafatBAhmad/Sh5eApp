@@ -14,7 +14,8 @@ const {
   getInstituteStats,
   updateSemesterRules,
   updateBanner,
-  updateRules
+  updateRules,
+  updateGradingRules
 } = require('../controllers/instituteController');
 const { getMySubscription } = require('../controllers/subscriptionController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
@@ -54,6 +55,8 @@ router.post('/me/regenerate-invite', requireInstitute, authorize('super_admin', 
 router.get('/me/stats', requireInstitute, authorize('super_admin', 'admin'), getInstituteStats);
 router.put('/me/semester-rules', requireInstitute, authorize('super_admin', 'admin'), updateSemesterRules);
 router.put('/me/banner', requireInstitute, authorize('super_admin', 'admin'), updateBanner);
+// قاعدة احتساب العلامة من الأخطاء (الفتح والتعتّة والتنبيه)
+router.put('/me/grading-rules', requireInstitute, authorize('super_admin', 'admin'), updateGradingRules);
 router.put('/me/rules', requireInstitute, authorize('super_admin', 'admin'), updateRules);
 // حالة الاشتراك + الأسعار ورقم واتساب التواصل (لشاشة الاشتراك)
 router.get('/me/subscription', requireInstitute,
