@@ -24,7 +24,7 @@ const cleanPortion = (portion, rules) => {
   return {
     amount: String(portion?.amount || '').trim().slice(0, 120),
     grade: explicit ?? (computed ? computed.score : null),
-    ...(errors ? { errors } : { errors: undefined })
+    ...(errors ? { errors } : {})
   };
 };
 

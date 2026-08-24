@@ -95,10 +95,13 @@ describe('نتيجة التسميع من عدد الأخطاء', () => {
       .send({
         studentId: fx.student.id,
         teacherId: fx.teacher.id,
-        partNumbers: [1],
+        parts: [{ partNumber: 1 }],
         scheduledDate: d.toISOString(),
         scheduledTime: '10:00'
       });
+    if (!res.body?.data?._id) {
+      throw new Error(`booking failed: ${JSON.stringify(res.body)}`);
+    }
     return res.body.data._id;
   };
 

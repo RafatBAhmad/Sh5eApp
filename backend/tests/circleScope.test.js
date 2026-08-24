@@ -226,9 +226,17 @@ describe('Session work and next assignment', () => {
     expect(row.nextReview).toBe('سورة الملك');
   });
 
-  it('refuses a grade above ten', async () => {
+  it('accepts a grade out of a hundred', async () => {
+    // المقياس صار من مئة — وكان الفحص يردّ ما فوق العشرة
     const res = await record({
-      record: { memorization: { amount: 'صفحة', grade: 12 } }
+      record: { memorization: { amount: 'صفحة', grade: 95 } }
+    });
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('refuses a grade above a hundred', async () => {
+    const res = await record({
+      record: { memorization: { amount: 'صفحة', grade: 120 } }
     });
     expect(res.statusCode).toBe(400);
   });
