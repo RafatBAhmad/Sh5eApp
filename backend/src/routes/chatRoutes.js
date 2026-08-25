@@ -119,7 +119,10 @@ router.post(
       .withMessage('معرّف المحادثة مطلوب'),
     body('reason').isIn(['harassment', 'sexual', 'violence', 'spam', 'other'])
       .withMessage('اختر سبب البلاغ'),
-    body('messageId').optional().isString().trim(),
+    // مطلوب لا اختياري: الفهرس الفريد الذي يمنع تكرار البلاغ جزئيٌّ
+    // معلَّقٌ عليه، فلو غاب لأمكن إغراق الإدارة ببلاغاتٍ بلا حدّ
+    body('messageId').isString().trim().notEmpty()
+      .withMessage('معرّف الرسالة مطلوب'),
     body('reportedUserId').optional().isMongoId(),
     body('reportedName').optional().isString().trim().isLength({ max: 120 }),
     body('messageText').optional().isString().isLength({ max: 2000 }),
@@ -130,6 +133,9 @@ router.post(
   createReport
 );
 
+// الشيخ مستثنىً عمداً وإن كان يُشرف على حلقته في غير هذا الباب: أكثر
+// ما يُبلَّغ عنه يقع في حلقةٍ هو شيخها، فلو مَلَك البتَّ لأمكنه أن يُغلق
+// بلاغاً عن نفسه.
 router.get('/reports', authorize('super_admin', 'admin'), listReports);
 
 router.patch(

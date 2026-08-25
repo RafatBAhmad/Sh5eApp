@@ -882,11 +882,45 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
     if (reason == null || !mounted) return;
 
+    // «سبب آخر» وحده لا يقول شيئاً للمشرف — نسأل عنه
+    String? note;
+    if (reason == 'other') {
+      final controller = TextEditingController();
+      note = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('ما الذي تريد الإبلاغ عنه؟'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            maxLines: 3,
+            maxLength: 300,
+            decoration: const InputDecoration(
+              hintText: 'اشرح باختصار',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+              child: const Text('إرسال'),
+            ),
+          ],
+        ),
+      );
+      if (note == null || !mounted) return; // ألغى
+    }
+
     try {
       final message = await _chat.reportMessage(
         chatId: widget.chatId,
         message: m,
         reason: reason,
+        note: note,
       );
       if (mounted) showAppSnackBar(context, message);
     } catch (e) {

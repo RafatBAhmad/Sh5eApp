@@ -159,7 +159,9 @@ class _ChatReportsScreenState extends State<ChatReportsScreen> {
             Text('أبلغ: ${r['reporter'] ?? ''} — ${_date(r['createdAt'])}',
                 style: const TextStyle(fontSize: 11, color: Colors.grey)),
             // نصّ الرسالة كما كان وقت الإبلاغ: صاحبها يملك حذفها،
-            // فلولا هذه النسخة لنظر المشرف في بلاغٍ بلا دليل.
+            // فلولا هذه النسخة لنظر المشرف في بلاغٍ بلا دليل. ونُصرّح
+            // أنها من المبلِّغ: الخادم لا يقابلها بالرسالة في Firestore،
+            // فلا يُبنى عليها وحدها حكمٌ على عضو.
             if (text.isNotEmpty) ...[
               const SizedBox(height: 8),
               Container(
@@ -169,7 +171,15 @@ class _ChatReportsScreenState extends State<ChatReportsScreen> {
                   color: Theme.of(context).colorScheme.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Text(text, style: const TextStyle(fontSize: 13)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('نقلاً عن المبلِّغ — راجع المحادثة نفسها',
+                        style: TextStyle(fontSize: 10, color: Colors.grey)),
+                    const SizedBox(height: 4),
+                    Text(text, style: const TextStyle(fontSize: 13)),
+                  ],
+                ),
               ),
             ],
             if (media != null && media.isNotEmpty) ...[

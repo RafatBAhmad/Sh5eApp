@@ -180,6 +180,39 @@ describe('الإبلاغ والحظر', () => {
 
     // من مالك الدار: دليله يضمّ كل الأعضاء. ودليل الطالب مقصورٌ على
     // حلقته، وطالب الفخّ بلا حلقة فدليله فارغ أصلاً — فلا يُقاس به.
+    // بيت القصيد: لولا هذا لكان الحظر إخفاءً في الواجهة يخترقه الإشعار
+    it('stops push notifications from the blocked sender', async () => {
+      const before = await as(fx.teacher.token, 'post', '/api/chat/notify')
+        .send({ recipientIds: [fx.student.id], title: 'رسالة', chatId: 'c1' });
+      expect(before.body.data.sent).toBe(1);
+
+      await as(fx.student.token, 'post', `/api/chat/block/${fx.teacher.id}`);
+
+      const after = await as(fx.teacher.token, 'post', '/api/chat/notify')
+        .send({ recipientIds: [fx.student.id], title: 'رسالة', chatId: 'c1' });
+      expect(after.body.data.sent).toBe(0);
+    });
+
+    it('puts pending reports first, however old they are', async () => {
+      const inst = fx.institute._id || fx.institute.id;
+      const make = (status, messageId) => ChatReport.create({
+        institute: inst,
+        reporter: fx.student.id,
+        reportedUser: fx.teacher.id,
+        chatId: 'room_1',
+        messageId,
+        reason: 'spam',
+        status
+      });
+      // المعلَّق أقدمها: لو رُتّب بالحروف لوقع آخراً (actioned < pending)
+      await make('pending', 'old_pending');
+      await make('actioned', 'new_actioned');
+
+      const res = await as(fx.owner.token, 'get', '/api/chat/reports?status=');
+
+      expect(res.body.data[0].status).toBe('pending');
+    });
+
     it('hides the blocked member from the chat directory', async () => {
       const has = (res) => res.body.data
         .some((m) => m._id.toString() === fx.teacher.id.toString());

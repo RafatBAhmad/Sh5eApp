@@ -46,6 +46,16 @@ exports.createReport = async (req, res) => {
       });
     }
 
+    // رابط الوسيطة يأتي من العميل، ولوحة البلاغات تعرضه بـ Image.network
+    // على **جهاز المشرف**. فلو قُبل أيّ رابط لأمكن مبلِّغاً أن يزرع رابطاً
+    // إلى خادمه، فيعرف عنوان كل مشرفٍ فتح البلاغ. فلا نقبل إلا روابط
+    // وسائطنا نحن، وما عداها يُطرح ويبقى النصّ.
+    const ourMedia = /^https?:\/\/[^/]+\/api\/chat\/media\/[a-f\d]{24}/i;
+    const safeMediaUrl =
+      typeof messageMediaUrl === 'string' && ourMedia.test(messageMediaUrl)
+        ? messageMediaUrl
+        : null;
+
     const report = await ChatReport.create({
       institute: req.user.institute,
       reporter: req.user._id,
@@ -54,7 +64,7 @@ exports.createReport = async (req, res) => {
       chatId,
       messageId: messageId || null,
       messageText: messageText || null,
-      messageMediaUrl: messageMediaUrl || null,
+      messageMediaUrl: safeMediaUrl,
       reason,
       note: note || null
     });
@@ -89,7 +99,11 @@ exports.listReports = async (req, res) => {
   try {
     const { status, page, limit } = req.query;
 
-    const query = { institute: req.user.institute };
+    // التصريح بالتحويل: $match في aggregate لا يُحوّل النصّ إلى ObjectId
+    // كما يفعل find — فلو جاء نصّاً لما طابق شيئاً وبدت البلاغات معدومة
+    const query = {
+      institute: new mongoose.Types.ObjectId(String(req.user.institute))
+    };
     if (['pending', 'actioned', 'dismissed'].includes(status)) {
       query.status = status;
     }
@@ -97,17 +111,25 @@ exports.listReports = async (req, res) => {
     const pageNumber = Math.max(parseInt(page) || 1, 1);
     const limitNumber = Math.min(Math.max(parseInt(limit) || 30, 1), 100);
 
-    const [total, pending, items] = await Promise.all([
+    // «المعلَّق أولاً» برتبةٍ صريحة لا بترتيب الحروف: ترتيب status تصاعدياً
+    // أبجديٌّ (actioned ثم dismissed ثم pending)، فكان ما يستحقّ النظر
+    // يقع آخر القائمة — وهو نقيض المقصود.
+    const [total, pending, raw] = await Promise.all([
       ChatReport.countDocuments(query),
       ChatReport.countDocuments({ institute: req.user.institute, status: 'pending' }),
-      ChatReport.find(query)
-        .populate('reporter', 'name')
-        .populate('reportedUser', 'name avatar')
-        .populate('reviewedBy', 'name')
-        .sort({ status: 1, createdAt: -1 })
-        .skip((pageNumber - 1) * limitNumber)
-        .limit(limitNumber)
-        .lean()
+      ChatReport.aggregate([
+        { $match: query },
+        { $addFields: { rank: { $cond: [{ $eq: ['$status', 'pending'] }, 0, 1] } } },
+        { $sort: { rank: 1, createdAt: -1 } },
+        { $skip: (pageNumber - 1) * limitNumber },
+        { $limit: limitNumber }
+      ])
+    ]);
+
+    const items = await ChatReport.populate(raw, [
+      { path: 'reporter', select: 'name' },
+      { path: 'reportedUser', select: 'name' },
+      { path: 'reviewedBy', select: 'name' }
     ]);
 
     res.status(200).json({
