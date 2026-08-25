@@ -41,7 +41,7 @@ router
       body('groups.*').optional().isMongoId(),
       body('prizes').optional().isArray({ max: 10 }),
       body('image').optional({ nullable: true }).isString()
-        .isLength({ max: 1400000 }).withMessage('الصورة كبيرة')
+        .isLength({ max: 300000 }).withMessage('الصورة كبيرة — اخترها أصغر')
     ],
     validate,
     createCompetition
@@ -59,8 +59,12 @@ router
       body('title').optional().trim().isLength({ min: 2, max: 80 })
         .withMessage('اسم المسابقة بين حرفين و80 حرفاً'),
       body('description').optional().isString().isLength({ max: 1000 }),
+      // ٣٠٠ ألف حرفٍ (نحو ٢٢٠ ك.ب) لا ١٫٤ مليون: قائمة المسابقات
+      // تحمل صور الجميع وتُجلب بعد كل تسجيلٍ وانسحابٍ وتعديل، فصورةٌ
+      // ثقيلةٌ لكلٍّ تُثقل كل تحديثٍ للشاشة على شبكة الهاتف. والبطاقة
+      // تعرضها في دائرةٍ صغيرة، فلا تحتاج أكثر.
       body('image').optional({ nullable: true }).isString()
-        .isLength({ max: 1400000 }).withMessage('الصورة كبيرة'),
+        .isLength({ max: 300000 }).withMessage('الصورة كبيرة — اخترها أصغر'),
       body('unit').optional().trim().isLength({ max: 20 }),
       body('totalUnits').optional({ nullable: true }).isInt({ min: 1, max: 10000 }),
       body('startDate').optional({ nullable: true }).isISO8601(),

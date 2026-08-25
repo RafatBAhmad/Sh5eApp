@@ -73,7 +73,10 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
                   Center(
                     child: InkWell(
                       onTap: () async {
-                        final picked = await ImageHelper.pickAsDataUri();
+                        // صغيرةٌ عمداً: تُعرض في دائرةٍ صغيرة، وتُجلب
+                        // مع القائمة كلّها بعد كل تسجيلٍ وتعديل
+                        final picked = await ImageHelper.pickAsDataUri(
+                            maxSide: 320, quality: 65);
                         if (picked != null) setSheet(() => image = picked);
                       },
                       borderRadius: BorderRadius.circular(40),
@@ -266,7 +269,8 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
                               label: const Text('اختر صورة'),
                               onPressed: () async {
                                 final picked =
-                                    await ImageHelper.pickAsDataUri();
+                                    await ImageHelper.pickAsDataUri(
+                                        maxSide: 320, quality: 65);
                                 if (picked == null) return;
                                 setSheet(() {
                                   image = picked;

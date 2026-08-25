@@ -460,6 +460,17 @@ exports.updateCompetition = async (req, res) => {
         });
       }
       competition.totalUnits = units;
+      // من صار تقدّمه مساوياً للنهاية بعد إنقاصها يُختم إتمامه الآن:
+      // الختم لا يقع إلا في recordProgress، فلولا هذا بقي «غير مكتمل»
+      // حتى تسجيلٍ تالٍ قد لا يأتي أبداً.
+      await CompetitionEntry.updateMany(
+        {
+          competition: competition._id,
+          progress: { $gte: units },
+          completedAt: null
+        },
+        { $set: { completedAt: new Date() } }
+      );
     }
 
     if (competition.startDate && competition.endDate &&
@@ -498,7 +509,9 @@ exports.withdrawCompetition = async (req, res) => {
       return res.status(404).json({ success: false, message: 'المسابقة غير موجودة' });
     }
 
-    const target = req.query.studentId || req.body?.studentId;
+    // من الاستعلام وحده: هو ما يفحصه المُصادِق، والجسم في DELETE لا
+    // تُوصله بعض الوسائط أصلاً — فمعرّفٌ معطوب منه يصير خطأ ٥٠٠ لا ٤٠٠
+    const target = req.query.studentId;
     const isSelf = !target || target.toString() === req.user._id.toString();
 
     if (!isSelf && !canManageCompetition(req.user, competition)) {

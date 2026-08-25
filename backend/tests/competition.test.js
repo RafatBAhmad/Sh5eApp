@@ -365,6 +365,52 @@ describe('Competitions and activities', () => {
       expect(list.body.data[0].myEntry).toBeNull();
     });
 
+    it('lets the creator withdraw someone else', async () => {
+      const id = (await matn(fx.teacher.token)).body.data._id;
+      await request(app).post(`/api/competitions/${id}/join`)
+        .set('Authorization', `Bearer ${fx.student.token}`).send({});
+
+      const res = await request(app)
+        .delete(`/api/competitions/${id}/join?studentId=${fx.student.id}`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+      expect(res.statusCode).toBe(200);
+      const CompetitionEntry = require('../src/models/CompetitionEntry');
+      expect(await CompetitionEntry.countDocuments({ competition: id }))
+        .toBe(0);
+    });
+
+    // القائمة تحمل صور الجميع وتُجلب بعد كل فعل، فالحدّ يحرس التحديث
+    it('refuses an oversized image', async () => {
+      const id = (await matn(fx.teacher.token)).body.data._id;
+
+      const res = await request(app)
+        .put(`/api/competitions/${id}`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`)
+        .send({ image: `data:image/png;base64,${'A'.repeat(300001)}` });
+
+      expect(res.statusCode).toBe(400);
+    });
+
+    // إنقاص العدد إلى ما بلغه مشترك يجعله مكتملاً — ويُختم إتمامه
+    it('seals completion when the matn shrinks to someone reached', async () => {
+      const id = (await matn(fx.teacher.token)).body.data._id;
+      await request(app).post(`/api/competitions/${id}/join`)
+        .set('Authorization', `Bearer ${fx.student.token}`).send({});
+      await request(app).post(`/api/competitions/${id}/progress`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`)
+        .send({ studentId: fx.student.id, from: 1, to: 60 });
+
+      const res = await request(app).put(`/api/competitions/${id}`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`)
+        .send({ totalUnits: 60 });
+
+      expect(res.statusCode).toBe(200);
+      const CompetitionEntry = require('../src/models/CompetitionEntry');
+      const entry = await CompetitionEntry.findOne({ competition: id });
+      expect(entry.completedAt).not.toBeNull();
+    });
+
     it('refuses to withdraw someone else', async () => {
       const id = (await matn(fx.teacher.token)).body.data._id;
       await request(app).post(`/api/competitions/${id}/join`)
