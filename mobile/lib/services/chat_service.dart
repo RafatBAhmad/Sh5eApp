@@ -499,7 +499,6 @@ class ChatService {
       'text': '',
       'type': 'video',
       'mediaUrl': url,
-      if (durationMs != null) 'durationMs': durationMs,
       'createdAt': FieldValue.serverTimestamp(),
       'readBy': [myUid],
       'reactions': {},
