@@ -915,7 +915,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   /// له يُقاس. فإن لم تكن معروضة قرّبنا القائمة إليها بنسبة موضعها ثم
   /// أعدنا المحاولة بعد إطار — عندها تكون قد بُنيت.
   Future<void> _jumpToMessage(String id) async {
-    final index = _visibleIds.indexOf(id);
+    var index = _visibleIds.indexOf(id);
+
+    // بحثٌ مفتوح يُخفي ما لا يطابقه، فقد تكون الأصلية موجودةً ومُصفّاة.
+    // نرفع التصفية ونعيد الكرّة بدل أن نقول «لم تعد معروضة» وهي معروضة.
+    if (index < 0 && _query.isNotEmpty) {
+      // حقل البحث بلا متحكّم: إغلاقه يتلفه بنصّه
+      setState(() {
+        _query = '';
+        _searching = false;
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      if (!mounted) return;
+      index = _visibleIds.indexOf(id);
+    }
+
     if (index < 0) {
       // أقدم من المئتين المحمَّلة، أو حُذفت
       showAppSnackBar(context, 'الرسالة الأصلية لم تعد معروضة');
@@ -934,17 +948,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       return true;
     }
 
-    if (!await tryShow()) {
-      if (!_listController.hasClients) return;
+    // التقدير خطّيّ والفقاعات متفاوتة الارتفاع (نصّ وصورة وصوت)، فقد
+    // تقع القفزة بعيداً. نكرّرها مقدّرين من جديد في كل مرّة: كلّما
+    // اقتربنا صحّ التقدير.
+    var shown = await tryShow();
+    for (var attempt = 0; attempt < 4 && !shown; attempt++) {
+      if (!mounted || !_listController.hasClients) return;
       // القائمة معكوسة: الفهرس صفرٌ في الأسفل، فالإزاحة تُقاس من هناك
       final max = _listController.position.maxScrollExtent;
       final ratio = _visibleIds.isEmpty ? 0.0 : index / _visibleIds.length;
       _listController.jumpTo((max * ratio).clamp(0.0, max));
-      await Future<void>.delayed(const Duration(milliseconds: 60));
+      await Future<void>.delayed(const Duration(milliseconds: 80));
       if (!mounted) return;
-      await tryShow();
+      shown = await tryShow();
     }
     if (!mounted) return;
+    if (!shown) {
+      // لا نبتلع الكبسة صامتة: يُقال إن الوصول تعذّر
+      showAppSnackBar(context, 'تعذّر الوصول إلى الرسالة الأصلية');
+      return;
+    }
 
     setState(() => _highlightId = id);
     _highlightTimer?.cancel();

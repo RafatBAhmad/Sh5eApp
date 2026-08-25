@@ -107,9 +107,11 @@ const updateResultValidation = [
     .optional()
     .isIn(['excellent', 'very_good', 'good', 'acceptable', 'fail'])
     .withMessage('التقدير غير صحيح'),
+  // isFloat لا isInt: أوزان الدار قد تكون كسرية (رُبع درجة)، فالعلامة
+  // المحسوبة تجيء ٩٩٫٢٥ — وisInt كانت تردّها ٤٠٠. والنموذج Number أصلاً.
   body('score')
     .optional()
-    .isInt({ min: 0, max: 100 })
+    .isFloat({ min: 0, max: 100 })
     .withMessage('الدرجة يجب أن تكون بين 0 و 100'),
   body('notes')
     .optional()
@@ -188,7 +190,7 @@ router
     [
       param('id').isMongoId(),
       body('passed').optional().isBoolean(),
-      body('score').optional({ nullable: true }).isInt({ min: 0, max: 100 }),
+      body('score').optional({ nullable: true }).isFloat({ min: 0, max: 100 }),
       body('notes').optional().trim().isLength({ max: 500 })
     ],
     validate,

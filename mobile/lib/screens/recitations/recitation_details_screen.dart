@@ -701,14 +701,16 @@ class _ResultSheetState extends State<_ResultSheet> {
             ),
             const SizedBox(height: 16),
 
-            // الدرجة
-            Text('الدرجة: ${_score.toInt()} / 100'),
+            // الدرجة — تُعرض كما هي: المحسوبة قد تكون ٩٩٫٢٥
+            Text('الدرجة: ${GradingRules.fmt(_score)} / 100'),
             Slider(
               value: _score,
               min: 0,
               max: 100,
-              divisions: 100,
-              label: '${_score.toInt()}',
+              // أرباعٌ لا آحاد: وزنٌ كسريّ يُخرج ٩٩٫٢٥، وسلّمٌ بالآحاد
+              // يقفز بها إلى ٩٩ بمجرّد لمس الشريط
+              divisions: 400,
+              label: GradingRules.fmt(_score),
               onChanged: (value) => setState(() => _score = value),
             ),
 
@@ -727,7 +729,9 @@ class _ResultSheetState extends State<_ResultSheet> {
                 Navigator.pop(context, {
                   'passed': _passed,
                   'grade': _grade,
-                  'score': _score.toInt(),
+                  // لا toInt: هي التي كانت تُسقط الكسر بعد حسابه —
+                  // فتُحسب ٩٩٫٢٥ ثم تُرسل ٩٩
+                  'score': _score,
                   'notes': _notesController.text.trim(),
                   if (_counted) 'errors': Map<String, int>.from(_errors),
                 });
