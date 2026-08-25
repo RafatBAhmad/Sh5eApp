@@ -850,6 +850,20 @@ class _ProfileTabState extends State<ProfileTab> {
             ),
           ),
 
+        // بلاغات المحادثات — للمدير/المشرف. لا يكفي أن يُبلِّغ العضو:
+        // تشترط المتاجر أن يكون للبلاغ من ينظر فيه.
+        if (user.canManage)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.flag_outlined, color: Colors.orange),
+              title: const Text('بلاغات المحادثات',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: const Text('ما أبلغ عنه الأعضاء من رسائل مسيئة'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => context.push('/chat-reports'),
+            ),
+          ),
+
         // إشعارات الدار المستهدفة — للمدير/المشرف
         if (user.canManage)
           Card(
@@ -922,6 +936,18 @@ class _ProfileTabState extends State<ProfileTab> {
           ),
 
         const SizedBox(height: 8),
+
+        // المحظورون — تشترط المتاجر أن يجد العضو حظرَه موضعاً يراجعه فيه
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.block),
+            title: const Text('المحظورون'),
+            subtitle: const Text('من لا تصلك رسائلهم',
+                style: TextStyle(fontSize: 12)),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => context.push('/blocked'),
+          ),
+        ),
 
         // تسجيل الخروج
         Card(

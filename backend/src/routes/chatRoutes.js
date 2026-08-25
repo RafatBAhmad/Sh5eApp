@@ -15,6 +15,14 @@ const {
   notifyMessage
 } = require('../controllers/chatController');
 const { uploadChatMedia } = require('../controllers/chatMediaController');
+const {
+  createReport,
+  listReports,
+  reviewReport,
+  blockUser,
+  unblockUser,
+  listBlocked
+} = require('../controllers/moderationController');
 const { protect, requireInstitute, authorize } = require('../middlewares/auth');
 
 router.use(protect, requireInstitute);
@@ -98,5 +106,57 @@ router.delete(
 
 // إشعار Push لمستلمي رسالة (خفيف، بلا تخزين)
 router.post('/notify', notifyMessage);
+
+// ===== الإبلاغ والحظر =====
+//
+// تشترطهما سياسة المتاجر على كل تطبيقٍ فيه محتوىً ينشئه المستخدمون:
+// الإبلاغ متاحٌ لكل عضو (فقد يكون المسيء هو من يشرف عليه)، والبتّ في
+// البلاغات لإدارة الدار.
+router.post(
+  '/reports',
+  [
+    body('chatId').isString().trim().notEmpty()
+      .withMessage('معرّف المحادثة مطلوب'),
+    body('reason').isIn(['harassment', 'sexual', 'violence', 'spam', 'other'])
+      .withMessage('اختر سبب البلاغ'),
+    body('messageId').optional().isString().trim(),
+    body('reportedUserId').optional().isMongoId(),
+    body('reportedName').optional().isString().trim().isLength({ max: 120 }),
+    body('messageText').optional().isString().isLength({ max: 2000 }),
+    body('messageMediaUrl').optional().isString().isLength({ max: 500 }),
+    body('note').optional().isString().trim().isLength({ max: 1000 })
+  ],
+  validate,
+  createReport
+);
+
+router.get('/reports', authorize('super_admin', 'admin'), listReports);
+
+router.patch(
+  '/reports/:id',
+  authorize('super_admin', 'admin'),
+  [
+    param('id').isMongoId().withMessage('معرّف غير صحيح'),
+    body('status').isIn(['actioned', 'dismissed'])
+      .withMessage('حالة غير معروفة'),
+    body('reviewNote').optional().isString().trim().isLength({ max: 1000 })
+  ],
+  validate,
+  reviewReport
+);
+
+router.get('/block', listBlocked);
+router.post(
+  '/block/:userId',
+  [param('userId').isMongoId().withMessage('معرف عضو غير صحيح')],
+  validate,
+  blockUser
+);
+router.delete(
+  '/block/:userId',
+  [param('userId').isMongoId().withMessage('معرف عضو غير صحيح')],
+  validate,
+  unblockUser
+);
 
 module.exports = router;
