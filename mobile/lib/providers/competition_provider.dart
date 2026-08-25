@@ -77,6 +77,61 @@ class CompetitionProvider with ChangeNotifier {
     }
   }
 
+  /// تعديل مسابقة — تُعيد null عند النجاح ونص الخطأ عند الفشل
+  Future<String?> updateCompetition(
+      String id, Map<String, dynamic> body) async {
+    try {
+      final res = await _apiService
+          .put('/competitions/$id', body, requiresAuth: true);
+      if (res['success'] == true) {
+        await fetchCompetitions();
+        return null;
+      }
+      return res['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في التعديل';
+    }
+  }
+
+  /// انسحاب العضو من مسابقة (أو إخراج الإدارة لمشترك)
+  Future<String?> withdraw(String id, {String? studentId}) async {
+    try {
+      final res = await _apiService.delete(
+        '/competitions/$id/join'
+        '${studentId != null ? '?studentId=$studentId' : ''}',
+        requiresAuth: true,
+      );
+      if (res['success'] == true) {
+        await fetchCompetitions();
+        return null;
+      }
+      return res['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في الانسحاب';
+    }
+  }
+
+  /// حذف نهائي: تُمحى المسابقة ومشتركوها، بخلاف «الإنهاء» الذي يُؤرشف
+  Future<String?> purgeCompetition(String id) async {
+    try {
+      final res = await _apiService
+          .delete('/competitions/$id?permanent=true', requiresAuth: true);
+      if (res['success'] == true) {
+        await fetchCompetitions();
+        return null;
+      }
+      return res['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في الحذف';
+    }
+  }
+
   /// تسجيل العضو نفسه (أو ضمّ آخرين للإدارة)
   Future<String?> join(String id,
       {List<String>? studentIds, bool attending = true}) async {

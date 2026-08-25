@@ -12,6 +12,8 @@ const competitionSchema = new mongoose.Schema({
   },
   title: { type: String, required: true, trim: true },
   description: { type: String, trim: true, default: '' },
+  // صورة المسابقة (Data URI) — كشعار الدار وصورة الحلقة
+  image: { type: String, default: null },
 
   // مسابقة متن (بوحدات تُقاس) أو نشاط (حضور فقط)
   kind: {
