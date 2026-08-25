@@ -744,10 +744,15 @@ class _DashboardTabState extends State<DashboardTab> {
                 // مسحةً من لوحة الدار تميّزها، وتُمزج بالسطح نفسه —
                 // فتغمق مع الليل وتفتح مع النهار، ولا تصير لوحاً ناصعاً
                 // يُخفي النصّ الفاتح فوقه.
+                // الأرضية تُختار بالسطوع لا تُقرأ من cardTheme: مزجُ
+                // مسحةٍ بعشرة بالمئة فوق أرضيةٍ بيضاء يبقى أبيض، فلو
+                // عادت السمة بأبيضَ لأيّ سبب لظلّ النصّ الفاتح مخفيّاً.
+                // وهذه لا تعتمد على شيءٍ سوى أن الوضع ليليّ.
                 color: Color.alphaBlend(
-                  _ruleTints[i % _ruleTints.length].withValues(alpha: 0.10),
-                  Theme.of(context).cardTheme.color ??
-                      Theme.of(context).cardColor,
+                  _ruleTints[i % _ruleTints.length].withValues(alpha: 0.14),
+                  Theme.of(context).brightness == Brightness.dark
+                      ? AppTheme.darkSurface
+                      : Colors.white,
                 ),
                 borderRadius: BorderRadius.circular(AppTheme.radiusLg),
                 border: Border.all(
@@ -761,10 +766,18 @@ class _DashboardTabState extends State<DashboardTab> {
                       style: const TextStyle(fontSize: 26)),
                   const SizedBox(height: 8),
                   Expanded(
+                    // لون النصّ صريحٌ كذلك: الأرضية صريحة، فلا يُترك ما
+                    // فوقها للوراثة وإلا اجتمع داكنٌ على داكن
                     child: Text(_rules[i],
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13, height: 1.4)),
+                        style: TextStyle(
+                            fontSize: 13,
+                            height: 1.4,
+                            color:
+                                Theme.of(context).brightness == Brightness.dark
+                                    ? Colors.white
+                                    : const Color(0xFF1F2933))),
                   ),
                   Text('قاعدة ${i + 1}',
                       style: TextStyle(
