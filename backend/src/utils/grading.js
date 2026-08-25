@@ -52,8 +52,11 @@ function scoreFromErrors(errors, rules = {}) {
     hesitation * r.hesitationPenalty +
     prompt * r.promptPenalty;
 
-  const score = Math.max(0, Math.min(100, 100 - deduction));
-  return { score, passed: score >= r.passScore, deduction };
+  // التقريب إلى خانتين: أوزانٌ عشرية (رُبع درجة مثلاً) تُخرج في حساب
+  // العشريات ٩٩٫٦٩٩٩٩٩ بدل ٩٩٫٧، فتُخزَّن علامةٌ مشوّهة
+  const round2 = (n) => Math.round(n * 100) / 100;
+  const score = round2(Math.max(0, Math.min(100, 100 - deduction)));
+  return { score, passed: score >= r.passScore, deduction: round2(deduction) };
 }
 
 /** أخطاءٌ مُنقّاة للتخزين (أعداد صحيحة غير سالبة) */

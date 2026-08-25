@@ -157,10 +157,11 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
   Future<void> _saveGrading() async {
     try {
       final res = await _api.put('/institutes/me/grading-rules', {
-        'passScore': int.tryParse(_passScoreC.text) ?? 60,
-        'openPenalty': int.tryParse(_openC.text) ?? 5,
-        'hesitationPenalty': int.tryParse(_hesitationC.text) ?? 3,
-        'promptPenalty': int.tryParse(_promptC.text) ?? 2,
+        // double لا int: الوزن قد يكون رُبعَ درجة
+        'passScore': double.tryParse(_passScoreC.text) ?? 60,
+        'openPenalty': double.tryParse(_openC.text) ?? 5,
+        'hesitationPenalty': double.tryParse(_hesitationC.text) ?? 3,
+        'promptPenalty': double.tryParse(_promptC.text) ?? 2,
         'enabled': _gradingEnabled,
       }, requiresAuth: true);
       if (!mounted) return;
@@ -177,23 +178,35 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
 
   /// مثالٌ حيّ بالأوزان المكتوبة الآن — يرى المشرف أثر ضبطه قبل حفظه
   String get _gradingExample {
-    final open = int.tryParse(_openC.text) ?? 0;
-    final hes = int.tryParse(_hesitationC.text) ?? 0;
-    final prompt = int.tryParse(_promptC.text) ?? 0;
-    final pass = int.tryParse(_passScoreC.text) ?? 60;
-    final score = (100 - (2 * open + hes + prompt)).clamp(0, 100);
+    final open = double.tryParse(_openC.text) ?? 0;
+    final hes = double.tryParse(_hesitationC.text) ?? 0;
+    final prompt = double.tryParse(_promptC.text) ?? 0;
+    final pass = double.tryParse(_passScoreC.text) ?? 60;
+    final raw = (100 - (2 * open + hes + prompt)).clamp(0, 100).toDouble();
+    // بلا أصفارٍ زائدة: ٩٧ لا ٩٧٫٠، و٩٧٫٢٥ كما هي
+    final score = raw == raw.roundToDouble()
+        ? raw.toStringAsFixed(0)
+        : raw.toStringAsFixed(2).replaceAll(RegExp(r'0+$'), '');
     return 'مثال: فتحان وتعتّة وتنبيه ← $score من 100 '
-        '(${score >= pass ? 'ناجح' : 'راسب'})';
+        '(${raw >= pass ? 'ناجح' : 'راسب'})';
   }
 
-  /// حقل وزنٍ في قاعدة العلامات — يُعيد بناء المثال الحيّ مع كل حرف
+  /// حقل وزنٍ في قاعدة العلامات — يُعيد بناء المثال الحيّ مع كل حرف.
+  ///
+  /// يقبل الكسر: دارٌ تجعل التنبيه رُبعَ درجة، وdigitsOnly كانت تمنع
+  /// النقطة أصلاً فلا تُكتب ٠٫٢٥. ويقبل الصفر: وزنٌ معدوم يعني أن الدار
+  /// لا تعدّ هذا النوع، فيختفي عدّاده من صفحة التسميع.
   Widget _gradeField(TextEditingController c, String label, String hint) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: TextField(
           controller: c,
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          keyboardType:
+              const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [
+            // رقمٌ عشريّ بنقطةٍ واحدة على الأكثر وخانتين بعدها
+            FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+          ],
           onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
             labelText: label,

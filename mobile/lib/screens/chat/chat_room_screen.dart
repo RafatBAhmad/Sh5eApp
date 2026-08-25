@@ -44,6 +44,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   /// هذا يبقى زرّ الفقاعة السابقة على «إيقاف» وقد توقّف صوتها فعلاً
   final ValueNotifier<String?> _playingId = ValueNotifier(null);
 
+  /// القفز إلى الرسالة المردود عليها يحتاج ثلاثة:
+  ///  - متحكّم تمرير للقائمة (لم يكن لها واحد)
+  ///  - مفتاحاً لكل فقاعة معروضة كي تُعرف مواضعها
+  ///  - ومعرّف ما نُبرزه لحظةً بعد الوصول، وإلا وصل القارئ ولم يدرِ أين
+  final _listController = ScrollController();
+  final Map<String, GlobalKey> _msgKeys = {};
+  String? _highlightId;
+  Timer? _highlightTimer;
+  List<String> _visibleIds = const [];
+
   bool _recording = false;
   int _recStartMs = 0;
   bool _searching = false;
@@ -105,6 +115,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     _rec.dispose();
     _player.dispose();
     _playingId.dispose();
+    _highlightTimer?.cancel();
+    _listController.dispose();
     super.dispose();
   }
 
@@ -895,6 +907,73 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Future<void> _copy(String text, String done) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (mounted) showAppSnackBar(context, done);
+  }
+
+  /// القفز إلى رسالةٍ بمعرّفها وإبرازها لحظةً.
+  ///
+  /// الفقاعات المعروضة وحدها تملك سياقاً، وما خرج عن الشاشة لا مفتاح
+  /// له يُقاس. فإن لم تكن معروضة قرّبنا القائمة إليها بنسبة موضعها ثم
+  /// أعدنا المحاولة بعد إطار — عندها تكون قد بُنيت.
+  Future<void> _jumpToMessage(String id) async {
+    var index = _visibleIds.indexOf(id);
+
+    // بحثٌ مفتوح يُخفي ما لا يطابقه، فقد تكون الأصلية موجودةً ومُصفّاة.
+    // نرفع التصفية ونعيد الكرّة بدل أن نقول «لم تعد معروضة» وهي معروضة.
+    if (index < 0 && _query.isNotEmpty) {
+      // حقل البحث بلا متحكّم: إغلاقه يتلفه بنصّه
+      setState(() {
+        _query = '';
+        _searching = false;
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      if (!mounted) return;
+      index = _visibleIds.indexOf(id);
+    }
+
+    if (index < 0) {
+      // أقدم من المئتين المحمَّلة، أو حُذفت
+      showAppSnackBar(context, 'الرسالة الأصلية لم تعد معروضة');
+      return;
+    }
+
+    Future<bool> tryShow() async {
+      final ctx = _msgKeys[id]?.currentContext;
+      if (ctx == null) return false;
+      await Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.4,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeInOut,
+      );
+      return true;
+    }
+
+    // التقدير خطّيّ والفقاعات متفاوتة الارتفاع (نصّ وصورة وصوت)، فقد
+    // تقع القفزة بعيداً. نكرّرها مقدّرين من جديد في كل مرّة: كلّما
+    // اقتربنا صحّ التقدير.
+    var shown = await tryShow();
+    for (var attempt = 0; attempt < 4 && !shown; attempt++) {
+      if (!mounted || !_listController.hasClients) return;
+      // القائمة معكوسة: الفهرس صفرٌ في الأسفل، فالإزاحة تُقاس من هناك
+      final max = _listController.position.maxScrollExtent;
+      final ratio = _visibleIds.isEmpty ? 0.0 : index / _visibleIds.length;
+      _listController.jumpTo((max * ratio).clamp(0.0, max));
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      if (!mounted) return;
+      shown = await tryShow();
+    }
+    if (!mounted) return;
+    if (!shown) {
+      // لا نبتلع الكبسة صامتة: يُقال إن الوصول تعذّر
+      showAppSnackBar(context, 'تعذّر الوصول إلى الرسالة الأصلية');
+      return;
+    }
+
+    setState(() => _highlightId = id);
+    _highlightTimer?.cancel();
+    _highlightTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _highlightId = null);
+    });
   }
 
   /// تحويل رسالة إلى محادثة أخرى: يختار الوجهة من محادثاته، مع بحثٍ
@@ -1712,12 +1791,29 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 // القائمة معكوسة (الأحدث في الأسفل)، فأقدم رسالة غير مقروءة
                 // هي آخر ما يحقّق الشرط — وفوقها يُرسم الخطّ الفاصل.
                 final divider = _query.isEmpty ? _firstUnreadIndex(msgs) : -1;
+                // ترتيب المعروض يُحفظ ليعرف القفزُ موضعَ الرسالة
+                _visibleIds = msgs.map((m) => m.id).toList();
                 return ListView.builder(
                   reverse: true,
+                  controller: _listController,
                   padding: const EdgeInsets.all(12),
                   itemCount: msgs.length,
                   itemBuilder: (context, i) {
-                    final bubble = _bubble(msgs[i]);
+                    final m = msgs[i];
+                    // مفتاحٌ لكل فقاعة: به يُعرف موضعها عند القفز إليها
+                    final key = _msgKeys.putIfAbsent(m.id, () => GlobalKey());
+                    final highlighted = _highlightId == m.id;
+                    final bubble = Container(
+                      key: key,
+                      decoration: highlighted
+                          ? BoxDecoration(
+                              color: AppTheme.secondaryColor
+                                  .withValues(alpha: 0.22),
+                              borderRadius: BorderRadius.circular(12),
+                            )
+                          : null,
+                      child: _bubble(m),
+                    );
                     if (i != divider) return bubble;
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1827,6 +1923,30 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ],
             ),
           ),
+          // مصغَّرُ ما يُردّ عليه: كلمة «صورة» وحدها لا تُطمئن الرادَّ
+          // أنه يردّ على الصورة التي قصدها
+          if (m.mediaUrl != null &&
+              (m.type == 'image' || m.type == 'sticker' ||
+               m.type == 'video')) ...[
+            const SizedBox(width: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: SizedBox(
+                width: 34,
+                height: 34,
+                child: m.type == 'video'
+                    ? Container(
+                        color: Colors.black26,
+                        child: const Icon(Icons.videocam,
+                            size: 18, color: Colors.white))
+                    : Image.network(m.mediaUrl!, fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                              color: Colors.black12,
+                              child: const Icon(Icons.broken_image, size: 16),
+                            )),
+              ),
+            ),
+          ],
           IconButton(
             icon: const Icon(Icons.close, size: 18),
             onPressed: () => setState(() => _replyTo = null),
@@ -1897,10 +2017,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               child: Padding(
                 padding: const EdgeInsets.only(bottom: 4, left: 12),
                 child: Text(m.senderName,
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
-                        color: AppTheme.primaryColor)),
+                        color: _senderColor(m.senderId, context))),
               ),
             ),
           if (m.replyToId != null) _quoted(m, mine),
@@ -1989,9 +2109,54 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       ..sort((a, b) => b.length.compareTo(a.length));
   }
 
-  /// مقتطف الرسالة المردود عليها داخل الفقاعة
+  /// لوحة ألوان أسماء المُرسِلين في المجموعة.
+  ///
+  /// اختيرت متباعدةً في الصبغة وواضحةً على الأرضيتين معاً: الفقاعة
+  /// الواردة فاتحةٌ نهاراً وداكنةٌ ليلاً، فلونٌ فاتحٌ جداً يختفي في
+  /// الأولى وداكنٌ جداً يختفي في الثانية.
+  static const List<Color> _nameColorsLight = [
+    Color(0xFF1F7A4D), Color(0xFF1565C0), Color(0xFF8E24AA),
+    Color(0xFFB8860B), Color(0xFFC2185B), Color(0xFF00838F),
+    Color(0xFF5D4037), Color(0xFF3949AB), Color(0xFF00695C),
+    Color(0xFFD84315),
+  ];
+  static const List<Color> _nameColorsDark = [
+    Color(0xFF6FD08C), Color(0xFF64B5F6), Color(0xFFCE93D8),
+    Color(0xFFE6C463), Color(0xFFF48FB1), Color(0xFF4DD0E1),
+    Color(0xFFBCAAA4), Color(0xFF9FA8DA), Color(0xFF4DB6AC),
+    Color(0xFFFFAB91),
+  ];
+
+  /// لونٌ ثابت لكل مُرسِل يُشتقّ من معرّفه — كما في واتساب.
+  ///
+  /// من المعرّف لا من ترتيب الظهور: الترتيب يختلف بين الأجهزة ومع كل
+  /// تحميل، فيتبدّل لون الرجل الواحد على من يقرأ.
+  Color _senderColor(String uid, BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final palette = dark ? _nameColorsDark : _nameColorsLight;
+    if (uid.isEmpty) return palette.first;
+    var hash = 0;
+    for (final unit in uid.codeUnits) {
+      hash = (hash * 31 + unit) & 0x7fffffff;
+    }
+    return palette[hash % palette.length];
+  }
+
+  /// مقتطف الرسالة المردود عليها داخل الفقاعة.
+  ///
+  /// الضغط عليه يقفز إلى الأصل — كان جامداً فلا يعرف القارئ ما رُدّ
+  /// عليه إلا أن يبحث بنفسه. وللصورة والملصق والفيديو مصغَّرٌ: «صورة»
+  /// وحدها لا تدلّ على أيّ صورة بين عشرٍ في الغرفة.
   Widget _quoted(ChatMessage m, bool mine) {
-    return Container(
+    final url = m.replyToMediaUrl;
+    final kind = m.replyToType ?? '';
+    final hasThumb =
+        url != null && url.isNotEmpty &&
+        (kind == 'image' || kind == 'sticker' || kind == 'video');
+
+    return GestureDetector(
+      onTap: m.replyToId == null ? null : () => _jumpToMessage(m.replyToId!),
+      child: Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
@@ -2032,8 +2197,31 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 ],
               ),
             ),
+            if (hasThumb) ...[
+              const SizedBox(width: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                  width: 38,
+                  height: 38,
+                  child: kind == 'video'
+                      // الفيديو لا مصغَّر له عندنا، فعلامةٌ تدلّ عليه
+                      ? Container(
+                          color: Colors.black26,
+                          child: const Icon(Icons.videocam,
+                              size: 20, color: Colors.white),
+                        )
+                      : Image.network(url, fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Container(
+                                color: Colors.black12,
+                                child: const Icon(Icons.broken_image, size: 18),
+                              )),
+                ),
+              ),
+            ],
           ],
         ),
+      ),
       ),
     );
   }

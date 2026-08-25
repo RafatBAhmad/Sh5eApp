@@ -157,7 +157,7 @@ class RecitationProvider with ChangeNotifier {
     required String recitationId,
     required bool passed,
     required String grade,
-    int? score,
+    num? score,
     String? notes,
     List<Map<String, String>>? mistakes,
     Map<String, dynamic>? errors,
@@ -200,7 +200,7 @@ class RecitationProvider with ChangeNotifier {
     required String recitationId,
     required bool passed,
     String? grade,
-    int? score,
+    num? score,
     String? notes,
     Map<String, dynamic>? errors,
   }) async {
