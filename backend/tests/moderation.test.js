@@ -178,18 +178,19 @@ describe('الإبلاغ والحظر', () => {
       expect(me.blockedUsers).toHaveLength(0);
     });
 
+    // من مالك الدار: دليله يضمّ كل الأعضاء. ودليل الطالب مقصورٌ على
+    // حلقته، وطالب الفخّ بلا حلقة فدليله فارغ أصلاً — فلا يُقاس به.
     it('hides the blocked member from the chat directory', async () => {
-      const before = await as(fx.student.token, 'get', '/api/chat/directory');
-      const hadTeacher = before.body.data
+      const has = (res) => res.body.data
         .some((m) => m._id.toString() === fx.teacher.id.toString());
-      expect(hadTeacher).toBe(true);
 
-      await as(fx.student.token, 'post', `/api/chat/block/${fx.teacher.id}`);
+      const before = await as(fx.owner.token, 'get', '/api/chat/directory');
+      expect(has(before)).toBe(true);
 
-      const after = await as(fx.student.token, 'get', '/api/chat/directory');
-      const stillThere = after.body.data
-        .some((m) => m._id.toString() === fx.teacher.id.toString());
-      expect(stillThere).toBe(false);
+      await as(fx.owner.token, 'post', `/api/chat/block/${fx.teacher.id}`);
+
+      const after = await as(fx.owner.token, 'get', '/api/chat/directory');
+      expect(has(after)).toBe(false);
     });
   });
 });
