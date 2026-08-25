@@ -160,9 +160,13 @@ exports.getDirectory = async (req, res) => {
 
     const members = await chatDirectoryFor(user);
     const myId = user._id.toString();
+    // من حظرتَهم لا يظهرون في دليل المراسلة — فلا تبدأ معهم محادثة
+    const blocked = new Set(
+      (user.blockedUsers || []).map((id) => id.toString())
+    );
 
     const data = members
-      .filter((m) => m._id.toString() !== myId)
+      .filter((m) => m._id.toString() !== myId && !blocked.has(m._id.toString()))
       .map((m) => {
         const membership = (m.memberships || []).find(
           (x) => x.institute?.toString() === institute?.toString()
@@ -436,9 +440,12 @@ exports.notifyMessage = async (req, res) => {
       return res.status(200).json({ success: true }); // لا مستلمين
     }
 
-    // نتأكد أن المستلمين أعضاء في دار المرسِل (حماية) ونستبعد المرسِل
+    // نتأكد أن المستلمين أعضاء في دار المرسِل (حماية) ونستبعد المرسِل.
+    // ومن حظر المرسِل لا يُشعَر برسائله — وإلا كان الحظر إخفاءً في
+    // الواجهة يخترقه الإشعار في كل مرة.
     const members = await User.find({
       _id: { $in: recipientIds },
+      blockedUsers: { $ne: req.user._id },
       ...User.memberQuery(req.user.institute)
     }).select('_id');
     const targets = members

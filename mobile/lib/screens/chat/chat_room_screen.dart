@@ -787,6 +787,31 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   _deleteMessage(m, mine);
                 },
               ),
+            // الإبلاغ والحظر لكل عضو، لا للمشرف وحده: قد يكون المسيء
+            // هو من يُفترض أن يُشكى إليه.
+            if (!mine) ...[
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.flag_outlined, color: Colors.orange),
+                title: const Text('إبلاغ عن الرسالة',
+                    style: TextStyle(color: Colors.orange)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _reportMessage(m);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.block, color: Colors.red),
+                title: Text('حظر ${m.senderName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.red)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _blockSender(m);
+                },
+              ),
+            ],
           ],
         ),
       ),
@@ -820,6 +845,111 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Future<void> _copy(String text, String done) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (mounted) showAppSnackBar(context, done);
+  }
+
+  /// أسباب البلاغ كما تشترط المتاجر أن تُعرض: سببٌ مختار لا نصٌّ حرّ،
+  /// كي تُفرز البلاغات وتُقاس.
+  static const Map<String, String> _reportReasons = {
+    'harassment': 'مضايقة أو إساءة',
+    'sexual': 'محتوى جنسي',
+    'violence': 'عنف أو تهديد',
+    'spam': 'إزعاج أو إعلانات',
+    'other': 'سبب آخر',
+  };
+
+  /// إبلاغ عن رسالة: يختار السبب ثم يُرسل إلى إدارة الدار.
+  Future<void> _reportMessage(ChatMessage m) async {
+    final reason = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('ما سبب البلاغ؟',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            ),
+            for (final e in _reportReasons.entries)
+              ListTile(
+                title: Text(e.value),
+                onTap: () => Navigator.pop(ctx, e.key),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (reason == null || !mounted) return;
+
+    // «سبب آخر» وحده لا يقول شيئاً للمشرف — نسأل عنه
+    String? note;
+    if (reason == 'other') {
+      final controller = TextEditingController();
+      note = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('ما الذي تريد الإبلاغ عنه؟'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            maxLines: 3,
+            maxLength: 300,
+            decoration: const InputDecoration(
+              hintText: 'اشرح باختصار',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+              child: const Text('إرسال'),
+            ),
+          ],
+        ),
+      );
+      if (note == null || !mounted) return; // ألغى
+    }
+
+    try {
+      final message = await _chat.reportMessage(
+        chatId: widget.chatId,
+        message: m,
+        reason: reason,
+        note: note,
+      );
+      if (mounted) showAppSnackBar(context, message);
+    } catch (e) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر إرسال البلاغ: $e', isError: true);
+      }
+    }
+  }
+
+  /// حظر مُرسِل رسالة: لا تصلك رسائله ولا إشعاراته بعدها.
+  Future<void> _blockSender(ChatMessage m) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'حظر ${m.senderName}',
+      message: 'لن تظهر لك رسائله ولن تصلك إشعاراته. '
+          'يمكنك رفع الحظر من «حسابي ← المحظورون».',
+      confirmText: 'حظر',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+
+    try {
+      await _chat.blockUser(m.senderId);
+      if (!mounted) return;
+      setState(() {}); // تختفي رسائله من القائمة فوراً
+      showAppSnackBar(context, 'حُظر ${m.senderName}');
+    } catch (e) {
+      if (mounted) showAppSnackBar(context, 'تعذّر الحظر: $e', isError: true);
+    }
   }
 
   /// حذف رسالة. حذف رسالة عضوٍ آخر يُستأذَن فيه: يمحوها عن الجميع بلا رجعة.
@@ -1403,6 +1533,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 final all = msgs;
                 WidgetsBinding.instance.addPostFrameCallback(
                     (_) => _chat.markRead(widget.chatId, all));
+                // رسائل من حظرتَهم لا تُعرض. الحظر من طرفٍ واحد: هو
+                // يكتب ولا يدري، وأنت لا ترى ولا يصلك إشعار.
+                if (_chat.blockedUids.isNotEmpty) {
+                  msgs = msgs
+                      .where((m) => !_chat.isBlocked(m.senderId))
+                      .toList();
+                }
                 if (_query.isNotEmpty) {
                   msgs = msgs
                       .where((m) => m.text.contains(_query))

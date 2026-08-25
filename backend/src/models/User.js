@@ -125,6 +125,12 @@ const userSchema = new mongoose.Schema({
     type: [String],
     default: []
   },
+  // من حظرهم هذا العضو: لا تصله رسائلهم ولا إشعاراتهم ولا يبدأ معهم
+  // محادثة. الحظر من طرفٍ واحد — لا يعلم المحظور أنه محظور.
+  blockedUsers: {
+    type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    default: []
+  },
   isActive: {
     type: Boolean,
     default: true

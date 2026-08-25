@@ -84,6 +84,9 @@ class ChatService {
     _avatars = {};
     _roomImages = {};
     _imagesLoaded = false;
+    // الحظر يخصّ الملف الشخصي، وتبديل الملفات يمرّ من هنا — فلو بقيت
+    // القائمة لأخفت عن الملف الجديد رسائلَ من لم يحظرهم
+    blockedUids.clear();
     try {
       await _auth.signOut();
     } catch (_) {}
@@ -173,6 +176,8 @@ class ChatService {
       _ready = true;
       // قائمة المخفيّة تلزم الشارة أيضاً، لا قائمة المحادثات وحدها
       loadHidden();
+      // قائمة المحظورين قبل أول رسمٍ للرسائل، وإلا ظهرت رسائلهم لحظةً
+      loadBlocked();
       // نبضة حضور (لا نُعطّل التهيئة إن فشلت)
       touchPresence();
       return true;
@@ -732,6 +737,102 @@ class ChatService {
     final res = await _api.get('/chat/directory', requiresAuth: true);
     if (res['success'] != true) return const [];
     return List<Map<String, dynamic>>.from(res['data'] ?? const []);
+  }
+
+  // ===== الإبلاغ والحظر =====
+  //
+  // تشترطهما سياسة المتاجر على كل تطبيقٍ فيه محتوىً ينشئه المستخدمون:
+  // لا يكفي إشراف الدار، لأن المسيء قد يكون هو المشرف.
+
+  /// من حظرتُهم — تُحمَّل مرةً وتُحدَّث عند كل حظرٍ أو رفع
+  final Set<String> blockedUids = <String>{};
+
+  /// تُستدعى عند الإقلاع: بدونها تظهر رسائل المحظورين حتى إعادة التشغيل
+  Future<void> loadBlocked() async {
+    try {
+      final res = await _api.get('/chat/block', requiresAuth: true);
+      if (res['success'] != true) return;
+      final list = List<Map<String, dynamic>>.from(res['data'] ?? const []);
+      blockedUids
+        ..clear()
+        ..addAll(list.map((b) => b['id'].toString()));
+    } catch (_) {
+      // الحظر تحسينٌ للعرض — لا نمنع فتح المحادثات لتعذّر جلبه
+    }
+  }
+
+  bool isBlocked(String? uid) => uid != null && blockedUids.contains(uid);
+
+  Future<void> blockUser(String userId) async {
+    final res = await _api.post('/chat/block/$userId', {}, requiresAuth: true);
+    if (res['success'] != true) {
+      throw Exception(res['message'] ?? 'تعذّر الحظر');
+    }
+    blockedUids.add(userId);
+  }
+
+  Future<void> unblockUser(String userId) async {
+    final res = await _api.delete('/chat/block/$userId', requiresAuth: true);
+    if (res['success'] != true) {
+      throw Exception(res['message'] ?? 'تعذّر رفع الحظر');
+    }
+    blockedUids.remove(userId);
+  }
+
+  Future<List<Map<String, dynamic>>> blockedList() async {
+    final res = await _api.get('/chat/block', requiresAuth: true);
+    if (res['success'] != true) return const [];
+    return List<Map<String, dynamic>>.from(res['data'] ?? const []);
+  }
+
+  /// إبلاغ عن رسالة. نرسل نسخةً من نصّها ورابط وسيطتها: الرسالة في
+  /// Firestore ويملك صاحبها حذفها، فلولا النسخة لضاع الدليل.
+  Future<String> reportMessage({
+    required String chatId,
+    required ChatMessage message,
+    required String reason,
+    String? note,
+  }) async {
+    final res = await _api.post(
+      '/chat/reports',
+      {
+        'chatId': chatId,
+        'messageId': message.id,
+        'reason': reason,
+        if (message.senderId.isNotEmpty) 'reportedUserId': message.senderId,
+        if (message.senderName.isNotEmpty) 'reportedName': message.senderName,
+        if (message.text.isNotEmpty) 'messageText': message.text,
+        if (message.mediaUrl != null) 'messageMediaUrl': message.mediaUrl,
+        if (note != null && note.isNotEmpty) 'note': note,
+      },
+      requiresAuth: true,
+    );
+    if (res['success'] != true) {
+      throw Exception(res['message'] ?? 'تعذّر إرسال البلاغ');
+    }
+    return (res['message'] ?? 'وصل بلاغك').toString();
+  }
+
+  /// بلاغات الدار — لمالكها ومشرفيها
+  Future<Map<String, dynamic>> reports({String? status}) async {
+    final query = status != null ? '?status=$status' : '';
+    final res = await _api.get('/chat/reports$query', requiresAuth: true);
+    if (res['success'] != true) return const {'data': [], 'pagination': {}};
+    return {
+      'data': List<Map<String, dynamic>>.from(res['data'] ?? const []),
+      'pagination': Map<String, dynamic>.from(res['pagination'] ?? const {}),
+    };
+  }
+
+  Future<void> reviewReport(String id, String status, {String? note}) async {
+    final res = await _api.patch(
+      '/chat/reports/$id',
+      {'status': status, if (note != null && note.isNotEmpty) 'reviewNote': note},
+      requiresAuth: true,
+    );
+    if (res['success'] != true) {
+      throw Exception(res['message'] ?? 'تعذّر تحديث البلاغ');
+    }
   }
 
   // ===== إدارة الغرفة (المشرف/مالك الغرفة) =====

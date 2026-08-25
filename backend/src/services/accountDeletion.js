@@ -18,7 +18,9 @@ const INSTITUTE_SCOPED = [
   'NotificationCampaign', 'StudyPlan', 'PrintOrder',
   // وسائط المحادثة: أثقل ما في القاعدة، ولو بقيت بعد حذف الدار لبقيت
   // إلى الأبد — لا دار تُنسب إليها ولا واجهة تصل إليها.
-  'ChatMedia'
+  'ChatMedia',
+  // البلاغات: لا معنى لها بعد زوال الدار، وفيها نصوص رسائل أعضائها
+  'ChatReport'
 ];
 
 /** تحميل نموذج بأمان (بعض النماذج قد تُحذف/تُعاد تسميتها لاحقاً) */
@@ -211,6 +213,23 @@ async function deleteAccount(ownerId) {
   // فتُحذف معه. (وسائط داره المملوكة سبق حذفها في purgeInstitute.)
   const ChatMedia = model('ChatMedia');
   if (ChatMedia) await ChatMedia.deleteMany({ uploadedBy: { $in: ids } });
+
+  // بلاغاته هو تُحذف. أما البلاغات عليه فتبقى للإدارة — لكن يُنزع
+  // ارتباطها بحسابٍ لم يعد موجوداً، ويبقى الاسم المحفوظ فيها.
+  const ChatReport = model('ChatReport');
+  if (ChatReport) {
+    await ChatReport.deleteMany({ reporter: { $in: ids } });
+    await ChatReport.updateMany(
+      { reportedUser: { $in: ids } },
+      { $set: { reportedUser: null } }
+    );
+  }
+
+  // ولا يبقى في قوائم حظر الآخرين معرّفٌ لحسابٍ محذوف
+  await User.updateMany(
+    { blockedUsers: { $in: ids } },
+    { $pull: { blockedUsers: { $in: ids } } }
+  );
 
   const Notification = model('Notification');
   if (Notification) {

@@ -5,6 +5,7 @@ const Institute = require('../src/models/Institute');
 const Recitation = require('../src/models/Recitation');
 const RefreshToken = require('../src/models/RefreshToken');
 const ChatMedia = require('../src/models/ChatMedia');
+const ChatReport = require('../src/models/ChatReport');
 const {
   loginUser,
   createInstituteFixture,
@@ -220,6 +221,52 @@ describe('Self-service account deletion', () => {
       // ملفّه هو وحده — ووسائط الدار الباقية لم تُمسّ
       expect(await ChatMedia.countDocuments({ uploadedBy: fx.student.id })).toBe(0);
       expect(await ChatMedia.countDocuments({ uploadedBy: fx.teacher.id })).toBe(1);
+    });
+
+    // البلاغات فيها نصوص رسائل، وقوائم الحظر تحمل معرّفات. فلو نجا منها
+    // شيءٌ بعد الحذف لبقي أثر العضو في قاعدةٍ يُفترض أنه غادرها.
+    it('clears the reports and block lists of a deleted member', async () => {
+      const fx = await createInstituteFixture();
+      const instituteId = fx.institute._id || fx.institute.id;
+
+      // بلاغٌ منه، وبلاغٌ عليه، وحظرٌ أوقعه غيره عليه
+      await ChatReport.create({
+        institute: instituteId,
+        reporter: fx.student.id,
+        reportedUser: fx.teacher.id,
+        chatId: 'room_1',
+        messageId: 'by_student',
+        reason: 'spam'
+      });
+      await ChatReport.create({
+        institute: instituteId,
+        reporter: fx.teacher.id,
+        reportedUser: fx.student.id,
+        reportedName: 'محمد أديب عثمان الأحمد',
+        chatId: 'room_1',
+        messageId: 'against_student',
+        reason: 'harassment'
+      });
+      await User.updateOne(
+        { _id: fx.teacher.id },
+        { $addToSet: { blockedUsers: fx.student.id } }
+      );
+
+      await request(app)
+        .post('/api/auth/delete-account')
+        .set('Authorization', `Bearer ${fx.student.token}`)
+        .send({ confirm: 'حذف', password: TEST_PASSWORD });
+
+      // بلاغه هو ذهب معه
+      expect(await ChatReport.countDocuments({ messageId: 'by_student' })).toBe(0);
+      // والبلاغ عليه بقي للإدارة، بلا ارتباطٍ بحسابٍ لم يعد موجوداً
+      const against = await ChatReport.findOne({ messageId: 'against_student' });
+      expect(against).not.toBeNull();
+      expect(against.reportedUser).toBeNull();
+      expect(against.reportedName).toBe('محمد أديب عثمان الأحمد');
+      // ولا بقي معرّفه في قائمة حظر غيره
+      const teacher = await User.findById(fx.teacher.id).select('blockedUsers');
+      expect(teacher.blockedUsers).toHaveLength(0);
     });
 
     it('lets a member delete their account without touching the institute', async () => {

@@ -20,6 +20,8 @@ import 'screens/press/press_screen.dart';
 import 'screens/press/dar_press_screen.dart';
 import 'screens/profile/profiles_screen.dart';
 import 'screens/profile/delete_account_screen.dart';
+import 'screens/profile/blocked_users_screen.dart';
+import 'screens/admin/chat_reports_screen.dart';
 import 'screens/reports/student_log_screen.dart';
 import 'screens/reports/student_report_screen.dart';
 import 'screens/reports/statistics_screen.dart';
@@ -173,6 +175,16 @@ GoRouter createRouter(AuthProvider authProvider) {
       GoRoute(
         path: '/delete-account',
         builder: (context, state) => const DeleteAccountScreen(),
+      ),
+      // الحظر والبلاغات — تشترطهما المتاجر على تطبيقات المحتوى الذي
+      // ينشئه المستخدمون
+      GoRoute(
+        path: '/blocked',
+        builder: (context, state) => const BlockedUsersScreen(),
+      ),
+      GoRoute(
+        path: '/chat-reports',
+        builder: (context, state) => const ChatReportsScreen(),
       ),
       GoRoute(
         path: '/reports/student/:id',
