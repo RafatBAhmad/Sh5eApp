@@ -453,6 +453,58 @@ class ChatService {
     }, preview: '🌟 ملصق', room: room);
   }
 
+  /// تحويل رسالة إلى محادثة أخرى.
+  ///
+  /// الوسيطة لا تُرفع من جديد: الرابط حاملٌ لمفتاحه، فمن وصله فتحه —
+  /// فنُعيد استعماله ولا نُضاعف ما في القاعدة. والاستفتاء لا يُحوَّل:
+  /// أصواته معلَّقة برسالته، ونسخُه يُنشئ استفتاءً بلا أصوات يُظنّ أنه هو.
+  Future<void> forwardMessage(ChatMessage m, String toChatId,
+      {ChatRoom? room}) async {
+    if (m.type == 'poll') {
+      throw const ChatMediaException('لا يمكن تحويل الاستفتاء');
+    }
+    const previews = {
+      'image': '📷 صورة',
+      'video': '🎬 فيديو',
+      'voice': '🎙️ ملاحظة صوتية',
+      'sticker': '🌟 ملصق',
+    };
+    await _appendMessage(toChatId, {
+      'senderId': myUid,
+      'senderName': myName,
+      'text': m.text,
+      'type': m.type,
+      if (m.mediaUrl != null) 'mediaUrl': m.mediaUrl,
+      if (m.durationMs != null) 'durationMs': m.durationMs,
+      // تُعلَّم محوَّلة: النصّ ليس كلام مُحوِّله وإن ظهر باسمه
+      'forwarded': true,
+      'createdAt': FieldValue.serverTimestamp(),
+      'readBy': [myUid],
+      'reactions': {},
+    }, preview: previews[m.type] ?? m.text, room: room);
+  }
+
+  /// إرسال مقطع فيديو. الامتداد كما هو: mov من آيفون وmp4 من أندرويد،
+  /// وتحويلهما يحتاج ffmpeg وهو ثقيل — والمشغّل يقرأ الاثنين.
+  Future<void> sendVideo(String chatId, File file,
+      {int? durationMs, ChatRoom? room, ChatMessage? replyTo}) async {
+    final dot = file.path.lastIndexOf('.');
+    final ext = dot < 0 ? 'mp4' : file.path.substring(dot + 1).toLowerCase();
+    final url = await _upload(chatId, file, 'videos', ext);
+    await _appendMessage(chatId, {
+      'senderId': myUid,
+      'senderName': myName,
+      'text': '',
+      'type': 'video',
+      'mediaUrl': url,
+      if (durationMs != null) 'durationMs': durationMs,
+      'createdAt': FieldValue.serverTimestamp(),
+      'readBy': [myUid],
+      'reactions': {},
+      ..._replyFields(replyTo),
+    }, preview: '🎬 فيديو', room: room);
+  }
+
   Future<void> sendVoice(String chatId, File file, int durationMs,
       {ChatRoom? room, ChatMessage? replyTo}) async {
     final url = await _upload(chatId, file, 'voice', 'm4a');
@@ -495,6 +547,8 @@ class ChatService {
     'jpg': 'image/jpeg',
     'jpeg': 'image/jpeg',
     'm4a': 'audio/mp4',
+    'mp4': 'video/mp4',
+    'mov': 'video/quicktime',
   };
 
   /// نوع الوسيطة كما يفهمه الخادم — من اسم المجلّد القديم
@@ -502,6 +556,16 @@ class ChatService {
     'images': 'image',
     'voice': 'voice',
     'stickers': 'sticker',
+    'videos': 'video',
+  };
+
+  /// حدود الأحجام — تطابق ما في الخادم (chatMediaController)
+  static const Map<String, int> _limits = {
+    'image': 3 * 1024 * 1024,
+    'voice': 3 * 1024 * 1024,
+    'sticker': 800 * 1024,
+    'video': 9 * 1024 * 1024,
+    'file': 3 * 1024 * 1024,
   };
 
   /// رفع وسيطة إلى خادم الدار.
@@ -522,6 +586,17 @@ class ChatService {
     final bytes = await file.readAsBytes();
     if (bytes.isEmpty) {
       throw const ChatMediaException('الملف فارغ');
+    }
+
+    // الحدّ يُفحص هنا أيضاً لا في الخادم وحده: رفع فيديو ثقيل على شبكة
+    // الهاتف يمضي دقائق ثم يُردّ، فيذهب وقت العضو وحزمته هدراً.
+    final limit = _limits[_kinds[folder]] ?? 3 * 1024 * 1024;
+    if (bytes.length > limit) {
+      final mb = (limit / (1024 * 1024)).toStringAsFixed(0);
+      throw ChatMediaException(
+          folder == 'videos'
+              ? 'المقطع أكبر من $mb م.ب — اختر مقطعاً أقصر'
+              : 'الملف أكبر من $mb م.ب');
     }
 
     try {

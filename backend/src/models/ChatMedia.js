@@ -11,6 +11,9 @@ const mongoose = require('mongoose');
  * يُخمَّن، ومن ملكه قرأ الملف. وهو مذهب روابط تنزيل Firebase نفسها،
  * والرابط لا يُكتب إلا في رسالةٍ لا يقرؤها إلا أعضاء الغرفة.
  */
+/** أنواع الوسائط — مصدرٌ واحد يستورده المتحكّم والمسار والتصفية */
+const KINDS = ['image', 'voice', 'sticker', 'video', 'file'];
+
 const chatMediaSchema = new mongoose.Schema({
   institute: {
     type: mongoose.Schema.Types.ObjectId,
@@ -26,7 +29,7 @@ const chatMediaSchema = new mongoose.Schema({
   chatId: { type: String, required: true, trim: true },
   kind: {
     type: String,
-    enum: ['image', 'voice', 'sticker', 'file'],
+    enum: KINDS,
     required: true
   },
   contentType: { type: String, required: true, trim: true },
@@ -49,3 +52,4 @@ chatMediaSchema.index({ size: -1 });
 const ChatMedia = mongoose.model('ChatMedia', chatMediaSchema);
 
 module.exports = ChatMedia;
+module.exports.KINDS = KINDS;

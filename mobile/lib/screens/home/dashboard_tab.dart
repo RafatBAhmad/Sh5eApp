@@ -703,6 +703,14 @@ class _DashboardTabState extends State<DashboardTab> {
   }
 
   /// قوانين الدار — كروت أفقية قابلة للسحب (Carousel) بأيقونات تعبيرية
+  /// مسحات القواعد — تُمزج بسطح السمة لا تحلّ محلّه
+  static const List<Color> _ruleTints = [
+    AppTheme.primaryColor,
+    Color(0xFFC9A227), // ذهبي
+    Color(0xFF3F7CAC), // أزرق هادئ
+    Color(0xFF8E6BAF), // بنفسجي
+  ];
+
   Widget _buildRules() {
     const emojis = ['📖', '🕌', '⏰', '🤝', '🌙', '✨', '📿', '🧎'];
     return Column(
@@ -732,13 +740,19 @@ class _DashboardTabState extends State<DashboardTab> {
               margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                // سطح البطاقة من السمة لا أبيضَ ثابتاً: الأبيض في الوضع
-                // الليلي يُخفي النصّ الفاتح فوقه
-                color: Theme.of(context).cardTheme.color ??
-                    Theme.of(context).cardColor,
+                // لونٌ يُشتقّ من سطح السمة لا لونٌ ثابت: كل قاعدة تأخذ
+                // مسحةً من لوحة الدار تميّزها، وتُمزج بالسطح نفسه —
+                // فتغمق مع الليل وتفتح مع النهار، ولا تصير لوحاً ناصعاً
+                // يُخفي النصّ الفاتح فوقه.
+                color: Color.alphaBlend(
+                  _ruleTints[i % _ruleTints.length].withValues(alpha: 0.10),
+                  Theme.of(context).cardTheme.color ??
+                      Theme.of(context).cardColor,
+                ),
                 borderRadius: BorderRadius.circular(AppTheme.radiusLg),
                 border: Border.all(
-                    color: AppTheme.primaryColor.withValues(alpha: 0.12)),
+                    color: _ruleTints[i % _ruleTints.length]
+                        .withValues(alpha: 0.35)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -755,7 +769,13 @@ class _DashboardTabState extends State<DashboardTab> {
                   Text('قاعدة ${i + 1}',
                       style: TextStyle(
                           fontSize: 11,
-                          color: AppTheme.primaryColor.withValues(alpha: 0.7))),
+                          fontWeight: FontWeight.bold,
+                          // في الليل تُرفع الإضاءة: المسحة نفسها على
+                          // أرضيةٍ داكنة تبهت حتى تختفي
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? Color.lerp(_ruleTints[i % _ruleTints.length],
+                                  Colors.white, 0.45)
+                              : _ruleTints[i % _ruleTints.length])),
                 ],
               ),
             ),

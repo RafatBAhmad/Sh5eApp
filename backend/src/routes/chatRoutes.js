@@ -15,6 +15,7 @@ const {
   notifyMessage
 } = require('../controllers/chatController');
 const { uploadChatMedia } = require('../controllers/chatMediaController');
+const ChatMedia = require('../models/ChatMedia');
 const {
   createReport,
   listReports,
@@ -27,17 +28,18 @@ const { protect, requireInstitute, authorize } = require('../middlewares/auth');
 
 router.use(protect, requireInstitute);
 
-// رفع وسيطة محادثة (صورة/صوت/ملصق) — بديلٌ عن Firebase Storage.
+// رفع وسيطة محادثة (صورة/صوت/ملصق/فيديو) — بديلٌ عن Firebase Storage.
 //
 // محلّل جسمٍ خاصّ بحدٍّ أوسع: المحتوى base64 وهو يزيد الحجم ثلثاً،
 // والحدّ العام (ميغابايت) يردّ ملاحظةً صوتيةً قصيرة. الحدّ الحقيقي لكل
-// نوع يُفحص في المتحكّم بعد فكّ الترميز.
+// نوع يُفحص في المتحكّم بعد فكّ الترميز. وستةَ عشرَ لأجل الفيديو:
+// تسعةُ ميغابايت تصير اثني عشر بالترميز، فلا يسعها الثمانية.
 router.post(
   '/media',
-  express.json({ limit: '8mb' }),
+  express.json({ limit: '16mb' }),
   [
     body('chatId').isString().trim().notEmpty().withMessage('معرّف المحادثة مطلوب'),
-    body('kind').isIn(['image', 'voice', 'sticker', 'file'])
+    body('kind').isIn(ChatMedia.KINDS)
       .withMessage('نوع الوسيطة غير معروف'),
     body('contentType').isString().trim().notEmpty()
       .withMessage('نوع المحتوى مطلوب'),

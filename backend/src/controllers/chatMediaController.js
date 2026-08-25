@@ -15,7 +15,11 @@ const LIMITS = {
   image: 3 * 1024 * 1024,
   voice: 3 * 1024 * 1024,
   sticker: 800 * 1024,
-  file: 3 * 1024 * 1024
+  file: 3 * 1024 * 1024,
+  // الفيديو أكبرها، وسقفه ليس اختياراً: وثيقة MongoDB لا تتجاوز ١٦ م.ب
+  // بحالٍ، والمحتوى يُحفظ في الوثيقة نفسها. فتسعةٌ تترك فسحةً لبقيّة
+  // الحقول ولترميز BSON. والتطبيق يحدّ المدّة عند الاختيار كي لا يبلغه.
+  video: 9 * 1024 * 1024
 };
 
 /** أنواع المحتوى المقبولة لكل نوع */
@@ -23,6 +27,7 @@ const TYPES = {
   image: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
   sticker: ['image/webp', 'image/png', 'image/gif'],
   voice: ['audio/mp4', 'audio/mpeg', 'audio/aac', 'audio/ogg', 'audio/wav'],
+  video: ['video/mp4', 'video/quicktime', 'video/webm'],
   file: null // بلا قيد نوع
 };
 
@@ -36,7 +41,10 @@ const EXTENSIONS = {
   'audio/mpeg': 'mp3',
   'audio/aac': 'aac',
   'audio/ogg': 'ogg',
-  'audio/wav': 'wav'
+  'audio/wav': 'wav',
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+  'video/webm': 'webm'
 };
 
 /** الأصل الذي تُبنى منه روابط الوسائط */
