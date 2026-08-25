@@ -545,7 +545,8 @@ class _PortionRowState extends State<_PortionRow> {
         prompt: _count('prompt'),
       );
       _portion['grade'] = score;
-      _gradeC.text = '$score';
+      // بلا أصفارٍ زائدة في الحقل: ٩٧ لا ٩٧٫٠
+      _gradeC.text = GradingRules.fmt(score);
     }
     setState(() {});
   }
@@ -616,9 +617,12 @@ class _PortionRowState extends State<_PortionRow> {
               runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                _counter('فتح', 'open'),
-                _counter('تعتّة', 'hesitation'),
-                _counter('تنبيه', 'prompt'),
+                // ما وزنُه صفرٌ لا تعدّه هذه الدار، فلا يُعرض عدّاده
+                if (widget.rules.countsOpen()) _counter('فتح', 'open'),
+                if (widget.rules.countsHesitation())
+                  _counter('تعتّة', 'hesitation'),
+                if (widget.rules.countsPrompt())
+                  _counter('تنبيه', 'prompt'),
                 if (_hasErrors && grade is num)
                   Text(
                     grade >= passing ? 'ناجح' : 'راسب',

@@ -36,6 +36,27 @@ describe('محرّك احتساب العلامة', () => {
     expect(scoreFromErrors({ open: 1 }, strict))
       .toEqual({ score: 80, passed: false, deduction: 20 });
   });
+
+  // دارٌ تجعل التنبيه رُبعَ درجة — والكسر كان يُبتلع فيصير لا خصم
+  it('honours a fractional weight', () => {
+    const fine = { ...rules, promptPenalty: 0.25, passScore: 93 };
+    expect(scoreFromErrors({ prompt: 3 }, fine))
+      .toEqual({ score: 99.25, passed: true, deduction: 0.75 });
+  });
+
+  it('rounds away floating-point dust', () => {
+    // ٣ × ٠٫١ في حساب العشريات ٠٫٣٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٤
+    const fine = { ...rules, promptPenalty: 0.1 };
+    const out = scoreFromErrors({ prompt: 3 }, fine);
+    expect(out.score).toBe(99.7);
+    expect(out.deduction).toBe(0.3);
+  });
+
+  // وزنٌ معدوم = الدار لا تعدّ هذا النوع، فلا يخصم شيئاً مهما تكرّر
+  it('deducts nothing for a kind weighted zero', () => {
+    const noHesitation = { ...rules, hesitationPenalty: 0 };
+    expect(scoreFromErrors({ hesitation: 9 }, noHesitation).score).toBe(100);
+  });
 });
 
 describe('قاعدة العلامات في الدار', () => {

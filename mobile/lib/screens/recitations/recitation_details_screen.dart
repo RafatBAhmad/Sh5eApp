@@ -587,14 +587,14 @@ class _ResultSheetState extends State<_ResultSheet> {
         hesitation: _errors['hesitation']!,
         prompt: _errors['prompt']!,
       );
-      _score = score.toDouble();
+      _score = score;
       _passed = widget.rules.passes(score);
       _grade = _gradeFor(score);
     });
   }
 
   /// تقديرٌ يوافق الدرجة — فلا يتناقض «ممتاز» مع خمسين
-  String _gradeFor(int score) {
+  String _gradeFor(num score) {
     if (!widget.rules.passes(score)) return 'fail';
     if (score >= 95) return 'excellent';
     if (score >= 85) return 'very_good';
@@ -665,16 +665,20 @@ class _ResultSheetState extends State<_ResultSheet> {
               const SizedBox(height: 6),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                // ما وزنُه صفرٌ لا يُعدّ في هذه الدار، فلا يُعرض عدّاده
                 children: [
-                  _errorCounter('فتح', 'open'),
-                  _errorCounter('تعتّة', 'hesitation'),
-                  _errorCounter('تنبيه', 'prompt'),
+                  if (widget.rules.countsOpen())
+                    _errorCounter('فتح', 'open'),
+                  if (widget.rules.countsHesitation())
+                    _errorCounter('تعتّة', 'hesitation'),
+                  if (widget.rules.countsPrompt())
+                    _errorCounter('تنبيه', 'prompt'),
                 ],
               ),
               const SizedBox(height: 4),
               Text(
                 _counted
-                    ? 'الدرجة محسوبة: ${_score.toInt()} من 100 — '
+                    ? 'الدرجة محسوبة: ${GradingRules.fmt(_score)} من 100 — '
                         '${_passed ? 'ناجح' : 'راسب'}'
                     : 'عُدَّ الأخطاء لتُحسب الدرجة، أو اضبطها بيدك أدناه',
                 textAlign: TextAlign.center,

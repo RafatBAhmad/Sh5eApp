@@ -186,6 +186,11 @@ class ChatMessage {
   final String? replyToName;
   final String? replyToText;
 
+  /// وسيطة المردود عليها ونوعها — كي يُعرض المصغَّر في المقتطف بدل
+  /// كلمة «صورة» مجرّدةً، فيعرف الرادّ أيَّ صورةٍ يردّ عليها
+  final String? replyToMediaUrl;
+  final String? replyToType;
+
   /// معرّفات من أُشير إليهم بـ@ في النصّ
   final List<String> mentions;
 
@@ -216,6 +221,8 @@ class ChatMessage {
     this.replyToId,
     this.replyToName,
     this.replyToText,
+    this.replyToMediaUrl,
+    this.replyToType,
     this.mentions = const [],
     this.pollQuestion,
     this.pollOptions = const [],
@@ -245,6 +252,8 @@ class ChatMessage {
       replyToId: d['replyToId'],
       replyToName: d['replyToName'],
       replyToText: d['replyToText'],
+      replyToMediaUrl: d['replyToMediaUrl'],
+      replyToType: d['replyToType'],
       mentions: List<String>.from(d['mentions'] ?? const []),
       pollQuestion: d['pollQuestion'],
       pollOptions: List<String>.from(d['pollOptions'] ?? const []),

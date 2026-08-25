@@ -313,6 +313,10 @@ class ChatService {
           'replyToId': replyTo.id,
           'replyToName': replyTo.senderName,
           'replyToText': _preview(replyTo),
+          'replyToType': replyTo.type,
+          // الرابط مع المقتطف: بدونه يُعرض «صورة» بلا صورة، ولا يعرف
+          // الرادّ أيَّ صورةٍ رُدّ عليها بين عشرٍ في الغرفة
+          if (replyTo.mediaUrl != null) 'replyToMediaUrl': replyTo.mediaUrl,
         };
 
   /// مقتطف قصير يمثّل رسالة (للردّ وللسطر الأخير في القائمة)
