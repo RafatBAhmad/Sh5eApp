@@ -19,6 +19,7 @@ import '../../services/sticker_service.dart';
 import '../../utils/image_helper.dart';
 import '../../widgets/chat_background.dart';
 import '../../utils/constants.dart';
+import '../../utils/time_format.dart';
 import '../../utils/link_text.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -1837,10 +1838,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           : null,
                       child: _bubble(m),
                     );
-                    if (i != divider) return bubble;
+                    // فاصل التاريخ فوق أوّل رسالةٍ في يومها. القائمة
+                    // معكوسة: ما في i+1 أقدم ويُرسم فوقها — فاختلاف
+                    // يومهما يعني أن هذه فاتحة يومٍ جديد.
+                    final at = m.createdAt;
+                    final showDate = at != null &&
+                        (i == msgs.length - 1 ||
+                            !_sameDay(at, msgs[i + 1].createdAt));
+
+                    if (!showDate && i != divider) return bubble;
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [_unreadDivider(), bubble],
+                      children: [
+                        if (showDate) _dateDivider(at),
+                        if (i == divider) _unreadDivider(),
+                        bubble,
+                      ],
                     );
                   },
                 );
@@ -1867,6 +1880,59 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (m.createdAt != null && m.createdAt!.isAfter(at)) return i;
     }
     return -1;
+  }
+
+  static const List<String> _weekdayNames = [
+    'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد'
+  ];
+  static const List<String> _monthNames = [
+    'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+    'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
+  ];
+
+  bool _sameDay(DateTime? a, DateTime? b) =>
+      a != null && b != null &&
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  /// اسم اليوم كما يقوله الناس: «اليوم» و«أمس»، ثم اسم اليوم في أسبوعه،
+  /// ثم التاريخ كاملاً لما بَعُد.
+  String _dayLabel(DateTime t) {
+    final now = DateTime.now();
+    final day = DateTime(t.year, t.month, t.day);
+    final today = DateTime(now.year, now.month, now.day);
+    final diff = today.difference(day).inDays;
+    // سالبٌ يقع حين تسبق ساعةُ الجهاز ساعةَ الخادم — يُعدّ اليوم
+    if (diff <= 0) return 'اليوم';
+    if (diff == 1) return 'أمس';
+    if (diff < 7) return _weekdayNames[t.weekday - 1];
+    return '${t.day} ${_monthNames[t.month - 1]} ${t.year}';
+  }
+
+  /// فاصل التاريخ: لصيقةٌ في الوسط كما اعتاد الناس في تطبيقات المراسلة
+  Widget _dateDivider(DateTime at) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          decoration: BoxDecoration(
+            color: dark
+                ? Colors.white.withValues(alpha: 0.10)
+                : Colors.black.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Text(
+            _dayLabel(at),
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.bold,
+              color: dark ? Colors.white70 : Colors.grey[700],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _unreadDivider() => Padding(
@@ -2053,7 +2119,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '${m.createdAt != null ? '${m.createdAt!.hour.toString().padLeft(2, '0')}:${m.createdAt!.minute.toString().padLeft(2, '0')}' : ''}'
+                // ص/م لا ٢٤ ساعة: صيغة العرض في التطبيق كلّه واحدة
+                // (time_format.dart)، وكانت المحادثة وحدها تشذّ عنها
+                '${m.createdAt != null ? formatDateTime12(m.createdAt!) : ''}'
                 '${m.edited ? ' • مُعدّلة' : ''}'
                 // تُعلَّم المحوَّلة: النصّ ليس كلام من ظهر اسمه عليها
                 '${m.forwarded ? ' • محوَّلة' : ''}',
