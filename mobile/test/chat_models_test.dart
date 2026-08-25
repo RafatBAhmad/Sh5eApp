@@ -346,4 +346,34 @@ void main() {
       expect(r.message, 'لم تختر شيئاً');
     });
   });
+
+  group('الرسالة المحوَّلة والفيديو', () {
+    test('تُقرأ المحوَّلة محوَّلةً، وما سواها لا', () {
+      final forwarded = ChatMessage.fromMap('m1', const {
+        'senderId': 'u1',
+        'text': 'منقول',
+        'type': 'text',
+        'forwarded': true,
+      });
+      expect(forwarded.forwarded, isTrue);
+
+      // الرسائل القديمة بلا الحقل أصلاً — لا تُقرأ محوَّلة
+      final plain = ChatMessage.fromMap('m2', const {
+        'senderId': 'u1',
+        'text': 'أصلية',
+        'type': 'text',
+      });
+      expect(plain.forwarded, isFalse);
+    });
+
+    test('الفيديو يحمل رابطه ونوعه', () {
+      final m = ChatMessage.fromMap('m3', const {
+        'senderId': 'u1',
+        'type': 'video',
+        'mediaUrl': 'https://x/api/chat/media/abc.mp4?k=1',
+      });
+      expect(m.type, 'video');
+      expect(m.mediaUrl, contains('.mp4'));
+    });
+  });
 }

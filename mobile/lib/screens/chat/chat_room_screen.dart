@@ -903,9 +903,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final rooms = await _chat.myRoomsStream().first;
     if (!mounted) return;
 
-    final targets = rooms.where((r) => r.id != widget.chatId).toList();
+    // لا نعرض إلا ما يستطيع الكتابة فيه: غرفةٌ للقراءة فقط أو مكتومٌ
+    // فيها ترفضها قواعد Firestore، فلو عُرضت لاختارها ثم جاءه خطأ
+    // صلاحيات لا يفهم منه شيئاً.
+    final me = _chat.myUid ?? '';
+    final targets = rooms.where((r) {
+      if (r.id == widget.chatId) return false;
+      if (r.mutedMembers.contains(me)) return false;
+      if (r.readOnly && !_chat.canModerate(r) && !r.admins.contains(me)) {
+        return false;
+      }
+      return true;
+    }).toList();
+
     if (targets.isEmpty) {
-      showAppSnackBar(context, 'لا توجد محادثة أخرى لتحويلها إليها');
+      showAppSnackBar(context, 'لا توجد محادثة أخرى تستطيع التحويل إليها');
       return;
     }
 
