@@ -449,8 +449,12 @@ class _DashboardTabState extends State<DashboardTab> {
                 ),
               ),
             ),
-            // تقريري أنا — لكل منتسب لحلقة ولو كان شيخاً أو مشرفاً
-            if (!user.isStudent && user.groupIds.isNotEmpty)
+            // تقريري أنا — للطالب ولكل منتسب لحلقة ولو كان شيخاً أو مشرفاً.
+            //
+            // كان الطالب مستثنىً، فلا يبلغ علاماته ولا منحناها ولا كشف
+            // ما بين تاريخين — وهو صاحبها. والخادم يُجيز «تقرير المرء عن
+            // نفسه» لكل دور، فالحجب كان في الواجهة وحدها.
+            if (user.isStudent || user.groupIds.isNotEmpty)
               FadeInUp(
                 delay: const Duration(milliseconds: 130),
                 child: Card(
@@ -459,7 +463,7 @@ class _DashboardTabState extends State<DashboardTab> {
                         color: AppTheme.primaryColor),
                     title: const Text('تقرير حفظي',
                         style: TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: const Text('حفظك في الحلقة التي انتسبت إليها',
+                    subtitle: const Text('علاماتك ومنحناها وحضورك وما أنجزت',
                         style: TextStyle(fontSize: 12)),
                     trailing: const Icon(Icons.chevron_left),
                     onTap: () => context.push(

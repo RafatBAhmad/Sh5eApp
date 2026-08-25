@@ -659,6 +659,29 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   /// تسجيل/إيقاف ملاحظة صوتية.
   /// كل المسار محاط بمعالجة أخطاء: رفض الإذن أو تعذّر الوصول للميكروفون
   /// يجب أن يُظهر رسالة لا أن يُسقط التطبيق.
+  /// إلغاء التسجيل الجاري: يُوقَف الميكروفون ويُتلف الملف ولا يُرسل شيء.
+  ///
+  /// كان لا سبيل إلى التراجع: من بدأ التسجيل ثم عدل عنه لزمه أن يُرسله
+  /// ثم يحذفه — فيراه الآخرون قبل الحذف، وقد يكون سقط لسانه أو ضجّ
+  /// حوله ضجيج.
+  Future<void> _cancelRecord() async {
+    try {
+      final path = await _rec.stop();
+      if (path != null) {
+        // لا نترك الملف في مجلّد المؤقّت يشغل مساحة الجهاز
+        try {
+          final f = File(path);
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+    } catch (_) {
+      // فشل الإيقاف لا يمنع رفع حالة التسجيل عن الواجهة
+    }
+    if (!mounted) return;
+    setState(() => _recording = false);
+    showAppSnackBar(context, 'أُلغي التسجيل');
+  }
+
   Future<void> _toggleRecord() async {
     if (_recording) {
       try {
@@ -2516,11 +2539,27 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         color: Theme.of(context).cardColor,
         child: Row(
           children: [
+            // أثناء التسجيل يحلّ زرّ الإلغاء محلّ الإرفاق: هو ما يُطلب
+            // في تلك اللحظة، ولا معنى لفتح قائمة المرفقات وأنت تسجّل
+            if (_recording)
+              IconButton(
+                tooltip: 'إلغاء التسجيل',
+                icon: const Icon(Icons.delete_outline, color: Colors.red),
+                onPressed: _cancelRecord,
+              )
+            else ...[
+              IconButton(
+                  tooltip: 'إرفاق',
+                  icon: const Icon(Icons.add_circle_outline),
+                  onPressed: _attachMenu),
+              // الملصق بكبسةٍ واحدة: كان في قائمة المرفقات فيلزمه ثلاث
+              IconButton(
+                  tooltip: 'ملصق',
+                  icon: const Icon(Icons.emoji_emotions_outlined),
+                  onPressed: _stickerSheet),
+            ],
             IconButton(
-                tooltip: 'إرفاق',
-                icon: const Icon(Icons.add_circle_outline),
-                onPressed: _attachMenu),
-            IconButton(
+              tooltip: _recording ? 'إنهاء وإرسال' : 'تسجيل صوتي',
               icon: Icon(_recording ? Icons.stop_circle : Icons.mic_none,
                   color: _recording ? Colors.red : null),
               onPressed: _toggleRecord,
