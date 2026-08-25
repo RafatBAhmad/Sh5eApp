@@ -71,6 +71,9 @@ dependencies:
   # واتساب زرّ حفظٍ للملصق — فيلزم تصفّح الملفات نفسها.
   file_picker: ^8.1.2
 
+  # تشغيل مقاطع الفيديو داخل المحادثة
+  video_player: ^2.9.2
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

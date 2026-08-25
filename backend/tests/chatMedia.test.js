@@ -99,6 +99,107 @@ describe('وسائط المحادثة', () => {
     expect(res.statusCode).toBe(201);
   });
 
+  // ===== الفيديو والطلب الجزئي =====
+  //
+  // مشغّل الفيديو يطلب المقطع قطعاً لا دفعةً واحدة. فبلا Range يُنزّله
+  // كاملاً قبل أن يبدأ، ولا يعمل السحب على شريط التقدّم.
+  describe('الفيديو', () => {
+    const video = (token, bytes) => request(app)
+      .post('/api/chat/media')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        chatId: 'room_1',
+        kind: 'video',
+        contentType: 'video/mp4',
+        data: Buffer.alloc(bytes, 7).toString('base64')
+      });
+
+    it('accepts a video within the limit', async () => {
+      const res = await video(fx.teacher.token, 1024);
+      expect(res.statusCode).toBe(201);
+      expect(res.body.data.url).toMatch(/\.mp4\?k=/);
+    });
+
+    it('refuses a video above nine megabytes', async () => {
+      // الحدّ ليس اختياراً: الوثيقة في MongoDB لا تتجاوز ١٦ م.ب
+      const res = await video(fx.teacher.token, 9 * 1024 * 1024 + 1);
+      expect(res.statusCode).toBe(400);
+      expect(await ChatMedia.countDocuments({ kind: 'video' })).toBe(0);
+    });
+
+    it('refuses an audio type sent as a video', async () => {
+      const res = await request(app)
+        .post('/api/chat/media')
+        .set('Authorization', `Bearer ${fx.teacher.token}`)
+        .send({
+          chatId: 'room_1',
+          kind: 'video',
+          contentType: 'audio/mpeg',
+          data: Buffer.alloc(64, 1).toString('base64')
+        });
+      expect(res.statusCode).toBe(400);
+    });
+
+    it('announces that it accepts ranges', async () => {
+      const up = await video(fx.teacher.token, 2048);
+      const url = new URL(up.body.data.url);
+
+      const res = await request(app).get(`${url.pathname}${url.search}`);
+
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['accept-ranges']).toBe('bytes');
+      expect(res.headers['content-length']).toBe('2048');
+    });
+
+    it('serves the asked-for slice, not the whole file', async () => {
+      const up = await video(fx.teacher.token, 2048);
+      const url = new URL(up.body.data.url);
+
+      const res = await request(app)
+        .get(`${url.pathname}${url.search}`)
+        .set('Range', 'bytes=100-199');
+
+      expect(res.statusCode).toBe(206);
+      expect(res.headers['content-range']).toBe('bytes 100-199/2048');
+      expect(res.headers['content-length']).toBe('100');
+    });
+
+    it('reads an open-ended range to the end of the file', async () => {
+      const up = await video(fx.teacher.token, 500);
+      const url = new URL(up.body.data.url);
+
+      const res = await request(app)
+        .get(`${url.pathname}${url.search}`)
+        .set('Range', 'bytes=400-');
+
+      expect(res.statusCode).toBe(206);
+      expect(res.headers['content-range']).toBe('bytes 400-499/500');
+    });
+
+    it('refuses a range that starts past the end', async () => {
+      const up = await video(fx.teacher.token, 500);
+      const url = new URL(up.body.data.url);
+
+      const res = await request(app)
+        .get(`${url.pathname}${url.search}`)
+        .set('Range', 'bytes=900-999');
+
+      expect(res.statusCode).toBe(416);
+      expect(res.headers['content-range']).toBe('bytes */500');
+    });
+
+    it('still guards the key on a partial request', async () => {
+      const up = await video(fx.teacher.token, 500);
+      const url = new URL(up.body.data.url);
+
+      const res = await request(app)
+        .get(`${url.pathname}?k=${'0'.repeat(48)}`)
+        .set('Range', 'bytes=0-99');
+
+      expect(res.statusCode).toBe(404);
+    });
+  });
+
   it('is closed to strangers', async () => {
     const res = await request(app)
       .post('/api/chat/media')

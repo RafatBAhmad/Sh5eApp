@@ -127,25 +127,34 @@ class _ChatsListScreenState extends State<ChatsListScreen>
               onPressed: _syncing ? null : _syncRooms,
             ),
         ],
-        // شريط التبويبات على أرضية بيضاء بحروف داكنة: كان أبيضَ باهتاً على
-        // أخضر فلا يكاد يُقرأ الفرق بين المفتوح والمغلق.
+        // أرضية الشريط من السمة لا بيضاءَ ثابتة: البياض في الوضع الليلي
+        // لوحٌ ناصع بين شريطٍ داكن وقائمةٍ داكنة، والحرف الرمادي عليه
+        // يكاد لا يُقرأ. والحروف تتبعه.
         bottom: _ok
             ? PreferredSize(
                 preferredSize: const Size.fromHeight(46),
-                child: Container(
-                  color: Colors.white,
+                child: Builder(builder: (context) {
+                  final dark = Theme.of(context).brightness == Brightness.dark;
+                  return Container(
+                  color: dark
+                      ? Theme.of(context).colorScheme.surface
+                      : Colors.white,
                   child: TabBar(
                     controller: _tabs,
-                    labelColor: AppTheme.primaryColor,
-                    unselectedLabelColor: Colors.grey[700],
-                    indicatorColor: AppTheme.primaryColor,
+                    labelColor: dark ? Colors.white : AppTheme.primaryColor,
+                    unselectedLabelColor:
+                        dark ? Colors.grey[500] : Colors.grey[700],
+                    indicatorColor: dark
+                        ? AppTheme.secondaryColor
+                        : AppTheme.primaryColor,
                     indicatorWeight: 3,
                     labelStyle: const TextStyle(
                         fontWeight: FontWeight.bold, fontSize: 14),
                     unselectedLabelStyle: const TextStyle(fontSize: 14),
                     tabs: _tabLabels.map((t) => Tab(text: t)).toList(),
                   ),
-                ),
+                  );
+                }),
               )
             : null,
       ),

@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../models/chat_models.dart';
 import '../../services/chat_service.dart';
@@ -247,6 +248,31 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  /// إرسال مقطع فيديو.
+  ///
+  /// maxDuration تُمرَّر وهي تعمل عند التصوير المباشر لا عند الاختيار من
+  /// المعرض — فلا يُعتمد عليها وحدها، والحارس الحقيقي فحصُ الحجم في
+  /// `_upload`. ولذلك يذكر نصّ الزرّ الحجم لا المدّة: وعدٌ يُوفى.
+  Future<void> _sendVideo() async {
+    final picked = await ImagePicker().pickVideo(
+      source: ImageSource.gallery,
+      maxDuration: const Duration(minutes: 1),
+    );
+    if (picked == null) return;
+    final reply = _takeReply();
+    if (!mounted) return;
+    // الرفع يمضي وقتاً محسوساً بخلاف الصورة، فلا يُترك بلا إشارة
+    showAppSnackBar(context, 'يُرفع المقطع…');
+    try {
+      await _chat.sendVideo(widget.chatId, File(picked.path),
+          room: _room, replyTo: reply);
+    } catch (e) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر إرسال الفيديو — $e', isError: true);
+      }
+    }
+  }
+
   /// محادثة خاصة مع صاحب الرسالة — بالضغط على اسمه في المجموعة
   Future<void> _openPrivateWith(String uid, String name) async {
     if (uid.isEmpty || uid == _chat.myUid) return;
@@ -376,6 +402,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               onTap: () {
                 Navigator.pop(context);
                 _sendImage();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.videocam_outlined,
+                  color: AppTheme.primaryColor),
+              title: const Text('فيديو'),
+              subtitle: const Text('مقطع قصير (حتى ٩ م.ب)',
+                  style: TextStyle(fontSize: 12)),
+              onTap: () {
+                Navigator.pop(context);
+                _sendVideo();
               },
             ),
             ListTile(
@@ -777,6 +814,19 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   _editMessage(m);
                 },
               ),
+            // الاستفتاء لا يُحوَّل: أصواته معلَّقة برسالته
+            if (m.type != 'poll')
+              ListTile(
+                leading: const Icon(Icons.forward_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('تحويل'),
+                subtitle: const Text('إلى محادثة أو مجموعة أخرى',
+                    style: TextStyle(fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _forwardMessage(m);
+                },
+              ),
             if (mine || _canDeleteOthers)
               ListTile(
                 leading: const Icon(Icons.delete_outline, color: Colors.red),
@@ -845,6 +895,105 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   Future<void> _copy(String text, String done) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (mounted) showAppSnackBar(context, done);
+  }
+
+  /// تحويل رسالة إلى محادثة أخرى: يختار الوجهة من محادثاته، مع بحثٍ
+  /// لأن المحادثات تكثر.
+  Future<void> _forwardMessage(ChatMessage m) async {
+    final rooms = await _chat.myRoomsStream().first;
+    if (!mounted) return;
+
+    final targets = rooms.where((r) => r.id != widget.chatId).toList();
+    if (targets.isEmpty) {
+      showAppSnackBar(context, 'لا توجد محادثة أخرى لتحويلها إليها');
+      return;
+    }
+
+    var query = '';
+    final chosen = await showModalBottomSheet<ChatRoom>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final shown = query.isEmpty
+              ? targets
+              : targets
+                  .where((r) => r
+                      .displayName(_chat.myUid ?? '')
+                      .toLowerCase()
+                      .contains(query.toLowerCase()))
+                  .toList();
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.only(
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom),
+              child: SizedBox(
+                height: MediaQuery.of(ctx).size.height * 0.7,
+                child: Column(
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: Text('تحويل إلى',
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.bold)),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: TextField(
+                        autofocus: false,
+                        decoration: const InputDecoration(
+                          hintText: 'ابحث عن محادثة',
+                          prefixIcon: Icon(Icons.search),
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (v) => setSheet(() => query = v),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: shown.isEmpty
+                          ? const Center(child: Text('لا نتائج'))
+                          : ListView.builder(
+                              itemCount: shown.length,
+                              itemBuilder: (_, i) {
+                                final r = shown[i];
+                                return ListTile(
+                                  leading: Icon(
+                                    r.type == 'private'
+                                        ? Icons.person_outline
+                                        : Icons.groups_outlined,
+                                    color: AppTheme.primaryColor,
+                                  ),
+                                  title: Text(r.displayName(_chat.myUid ?? ''),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis),
+                                  onTap: () => Navigator.pop(ctx, r),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (chosen == null || !mounted) return;
+
+    try {
+      await _chat.forwardMessage(m, chosen.id, room: chosen);
+      if (mounted) {
+        showAppSnackBar(
+            context, 'حُوّلت إلى ${chosen.displayName(_chat.myUid ?? '')}');
+      }
+    } catch (e) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر التحويل: $e', isError: true);
+      }
+    }
   }
 
   /// أسباب البلاغ كما تشترط المتاجر أن تُعرض: سببٌ مختار لا نصٌّ حرّ،
@@ -1750,7 +1899,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             children: [
               Text(
                 '${m.createdAt != null ? '${m.createdAt!.hour.toString().padLeft(2, '0')}:${m.createdAt!.minute.toString().padLeft(2, '0')}' : ''}'
-                '${m.edited ? ' • مُعدّلة' : ''}',
+                '${m.edited ? ' • مُعدّلة' : ''}'
+                // تُعلَّم المحوَّلة: النصّ ليس كلام من ظهر اسمه عليها
+                '${m.forwarded ? ' • محوَّلة' : ''}',
                 style: TextStyle(
                     fontSize: 10,
                     color: (mine && !bare) ? Colors.white70 : Colors.grey),
@@ -1957,6 +2108,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           player: _player,
           playingId: _playingId,
         );
+      case 'video':
+        return _VideoBubble(url: m.mediaUrl ?? '', tint: textColor);
       case 'poll':
         return _poll(m, mine);
       default:
@@ -2223,49 +2376,375 @@ class _VoicePlayer extends StatefulWidget {
 }
 
 class _VoicePlayerState extends State<_VoicePlayer> {
-  bool get _playing => widget.playingId.value == widget.messageId;
+  /// السرعة المختارة تبقى بين الملاحظات: من أراد السماع مسرعاً أرادَه
+  /// للتالية أيضاً، فلا يُعيد الضغط عند كل ملاحظة.
+  static final ValueNotifier<double> _rate = ValueNotifier<double>(1.0);
+  static const List<double> _rates = [1.0, 1.5, 2.0];
+
+  StreamSubscription<Duration>? _posSub;
+  StreamSubscription<Duration>? _durSub;
+  Duration _pos = Duration.zero;
+  Duration? _total;
+  bool _paused = false;
+  bool _dragging = false;
+
+  bool get _mine => widget.playingId.value == widget.messageId;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.durationMs != null && widget.durationMs! > 0) {
+      _total = Duration(milliseconds: widget.durationMs!);
+    }
+    // المشغّل واحدٌ لكل الفقاعات، فتصل الأحداث إلى جميعها — ولا تعني
+    // إلا صاحبة الملاحظة الجارية
+    _posSub = widget.player.onPositionChanged.listen((p) {
+      if (!mounted || !_mine || _dragging) return;
+      setState(() => _pos = p);
+    });
+    _durSub = widget.player.onDurationChanged.listen((d) {
+      if (!mounted || !_mine || d.inMilliseconds <= 0) return;
+      setState(() => _total = d);
+    });
+    widget.playingId.addListener(_onOwnerChanged);
+  }
+
+  /// إن انتقل التشغيل إلى ملاحظةٍ أخرى، تعود هذه إلى أوّلها
+  void _onOwnerChanged() {
+    if (!mounted || _mine) return;
+    if (_pos != Duration.zero || _paused) {
+      setState(() {
+        _pos = Duration.zero;
+        _paused = false;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _posSub?.cancel();
+    _durSub?.cancel();
+    widget.playingId.removeListener(_onOwnerChanged);
+    super.dispose();
+  }
 
   Future<void> _toggle() async {
-    if (_playing) {
-      await widget.player.stop();
-      widget.playingId.value = null;
+    if (_mine && !_paused) {
+      await widget.player.pause();
+      setState(() => _paused = true);
+      return;
+    }
+    if (_mine && _paused) {
+      await widget.player.resume();
+      setState(() => _paused = false);
       return;
     }
     // تشغيل ملاحظة أخرى يوقف السابقة — والمؤشّر المشترك يُحدّث فقاعتها
     await widget.player.stop();
-    await widget.player.play(UrlSource(widget.url));
     widget.playingId.value = widget.messageId;
+    setState(() {
+      _pos = Duration.zero;
+      _paused = false;
+    });
+    await widget.player.play(UrlSource(widget.url));
+    // بعد play لا قبله: المشغّل يُعيد السرعة إلى الطبيعية مع كل مصدرٍ جديد
+    await widget.player.setPlaybackRate(_rate.value);
     widget.player.onPlayerComplete.first.then((_) {
+      if (!mounted) return;
       if (widget.playingId.value == widget.messageId) {
         widget.playingId.value = null;
+        setState(() {
+          _pos = Duration.zero;
+          _paused = false;
+        });
       }
     });
   }
 
+  Future<void> _cycleRate() async {
+    final next = _rates[(_rates.indexOf(_rate.value) + 1) % _rates.length];
+    _rate.value = next;
+    if (_mine) await widget.player.setPlaybackRate(next);
+  }
+
+  String _fmt(Duration d) {
+    final m = d.inMinutes;
+    final s = d.inSeconds % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final secs = ((widget.durationMs ?? 0) / 1000).round();
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ValueListenableBuilder<String?>(
-          valueListenable: widget.playingId,
-          builder: (context, playing, _) => IconButton(
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-            icon: Icon(
-                playing == widget.messageId
-                    ? Icons.pause_circle
-                    : Icons.play_circle,
-                color: widget.tint,
-                size: 30),
-            onPressed: _toggle,
+    final total = _total ?? Duration.zero;
+    final max = total.inMilliseconds.toDouble();
+    final value = _pos.inMilliseconds.clamp(0, total.inMilliseconds).toDouble();
+
+    return SizedBox(
+      width: 226,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ValueListenableBuilder<String?>(
+                valueListenable: widget.playingId,
+                builder: (context, playing, _) => IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  icon: Icon(
+                      (playing == widget.messageId && !_paused)
+                          ? Icons.pause_circle
+                          : Icons.play_circle,
+                      color: widget.tint,
+                      size: 32),
+                  onPressed: _toggle,
+                ),
+              ),
+              // شريط التقديم: بلا مدّةٍ معلومة لا يُعرض، وإلا بدا معطوباً
+              Expanded(
+                child: max > 0
+                    ? SliderTheme(
+                        data: SliderThemeData(
+                          trackHeight: 2.5,
+                          activeTrackColor: widget.tint,
+                          inactiveTrackColor:
+                              widget.tint.withValues(alpha: 0.25),
+                          thumbColor: widget.tint,
+                          overlayColor: widget.tint.withValues(alpha: 0.15),
+                          thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 6),
+                          overlayShape: const RoundSliderOverlayShape(
+                              overlayRadius: 14),
+                        ),
+                        child: Slider(
+                          value: value,
+                          max: max,
+                          onChangeStart: (_) => _dragging = true,
+                          onChanged: (v) =>
+                              setState(() => _pos = Duration(
+                                  milliseconds: v.round())),
+                          onChangeEnd: (v) async {
+                            _dragging = false;
+                            final to = Duration(milliseconds: v.round());
+                            if (_mine) {
+                              await widget.player.seek(to);
+                            } else {
+                              // تقديمٌ قبل التشغيل: نُشغّل ثم نقفز
+                              await _toggle();
+                              await widget.player.seek(to);
+                            }
+                            if (mounted) setState(() => _pos = to);
+                          },
+                        ),
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Icon(Icons.graphic_eq,
+                            color: widget.tint, size: 18),
+                      ),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 4, left: 4, bottom: 2),
+            child: Row(
+              children: [
+                Text(
+                  max > 0 ? '${_fmt(_pos)} / ${_fmt(total)}' : '—',
+                  style: TextStyle(
+                      color: widget.tint.withValues(alpha: 0.8), fontSize: 11),
+                ),
+                const Spacer(),
+                // زرّ السرعة: ١x ثم ١٫٥x ثم ٢x
+                ValueListenableBuilder<double>(
+                  valueListenable: _rate,
+                  builder: (context, rate, _) => InkWell(
+                    onTap: _cycleRate,
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: widget.tint.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        rate == 1.0 ? '1x' : (rate == 1.5 ? '1.5x' : '2x'),
+                        style: TextStyle(
+                            color: widget.tint,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// فقاعة فيديو.
+///
+/// لا يُهيَّأ المشغّل إلا عند أول ضغطة: محادثةٌ فيها عشرة مقاطع تُهيّئ
+/// عشرة مشغّلات وتسحب كلَّ ذاك من الشبكة قبل أن يطلب أحدٌ شيئاً.
+class _VideoBubble extends StatefulWidget {
+  final String url;
+  final Color tint;
+  const _VideoBubble({required this.url, required this.tint});
+
+  @override
+  State<_VideoBubble> createState() => _VideoBubbleState();
+}
+
+class _VideoBubbleState extends State<_VideoBubble> {
+  VideoPlayerController? _controller;
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _start() async {
+    if (_loading || widget.url.isEmpty) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final c = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+    try {
+      await c.initialize();
+      if (!mounted) {
+        await c.dispose();
+        return;
+      }
+      setState(() {
+        _controller = c;
+        _loading = false;
+      });
+      await c.play();
+      c.addListener(_tick);
+    } catch (_) {
+      await c.dispose();
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = 'تعذّر تشغيل المقطع';
+      });
+    }
+  }
+
+  void _tick() {
+    if (mounted) setState(() {});
+  }
+
+  String _fmt(Duration d) {
+    final m = d.inMinutes;
+    final s = d.inSeconds % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _controller;
+
+    if (c == null || !c.value.isInitialized) {
+      // قبل التشغيل: مربّعٌ بزرّ، ولا شيء يُحمَّل من الشبكة
+      return GestureDetector(
+        onTap: _start,
+        child: Container(
+          width: 220,
+          height: 140,
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Center(
+            child: _loading
+                ? const SizedBox(
+                    width: 26,
+                    height: 26,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2.4, color: Colors.white),
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.play_circle_fill,
+                          color: Colors.white, size: 46),
+                      if (_error != null) ...[
+                        const SizedBox(height: 6),
+                        Text(_error!,
+                            style: const TextStyle(
+                                color: Colors.white70, fontSize: 11)),
+                      ],
+                    ],
+                  ),
           ),
         ),
-        const SizedBox(width: 8),
-        Icon(Icons.graphic_eq, color: widget.tint, size: 18),
-        const SizedBox(width: 6),
-        Text('${secs}ث', style: TextStyle(color: widget.tint, fontSize: 12)),
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            width: 220,
+            child: AspectRatio(
+              aspectRatio:
+                  c.value.aspectRatio == 0 ? 16 / 9 : c.value.aspectRatio,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  VideoPlayer(c),
+                  // الضغط على الصورة نفسها يوقف ويستأنف
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () =>
+                        c.value.isPlaying ? c.pause() : c.play(),
+                    child: c.value.isPlaying
+                        ? const SizedBox.expand()
+                        : Container(
+                            color: Colors.black26,
+                            child: const Center(
+                              child: Icon(Icons.play_circle_fill,
+                                  color: Colors.white, size: 46),
+                            ),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 220,
+          child: VideoProgressIndicator(
+            c,
+            allowScrubbing: true,
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            colors: VideoProgressColors(
+              playedColor: widget.tint,
+              bufferedColor: widget.tint.withValues(alpha: 0.3),
+              backgroundColor: widget.tint.withValues(alpha: 0.15),
+            ),
+          ),
+        ),
+        Text(
+          '${_fmt(c.value.position)} / ${_fmt(c.value.duration)}',
+          style:
+              TextStyle(color: widget.tint.withValues(alpha: 0.8), fontSize: 11),
+        ),
       ],
     );
   }

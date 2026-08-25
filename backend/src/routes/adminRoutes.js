@@ -32,6 +32,7 @@ const {
   deleteChatMedia,
   purgeChatMedia
 } = require('../controllers/storageController');
+const ChatMedia = require('../models/ChatMedia');
 const { protect, requirePlatformAdmin } = require('../middlewares/auth');
 
 // كل المسارات لمطوّر المنصة فقط
@@ -58,7 +59,7 @@ router.post(
     body('olderThanDays').isInt({ min: 1 })
       .withMessage('حدّد عدد الأيام (يوم فأكثر)'),
     body('instituteId').optional().isMongoId(),
-    body('kind').optional().isIn(['image', 'voice', 'sticker', 'file']),
+    body('kind').optional().isIn(ChatMedia.KINDS),
     // strict: وإلا قَبِل النصّ "false" — وهو صادقٌ في جافاسكربت، فتُقرأ
     // معاينةً طلبَ حذفٍ صريح. نردّه ٤٠٠ ولا نخمّن مراد صاحبه.
     body('dryRun').optional().isBoolean({ strict: true })

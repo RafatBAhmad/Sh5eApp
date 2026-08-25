@@ -178,6 +178,9 @@ class ChatMessage {
   final Map<String, String> reactions; // uid -> emoji
   final bool edited;
 
+  /// رسالةٌ محوَّلة من محادثةٍ أخرى — تُعلَّم كي لا تُنسب إلى مُحوِّلها
+  final bool forwarded;
+
   /// الرسالة المردود عليها — مقتطف مخزَّن معها كي لا نجلبها من جديد
   final String? replyToId;
   final String? replyToName;
@@ -209,6 +212,7 @@ class ChatMessage {
     this.readBy = const [],
     this.reactions = const {},
     this.edited = false,
+    this.forwarded = false,
     this.replyToId,
     this.replyToName,
     this.replyToText,
@@ -237,6 +241,7 @@ class ChatMessage {
       reactions: ((d['reactions'] ?? const {}) as Map)
           .map((k, v) => MapEntry(k.toString(), (v ?? '').toString())),
       edited: d['edited'] == true,
+      forwarded: d['forwarded'] == true,
       replyToId: d['replyToId'],
       replyToName: d['replyToName'],
       replyToText: d['replyToText'],

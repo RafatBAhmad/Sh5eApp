@@ -15,7 +15,11 @@ const LIMITS = {
   image: 3 * 1024 * 1024,
   voice: 3 * 1024 * 1024,
   sticker: 800 * 1024,
-  file: 3 * 1024 * 1024
+  file: 3 * 1024 * 1024,
+  // الفيديو أكبرها، وسقفه ليس اختياراً: وثيقة MongoDB لا تتجاوز ١٦ م.ب
+  // بحالٍ، والمحتوى يُحفظ في الوثيقة نفسها. فتسعةٌ تترك فسحةً لبقيّة
+  // الحقول ولترميز BSON. والتطبيق يحدّ المدّة عند الاختيار كي لا يبلغه.
+  video: 9 * 1024 * 1024
 };
 
 /** أنواع المحتوى المقبولة لكل نوع */
@@ -23,6 +27,7 @@ const TYPES = {
   image: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
   sticker: ['image/webp', 'image/png', 'image/gif'],
   voice: ['audio/mp4', 'audio/mpeg', 'audio/aac', 'audio/ogg', 'audio/wav'],
+  video: ['video/mp4', 'video/quicktime', 'video/webm'],
   file: null // بلا قيد نوع
 };
 
@@ -36,7 +41,10 @@ const EXTENSIONS = {
   'audio/mpeg': 'mp3',
   'audio/aac': 'aac',
   'audio/ogg': 'ogg',
-  'audio/wav': 'wav'
+  'audio/wav': 'wav',
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+  'video/webm': 'webm'
 };
 
 /** الأصل الذي تُبنى منه روابط الوسائط */
@@ -156,9 +164,50 @@ exports.getChatMedia = async (req, res) => {
     }
 
     res.set('Content-Type', media.contentType);
-    res.set('Content-Length', String(media.data.length));
     // الملف لا يتغيّر أبداً — يُخزَّن في الجهاز فلا يُطلب مرّتين
     res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    // نُعلن قبول الطلب الجزئي: مشغّل الفيديو يقرؤها فيعلم أنه يستطيع
+    // القفز. وبدونها يُنزّل المقطع كاملاً قبل أن يبدأ، ولا يعمل السحب.
+    res.set('Accept-Ranges', 'bytes');
+
+    const total = media.data.length;
+    const range = req.get('range');
+
+    // طلبٌ جزئيّ: يُرسله مشغّل الفيديو عند القفز في المقطع
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      if (!match || (match[1] === '' && match[2] === '')) {
+        res.set('Content-Range', `bytes */${total}`);
+        return res.status(416).end();
+      }
+
+      // «bytes=-500» تعني الخمسمئة الأخيرة لا البدء من ناقص
+      let start;
+      let end;
+      if (match[1] === '') {
+        const suffix = parseInt(match[2], 10);
+        start = Math.max(total - suffix, 0);
+        end = total - 1;
+      } else {
+        start = parseInt(match[1], 10);
+        end = match[2] === '' ? total - 1 : parseInt(match[2], 10);
+      }
+      end = Math.min(end, total - 1);
+
+      if (!Number.isFinite(start) || !Number.isFinite(end) ||
+          start > end || start >= total) {
+        res.set('Content-Range', `bytes */${total}`);
+        return res.status(416).end();
+      }
+
+      const chunk = media.data.subarray(start, end + 1);
+      res.status(206);
+      res.set('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.set('Content-Length', String(chunk.length));
+      return res.end(chunk);
+    }
+
+    res.set('Content-Length', String(total));
     res.send(media.data);
   } catch (error) {
     logger.error('Error in getChatMedia:', { error: error.message });

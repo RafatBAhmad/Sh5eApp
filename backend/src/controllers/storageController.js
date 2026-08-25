@@ -145,7 +145,7 @@ exports.listChatMedia = async (req, res) => {
     if (instituteId && mongoose.isValidObjectId(instituteId)) {
       query.institute = instituteId;
     }
-    if (['image', 'voice', 'sticker', 'file'].includes(kind)) query.kind = kind;
+    if (ChatMedia.KINDS.includes(kind)) query.kind = kind;
 
     const order = sort === 'oldest' ? { createdAt: 1 } : { size: -1 };
     const pageNumber = Math.max(parseInt(page) || 1, 1);
@@ -239,7 +239,7 @@ exports.purgeChatMedia = async (req, res) => {
     if (instituteId && mongoose.isValidObjectId(instituteId)) {
       query.institute = instituteId;
     }
-    if (['image', 'voice', 'sticker', 'file'].includes(kind)) query.kind = kind;
+    if (ChatMedia.KINDS.includes(kind)) query.kind = kind;
 
     const summary = await ChatMedia.aggregate([
       { $match: query },
