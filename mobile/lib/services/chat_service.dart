@@ -486,8 +486,10 @@ class ChatService {
 
   /// إرسال مقطع فيديو. الامتداد كما هو: mov من آيفون وmp4 من أندرويد،
   /// وتحويلهما يحتاج ffmpeg وهو ثقيل — والمشغّل يقرأ الاثنين.
+  // بلا durationMs: المدّة تُقرأ من المشغّل عند التهيئة، ولا سبيل إلى
+  // معرفتها هنا بلا حزمةٍ تفكّ ترميز المقطع
   Future<void> sendVideo(String chatId, File file,
-      {int? durationMs, ChatRoom? room, ChatMessage? replyTo}) async {
+      {ChatRoom? room, ChatMessage? replyTo}) async {
     final dot = file.path.lastIndexOf('.');
     final ext = dot < 0 ? 'mp4' : file.path.substring(dot + 1).toLowerCase();
     final url = await _upload(chatId, file, 'videos', ext);
@@ -593,10 +595,12 @@ class ChatService {
     final limit = _limits[_kinds[folder]] ?? 3 * 1024 * 1024;
     if (bytes.length > limit) {
       final mb = (limit / (1024 * 1024)).toStringAsFixed(0);
+      final actual = (bytes.length / (1024 * 1024)).toStringAsFixed(1);
       throw ChatMediaException(
           folder == 'videos'
-              ? 'المقطع أكبر من $mb م.ب — اختر مقطعاً أقصر'
-              : 'الملف أكبر من $mb م.ب');
+              ? 'المقطع $actual م.ب والحدّ $mb — اختر مقطعاً أقصر '
+                  'أو أقلّ دقّة'
+              : 'الملف $actual م.ب والحدّ $mb م.ب');
     }
 
     try {

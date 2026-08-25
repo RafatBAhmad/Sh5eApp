@@ -250,9 +250,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   /// إرسال مقطع فيديو.
   ///
-  /// المدّة محدودة بدقيقة عند الاختيار: المقطع يُحفظ في وثيقة القاعدة
-  /// نفسها وسقفها ستّة عشر ميغابايت، فالطويل يُرفض بعد رفعه — والحدّ
-  /// هنا يمنع ذلك قبل أن يبدأ.
+  /// maxDuration تُمرَّر وهي تعمل عند التصوير المباشر لا عند الاختيار من
+  /// المعرض — فلا يُعتمد عليها وحدها، والحارس الحقيقي فحصُ الحجم في
+  /// `_upload`. ولذلك يذكر نصّ الزرّ الحجم لا المدّة: وعدٌ يُوفى.
   Future<void> _sendVideo() async {
     final picked = await ImagePicker().pickVideo(
       source: ImageSource.gallery,
@@ -408,7 +408,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               leading: const Icon(Icons.videocam_outlined,
                   color: AppTheme.primaryColor),
               title: const Text('فيديو'),
-              subtitle: const Text('مقطع قصير (حتى دقيقة)',
+              subtitle: const Text('مقطع قصير (حتى ٩ م.ب)',
                   style: TextStyle(fontSize: 12)),
               onTap: () {
                 Navigator.pop(context);

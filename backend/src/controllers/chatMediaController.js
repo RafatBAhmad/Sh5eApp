@@ -164,9 +164,50 @@ exports.getChatMedia = async (req, res) => {
     }
 
     res.set('Content-Type', media.contentType);
-    res.set('Content-Length', String(media.data.length));
     // الملف لا يتغيّر أبداً — يُخزَّن في الجهاز فلا يُطلب مرّتين
     res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    // نُعلن قبول الطلب الجزئي: مشغّل الفيديو يقرؤها فيعلم أنه يستطيع
+    // القفز. وبدونها يُنزّل المقطع كاملاً قبل أن يبدأ، ولا يعمل السحب.
+    res.set('Accept-Ranges', 'bytes');
+
+    const total = media.data.length;
+    const range = req.get('range');
+
+    // طلبٌ جزئيّ: يُرسله مشغّل الفيديو عند القفز في المقطع
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      if (!match || (match[1] === '' && match[2] === '')) {
+        res.set('Content-Range', `bytes */${total}`);
+        return res.status(416).end();
+      }
+
+      // «bytes=-500» تعني الخمسمئة الأخيرة لا البدء من ناقص
+      let start;
+      let end;
+      if (match[1] === '') {
+        const suffix = parseInt(match[2], 10);
+        start = Math.max(total - suffix, 0);
+        end = total - 1;
+      } else {
+        start = parseInt(match[1], 10);
+        end = match[2] === '' ? total - 1 : parseInt(match[2], 10);
+      }
+      end = Math.min(end, total - 1);
+
+      if (!Number.isFinite(start) || !Number.isFinite(end) ||
+          start > end || start >= total) {
+        res.set('Content-Range', `bytes */${total}`);
+        return res.status(416).end();
+      }
+
+      const chunk = media.data.subarray(start, end + 1);
+      res.status(206);
+      res.set('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.set('Content-Length', String(chunk.length));
+      return res.end(chunk);
+    }
+
+    res.set('Content-Length', String(total));
     res.send(media.data);
   } catch (error) {
     logger.error('Error in getChatMedia:', { error: error.message });
