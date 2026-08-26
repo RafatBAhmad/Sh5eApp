@@ -1832,6 +1832,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      // شبكة أمانٍ للرجوع: إن لم يكن تحت المحادثة شيءٌ في المكدّس فضغطة
+      // الرجوع تخرج من التطبيق كلّه — نصرفها إلى الرئيسية.
+      canPop: context.canPop(),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && mounted) context.go('/');
+      },
+      child: _scaffold(context),
+    );
+  }
+
+  Widget _scaffold(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,

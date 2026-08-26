@@ -146,7 +146,11 @@ class _Sh5eAppState extends State<Sh5eApp> {
 
       _pendingDeepLink = null;
       _pendingProfileId = null;
-      _router.go(to);
+      // go تستبدل المكدّس كلّه بالوجهة فلا يبقى تحتها شيء — فالرجوع من
+      // محادثةٍ فُتحت بإشعار كان يخرج من التطبيق بدل أن يعود إلى قائمة
+      // المحادثات. نضع الرئيسية أساساً ثم ندفع الوجهة فوقها.
+      _router.go('/');
+      if (to != '/') _router.push(to);
     } finally {
       _consuming = false;
     }
