@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../models/notification_model.dart';
 import '../../providers/notification_provider.dart';
 import '../../services/push_notification_service.dart';
+import '../../utils/link_text.dart';
 import '../../utils/notification_link.dart';
 import '../../utils/time_format.dart';
 import '../../utils/theme.dart';
@@ -62,12 +63,25 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
   }
 
+  /// لون الرابط: الأخضر الداكن على خلفيةٍ داكنة لا يكاد يُقرأ، فنفتحه
+  Color _linkColor(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+          ? Color.lerp(AppTheme.primaryColor, Colors.white, 0.45)!
+          : AppTheme.primaryColor;
+
   void _onTap(AppNotification notification) {
     context.read<NotificationProvider>().markAsRead(notification.id);
 
     final to = notificationDestination(notification.data);
     if (to != null) {
       context.push(to);
+      return;
+    }
+    // تعميمٌ بلا وجهة لكنه يحمل رابطاً واحداً (رابط تحديث مثلاً): الرابط
+    // هو المقصود منه، ففتحه أولى من إخبار المستخدم أن لا شيء يُفتح
+    final links = extractLinks(notification.message);
+    if (links.length == 1) {
+      openLink(context, links.first);
       return;
     }
     // إشعار بلا وجهة (تعميم إداري مثلاً) — نقول ذلك بدل ضغطة لا تفعل شيئاً
@@ -146,7 +160,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(notification.message),
+                      // الروابط في متن الإشعار تُفتح بالضغط: كانت نصّاً
+                      // ميّتاً يضطرّ من يريد التحديث إلى نسخه بيده.
+                      // Builder ليُقرأ نمطُ النصّ من داخل ListTile: نمط
+                      // العنوان الفرعي تضعه ListTile حول ابنها، ولا يراه
+                      // سياقُ itemBuilder الذي فوقها
+                      Builder(
+                        builder: (context) => LinkedText(
+                          text: notification.message,
+                          style: DefaultTextStyle.of(context).style,
+                          linkColor: _linkColor(context),
+                          mentionColor: _linkColor(context),
+                        ),
+                      ),
                       const SizedBox(height: 4),
                       Text(
                         // بقيت بنظام 24 ساعة سهواً بعد تعميم نظام 12

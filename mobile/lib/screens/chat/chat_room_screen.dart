@@ -2112,6 +2112,28 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         color: _senderColor(m.senderId, context))),
               ),
             ),
+          // «محوَّلة» في رأس الفقاعة لا في سطر الوقت: هي تنبيهٌ إلى أن
+          // النصّ ليس كلام من ظهر اسمه عليها، فيلزم أن يُقرأ **قبله**
+          if (m.forwarded)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 3),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // سهمٌ منعطف — لا Icons.reply: ذاك يشير إلى الردّ،
+                  // وflutter لا يعكسه بالاتجاه لأنه غير موسومٍ بذلك
+                  Icon(Icons.shortcut,
+                      size: 14,
+                      color: mine ? Colors.white70 : Colors.grey),
+                  const SizedBox(width: 4),
+                  Text('رسالة محوَّلة',
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontStyle: FontStyle.italic,
+                          color: mine ? Colors.white70 : Colors.grey)),
+                ],
+              ),
+            ),
           if (m.replyToId != null) _quoted(m, mine),
           _content(m, mine),
           const SizedBox(height: 2),
@@ -2122,9 +2144,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 // ص/م لا ٢٤ ساعة: صيغة العرض في التطبيق كلّه واحدة
                 // (time_format.dart)، وكانت المحادثة وحدها تشذّ عنها
                 '${m.createdAt != null ? formatDateTime12(m.createdAt!) : ''}'
-                '${m.edited ? ' • مُعدّلة' : ''}'
-                // تُعلَّم المحوَّلة: النصّ ليس كلام من ظهر اسمه عليها
-                '${m.forwarded ? ' • محوَّلة' : ''}',
+                '${m.edited ? ' • مُعدّلة' : ''}',
                 style: TextStyle(
                     fontSize: 10,
                     color: (mine && !bare) ? Colors.white70 : Colors.grey),

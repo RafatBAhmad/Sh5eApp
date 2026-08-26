@@ -480,8 +480,11 @@ class ChatService {
       'type': m.type,
       if (m.mediaUrl != null) 'mediaUrl': m.mediaUrl,
       if (m.durationMs != null) 'durationMs': m.durationMs,
-      // تُعلَّم محوَّلة: النصّ ليس كلام مُحوِّله وإن ظهر باسمه
-      'forwarded': true,
+      // تُعلَّم محوَّلة إن كان أصلها لغيري: العلامة تنبيهٌ إلى أن النصّ
+      // ليس كلام من ظهر اسمه عليها. أما كلامي أنا أنقله إلى محادثةٍ
+      // أخرى فهو كلامي، ووسمُه «محوَّلة» يوهم أنه لغيري.
+      // أو كانت محوَّلةً إليّ أصلاً: تحويلُ المحوَّلة لا يجعلها كلامي
+      if (m.senderId != myUid || m.forwarded) 'forwarded': true,
       'createdAt': FieldValue.serverTimestamp(),
       'readBy': [myUid],
       'reactions': {},
