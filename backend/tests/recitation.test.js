@@ -27,10 +27,37 @@ describe('Recitation API', () => {
   // ===== الإشعار للطرفين، وحجز الشيخ بين طالبيه =====
   describe('إشعار الحجز ونطاق الشيخ', () => {
     const Notification = require('../src/models/Notification');
+    let circle;   // حلقة الشيخ
+    let second;   // طالبٌ ثانٍ فيها
 
     const notesFor = (userId) =>
       Notification.find({ recipient: userId, type: 'recitation_scheduled' })
         .lean();
+
+    // حلقةٌ يُشرف عليها الشيخ وفيها طالبان — وهي حال الحلقة الحقيقية.
+    // ولا تُنسب الحلقة إلى عضوية الشيخ عند إنشائها، فنطاقه يُقرأ من
+    // الحلقات نفسها لا من عضويته.
+    beforeEach(async () => {
+      const g = await request(app)
+        .post('/api/groups')
+        .set('Authorization', `Bearer ${fixture.owner.token}`)
+        .send({ name: 'حلقة سند', teacherId: fixture.teacher.id });
+      circle = g.body.data._id || g.body.data.id;
+
+      second = await loginUser({
+        phoneNumber: '+966500000055',
+        name: 'خالد سعيد خالد الثاني'
+      });
+      await request(app)
+        .post('/api/institutes/join')
+        .set('Authorization', `Bearer ${second.token}`)
+        .send({ inviteCode: fixture.institute.inviteCode });
+
+      await request(app)
+        .post(`/api/groups/${circle}/students`)
+        .set('Authorization', `Bearer ${fixture.owner.token}`)
+        .send({ studentIds: [fixture.student.id, second.user.id] });
+    });
 
     // كان المستمع لا يُخبَر: يحجز المشرف فيعلم الطالب ولا يعلم الشيخ
     it('notifies both parties when a supervisor books', async () => {
@@ -42,8 +69,8 @@ describe('Recitation API', () => {
     });
 
     it('does not notify the one who booked it', async () => {
-      // الشيخ يحجز لنفسه مع طالبه — فلا يُشعَر هو
-      await request(app)
+      // الشيخ يحجز لنفسه مع طالب حلقته — فلا يُشعَر هو
+      const res = await request(app)
         .post('/api/recitations')
         .set('Authorization', `Bearer ${fixture.teacher.token}`)
         .send({
@@ -54,30 +81,22 @@ describe('Recitation API', () => {
           scheduledTime: '09:00'
         });
 
+      expect(res.statusCode).toBe(201);
       expect(await notesFor(fixture.teacher.id)).toHaveLength(0);
       expect(await notesFor(fixture.student.id)).toHaveLength(1);
     });
 
+    // نطاق الشيخ يشمل حلقاته التي يُشرف عليها، لا ما انتسب إليه طالباً
+    it('shows a teacher their own circle students as partners', async () => {
+      const res = await request(app)
+        .get('/api/recitations/partners')
+        .set('Authorization', `Bearer ${fixture.teacher.token}`);
+
+      const ids = res.body.data.map((m) => m._id.toString());
+      expect(ids).toContain(fixture.student.id.toString());
+    });
+
     it('lets a teacher book one of their students to recite to another', async () => {
-      const group = await request(app)
-        .post('/api/groups')
-        .set('Authorization', `Bearer ${fixture.owner.token}`)
-        .send({ name: 'حلقة سند', teacherId: fixture.teacher.id });
-      const groupId = group.body.data._id || group.body.data.id;
-
-      const second = await loginUser({
-        phoneNumber: '+966500000055',
-        name: 'خالد سعيد خالد الثاني'
-      });
-      await request(app)
-        .post('/api/institutes/join')
-        .set('Authorization', `Bearer ${second.token}`)
-        .send({ inviteCode: fixture.institute.inviteCode });
-      await request(app)
-        .post(`/api/groups/${groupId}/students`)
-        .set('Authorization', `Bearer ${fixture.owner.token}`)
-        .send({ studentIds: [fixture.student.id, second.user.id] });
-
       // الشيخ ليس طرفاً — طالبٌ يُسمِّع لزميله، وهو ما تصنعه الحلقة
       const res = await request(app)
         .post('/api/recitations')

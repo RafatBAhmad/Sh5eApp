@@ -2,6 +2,7 @@ const Recitation = require('../models/Recitation');
 const User = require('../models/User');
 const Certificate = require('../models/Certificate');
 const Institute = require('../models/Institute');
+const Group = require('../models/Group');
 const { notify } = require('../utils/notify');
 const { normalizeParts } = require('../utils/quran');
 const { scoreFromErrors, cleanErrors, rulesOf } = require('../utils/grading');
@@ -45,13 +46,26 @@ const isManagerRole = (role) => ['super_admin', 'admin'].includes(role);
  *
  * @returns {Promise<mongoose.Query>} استعلام أعضاء (بلا المستخدم نفسه)
  */
-const partnerQuery = (user) => {
+const partnerQuery = async (user) => {
   const institute = user.institute;
   if (isManagerRole(user.role)) {
     return { ...User.memberQuery(institute), _id: { $ne: user._id } };
   }
 
-  const groupIds = user.groupIdsFor ? user.groupIdsFor(institute) : [];
+  // حلقات الشيخ التي يُشرف عليها لا تُذكر في عضويته — إنشاء الحلقة
+  // يضع معرّفه في الحلقة ولا يُنسبه إليها. فبـgroupIdsFor وحدها كان
+  // الشيخ لا يرى طلاب حلقته في قائمة من يُسمِّع لهم، فلا يحجز معهم
+  // شيئاً. تُقرأ من الحلقات نفسها كما يفعل نطاق المحادثات.
+  const enrolled = user.groupIdsFor ? user.groupIdsFor(institute) : [];
+  let groupIds = enrolled;
+  if (user.role === 'teacher') {
+    const taught = await Group.find({ institute, teacher: user._id })
+      .select('_id')
+      .lean();
+    groupIds = [
+      ...new Set([...taught.map((g) => g._id.toString()), ...enrolled])
+    ];
+  }
   const or = [
     // إدارة الدار ومشايخها: يُسمَّع لهم دائماً
     {
@@ -75,7 +89,7 @@ const partnerQuery = (user) => {
 /** هل يجوز لـ[user] أن يقرن نفسه بـ[otherId] في جلسة؟ */
 const isAllowedPartner = async (user, otherId) => {
   const found = await User.findOne({
-    ...partnerQuery(user),
+    ...(await partnerQuery(user)),
     _id: otherId
   }).select('_id');
   return !!found;
@@ -86,7 +100,7 @@ const isAllowedPartner = async (user, otherId) => {
 // @access  Private (أعضاء الدار)
 exports.getPartners = async (req, res) => {
   try {
-    const members = await User.find(partnerQuery(req.user))
+    const members = await User.find(await partnerQuery(req.user))
       .select('name memberships')
       .lean();
 
