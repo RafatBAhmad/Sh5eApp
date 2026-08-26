@@ -2,6 +2,7 @@ const Recitation = require('../models/Recitation');
 const User = require('../models/User');
 const Certificate = require('../models/Certificate');
 const Institute = require('../models/Institute');
+const Group = require('../models/Group');
 const { notify } = require('../utils/notify');
 const { normalizeParts } = require('../utils/quran');
 const { scoreFromErrors, cleanErrors, rulesOf } = require('../utils/grading');
@@ -45,13 +46,26 @@ const isManagerRole = (role) => ['super_admin', 'admin'].includes(role);
  *
  * @returns {Promise<mongoose.Query>} استعلام أعضاء (بلا المستخدم نفسه)
  */
-const partnerQuery = (user) => {
+const partnerQuery = async (user) => {
   const institute = user.institute;
   if (isManagerRole(user.role)) {
     return { ...User.memberQuery(institute), _id: { $ne: user._id } };
   }
 
-  const groupIds = user.groupIdsFor ? user.groupIdsFor(institute) : [];
+  // حلقات الشيخ التي يُشرف عليها لا تُذكر في عضويته — إنشاء الحلقة
+  // يضع معرّفه في الحلقة ولا يُنسبه إليها. فبـgroupIdsFor وحدها كان
+  // الشيخ لا يرى طلاب حلقته في قائمة من يُسمِّع لهم، فلا يحجز معهم
+  // شيئاً. تُقرأ من الحلقات نفسها كما يفعل نطاق المحادثات.
+  const enrolled = user.groupIdsFor ? user.groupIdsFor(institute) : [];
+  let groupIds = enrolled;
+  if (user.role === 'teacher') {
+    const taught = await Group.find({ institute, teacher: user._id })
+      .select('_id')
+      .lean();
+    groupIds = [
+      ...new Set([...taught.map((g) => g._id.toString()), ...enrolled])
+    ];
+  }
   const or = [
     // إدارة الدار ومشايخها: يُسمَّع لهم دائماً
     {
@@ -75,7 +89,7 @@ const partnerQuery = (user) => {
 /** هل يجوز لـ[user] أن يقرن نفسه بـ[otherId] في جلسة؟ */
 const isAllowedPartner = async (user, otherId) => {
   const found = await User.findOne({
-    ...partnerQuery(user),
+    ...(await partnerQuery(user)),
     _id: otherId
   }).select('_id');
   return !!found;
@@ -86,7 +100,7 @@ const isAllowedPartner = async (user, otherId) => {
 // @access  Private (أعضاء الدار)
 exports.getPartners = async (req, res) => {
   try {
-    const members = await User.find(partnerQuery(req.user))
+    const members = await User.find(await partnerQuery(req.user))
       .select('name memberships')
       .lean();
 
@@ -178,21 +192,38 @@ exports.createRecitation = async (req, res) => {
       });
     }
 
-    // من ليس من إدارة الدار لا يحجز إلا جلسةً هو أحد طرفيها، ولا يقرن
-    // نفسه إلا بمن هو في نطاقه (أهل حلقاته، ومشايخ الدار وإدارتها).
+    // الإدارة تحجز بين أيّ عضوين. والشيخ يحجز في نطاقه: لنفسه مع من
+    // يجوز، **ولطرفين كلاهما في نطاقه** — فيُسمِّع طالبٌ من حلقته
+    // لزميله، وهو ما تصنعه الحلقة كل يوم. أما غيرهما فلا يحجز إلا
+    // جلسةً هو أحد طرفيها.
     if (!isManagerRole(req.user.role)) {
       const me = req.user._id.toString();
-      if (studentId !== me && teacherId !== me) {
+      const iAmParty = studentId === me || teacherId === me;
+
+      if (iAmParty) {
+        const otherId = studentId === me ? teacherId : studentId;
+        if (!(await isAllowedPartner(req.user, otherId))) {
+          return res.status(403).json({
+            success: false,
+            message: 'هذا العضو خارج نطاقك — اختر من حلقاتك أو من مشايخ الدار'
+          });
+        }
+      } else if (req.user.role === 'teacher') {
+        // كلا الطرفين في نطاقه، وإلا قرن من لا يُشرف عليهما
+        const [okStudent, okTeacher] = await Promise.all([
+          isAllowedPartner(req.user, studentId),
+          isAllowedPartner(req.user, teacherId)
+        ]);
+        if (!okStudent || !okTeacher) {
+          return res.status(403).json({
+            success: false,
+            message: 'كلا الطرفين يجب أن يكون من حلقاتك'
+          });
+        }
+      } else {
         return res.status(403).json({
           success: false,
           message: 'تحجز جلسةً أنت أحد طرفيها فقط'
-        });
-      }
-      const otherId = studentId === me ? teacherId : studentId;
-      if (!(await isAllowedPartner(req.user, otherId))) {
-        return res.status(403).json({
-          success: false,
-          message: 'هذا العضو خارج نطاقك — اختر من حلقاتك أو من مشايخ الدار'
         });
       }
     }
@@ -239,16 +270,35 @@ exports.createRecitation = async (req, res) => {
       { path: 'supervisor', select: 'name' }
     ]);
 
-    // Notifications (student + parent if linked)
+    // إشعار الطرفين معاً — لا المُسمِّع وحده.
+    //
+    // كان المستمع لا يُخبَر أصلاً: يحجز المشرف جلسةً بين شيخٍ وطالب
+    // فيعلم الطالب ولا يعلم الشيخ، فيأتي الموعد ولا أحد ينتظره. ومن
+    // حجز الجلسة بنفسه لا يُشعَر بها — هو صانعها.
     const dateStr = formatDateArabic(scheduledDateNormalized);
-    await notify({
-      recipient: studentId,
-      sender: req.user._id,
-      type: 'recitation_scheduled',
-      title: 'تم حجز موعد تسميع',
-      message: `تم تحديد موعد تسميع لك يوم ${dateStr} الساعة ${scheduledTime} مع الشيخ ${teacher.name}`,
-      data: { recitationId: recitation._id.toString() }
-    });
+    const booker = req.user._id.toString();
+
+    if (studentId !== booker) {
+      await notify({
+        recipient: studentId,
+        sender: req.user._id,
+        type: 'recitation_scheduled',
+        title: 'تم حجز موعد تسميع',
+        message: `تم تحديد موعد تسميع لك يوم ${dateStr} الساعة ${scheduledTime} — تُسمِّع لـ${teacher.name}`,
+        data: { recitationId: recitation._id.toString() }
+      });
+    }
+
+    if (teacherId !== booker) {
+      await notify({
+        recipient: teacherId,
+        sender: req.user._id,
+        type: 'recitation_scheduled',
+        title: 'تسميع محجوز لك',
+        message: `${student.name} يُسمِّع لك يوم ${dateStr} الساعة ${scheduledTime}`,
+        data: { recitationId: recitation._id.toString() }
+      });
+    }
 
     if (student.parentId) {
       await notify({
@@ -256,7 +306,7 @@ exports.createRecitation = async (req, res) => {
         sender: req.user._id,
         type: 'recitation_scheduled',
         title: 'موعد تسميع لابنك/ابنتك',
-        message: `تم حجز موعد تسميع لـ ${student.name} يوم ${dateStr} مع الشيخ ${teacher.name}`,
+        message: `تم حجز موعد تسميع لـ ${student.name} يوم ${dateStr} مع ${teacher.name}`,
         data: { recitationId: recitation._id.toString(), studentId: student._id.toString() }
       });
     }
