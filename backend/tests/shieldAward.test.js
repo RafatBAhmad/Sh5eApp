@@ -289,3 +289,52 @@ describe('درع الإتقان', () => {
     expect(await repairShieldRanges({ instituteId })).toBe(0);
   });
 });
+
+/**
+ * عنوان المكرمة كما تقرؤه المطبعة.
+ *
+ * «١ جزء» لا تقول للناقش أيَّ جزءٍ ينقش — والرقم هو المقصود لا العدد.
+ */
+describe('عنوان الشهادة للمطبعة', () => {
+  const cert = (parts) => new Certificate({
+    student: new mongoose.Types.ObjectId(),
+    institute: new mongoose.Types.ObjectId(),
+    certificateNumber: 'CERT-TEST',
+    partsCompleted: parts.map((n) => ({ partNumber: n }))
+  });
+
+  it('names the single juz, not the count', () => {
+    expect(cert([15]).title).toBe('شهادة إتمام الجزء 15');
+  });
+
+  it('shortens contiguous juz into a range', () => {
+    expect(cert([14, 15, 16]).title)
+      .toBe('شهادة إتمام الأجزاء من 14 إلى 16');
+  });
+
+  it('lists scattered juz by their numbers', () => {
+    expect(cert([5, 12, 30]).title).toBe('شهادة إتمام الأجزاء 5، 12، 30');
+  });
+
+  it('sorts before deciding, so order of entry does not matter', () => {
+    expect(cert([16, 14, 15]).title)
+      .toBe('شهادة إتمام الأجزاء من 14 إلى 16');
+  });
+
+  it('falls back when no juz is recorded', () => {
+    expect(cert([]).title).toBe('شهادة تسميع');
+  });
+
+  // الدرع يذكر مداه — وقد كان يذكر عدده وحده
+  it('keeps naming the shield range', () => {
+    const shield = new Certificate({
+      student: new mongoose.Types.ObjectId(),
+      institute: new mongoose.Types.ObjectId(),
+      certificateNumber: 'CERT-SHIELD',
+      kind: 'shield',
+      awardParts: 5,
+      awardRange: { from: 26, to: 30 }
+    });
+    expect(shield.title).toContain('من الجزء 26 إلى الجزء 30');
+  });
+});
