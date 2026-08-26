@@ -101,13 +101,32 @@ class Certificate {
       ? 'من الجزء $awardFrom إلى الجزء $awardTo'
       : null;
 
-  /// وصف المكرمة: الدرع بعدد أجزائه ومداه، والشهادة بعدد أجزاء تسميعها.
-  /// العدد وحده لا يكفي: النازل خمسته «٢٦–٣٠» لا «١–٥»
+  /// وصف المكرمة: الدرع بعدد أجزائه ومداه، والشهادة **بأرقام** أجزائها.
+  ///
+  /// العدد وحده لا يكفي في الاثنين: «١ جزء» لا تقول للمطبعة أيَّ جزءٍ
+  /// تنقش، والنازل خمسته «٢٦–٣٠» لا «١–٥». والمتّصلة تُختصر مدىً
+  /// والمتفرّقة تُعدّ بأرقامها — كما يفعل الخادم في العنوان نفسه.
   String get title {
-    if (!isShield) return '${partsCompleted.length} جزء';
-    final range = awardRangeText;
-    return range == null
-        ? 'درع إتقان ${awardParts ?? 0} أجزاء'
-        : 'درع إتقان ${awardParts ?? 0} أجزاء — $range';
+    if (isShield) {
+      final range = awardRangeText;
+      return range == null
+          ? 'درع إتقان ${awardParts ?? 0} أجزاء'
+          : 'درع إتقان ${awardParts ?? 0} أجزاء — $range';
+    }
+
+    final numbers = partsCompleted
+        .map((p) => p.partNumber)
+        .where((n) => n >= 1 && n <= 30)
+        .toSet()
+        .toList()
+      ..sort();
+
+    if (numbers.isEmpty) return 'شهادة تسميع';
+    if (numbers.length == 1) return 'الجزء ${numbers.first}';
+
+    final contiguous = numbers.last - numbers.first + 1 == numbers.length;
+    return contiguous
+        ? 'الأجزاء من ${numbers.first} إلى ${numbers.last}'
+        : 'الأجزاء ${numbers.join('، ')}';
   }
 }

@@ -80,8 +80,22 @@ certificateSchema.virtual('title').get(function () {
       ? `درع إتقان ${this.awardParts || 0} أجزاء — من الجزء ${from} إلى الجزء ${to}`
       : `درع إتقان ${this.awardParts || 0} أجزاء`;
   }
-  const count = (this.partsCompleted || []).length;
-  return count > 0 ? `شهادة إتمام ${count} جزء` : 'شهادة تسميع';
+  // رقم الجزء لا عدده: «شهادة إتمام ١ جزء» لا تقول للمطبعة أيَّ جزءٍ
+  // تنقش. والأجزاء المتّصلة تُختصر مدىً، والمتفرّقة تُعدّ بأرقامها.
+  const numbers = [...new Set(
+    (this.partsCompleted || [])
+      .map((p) => Number(p?.partNumber))
+      .filter((n) => Number.isInteger(n) && n >= 1 && n <= 30)
+  )].sort((a, b) => a - b);
+
+  if (numbers.length === 0) return 'شهادة تسميع';
+  if (numbers.length === 1) return `شهادة إتمام الجزء ${numbers[0]}`;
+
+  const contiguous = numbers[numbers.length - 1] - numbers[0] + 1
+    === numbers.length;
+  return contiguous
+    ? `شهادة إتمام الأجزاء من ${numbers[0]} إلى ${numbers[numbers.length - 1]}`
+    : `شهادة إتمام الأجزاء ${numbers.join('، ')}`;
 });
 
 // Indexes
