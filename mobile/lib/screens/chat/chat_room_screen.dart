@@ -2912,6 +2912,7 @@ class _VideoBubbleState extends State<_VideoBubble> {
   VideoPlayerController? _controller;
   bool _loading = false;
   String? _error;
+  String? _detail;
 
   @override
   void dispose() {
@@ -2938,12 +2939,15 @@ class _VideoBubbleState extends State<_VideoBubble> {
       });
       await c.play();
       c.addListener(_tick);
-    } catch (_) {
+    } catch (e) {
       await c.dispose();
       if (!mounted) return;
+      // سبب العطل يُحفظ: «تعذّر التشغيل» وحدها لا تدلّ على شيء، وأكثر
+      // ما يقع أن يكون ترميز المقطع (HEVC مثلاً) لا يفكّه جهاز المستقبِل
       setState(() {
         _loading = false;
         _error = 'تعذّر تشغيل المقطع';
+        _detail = e.toString();
       });
     }
   }
@@ -2991,6 +2995,54 @@ class _VideoBubbleState extends State<_VideoBubble> {
                         Text(_error!,
                             style: const TextStyle(
                                 color: Colors.white70, fontSize: 11)),
+                        const SizedBox(height: 4),
+                        // مخرجٌ حين يعجز مشغّل التطبيق: مشغّل النظام
+                        // يفكّ ترميزاتٍ لا يفكّها هو
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          children: [
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap),
+                              onPressed: () => openLink(context, widget.url),
+                              child: const Text('فتح خارج التطبيق',
+                                  style: TextStyle(
+                                      color: Colors.white, fontSize: 11)),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 8),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap),
+                              onPressed: () => showDialog<void>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  title: const Text('سبب التعذّر'),
+                                  content: SingleChildScrollView(
+                                    child: SelectableText(
+                                        _detail ?? 'بلا تفصيل',
+                                        style: const TextStyle(fontSize: 12)),
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(ctx),
+                                      child: const Text('حسناً'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              child: const Text('التفاصيل',
+                                  style: TextStyle(
+                                      color: Colors.white70, fontSize: 11)),
+                            ),
+                          ],
+                        ),
                       ],
                     ],
                   ),
