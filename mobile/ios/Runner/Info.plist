@@ -33,11 +33,11 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSCameraUsageDescription</key>
-	<string>يُستخدم لالتقاط صورة للملف الشخصي أو شعار الدار</string>
+	<string>يُستخدم لالتقاط صورة أو تصوير مقطع فيديو لإرساله في محادثات الدار، ولالتقاط صورة الملف الشخصي أو شعار الدار</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>يُستخدم لاختيار صورة الملف الشخصي وشعار الدار وإرسال الصور في محادثات الدار</string>
+	<string>يُستخدم لاختيار صورة الملف الشخصي وشعار الدار وإرسال الصور ومقاطع الفيديو في محادثات الدار</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>يُستخدم لتسجيل الملاحظات الصوتية داخل محادثات الدار</string>
+	<string>يُستخدم لتسجيل الملاحظات الصوتية ولتسجيل الصوت مع مقاطع الفيديو داخل محادثات الدار</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIBackgroundModes</key>

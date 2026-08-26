@@ -35,7 +35,8 @@ class ChatRoomScreen extends StatefulWidget {
   State<ChatRoomScreen> createState() => _ChatRoomScreenState();
 }
 
-class _ChatRoomScreenState extends State<ChatRoomScreen> {
+class _ChatRoomScreenState extends State<ChatRoomScreen>
+    with WidgetsBindingObserver {
   final _chat = ChatService.instance;
   final _textC = TextEditingController();
   final _rec = AudioRecorder();
@@ -80,12 +81,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // ما دامت الشاشة مفتوحة فرسائلها تُقرأ في مكانها: لا إشعار لها
+    PushNotificationService().activeChatId = widget.chatId;
     // فتح المحادثة يعني أنه رآها — نُزيل إشعارها من الدرج بدل أن يبقى
     // معلّقاً فيظنّه رسالة جديدة
     WidgetsBinding.instance.addPostFrameCallback(
         (_) => PushNotificationService().clearTray());
     _prepare();
     _textC.addListener(_onDraftChanged);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // غاب عن التطبيق والمحادثة مفتوحة، فعرض النظام إشعار ما وصله، ثم
+    // عاد إليها: قرأ الرسائل والإشعار باقٍ في درجه. نمحوه عند العودة.
+    if (state == AppLifecycleState.resumed) {
+      PushNotificationService()
+        ..activeChatId = widget.chatId
+        ..clearTray();
+    }
   }
 
   Future<void> _prepare() async {
@@ -108,6 +123,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // لا نمحو إن كانت محادثةٌ أخرى فُتحت فوقنا وسجّلت نفسها: المحو
+    // حينئذٍ يرفع الحجب عن المحادثة المفتوحة فعلاً
+    final push = PushNotificationService();
+    if (push.activeChatId == widget.chatId) push.activeChatId = null;
     _typingStop?.cancel();
     // لا نترك «يكتب» معلّقاً على من خرج من الشاشة
     if (_typingSentAt != null) _chat.setTyping(widget.chatId, false);
@@ -243,9 +263,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         room: _room, replyTo: reply, mentions: mentions);
   }
 
-  Future<void> _sendImage() async {
-    final picked = await ImagePicker()
-        .pickImage(source: ImageSource.gallery, imageQuality: 70);
+  Future<void> _sendImage({ImageSource source = ImageSource.gallery}) async {
+    final picked =
+        await ImagePicker().pickImage(source: source, imageQuality: 70);
     if (picked == null) return;
     // الردّ يشمل الصورة والصوت أيضاً — كان يُهمَل فيهما فيبقى شريط الردّ
     // معلّقاً ويُرسَل المرفق بلا صلة بما رُدّ عليه
@@ -261,15 +281,19 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
-  /// إرسال مقطع فيديو.
+  /// إرسال مقطع فيديو — مصوَّراً بالكاميرا أو مختاراً من المعرض.
   ///
-  /// maxDuration تُمرَّر وهي تعمل عند التصوير المباشر لا عند الاختيار من
-  /// المعرض — فلا يُعتمد عليها وحدها، والحارس الحقيقي فحصُ الحجم في
-  /// `_upload`. ولذلك يذكر نصّ الزرّ الحجم لا المدّة: وعدٌ يُوفى.
-  Future<void> _sendVideo() async {
+  /// maxDuration تعمل عند التصوير المباشر لا عند الاختيار من المعرض —
+  /// فلا يُعتمد عليها وحدها، والحارس الحقيقي فحصُ الحجم في `_upload`.
+  /// ولذلك يذكر نصّ الزرّ الحجم لا المدّة: وعدٌ يُوفى.
+  ///
+  /// وعند التصوير نقصرها على نصف دقيقة: الكاميرا تصوّر بدقّةٍ عالية،
+  /// فدقيقةٌ كاملة تتجاوز حدّ التسعة ميغابايت فيضيع تعب التصوير كلّه.
+  Future<void> _sendVideo({ImageSource source = ImageSource.gallery}) async {
     final picked = await ImagePicker().pickVideo(
-      source: ImageSource.gallery,
-      maxDuration: const Duration(minutes: 1),
+      source: source,
+      maxDuration: Duration(
+          seconds: source == ImageSource.camera ? 30 : 60),
     );
     if (picked == null) return;
     final reply = _takeReply();
@@ -404,53 +428,85 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void _attachMenu() {
     showModalBottomSheet(
       context: context,
+      // القائمة صارت ستّة بنودٍ بعد التصوير المباشر، والورقة المعتادة
+      // تُقصَر على تسعة أسداس الشاشة فتُقتطع — فنطلقها ونجعلها تُمرَّر
+      isScrollControlled: true,
       builder: (_) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.image_outlined,
-                  color: AppTheme.primaryColor),
-              title: const Text('صورة'),
-              onTap: () {
-                Navigator.pop(context);
-                _sendImage();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.videocam_outlined,
-                  color: AppTheme.primaryColor),
-              title: const Text('فيديو'),
-              subtitle: const Text('مقطع قصير (حتى ٩ م.ب)',
-                  style: TextStyle(fontSize: 12)),
-              onTap: () {
-                Navigator.pop(context);
-                _sendVideo();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.emoji_emotions_outlined,
-                  color: AppTheme.primaryColor),
-              title: const Text('ملصق'),
-              subtitle: const Text('لوحتك — واستورد ملصقاتك من الجهاز',
-                  style: TextStyle(fontSize: 12)),
-              onTap: () {
-                Navigator.pop(context);
-                _stickerSheet();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.poll_outlined,
-                  color: AppTheme.primaryColor),
-              title: const Text('استفتاء'),
-              subtitle: const Text('سؤال بخيارات يصوّت عليها الأعضاء',
-                  style: TextStyle(fontSize: 12)),
-              onTap: () {
-                Navigator.pop(context);
-                _sendPoll();
-              },
-            ),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // التصوير المباشر أولاً: هو المقصود أكثر في المحادثة، وكان
+              // لا سبيل إليه إلا بمغادرة التطبيق إلى الكاميرا ثم العودة
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('الكاميرا'),
+                subtitle: const Text('التقط صورةً الآن',
+                    style: TextStyle(fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _sendImage(source: ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.videocam_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('تصوير فيديو'),
+                subtitle: const Text('سجّل مقطعاً الآن (حتى ٣٠ ثانية)',
+                    style: TextStyle(fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _sendVideo(source: ImageSource.camera);
+                },
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.image_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('صورة'),
+                subtitle: const Text('من المعرض',
+                    style: TextStyle(fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _sendImage();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.video_library_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('فيديو'),
+                subtitle: const Text('من المعرض — مقطع قصير (حتى ٩ م.ب)',
+                    style: TextStyle(fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _sendVideo();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.emoji_emotions_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('ملصق'),
+                subtitle: const Text('لوحتك — واستورد ملصقاتك من الجهاز',
+                    style: TextStyle(fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _stickerSheet();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.poll_outlined,
+                    color: AppTheme.primaryColor),
+                title: const Text('استفتاء'),
+                subtitle: const Text('سؤال بخيارات يصوّت عليها الأعضاء',
+                    style: TextStyle(fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(context);
+                  _sendPoll();
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -738,8 +794,91 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  Future<void> _react(ChatMessage m, String emoji) => _guard(
+      () => _chat.toggleReaction(widget.chatId, m.id, emoji),
+      'تعذّر التفاعل');
+
+  /// بقيّة الرموز — مبوَّبةً كي يُهتدى إلى المطلوب بلا تقليبٍ طويل.
+  ///
+  /// شبكةٌ من نصوصٍ لا حزمةُ منتقي رموز: الرموز تُرسَم بخطّ النظام على
+  /// الجهازين، فلا تُثقَّل الحزمةُ بمكتبةٍ تحمل صورها معها.
+  void _emojiPicker(ChatMessage m) {
+    const groups = <String, List<String>>{
+      'وجوه': [
+        '😀', '😁', '😂', '🤣', '😊', '😇', '🙂', '😉',
+        '😍', '🥰', '😘', '😋', '🤗', '🤔', '🤭', '🤫',
+        '😐', '😌', '😔', '😢', '😭', '😤', '😳', '🥺',
+        '😱', '😴', '🤒', '🤕', '🤯', '😎', '🥳', '😅',
+      ],
+      'إيماءات': [
+        '👍', '👎', '👌', '✌️', '🤝', '👏', '🙌', '🤲',
+        '🙏', '💪', '☝️', '✋', '🤚', '👋', '✍️', '🫶',
+      ],
+      'قلوب ورموز': [
+        '❤️', '🧡', '💛', '💚', '💙', '💜', '🤍', '💔',
+        '💯', '✅', '❌', '❗', '❓', '🔥', '⭐', '🌟',
+        '✨', '🎉', '🎊', '🏆', '🥇', '🎁', '📌', '💡',
+      ],
+      // بلا ما تكرّر في الأبواب أعلاه: الرمز المكرَّر يوهم أنه غيرُه
+      'دينيّة': [
+        '📿', '🕌', '🕋', '📖', '🌙', '☪️',
+      ],
+    };
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: SizedBox(
+          // نصف الشاشة: تكفي لعرض بابٍ كاملٍ بلا أن تحجب المحادثة كلّها
+          height: MediaQuery.of(context).size.height * 0.5,
+          child: Column(
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text('اختر تفاعلاً',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                  children: [
+                    for (final g in groups.entries) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8, bottom: 6),
+                        child: Text(g.key,
+                            style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.grey[600])),
+                      ),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: g.value
+                            .map((e) => InkWell(
+                                  onTap: () {
+                                    Navigator.pop(context);
+                                    _react(m, e);
+                                  },
+                                  child: Text(e,
+                                      style: const TextStyle(fontSize: 28)),
+                                ))
+                            .toList(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _messageActions(ChatMessage m) {
-    const emojis = ['👍', '❤️', '🤲', '🌟', '😊', '📿'];
+    const emojis = ['👍', '❤️', '🤲', '🌟', '😂', '📿'];
     final mine = m.senderId == _chat.myUid;
     // نصّ الاستفتاء سؤاله وخياراته — لا نصّ الرسالة (وهو فارغ فيه)
     final copyable = m.isPoll
@@ -757,19 +896,34 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               padding: const EdgeInsets.symmetric(vertical: 12),
               child: Wrap(
                 alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 14,
                 children: emojis
                     .map((e) => InkWell(
                           onTap: () {
                             Navigator.pop(context);
-                            _guard(
-                                () => _chat.toggleReaction(
-                                    widget.chatId, m.id, e),
-                                'تعذّر التفاعل');
+                            _react(m, e);
                           },
                           child: Text(e, style: const TextStyle(fontSize: 30)),
                         ))
-                    .toList(),
+                    .toList()
+                  // «+» يفتح بقيّة الرموز: ستّةٌ لا تكفي، ومن أراد 😂
+                  // لم يجد إليه سبيلاً
+                  ..add(InkWell(
+                    onTap: () {
+                      Navigator.pop(context);
+                      _emojiPicker(m);
+                    },
+                    child: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Theme.of(context).dividerColor.withOpacity(0.4),
+                      ),
+                      child: const Icon(Icons.add, size: 22),
+                    ),
+                  )),
               ),
             ),
             const Divider(height: 1),
@@ -1698,6 +1852,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      // شبكة أمانٍ للرجوع: إن لم يكن تحت المحادثة شيءٌ في المكدّس فضغطة
+      // الرجوع تخرج من التطبيق كلّه — نصرفها إلى الرئيسية.
+      canPop: context.canPop(),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && mounted) context.go('/');
+      },
+      child: _scaffold(context),
+    );
+  }
+
+  Widget _scaffold(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
