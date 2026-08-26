@@ -285,4 +285,171 @@ describe('Competitions and activities', () => {
       .set('Authorization', `Bearer ${fx.owner.token}`);
     expect(list.body.data).toHaveLength(0);
   });
+  // ===== التعديل والانسحاب والحذف =====
+  describe('تعديل المسابقة والانسحاب منها', () => {
+    const matn = (token) => create(token, {
+      title: 'الجزرية',
+      kind: 'matn',
+      matnKey: 'custom',
+      unit: 'بيت',
+      totalUnits: 107
+    });
+
+    it('lets the creator edit the title and the image', async () => {
+      const id = (await matn(fx.teacher.token)).body.data._id;
+
+      const res = await request(app)
+        .put(`/api/competitions/${id}`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`)
+        .send({ title: 'المقدمة الجزرية', image: 'data:image/png;base64,AAA' });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.title).toBe('المقدمة الجزرية');
+      expect(res.body.data.image).toContain('base64');
+    });
+
+    it('clears the image when an empty string is sent', async () => {
+      const id = (await matn(fx.teacher.token)).body.data._id;
+      await request(app).put(`/api/competitions/${id}`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`)
+        .send({ image: 'data:image/png;base64,AAA' });
+
+      const res = await request(app).put(`/api/competitions/${id}`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`)
+        .send({ image: '' });
+
+      expect(res.body.data.image).toBeNull();
+    });
+
+    it('closes editing to a student', async () => {
+      const id = (await matn(fx.teacher.token)).body.data._id;
+
+      const res = await request(app)
+        .put(`/api/competitions/${id}`)
+        .set('Authorization', `Bearer ${fx.student.token}`)
+        .send({ title: 'اسم آخر' });
+
+      expect(res.statusCode).toBe(403);
+    });
+
+    // لا يُنقَص العدد دون ما بلغه مشترك: تقدّمه يصير فوق النهاية
+    it('will not shrink the matn below what someone reached', async () => {
+      const id = (await matn(fx.teacher.token)).body.data._id;
+      await request(app).post(`/api/competitions/${id}/join`)
+        .set('Authorization', `Bearer ${fx.student.token}`).send({});
+      await request(app).post(`/api/competitions/${id}/progress`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`)
+        .send({ studentId: fx.student.id, from: 1, to: 60 });
+
+      const res = await request(app).put(`/api/competitions/${id}`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`)
+        .send({ totalUnits: 40 });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.message).toContain('60');
+    });
+
+    it('lets a student withdraw themselves', async () => {
+      const id = (await matn(fx.teacher.token)).body.data._id;
+      await request(app).post(`/api/competitions/${id}/join`)
+        .set('Authorization', `Bearer ${fx.student.token}`).send({});
+
+      const res = await request(app)
+        .delete(`/api/competitions/${id}/join`)
+        .set('Authorization', `Bearer ${fx.student.token}`);
+
+      expect(res.statusCode).toBe(200);
+      const list = await request(app).get('/api/competitions')
+        .set('Authorization', `Bearer ${fx.student.token}`);
+      expect(list.body.data[0].participants).toBe(0);
+      expect(list.body.data[0].myEntry).toBeNull();
+    });
+
+    it('lets the creator withdraw someone else', async () => {
+      const id = (await matn(fx.teacher.token)).body.data._id;
+      await request(app).post(`/api/competitions/${id}/join`)
+        .set('Authorization', `Bearer ${fx.student.token}`).send({});
+
+      const res = await request(app)
+        .delete(`/api/competitions/${id}/join?studentId=${fx.student.id}`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+      expect(res.statusCode).toBe(200);
+      const CompetitionEntry = require('../src/models/CompetitionEntry');
+      expect(await CompetitionEntry.countDocuments({ competition: id }))
+        .toBe(0);
+    });
+
+    // القائمة تحمل صور الجميع وتُجلب بعد كل فعل، فالحدّ يحرس التحديث
+    it('refuses an oversized image', async () => {
+      const id = (await matn(fx.teacher.token)).body.data._id;
+
+      const res = await request(app)
+        .put(`/api/competitions/${id}`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`)
+        .send({ image: `data:image/png;base64,${'A'.repeat(300001)}` });
+
+      expect(res.statusCode).toBe(400);
+    });
+
+    // إنقاص العدد إلى ما بلغه مشترك يجعله مكتملاً — ويُختم إتمامه
+    it('seals completion when the matn shrinks to someone reached', async () => {
+      const id = (await matn(fx.teacher.token)).body.data._id;
+      await request(app).post(`/api/competitions/${id}/join`)
+        .set('Authorization', `Bearer ${fx.student.token}`).send({});
+      await request(app).post(`/api/competitions/${id}/progress`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`)
+        .send({ studentId: fx.student.id, from: 1, to: 60 });
+
+      const res = await request(app).put(`/api/competitions/${id}`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`)
+        .send({ totalUnits: 60 });
+
+      expect(res.statusCode).toBe(200);
+      const CompetitionEntry = require('../src/models/CompetitionEntry');
+      const entry = await CompetitionEntry.findOne({ competition: id });
+      expect(entry.completedAt).not.toBeNull();
+    });
+
+    it('refuses to withdraw someone else', async () => {
+      const id = (await matn(fx.teacher.token)).body.data._id;
+      await request(app).post(`/api/competitions/${id}/join`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`).send({});
+
+      const res = await request(app)
+        .delete(`/api/competitions/${id}/join?studentId=${fx.teacher.id}`)
+        .set('Authorization', `Bearer ${fx.student.token}`);
+
+      expect(res.statusCode).toBe(403);
+    });
+
+    it('says so when withdrawing without being enrolled', async () => {
+      const id = (await matn(fx.teacher.token)).body.data._id;
+
+      const res = await request(app)
+        .delete(`/api/competitions/${id}/join`)
+        .set('Authorization', `Bearer ${fx.student.token}`);
+
+      expect(res.statusCode).toBe(404);
+    });
+
+    // الحذف النهائي يمحوها بمشتركيها، بخلاف «الإنهاء» الذي يُؤرشف
+    it('wipes the competition and its entries when permanent', async () => {
+      const id = (await matn(fx.teacher.token)).body.data._id;
+      await request(app).post(`/api/competitions/${id}/join`)
+        .set('Authorization', `Bearer ${fx.student.token}`).send({});
+
+      const res = await request(app)
+        .delete(`/api/competitions/${id}?permanent=true`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+      expect(res.statusCode).toBe(200);
+      const after = await request(app).get(`/api/competitions/${id}`)
+        .set('Authorization', `Bearer ${fx.teacher.token}`);
+      expect(after.statusCode).toBe(404);
+      const CompetitionEntry = require('../src/models/CompetitionEntry');
+      expect(await CompetitionEntry.countDocuments({ competition: id }))
+        .toBe(0);
+    });
+  });
 });

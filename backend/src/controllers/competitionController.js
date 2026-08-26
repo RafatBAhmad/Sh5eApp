@@ -108,7 +108,7 @@ exports.createCompetition = async (req, res) => {
   try {
     const {
       title, description, kind, matnKey, unit, totalUnits,
-      startDate, endDate, location, groups, prizes
+      startDate, endDate, location, groups, prizes, image
     } = req.body;
 
     const preset = findPreset(matnKey);
@@ -129,6 +129,7 @@ exports.createCompetition = async (req, res) => {
       institute: req.user.institute,
       title: String(title).trim(),
       description: (description || '').trim(),
+      image: image || null,
       kind: sessionKind,
       matnKey: matnKey || 'custom',
       unit: (unit || preset?.unit || 'وحدة').trim(),
@@ -397,7 +398,157 @@ exports.recordProgress = async (req, res) => {
   }
 };
 
-// @desc    إنهاء مسابقة (إخفاؤها من القائمة)
+// @desc    تعديل مسابقة/نشاط
+// @route   PUT /api/competitions/:id
+// @access  Private (منشئها أو إدارة الدار)
+//
+// النوع (متن/نشاط) لا يُعدَّل: تحويل متنٍ فيه تقدّمٌ مسجَّل إلى نشاطٍ
+// بلا وحدات يُيتّم ما سُجّل، ولا معنى للعكس.
+exports.updateCompetition = async (req, res) => {
+  try {
+    const competition = await Competition.findOne({
+      _id: req.params.id,
+      institute: req.user.institute
+    });
+    if (!competition) {
+      return res.status(404).json({ success: false, message: 'المسابقة غير موجودة' });
+    }
+    if (!canManageCompetition(req.user, competition)) {
+      return res.status(403).json({
+        success: false,
+        message: 'يعدّلها منشئها أو إدارة الدار'
+      });
+    }
+
+    const {
+      title, description, image, unit, totalUnits,
+      startDate, endDate, location, groups, prizes
+    } = req.body;
+
+    if (title !== undefined) competition.title = String(title).trim();
+    if (description !== undefined) {
+      competition.description = String(description).trim();
+    }
+    // '' تعني «احذف الصورة»، وundefined تعني «لا تمسّها»
+    if (image !== undefined) competition.image = image || null;
+    if (unit !== undefined) competition.unit = String(unit).trim() || 'وحدة';
+    if (location !== undefined) competition.location = String(location).trim();
+    if (startDate !== undefined) {
+      competition.startDate = startDate ? new Date(startDate) : null;
+    }
+    if (endDate !== undefined) {
+      competition.endDate = endDate ? new Date(endDate) : null;
+    }
+    if (Array.isArray(groups)) competition.groups = groups;
+    if (Array.isArray(prizes)) competition.prizes = prizes.filter(Boolean);
+
+    if (totalUnits !== undefined && competition.kind === 'matn') {
+      const units = Number(totalUnits) || null;
+      if (!units) {
+        return res.status(400).json({
+          success: false,
+          message: 'حدد عدد وحدات المتن'
+        });
+      }
+      // لا يُنقَص العدد دون ما بلغه مشترك: تقدّمه يصير فوق النهاية
+      const top = await CompetitionEntry.findOne({ competition: competition._id })
+        .sort({ progress: -1 }).select('progress').lean();
+      if (top && top.progress > units) {
+        return res.status(400).json({
+          success: false,
+          message: `أحد المشتركين بلغ ${top.progress}، فلا يقلّ العدد عنه`
+        });
+      }
+      competition.totalUnits = units;
+      // من صار تقدّمه مساوياً للنهاية بعد إنقاصها يُختم إتمامه الآن:
+      // الختم لا يقع إلا في recordProgress، فلولا هذا بقي «غير مكتمل»
+      // حتى تسجيلٍ تالٍ قد لا يأتي أبداً.
+      await CompetitionEntry.updateMany(
+        {
+          competition: competition._id,
+          progress: { $gte: units },
+          completedAt: null
+        },
+        { $set: { completedAt: new Date() } }
+      );
+    }
+
+    if (competition.startDate && competition.endDate &&
+        competition.endDate < competition.startDate) {
+      return res.status(400).json({
+        success: false,
+        message: 'تاريخ النهاية قبل البداية'
+      });
+    }
+
+    await competition.save();
+    res.status(200).json({
+      success: true,
+      message: 'تم حفظ التعديل',
+      data: competition
+    });
+  } catch (error) {
+    logger.error('Error in updateCompetition:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في التعديل' });
+  }
+};
+
+// @desc    انسحاب عضو من مسابقة (أو إخراج الإدارة لمشترك)
+// @route   DELETE /api/competitions/:id/join
+// @access  Private (العضو عن نفسه، والإدارة عن غيره)
+//
+// كان التسجيل بلا رجعة: من سجّل نفسه بالخطأ بقي في القائمة وفي لوحة
+// الترتيب ولا سبيل له إلى الخروج.
+exports.withdrawCompetition = async (req, res) => {
+  try {
+    const competition = await Competition.findOne({
+      _id: req.params.id,
+      institute: req.user.institute
+    });
+    if (!competition) {
+      return res.status(404).json({ success: false, message: 'المسابقة غير موجودة' });
+    }
+
+    // من الاستعلام وحده: هو ما يفحصه المُصادِق، والجسم في DELETE لا
+    // تُوصله بعض الوسائط أصلاً — فمعرّفٌ معطوب منه يصير خطأ ٥٠٠ لا ٤٠٠
+    const target = req.query.studentId;
+    const isSelf = !target || target.toString() === req.user._id.toString();
+
+    if (!isSelf && !canManageCompetition(req.user, competition)) {
+      return res.status(403).json({
+        success: false,
+        message: 'يمكنك سحب اشتراكك أنت فقط'
+      });
+    }
+
+    const studentId = isSelf ? req.user._id : target;
+    const removed = await CompetitionEntry.findOneAndDelete({
+      competition: competition._id,
+      student: studentId
+    });
+
+    if (!removed) {
+      return res.status(404).json({
+        success: false,
+        message: isSelf ? 'لست مشتركاً في هذه المسابقة' : 'هذا العضو غير مشترك'
+      });
+    }
+
+    // ما سُجّل من جلساتٍ يذهب معه — يُقال صراحةً كي لا يُظنّ أنه محفوظ
+    const had = (removed.sessions || []).length;
+    res.status(200).json({
+      success: true,
+      message: had
+        ? `تم الانسحاب، وحُذف ${had} تسجيلاً من التقدّم`
+        : 'تم الانسحاب من المسابقة'
+    });
+  } catch (error) {
+    logger.error('Error in withdrawCompetition:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في الانسحاب' });
+  }
+};
+
+// @desc    إنهاء مسابقة (أو حذفها نهائياً) (إخفاؤها من القائمة)
 // @route   DELETE /api/competitions/:id
 // @access  Private (الإدارة أو منشئ المسابقة)
 exports.deleteCompetition = async (req, res) => {
@@ -413,6 +564,18 @@ exports.deleteCompetition = async (req, res) => {
       return res.status(403).json({
         success: false,
         message: 'يحذفها منشئها أو إدارة الدار'
+      });
+    }
+
+    // الإنهاء يُخفيها ويُبقي نتائجها، والحذف النهائي يمحوها بمشتركيها.
+    // كلاهما يُطلب: مسابقةٌ انتهت تُؤرَّش، وأخرى أُنشئت خطأً تُمحى.
+    const permanent = req.query.permanent === 'true';
+    if (permanent) {
+      await CompetitionEntry.deleteMany({ competition: competition._id });
+      await competition.deleteOne();
+      return res.status(200).json({
+        success: true,
+        message: 'حُذفت المسابقة ومشتركوها'
       });
     }
 

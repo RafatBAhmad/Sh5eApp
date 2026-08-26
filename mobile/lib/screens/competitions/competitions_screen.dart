@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
 import '../../providers/competition_provider.dart';
+import '../../utils/image_helper.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -46,6 +47,7 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
     String matnKey =
         provider.presets.isNotEmpty ? '${provider.presets.first['key']}' : 'custom';
     DateTime? end;
+    String? image;
 
     final saved = await showModalBottomSheet<bool>(
       context: context,
@@ -66,6 +68,34 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
                           .textTheme
                           .titleLarge
                           ?.copyWith(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 12),
+                  // صورة المسابقة — اختيارية، ولها أيقونةٌ إن لم تُختر
+                  Center(
+                    child: InkWell(
+                      onTap: () async {
+                        // صغيرةٌ عمداً: تُعرض في دائرةٍ صغيرة، وتُجلب
+                        // مع القائمة كلّها بعد كل تسجيلٍ وتعديل
+                        final picked = await ImageHelper.pickAsDataUri(
+                            maxSide: 320, quality: 65);
+                        if (picked != null) setSheet(() => image = picked);
+                      },
+                      borderRadius: BorderRadius.circular(40),
+                      child: Builder(builder: (_) {
+                        final bytes = ImageHelper.decode(image);
+                        return CircleAvatar(
+                          radius: 36,
+                          backgroundColor: AppTheme.secondaryColor
+                              .withValues(alpha: 0.15),
+                          backgroundImage:
+                              bytes != null ? MemoryImage(bytes) : null,
+                          child: bytes != null
+                              ? null
+                              : const Icon(Icons.add_a_photo_outlined,
+                                  color: AppTheme.secondaryColor),
+                        );
+                      }),
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   SegmentedButton<String>(
                     segments: const [
@@ -170,6 +200,7 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
       'title': titleC.text.trim(),
       'description': descC.text.trim(),
       'kind': kind,
+      if (image != null) 'image': image,
       if (kind == 'matn') 'matnKey': matnKey,
       if (kind == 'matn' && unitsC.text.trim().isNotEmpty)
         'totalUnits': int.tryParse(unitsC.text.trim()),
@@ -177,6 +208,296 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
     });
     if (!mounted) return;
     showAppSnackBar(context, err ?? 'تم إنشاء المسابقة', isError: err != null);
+  }
+
+  /// تعديل مسابقة قائمة: الاسم والوصف والصورة وعدد الوحدات والنهاية.
+  ///
+  /// النوع والمتن لا يُعدَّلان — تحويل متنٍ فيه تقدّمٌ مسجَّل إلى نشاطٍ
+  /// بلا وحدات يُيتّم ما سُجّل. والخادم يمنعه كذلك.
+  Future<void> _editSheet(Map<String, dynamic> c) async {
+    final provider = context.read<CompetitionProvider>();
+    final titleC = TextEditingController(text: '${c['title'] ?? ''}');
+    final descC = TextEditingController(text: '${c['description'] ?? ''}');
+    final unitsC =
+        TextEditingController(text: c['totalUnits']?.toString() ?? '');
+    final isMatn = c['kind'] == 'matn';
+    DateTime? end = DateTime.tryParse('${c['endDate'] ?? ''}');
+    String? image = c['image']?.toString();
+    var imageTouched = false;
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+          child: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('تعديل المسابقة',
+                      style: TextStyle(
+                          fontSize: 17, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 14),
+
+                  // الصورة
+                  Center(
+                    child: Column(
+                      children: [
+                        Builder(builder: (_) {
+                          final bytes = ImageHelper.decode(image);
+                          return CircleAvatar(
+                            radius: 40,
+                            backgroundColor: AppTheme.secondaryColor
+                                .withValues(alpha: 0.15),
+                            backgroundImage:
+                                bytes != null ? MemoryImage(bytes) : null,
+                            child: bytes != null
+                                ? null
+                                : const Icon(Icons.add_a_photo_outlined,
+                                    color: AppTheme.secondaryColor),
+                          );
+                        }),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            TextButton.icon(
+                              icon: const Icon(Icons.image_outlined, size: 18),
+                              label: const Text('اختر صورة'),
+                              onPressed: () async {
+                                final picked =
+                                    await ImageHelper.pickAsDataUri(
+                                        maxSide: 320, quality: 65);
+                                if (picked == null) return;
+                                setSheet(() {
+                                  image = picked;
+                                  imageTouched = true;
+                                });
+                              },
+                            ),
+                            if (image != null && image!.isNotEmpty)
+                              TextButton.icon(
+                                icon: const Icon(Icons.delete_outline,
+                                    size: 18, color: Colors.red),
+                                label: const Text('إزالة',
+                                    style: TextStyle(color: Colors.red)),
+                                onPressed: () => setSheet(() {
+                                  image = '';
+                                  imageTouched = true;
+                                }),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+
+                  TextField(
+                    controller: titleC,
+                    decoration:
+                        const InputDecoration(labelText: 'اسم المسابقة'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: descC,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                        labelText: 'الوصف (اختياري)'),
+                  ),
+                  if (isMatn) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: unitsC,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: 'عدد ${c['unit'] ?? 'الوحدات'}',
+                        helperText: 'لا يقلّ عمّا بلغه أحد المشتركين',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(end == null
+                            ? 'بلا تاريخ نهاية'
+                            : 'ينتهي ${_fmt(end!.toIso8601String())}'),
+                      ),
+                      if (end != null)
+                        IconButton(
+                          tooltip: 'مسح',
+                          icon: const Icon(Icons.close,
+                              size: 18, color: Colors.red),
+                          onPressed: () => setSheet(() => end = null),
+                        ),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.event, size: 18),
+                        label: const Text('التاريخ'),
+                        onPressed: () async {
+                          final now = DateTime.now();
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: end ?? now,
+                            firstDate: DateTime(now.year - 1),
+                            lastDate: DateTime(now.year + 3),
+                          );
+                          if (picked != null) setSheet(() => end = picked);
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.pop(sheetContext, true),
+                      child: const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Text('حفظ التعديل'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (saved != true || !mounted) return;
+    if (titleC.text.trim().isEmpty) {
+      showAppSnackBar(context, 'اكتب اسم المسابقة', isError: true);
+      return;
+    }
+
+    final err = await provider.updateCompetition('${c['_id']}', {
+      'title': titleC.text.trim(),
+      'description': descC.text.trim(),
+      // لا تُرسل إلا إن مُسّت: إرسالها كما هي يعيد كتابة صورةٍ كبيرة
+      // في كل حفظ بلا داعٍ
+      if (imageTouched) 'image': image,
+      if (isMatn && unitsC.text.trim().isNotEmpty)
+        'totalUnits': int.tryParse(unitsC.text.trim()),
+      'endDate': end?.toIso8601String(),
+    });
+    if (!mounted) return;
+    showAppSnackBar(context, err ?? 'تم حفظ التعديل', isError: err != null);
+  }
+
+  /// إجراءات المسابقة: التعديل والإنهاء والحذف لمن يديرها، والانسحاب
+  /// لكل مشترك. كان التسجيل بلا رجعة، والمسابقة بلا تعديلٍ ولا حذف.
+  Widget _actionsMenu(Map<String, dynamic> c,
+      {required bool canManage, required bool enrolled}) {
+    return PopupMenuButton<String>(
+      icon: const Icon(Icons.more_vert, size: 20),
+      tooltip: 'إجراءات',
+      itemBuilder: (_) => [
+        if (canManage)
+          const PopupMenuItem(
+            value: 'edit',
+            child: ListTile(
+              dense: true,
+              leading: Icon(Icons.edit_outlined),
+              title: Text('تعديل'),
+            ),
+          ),
+        if (enrolled)
+          const PopupMenuItem(
+            value: 'withdraw',
+            child: ListTile(
+              dense: true,
+              leading: Icon(Icons.exit_to_app, color: Colors.orange),
+              title: Text('انسحاب', style: TextStyle(color: Colors.orange)),
+            ),
+          ),
+        if (canManage) ...[
+          const PopupMenuItem(
+            value: 'end',
+            child: ListTile(
+              dense: true,
+              leading: Icon(Icons.flag_outlined),
+              title: Text('إنهاء'),
+              subtitle: Text('تُخفى وتبقى نتائجها',
+                  style: TextStyle(fontSize: 11)),
+            ),
+          ),
+          const PopupMenuItem(
+            value: 'delete',
+            child: ListTile(
+              dense: true,
+              leading: Icon(Icons.delete_forever, color: Colors.red),
+              title: Text('حذف نهائي', style: TextStyle(color: Colors.red)),
+              subtitle: Text('تُمحى بمشتركيها',
+                  style: TextStyle(fontSize: 11)),
+            ),
+          ),
+        ],
+      ],
+      onSelected: (value) => _runAction(value, c),
+    );
+  }
+
+  Future<void> _runAction(String action, Map<String, dynamic> c) async {
+    final provider = context.read<CompetitionProvider>();
+    final id = '${c['_id']}';
+    final title = '${c['title']}';
+
+    switch (action) {
+      case 'edit':
+        await _editSheet(c);
+        return;
+
+      case 'withdraw':
+        final progress = (c['myEntry']?['progress'] ?? 0) as num;
+        final ok = await showConfirmDialog(
+          context,
+          title: 'الانسحاب من $title',
+          message: progress > 0
+              // ما سُجّل من تقدّمٍ يذهب معه — يُقال قبل لا بعد
+              ? 'سيُحذف ما سُجّل لك من تقدّم ($progress) ولا يمكن استرجاعه.'
+              : 'سيُلغى اشتراكك، ويمكنك التسجيل من جديد.',
+          confirmText: 'انسحاب',
+          isDestructive: true,
+        );
+        if (!ok || !mounted) return;
+        final err = await provider.withdraw(id);
+        if (!mounted) return;
+        showAppSnackBar(context, err ?? 'تم الانسحاب', isError: err != null);
+        return;
+
+      case 'end':
+        final ok = await showConfirmDialog(
+          context,
+          title: 'إنهاء $title',
+          message: 'ستُخفى من القائمة وتبقى نتائج مشتركيها محفوظة.',
+          confirmText: 'إنهاء',
+        );
+        if (!ok || !mounted) return;
+        final err = await provider.endCompetition(id);
+        if (!mounted) return;
+        showAppSnackBar(context, err ?? 'تم الإنهاء', isError: err != null);
+        return;
+
+      case 'delete':
+        final ok = await showConfirmDialog(
+          context,
+          title: 'حذف $title نهائياً',
+          message: 'ستُمحى المسابقة و${c['participants']} مشترك بتقدّمهم '
+              'وعلاماتهم، ولا رجعة في ذلك.',
+          confirmText: 'حذف نهائي',
+          isDestructive: true,
+        );
+        if (!ok || !mounted) return;
+        final err = await provider.purgeCompetition(id);
+        if (!mounted) return;
+        showAppSnackBar(context, err ?? 'حُذفت المسابقة', isError: err != null);
+        return;
+    }
   }
 
   Future<void> _open(Map<String, dynamic> competition) async {
@@ -396,6 +717,12 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
                 final total = c['totalUnits'];
                 final isMatn = c['kind'] == 'matn';
 
+                // من يديرها: الإدارة، ومن أنشأها من المشايخ — كما في
+                // الخادم (canManageCompetition) حرفاً بحرف
+                final mine = c['createdBy']?.toString() == auth.user?.id;
+                final canManage = auth.user?.canManage == true || mine;
+                final imageBytes = ImageHelper.decode(c['image']?.toString());
+
                 return Card(
                   margin:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -403,10 +730,14 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
                     leading: CircleAvatar(
                       backgroundColor:
                           AppTheme.secondaryColor.withValues(alpha: 0.15),
-                      child: Icon(
-                        isMatn ? Icons.menu_book : Icons.event,
-                        color: AppTheme.secondaryColor,
-                      ),
+                      backgroundImage:
+                          imageBytes != null ? MemoryImage(imageBytes) : null,
+                      child: imageBytes != null
+                          ? null
+                          : Icon(
+                              isMatn ? Icons.menu_book : Icons.event,
+                              color: AppTheme.secondaryColor,
+                            ),
                     ),
                     title: Text('${c['title']}',
                         style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -437,8 +768,11 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
                         ],
                       ],
                     ),
-                    trailing: entry == null
-                        ? TextButton(
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (entry == null)
+                          TextButton(
                             onPressed: () async {
                               final err = await provider.join('${c['_id']}');
                               if (!mounted) return;
@@ -448,7 +782,15 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
                             },
                             child: const Text('سجّلني'),
                           )
-                        : const Icon(Icons.chevron_left),
+                        else
+                          const Icon(Icons.chevron_left),
+                        // قائمة الإجراءات: التعديل والحذف للمدير،
+                        // والانسحاب لكل مشترك
+                        if (canManage || entry != null)
+                          _actionsMenu(c, canManage: canManage,
+                              enrolled: entry != null),
+                      ],
+                    ),
                     onTap: () => _open(c),
                   ),
                 );
