@@ -35,7 +35,8 @@ class ChatRoomScreen extends StatefulWidget {
   State<ChatRoomScreen> createState() => _ChatRoomScreenState();
 }
 
-class _ChatRoomScreenState extends State<ChatRoomScreen> {
+class _ChatRoomScreenState extends State<ChatRoomScreen>
+    with WidgetsBindingObserver {
   final _chat = ChatService.instance;
   final _textC = TextEditingController();
   final _rec = AudioRecorder();
@@ -80,12 +81,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // ما دامت الشاشة مفتوحة فرسائلها تُقرأ في مكانها: لا إشعار لها
+    PushNotificationService().activeChatId = widget.chatId;
     // فتح المحادثة يعني أنه رآها — نُزيل إشعارها من الدرج بدل أن يبقى
     // معلّقاً فيظنّه رسالة جديدة
     WidgetsBinding.instance.addPostFrameCallback(
         (_) => PushNotificationService().clearTray());
     _prepare();
     _textC.addListener(_onDraftChanged);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // غاب عن التطبيق والمحادثة مفتوحة، فعرض النظام إشعار ما وصله، ثم
+    // عاد إليها: قرأ الرسائل والإشعار باقٍ في درجه. نمحوه عند العودة.
+    if (state == AppLifecycleState.resumed) {
+      PushNotificationService()
+        ..activeChatId = widget.chatId
+        ..clearTray();
+    }
   }
 
   Future<void> _prepare() async {
@@ -108,6 +123,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // لا نمحو إن كانت محادثةٌ أخرى فُتحت فوقنا وسجّلت نفسها: المحو
+    // حينئذٍ يرفع الحجب عن المحادثة المفتوحة فعلاً
+    final push = PushNotificationService();
+    if (push.activeChatId == widget.chatId) push.activeChatId = null;
     _typingStop?.cancel();
     // لا نترك «يكتب» معلّقاً على من خرج من الشاشة
     if (_typingSentAt != null) _chat.setTyping(widget.chatId, false);

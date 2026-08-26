@@ -41,6 +41,23 @@ class PushNotificationService {
   /// دالة تُستدعى عند الضغط على إشعار (يضبطها الـ router)
   void Function(Map<String, dynamic> data)? onNotificationTap;
 
+  /// معرّف المحادثة المفتوحة أمام المستخدم الآن (تضبطه شاشة المحادثة).
+  ///
+  /// رسالةٌ تصل وأنت تقرؤها في الشاشة نفسها لا تحتاج إشعاراً — كان
+  /// يُعرض فوق المحادثة ويصوّت، ثم يبقى في الدرج بعد قراءتها.
+  String? activeChatId;
+
+  /// معرّف المحادثة في وجهة الإشعار — من `/chat/<id>` أو من chatId
+  static String? chatIdOf(Map<String, dynamic> data) {
+    final link = data['deepLink']?.toString() ?? '';
+    if (link.startsWith('/chat/')) {
+      final id = link.substring('/chat/'.length);
+      if (id.isNotEmpty && !id.contains('/')) return id;
+    }
+    final direct = data['chatId']?.toString();
+    return (direct == null || direct.isEmpty) ? null : direct;
+  }
+
   /// تهيئة Firebase وFCM — آمنة للاستدعاء أكثر من مرة (تُنفَّذ مرة واحدة)
   Future<void> init() => _initFuture ??= _doInit();
 
@@ -100,6 +117,13 @@ class PushNotificationService {
 
       // إشعارات foreground: نعرضها كإشعار محلي مع تمرير البيانات كـ payload
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+        // رسالة المحادثة المفتوحة الآن: يراها صاحبها في مكانها، فلا
+        // يُعرض لها إشعار — وما سبق عرضه لها يُمحى من الدرج
+        final chat = chatIdOf(message.data);
+        if (chat != null && chat == activeChatId) {
+          clearTray();
+          return;
+        }
         final notification = message.notification;
         // نحاول عرض العنوان/النص من notification أو من data كخطة بديلة
         final title = notification?.title ?? message.data['title'] as String?;
@@ -176,6 +200,9 @@ class PushNotificationService {
   /// مرة ويظنّها إشعاراً جديداً.
   Future<void> clearTray() async {
     try {
+      // التهيئة مؤجَّلة بعد أول إطار، وقد تُفتح المحادثة قبل تمامها —
+      // وإلغاءٌ قبل تهيئة الحزمة لا يبلغ الدرج
+      await init();
       await _localNotifications.cancelAll();
     } catch (_) {}
   }

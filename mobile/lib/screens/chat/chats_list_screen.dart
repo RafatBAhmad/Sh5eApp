@@ -229,8 +229,14 @@ class _ChatsListScreenState extends State<ChatsListScreen>
                             style: TextStyle(
                                 fontWeight:
                                     unread ? FontWeight.w600 : FontWeight.normal,
+                                // غير المقروء يُبرَز بلون نصّ السمة لا
+                                // بأسودَ ثابت: الأسود على خلفيةٍ داكنة
+                                // يجعل أظهرَ الصفوف أخفاها
                                 color: unread
-                                    ? Colors.black87
+                                    ? Theme.of(context)
+                                        .textTheme
+                                        .bodyLarge
+                                        ?.color
                                     : Colors.grey[600]),
                           ),
                           trailing: Column(
