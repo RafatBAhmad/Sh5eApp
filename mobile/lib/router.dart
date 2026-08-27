@@ -34,6 +34,7 @@ import 'screens/chat/chat_info_screen.dart';
 import 'screens/admin/study_plans_screen.dart';
 import 'screens/admin/subscription_screen.dart';
 import 'screens/members/student_plan_screen.dart';
+import 'screens/plans/plan_schedule_screen.dart';
 import 'screens/chat/new_chat_screen.dart';
 import 'screens/awards/awards_screen.dart';
 import 'screens/competitions/competitions_screen.dart';
@@ -252,6 +253,14 @@ GoRouter createRouter(AuthProvider authProvider) {
         builder: (context, state) => StudentPlanScreen(
           studentId: state.pathParameters['id']!,
           studentName: state.uri.queryParameters['name'],
+        ),
+      ),
+      // جدول لقاءات الطالب — عرضاً وتعديلاً
+      GoRoute(
+        path: '/plan-schedule/:id',
+        builder: (context, state) => PlanScheduleScreen(
+          studentId: state.pathParameters['id']!,
+          studentName: state.uri.queryParameters['name'] ?? '',
         ),
       ),
     ],

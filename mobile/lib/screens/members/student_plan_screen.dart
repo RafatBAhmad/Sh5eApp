@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../providers/auth_provider.dart';
@@ -122,6 +123,15 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
       appBar: AppBar(
         title: Text('خطة ${widget.studentName ?? 'الطالب'}'),
         actions: [
+          // جدول اللقاءات: مادّة كل لقاء واختباراته وعلاماته — يراه
+          // الطالب أيضاً، فهو صاحبه
+          IconButton(
+            icon: const Icon(Icons.checklist_rtl),
+            tooltip: 'جدول اللقاءات',
+            onPressed: () => context.push(
+                '/plan-schedule/${widget.studentId}'
+                '?name=${Uri.encodeComponent(widget.studentName ?? '')}'),
+          ),
           if (canEdit)
             IconButton(
               icon: const Icon(Icons.event_note_outlined),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models/plan_schedule.dart';
 import '../services/api_service.dart';
 import '../utils/exceptions.dart';
 
@@ -90,6 +91,8 @@ class StudyPlanProvider with ChangeNotifier {
     String notes = '',
     DateTime? startDate,
     DateTime? endDate,
+    PlanTrack? memorize,
+    PlanTrack? review,
   }) async {
     _error = null;
     try {
@@ -106,6 +109,13 @@ class StudyPlanProvider with ChangeNotifier {
           'sessions': sessions,
           'surahs': surahs,
         },
+        // مسارا الجدول — يُرسلان معاً أو لا يُرسلان: الخادم يستبدل
+        // `tracks` كاملاً، فإرسال أحدهما وحده يمحو الآخر
+        if (memorize != null || review != null)
+          'tracks': {
+            'memorize': (memorize ?? const PlanTrack()).toJson(),
+            'review': (review ?? const PlanTrack()).toJson(),
+          },
         'notes': notes,
         'startDate': startDate?.toIso8601String(),
         'endDate': endDate?.toIso8601String(),
@@ -160,6 +170,156 @@ class StudyPlanProvider with ChangeNotifier {
       return false;
     } catch (_) {
       _error = 'حدث خطأ في تعيين الفصل';
+      return false;
+    }
+  }
+
+  // ===== جدول الخطة =====
+
+  /// معاينة جدولٍ قبل إسناده — لا تكتب شيئاً في القاعدة، فيجرّب بها
+  /// الشيخ الكميات (صفحة أو صفحتان أو ثلاث) قبل أن يُلزم بها طلابه
+  Future<List<PlanItem>?> previewSchedule(PlanTrack track) async {
+    _error = null;
+    try {
+      final res = await _api.post('/plan-progress/preview', {
+        'unit': track.unit,
+        'from': track.from,
+        'to': track.to,
+        'pagesPerMeeting': track.pagesPerMeeting,
+        'testsPerPart': track.testsPerPart,
+        if (track.meetings != null) 'meetings': track.meetings,
+      }, requiresAuth: true);
+      if (res['success'] != true) {
+        _error = res['message']?.toString();
+        return null;
+      }
+      final items = res['data']?['items'] as List? ?? const [];
+      return items
+          .map((e) => PlanItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } on AppException catch (e) {
+      _error = e.message;
+      return null;
+    } catch (_) {
+      _error = 'تعذّر توليد الجدول';
+      return null;
+    }
+  }
+
+  /// إسناد جدول الخطة إلى طلابٍ بأعيانهم أو إلى حلقة كاملة
+  Future<bool> assignPlan(String planId,
+      {List<String>? studentIds, String? groupId}) async {
+    _error = null;
+    try {
+      final res = await _api.post('/plan-progress/assign', {
+        'planId': planId,
+        if (studentIds != null) 'studentIds': studentIds,
+        if (groupId != null) 'groupId': groupId,
+      }, requiresAuth: true);
+      if (res['success'] == true) return true;
+      _error = res['message']?.toString();
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      return false;
+    } catch (_) {
+      _error = 'تعذّر إسناد الخطة';
+      return false;
+    }
+  }
+
+  /// جداول طالب (يراها هو وشيخه وإدارة داره)
+  Future<List<PlanProgress>> studentSchedules(String studentId) async {
+    _error = null;
+    try {
+      final res =
+          await _api.get('/plan-progress/student/$studentId', requiresAuth: true);
+      if (res['success'] != true) return const [];
+      return (res['data'] as List? ?? const [])
+          .map((e) => PlanProgress.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// لقاء اليوم — تقرؤه شاشة التسميع فتملأ المادّة ويضع الشيخ العلامة
+  Future<List<PlanProgress>> nextItems(String studentId) async {
+    _error = null;
+    try {
+      final res =
+          await _api.get('/plan-progress/next/$studentId', requiresAuth: true);
+      if (res['success'] != true) return const [];
+      return (res['data'] as List? ?? const []).map((e) {
+        final m = Map<String, dynamic>.from(e as Map);
+        // الخادم يردّ اللقاء وحده هنا لا الجدول كلّه
+        return PlanProgress.fromJson({
+          '_id': m['progressId'],
+          'track': m['track'],
+          'planTitle': m['planTitle'],
+          'items': [m['item']],
+          'pace': m['pace'],
+        });
+      }).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// تعديل لقاء: مداه أو حاله أو علامته — بابُ التعديل الذي يملكه الشيخ
+  Future<bool> updateItem(
+    String progressId,
+    int index, {
+    int? fromPage,
+    int? toPage,
+    String? status,
+    num? score,
+    bool clearScore = false,
+    String? note,
+  }) async {
+    _error = null;
+    try {
+      final res = await _api.patch(
+          '/plan-progress/$progressId/items/$index',
+          {
+            if (fromPage != null) 'fromPage': fromPage,
+            if (toPage != null) 'toPage': toPage,
+            if (status != null) 'status': status,
+            // المحو يُرسل صراحةً: حذفُ المفتاح يعني «لا تمسّها»
+            if (clearScore) 'score': null else if (score != null) 'score': score,
+            if (note != null) 'note': note,
+          },
+          requiresAuth: true);
+      if (res['success'] == true) return true;
+      _error = res['message']?.toString();
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      return false;
+    } catch (_) {
+      _error = 'تعذّر حفظ اللقاء';
+      return false;
+    }
+  }
+
+  /// إعادة توليد ما لم يُنفَّذ بسرعةٍ جديدة — ما جرى يبقى كما جرى
+  Future<bool> regenerate(String progressId,
+      {int? pagesPerMeeting, int? testsPerPart, int? to}) async {
+    _error = null;
+    try {
+      final res = await _api.post('/plan-progress/$progressId/regenerate', {
+        if (pagesPerMeeting != null) 'pagesPerMeeting': pagesPerMeeting,
+        if (testsPerPart != null) 'testsPerPart': testsPerPart,
+        if (to != null) 'to': to,
+      }, requiresAuth: true);
+      if (res['success'] == true) return true;
+      _error = res['message']?.toString();
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      return false;
+    } catch (_) {
+      _error = 'تعذّرت إعادة التوليد';
       return false;
     }
   }

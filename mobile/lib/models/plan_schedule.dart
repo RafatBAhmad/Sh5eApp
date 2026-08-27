@@ -1,0 +1,281 @@
+/// جدول الخطة: إعدادات المسار، ولقاءاته، وحال الطالب منه.
+
+/// إعدادات مسارٍ واحد (حفظ أو مراجعة) يُولَّد منه الجدول
+class PlanTrack {
+  final bool enabled;
+
+  /// 'page' أو 'part' — الإدخال بالصفحة أو بالجزء، والحساب بالصفحات
+  final String unit;
+  final int? from;
+  final int? to;
+
+  /// الجديد في كل لقاء: صفحة أو صفحتان أو ثلاث — حسب حاجة الشيخ.
+  /// صحيحةٌ لا كسرية: كتلة الاختبار تُقاس بالصفحات، فنصفُ صفحةٍ يجعل
+  /// الكتلة صفحةً واحدة فيقع اختبارٌ بعد كل لقاء.
+  final int pagesPerMeeting;
+
+  /// اختبارات كل جزء (٤ في عُرف الدار، ٠ = بلا اختبارات)
+  final int testsPerPart;
+
+  /// عدد اللقاءات في الفصل — يُقصّ الجدول عنده
+  final int? meetings;
+
+  /// 'plan' من نقطة الخطة، 'student' من آخر ما أتمّه كلُّ طالب
+  final String startFrom;
+
+  const PlanTrack({
+    this.enabled = false,
+    this.unit = 'page',
+    this.from,
+    this.to,
+    this.pagesPerMeeting = 1,
+    this.testsPerPart = 4,
+    this.meetings,
+    this.startFrom = 'plan',
+  });
+
+  static int? _int(dynamic v) {
+    if (v == null) return null;
+    if (v is num) return v.toInt();
+    return int.tryParse('$v');
+  }
+
+  factory PlanTrack.fromJson(Map<String, dynamic>? j) {
+    final m = j ?? const {};
+    return PlanTrack(
+      enabled: m['enabled'] == true,
+      unit: m['unit'] == 'part' ? 'part' : 'page',
+      from: _int(m['from']),
+      to: _int(m['to']),
+      pagesPerMeeting: _int(m['pagesPerMeeting']) ?? 1,
+      testsPerPart: _int(m['testsPerPart']) ?? 4,
+      meetings: _int(m['meetings']),
+      startFrom: m['startFrom'] == 'student' ? 'student' : 'plan',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'unit': unit,
+        'from': from,
+        'to': to,
+        'pagesPerMeeting': pagesPerMeeting,
+        'testsPerPart': testsPerPart,
+        'meetings': meetings,
+        'startFrom': startFrom,
+      };
+
+  PlanTrack copyWith({
+    bool? enabled,
+    String? unit,
+    int? from,
+    int? to,
+    int? pagesPerMeeting,
+    int? testsPerPart,
+    int? meetings,
+    String? startFrom,
+  }) =>
+      PlanTrack(
+        enabled: enabled ?? this.enabled,
+        unit: unit ?? this.unit,
+        from: from ?? this.from,
+        to: to ?? this.to,
+        pagesPerMeeting: pagesPerMeeting ?? this.pagesPerMeeting,
+        testsPerPart: testsPerPart ?? this.testsPerPart,
+        meetings: meetings ?? this.meetings,
+        startFrom: startFrom ?? this.startFrom,
+      );
+
+  /// أعلى حدٍّ للإدخال بحسب الوحدة — ٦٠٤ صفحة أو ٣٠ جزءاً
+  int get maxValue => unit == 'part' ? 30 : 604;
+  String get unitLabel => unit == 'part' ? 'جزء' : 'صفحة';
+}
+
+/// لقاءٌ واحد في جدول طالب
+class PlanItem {
+  final int index;
+
+  /// 'new' لقاء حفظٍ جديد، 'test' اختبار
+  final String type;
+  final int fromPage;
+  final int toPage;
+  final int? newFromPage;
+  final int? newToPage;
+  final num pages;
+  final int? part;
+  final int? testNumber;
+
+  /// 'pending' | 'done' | 'absent'
+  final String status;
+  final num? score;
+  final DateTime? doneAt;
+
+  /// عُدّل مداه بيد الشيخ — إعادة التوليد لا تدهسه
+  final bool edited;
+  final String note;
+
+  const PlanItem({
+    required this.index,
+    required this.type,
+    required this.fromPage,
+    required this.toPage,
+    required this.pages,
+    this.newFromPage,
+    this.newToPage,
+    this.part,
+    this.testNumber,
+    this.status = 'pending',
+    this.score,
+    this.doneAt,
+    this.edited = false,
+    this.note = '',
+  });
+
+  static int? _int(dynamic v) {
+    if (v == null) return null;
+    if (v is num) return v.toInt();
+    return int.tryParse('$v');
+  }
+
+  factory PlanItem.fromJson(Map<String, dynamic> j) => PlanItem(
+        index: _int(j['index']) ?? 0,
+        type: j['type'] == 'test' ? 'test' : 'new',
+        fromPage: _int(j['fromPage']) ?? 1,
+        toPage: _int(j['toPage']) ?? 1,
+        newFromPage: _int(j['newFromPage']),
+        newToPage: _int(j['newToPage']),
+        pages: (j['pages'] is num) ? j['pages'] as num : 0,
+        part: _int(j['part']),
+        testNumber: _int(j['testNumber']),
+        status: const ['pending', 'done', 'absent'].contains(j['status'])
+            ? '${j['status']}'
+            : 'pending',
+        score: j['score'] is num ? j['score'] as num : null,
+        doneAt: j['doneAt'] != null ? DateTime.tryParse('${j['doneAt']}') : null,
+        edited: j['edited'] == true,
+        note: '${j['note'] ?? ''}',
+      );
+
+  bool get isTest => type == 'test';
+  bool get isDone => status == 'done';
+  bool get isAbsent => status == 'absent';
+  bool get isPending => status == 'pending';
+
+  /// عنوان اللقاء كما يُقرأ: «اختبار ٢ — الجزء ١» أو «حفظ — الجزء ١»
+  String get title {
+    final p = part != null ? ' — الجزء $part' : '';
+    return isTest ? 'اختبار $testNumber$p' : 'حفظ$p';
+  }
+
+  /// مدى التسميع: «الصفحات ١-١٠» أو «الصفحة ٦»
+  String get rangeLabel =>
+      fromPage == toPage ? 'الصفحة $fromPage' : 'الصفحات $fromPage-$toPage';
+
+  /// الجديد في هذا اللقاء وحده — ما بعده تراكمٌ لتثبيته
+  String? get newLabel {
+    if (isTest || newFromPage == null || newToPage == null) return null;
+    if (newFromPage == fromPage && newToPage == toPage) return null;
+    return newFromPage == newToPage
+        ? 'الجديد: صفحة $newFromPage'
+        : 'الجديد: $newFromPage-$newToPage';
+  }
+}
+
+/// حال الطالب من فصله — به يقرّر الشيخ رفع الكمية
+class PlanPace {
+  final int total;
+  final int done;
+  final int absent;
+  final int remaining;
+  final int pagesLeft;
+  final int? lastMemorizedPage;
+
+  /// ما بقي من صفحاتٍ على ما بقي من لقاءات — السرعة التي يُتمّ بها
+  /// الفصل في موعده
+  final num requiredPerMeeting;
+
+  const PlanPace({
+    this.total = 0,
+    this.done = 0,
+    this.absent = 0,
+    this.remaining = 0,
+    this.pagesLeft = 0,
+    this.lastMemorizedPage,
+    this.requiredPerMeeting = 0,
+  });
+
+  static int _int(dynamic v) => v is num ? v.toInt() : (int.tryParse('$v') ?? 0);
+
+  factory PlanPace.fromJson(Map<String, dynamic>? j) {
+    final m = j ?? const {};
+    return PlanPace(
+      total: _int(m['total']),
+      done: _int(m['done']),
+      absent: _int(m['absent']),
+      remaining: _int(m['remaining']),
+      pagesLeft: _int(m['pagesLeft']),
+      lastMemorizedPage:
+          m['lastMemorizedPage'] == null ? null : _int(m['lastMemorizedPage']),
+      requiredPerMeeting:
+          m['requiredPerMeeting'] is num ? m['requiredPerMeeting'] as num : 0,
+    );
+  }
+
+  double get progress => total == 0 ? 0 : done / total;
+}
+
+/// جدول طالبٍ في مسارٍ واحد
+class PlanProgress {
+  final String id;
+  final String track;
+  final String planTitle;
+  final List<PlanItem> items;
+  final PlanPace pace;
+  final DateTime? startDate;
+  final DateTime? endDate;
+  final int pagesPerMeeting;
+
+  const PlanProgress({
+    required this.id,
+    required this.track,
+    required this.items,
+    required this.pace,
+    this.planTitle = '',
+    this.startDate,
+    this.endDate,
+    this.pagesPerMeeting = 1,
+  });
+
+  factory PlanProgress.fromJson(Map<String, dynamic> j) {
+    final plan = j['plan'];
+    final cfg = j['config'] is Map ? j['config'] as Map : const {};
+    return PlanProgress(
+      id: '${j['_id'] ?? j['progressId'] ?? ''}',
+      track: j['track'] == 'review' ? 'review' : 'memorize',
+      planTitle: plan is Map ? '${plan['title'] ?? ''}' : '${j['planTitle'] ?? ''}',
+      items: (j['items'] as List? ?? const [])
+          .map((e) => PlanItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+      pace: PlanPace.fromJson(
+          j['pace'] is Map ? Map<String, dynamic>.from(j['pace'] as Map) : null),
+      startDate: j['startDate'] != null
+          ? DateTime.tryParse('${j['startDate']}')
+          : null,
+      endDate:
+          j['endDate'] != null ? DateTime.tryParse('${j['endDate']}') : null,
+      pagesPerMeeting: cfg['pagesPerMeeting'] is num
+          ? (cfg['pagesPerMeeting'] as num).toInt()
+          : 1,
+    );
+  }
+
+  String get trackLabel => track == 'review' ? 'المراجعة' : 'الحفظ';
+
+  /// أول لقاءٍ لم يُنفَّذ — هو ما يُعرَض على الشيخ اليوم
+  PlanItem? get next {
+    for (final i in items) {
+      if (i.isPending) return i;
+    }
+    return null;
+  }
+}
