@@ -128,12 +128,19 @@ exports.getPartners = async (req, res) => {
 // @desc    Create recitation booking
 // @route   POST /api/recitations
 // @access  Private (super_admin, admin, teacher)
+/** رقم صفحةٍ صالح أو null — لا نكتب في القاعدة ما لا يُقرأ */
+const pageInRange = (v) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 604 ? n : null;
+};
+
 exports.createRecitation = async (req, res) => {
   try {
     const {
       studentId, teacherId, parts, passages,
       scheduledDate, scheduledTime, notes,
-      kind, reviewRange
+      kind, reviewRange,
+      pageFrom, pageTo, planProgressId, planItemIndex
     } = req.body;
 
     const sessionKind = ['block_review', 'cumulative_review'].includes(kind)
@@ -251,6 +258,14 @@ exports.createRecitation = async (req, res) => {
         reviewRange: isReview
           ? { from: Number(reviewRange.from), to: Number(reviewRange.to) }
           : { from: null, to: null },
+        // مدى الصفحات ورابط لقاء الخطة — يملؤهما التسميع المُنشأ من
+        // الجدول. الرابط هو ما يجعل العلامة تُختم في الجدول تلقائياً
+        pageFrom: pageInRange(pageFrom),
+        pageTo: pageInRange(pageTo),
+        planProgress: planProgressId || null,
+        planItemIndex: Number.isInteger(Number(planItemIndex))
+          ? Number(planItemIndex)
+          : null,
         status: 'scheduled'
       });
     } catch (error) {
@@ -538,6 +553,34 @@ exports.updateRecitationResult = async (req, res) => {
 
       await recitation.save(session ? { session } : {});
     });
+
+    // ختمُ لقاء الخطة بعلامة الجلسة — به يصير «الشيخ يضع العلامة فقط»:
+    // يسجّلها في التسميع فتظهر في الجدول بلا إدخالٍ ثانٍ.
+    //
+    // خارج المعاملة عمداً وبأفضل جهد: الجدول تابعٌ للتسميع لا العكس،
+    // فتعذّرُ ختمه لا يجوز أن يُفشل تسجيل نتيجةٍ سُمّعت فعلاً.
+    if (recitation.planProgress && recitation.planItemIndex) {
+      try {
+        const PlanProgress = require('../models/PlanProgress');
+        const progress = await PlanProgress.findById(recitation.planProgress);
+        const item = progress?.items?.find(
+          (i) => i.index === recitation.planItemIndex
+        );
+        // لا نُبدّل ما ختمه الشيخ بيده: من عدّله في الجدول أعلمُ به
+        if (item && item.status === 'pending') {
+          item.status = 'done';
+          item.score = score == null ? null : Math.round(score * 100) / 100;
+          item.doneAt = new Date();
+          item.recitation = recitation._id;
+          await progress.save();
+        }
+      } catch (error) {
+        logger.error('Failed to seal plan item from recitation:', {
+          error: error.message,
+          recitation: recitation._id.toString()
+        });
+      }
+    }
 
     // درع الإتقان: يُستحقّ بإتمام سرد كل خمسة أجزاء، ويُطلب من مطبعة
     // الدار. خارج المعاملة عمداً — مكافأةٌ تابعة لا تُفشل تسجيل النتيجة.

@@ -3,8 +3,10 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:provider/provider.dart';
 
+import '../../models/plan_schedule.dart';
 import '../../models/user_model.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/study_plan_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../providers/recitation_provider.dart';
 import '../../providers/report_provider.dart';
@@ -39,6 +41,11 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
 
   // حالة مسار السرد للطالب المختار — لاقتراح السرد المستحق
   Map<String, dynamic>? _sard;
+
+  /// لقاء اليوم من جدول الخطة — تُملأ منه المادّة فيضع الشيخ العلامة فقط
+  List<PlanProgress> _planNext = const [];
+  /// اللقاء الذي طُبِّق — به تُربط الجلسة فتُختم علامتُها في الجدول
+  PlanProgress? _appliedPlan;
   bool _loadingSard = false;
 
   // وضع محتوى التسميع: أجزاء أو مقاطع (سورة/آيات)
@@ -77,6 +84,49 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
       _sard = sard;
       _loadingSard = false;
     });
+    await _loadPlanNext(student.id);
+  }
+
+  /// جلبُ لقاء اليوم من الجدول — بأفضل جهد: من لا خطّة له يحجز كما كان
+  Future<void> _loadPlanNext(String studentId) async {
+    final list = await context.read<StudyPlanProvider>().nextItems(studentId);
+    if (!mounted) return;
+    setState(() {
+      _planNext = list;
+      _appliedPlan = null;
+    });
+  }
+
+  /// تطبيق مادّة اللقاء: الجدول بالصفحات والحجز بالأجزاء، فنختار
+  /// أجزاء المدى — والصفحات تُرسَل كما هي فيُعرف ما سُمّع بالضبط
+  void _applyPlanItem(PlanProgress s) {
+    final item = s.next;
+    if (item == null) return;
+    setState(() {
+      _kind = 'memorization';
+      _passagesMode = false;
+      _selectedParts
+        ..clear()
+        ..addAll({
+          for (var p = item.fromPage; p <= item.toPage; p++) _partOfPage(p)
+        });
+      _appliedPlan = s;
+    });
+  }
+
+  /// رقم الجزء الذي تقع فيه الصفحة — أوائل صفحات الأجزاء في مصحف
+  /// المدينة (الأجزاء متفاوتة، فلا تُقسَّم ٦٠٤ على ٣٠)
+  static const _partStarts = [
+    1, 22, 42, 62, 82, 102, 121, 142, 162, 182,
+    201, 222, 242, 262, 282, 302, 322, 342, 362, 382,
+    402, 422, 442, 462, 482, 502, 522, 542, 562, 582
+  ];
+
+  static int _partOfPage(int page) {
+    for (var n = 30; n >= 1; n--) {
+      if (page >= _partStarts[n - 1]) return n;
+    }
+    return 1;
   }
 
   /// يملأ الشاشة بالسرد المستحق مباشرة
@@ -243,6 +293,10 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
       kind: _kind,
       reviewFrom: _isReview ? _reviewFrom : null,
       reviewTo: _isReview ? _reviewTo : null,
+      pageFrom: _appliedPlan?.next?.fromPage,
+      pageTo: _appliedPlan?.next?.toPage,
+      planProgressId: _appliedPlan?.id,
+      planItemIndex: _appliedPlan?.next?.index,
     );
 
     if (!mounted) return;
@@ -393,6 +447,14 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
                     )
                   else if (_dueSard != null)
                     _DueSardBanner(due: _dueSard!, onApply: _applyDueSard),
+                  // مادّة اليوم من الخطة — تُطبَّق بكبسة فلا يبحث الشيخ
+                  // عن موضع الطالب في كل لقاء
+                  for (final s in _planNext)
+                    _PlanNextBanner(
+                      schedule: s,
+                      applied: _appliedPlan?.id == s.id,
+                      onApply: () => _applyPlanItem(s),
+                    ),
                   const SizedBox(height: 16),
 
                   if (_isReview) ...[
@@ -631,6 +693,81 @@ class _DueSardBanner extends StatelessWidget {
           ),
           TextButton(onPressed: onApply, child: const Text('احجزه')),
         ],
+      ),
+    );
+  }
+}
+
+/// مادّة اليوم من جدول الخطة — تُطبَّق بكبسة.
+///
+/// الجدول يقسّم بالصفحات والحجز يختار الأجزاء، فالتطبيق يختار أجزاء
+/// المدى ويُرسل الصفحات معها: بها يُعرف ما سُمّع بالضبط، وبها تُختم
+/// علامة الجلسة في الجدول فلا يضعها الشيخ مرّتين.
+class _PlanNextBanner extends StatelessWidget {
+  final PlanProgress schedule;
+  final bool applied;
+  final VoidCallback onApply;
+
+  const _PlanNextBanner({
+    required this.schedule,
+    required this.applied,
+    required this.onApply,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final item = schedule.next;
+    if (item == null) return const SizedBox.shrink();
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      color: applied
+          ? AppTheme.successColor.withValues(alpha: 0.10)
+          : AppTheme.primaryColor.withValues(alpha: 0.07),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  applied ? Icons.check_circle : Icons.event_note_outlined,
+                  size: 18,
+                  color: applied
+                      ? AppTheme.successColor
+                      : AppTheme.primaryColor,
+                ),
+                const SizedBox(width: 6),
+                Text('مادّة اليوم — ${schedule.trackLabel}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 14)),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'اللقاء ${item.index}: ${item.title} — ${item.rangeLabel}'
+              ' (${item.pages} صفحة)',
+              style: const TextStyle(fontSize: 13),
+            ),
+            if (item.newLabel != null)
+              Text(item.newLabel!,
+                  style: TextStyle(fontSize: 12, color: Colors.grey[700])),
+            const SizedBox(height: 8),
+            if (applied)
+              const Text('طُبِّقت — تُختم علامتها في الجدول تلقائياً',
+                  style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic))
+            else
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: onApply,
+                  icon: const Icon(Icons.playlist_add_check, size: 18),
+                  label: const Text('طبّقها'),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

@@ -113,6 +113,12 @@ class RecitationProvider with ChangeNotifier {
     /// نطاق السرد (لجلسات السرد فقط)
     int? reviewFrom,
     int? reviewTo,
+    /// مدى الصفحات ورابط لقاء الخطة — تُملأ حين تُنشأ الجلسة من الجدول،
+    /// وبالرابط تُختم علامتُها في الجدول فلا يضعها الشيخ مرّتين
+    int? pageFrom,
+    int? pageTo,
+    String? planProgressId,
+    int? planItemIndex,
   }) async {
     _error = null;
 
@@ -132,6 +138,10 @@ class RecitationProvider with ChangeNotifier {
               scheduledDate.toIso8601String().substring(0, 10),
           'scheduledTime': scheduledTime,
           if (notes != null && notes.isNotEmpty) 'notes': notes,
+          if (pageFrom != null) 'pageFrom': pageFrom,
+          if (pageTo != null) 'pageTo': pageTo,
+          if (planProgressId != null) 'planProgressId': planProgressId,
+          if (planItemIndex != null) 'planItemIndex': planItemIndex,
         },
         requiresAuth: true,
       );
