@@ -82,6 +82,109 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     }
   }
 
+  /// ضمّ أعضاء إلى مجموعةٍ مخصّصة بعد إنشائها.
+  ///
+  /// المسار كان قائماً في الخادم وفي الخدمة، ولا زرَّ يبلغه — فمن أنشأ
+  /// مجموعةً ونسي أحداً لم يكن أمامه إلا حذفها وإنشاؤها من جديد.
+  ///
+  /// والضمّ يمرّ بالخادم لا بـFirestore مباشرةً: هو من يتحقّق أن المضموم
+  /// في نطاق مراسلة الضامّ، وقواعدُ Firestore لا تعرف ذلك النطاق.
+  Future<void> _addMembers(ChatRoom r) async {
+    final all = await _chat.directory();
+    if (!mounted) return;
+    final candidates = all
+        .where((u) => !r.members.contains('${u['_id']}'))
+        .toList();
+    if (candidates.isEmpty) {
+      showAppSnackBar(context, 'كل من تستطيع مراسلته في المجموعة أصلاً');
+      return;
+    }
+
+    final selected = <String>{};
+    var query = '';
+    final picked = await showModalBottomSheet<Set<String>>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final shown = query.isEmpty
+              ? candidates
+              : candidates
+                  .where((u) => '${u['name']}'.contains(query))
+                  .toList();
+          return SafeArea(
+            child: SizedBox(
+              height: MediaQuery.of(ctx).size.height * 0.75,
+              child: Column(
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text('إضافة أعضاء',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: TextField(
+                      decoration: const InputDecoration(
+                        hintText: 'ابحث بالاسم',
+                        prefixIcon: Icon(Icons.search),
+                        isDense: true,
+                      ),
+                      onChanged: (v) => setSheet(() => query = v.trim()),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: shown.isEmpty
+                        ? const Center(child: Text('لا أحد بهذا الاسم'))
+                        : ListView.builder(
+                            itemCount: shown.length,
+                            itemBuilder: (_, i) {
+                              final u = shown[i];
+                              final id = '${u['_id']}';
+                              return CheckboxListTile(
+                                value: selected.contains(id),
+                                title: Text('${u['name'] ?? 'عضو'}'),
+                                subtitle: Text(
+                                    AppConstants.roleName('${u['role'] ?? ''}'),
+                                    style: const TextStyle(fontSize: 12)),
+                                onChanged: (on) => setSheet(() => on == true
+                                    ? selected.add(id)
+                                    : selected.remove(id)),
+                              );
+                            },
+                          ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: selected.isEmpty
+                            ? null
+                            : () => Navigator.pop(ctx, selected),
+                        icon: const Icon(Icons.person_add_alt),
+                        label: Text('إضافة (${selected.length})'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    if (picked == null || picked.isEmpty || !mounted) return;
+    try {
+      await _chat.addRoomMembers(widget.chatId, picked.toList());
+      if (mounted) showAppSnackBar(context, 'تمت إضافة ${picked.length}');
+    } catch (e) {
+      if (mounted) showAppSnackBar(context, '$e', isError: true);
+    }
+  }
+
   Future<void> _removeMember(ChatRoom r, String uid, String name) async {
     final confirmed = await showConfirmDialog(
       context,
@@ -295,6 +398,15 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
                     Text('الأعضاء (${r.members.length})',
                         style: const TextStyle(
                             fontWeight: FontWeight.bold, fontSize: 15)),
+                    const Spacer(),
+                    // المجموعة المخصّصة وحدها تُضاف إليها: أعضاء غرفة
+                    // الحلقة يتبعون الحلقة، ويُداروَن من شاشتها
+                    if (r.type == 'custom' && _isAdmin(r))
+                      TextButton.icon(
+                        onPressed: () => _addMembers(r),
+                        icon: const Icon(Icons.person_add_alt, size: 18),
+                        label: const Text('إضافة'),
+                      ),
                   ],
                 ),
               ),

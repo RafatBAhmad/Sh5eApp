@@ -1,0 +1,187 @@
+/**
+ * توليد جدول لقاءات الخطة الدراسية.
+ *
+ * الفكرة التي وصفها أهل الدار: الطالب لا يُسمّع الجديد وحده في كل لقاء،
+ * بل يُسمّعه ومعه ما سبقه من لقاءات الأسبوع — فيتراكم عليه ١ ثم ٢ ثم ٣
+ * حتى الخامس، ثم يأتي اختبارٌ يجمع الخمس كلَّها «من أجل تثبيت الصفحات».
+ * ثم يُستأنف من واحد، وعند الاختبار الثاني يجمع العشر، والثالث الخمس
+ * عشرة، والرابع الجزء كلَّه — فلكلّ جزءٍ أربعة اختبارات.
+ *
+ * فالمولِّد هنا دالّةٌ خالصة لا تمسّ قاعدة بيانات: تأخذ إعدادات المسار
+ * وتردّ صفَّ اللقاءات. وهذا مقصود — الحساب هو موضع الخطأ، فيُختبر وحده.
+ */
+
+/**
+ * أوائل صفحات الأجزاء في مصحف المدينة (٦٠٤ صفحة).
+ *
+ * لا نقسم ٦٠٤ على ٣٠ فنقول «الجزء عشرون صفحة»: الأجزاء متفاوتة (الأول
+ * إحدى وعشرون صفحة والسابع تسع عشرة)، ولو قسمنا لأخطأنا حدَّ الجزء
+ * فوقع الاختبار الرابع في وسط الجزء التالي.
+ */
+const PART_START_PAGE = [
+  1, 22, 42, 62, 82, 102, 121, 142, 162, 182,
+  201, 222, 242, 262, 282, 302, 322, 342, 362, 382,
+  402, 422, 442, 462, 482, 502, 522, 542, 562, 582
+];
+
+/** آخر صفحة في المصحف */
+const LAST_PAGE = 604;
+
+/** أول صفحة في الجزء [n] (١-٣٠) */
+const partFirstPage = (n) => PART_START_PAGE[n - 1];
+
+/** آخر صفحة في الجزء [n] (١-٣٠) */
+const partLastPage = (n) => (n >= 30 ? LAST_PAGE : PART_START_PAGE[n] - 1);
+
+/** رقم الجزء الذي تقع فيه الصفحة */
+const partOfPage = (page) => {
+  for (let n = 30; n >= 1; n--) {
+    if (page >= PART_START_PAGE[n - 1]) return n;
+  }
+  return 1;
+};
+
+/**
+ * تحويل مدى الخطة إلى صفحات — تُدخَل بالصفحة أو بالجزء، والحساب كلّه
+ * بالصفحات فلا يتفرّق المولِّد بحسب ما اختار الشيخ.
+ */
+const toPageRange = ({ unit, from, to }) => {
+  const a = Number(from);
+  const b = Number(to);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+
+  if (unit === 'part') {
+    if (a < 1 || b > 30 || a > b) return null;
+    return { firstPage: partFirstPage(a), lastPage: partLastPage(b) };
+  }
+  if (a < 1 || b > LAST_PAGE || a > b) return null;
+  return { firstPage: a, lastPage: b };
+};
+
+/**
+ * توليد جدول لقاءات مسارٍ واحد (حفظ أو مراجعة).
+ *
+ * @param {object} cfg
+ * @param {'page'|'part'} cfg.unit         وحدة الإدخال
+ * @param {number} cfg.from                أول صفحة/جزء
+ * @param {number} cfg.to                  آخر صفحة/جزء
+ * @param {number} cfg.pagesPerMeeting     الجديد في كل لقاء — صفحاتٌ صحيحة.
+ *   والكسر مرفوض عن قصد: كتلة الاختبار تُقاس بالصفحات، فنصفُ صفحةٍ في
+ *   اللقاء يجعل الكتلة صفحةً واحدة فيقع اختبارٌ بعد كل لقاء. ولو أرادت
+ *   الدار خطّة نصف صفحة لزم أن تُقاس الكتلة باللقاءات لا بالصفحات —
+ *   وذلك يغيّر التقسيم المطلوب (٥ ثم ١٠ ثم ١٥) فلا يُفعل ضمناً.
+ * @param {number} cfg.testsPerPart        اختبارات كل جزء (٤ في عُرف الدار، ٠ = بلا اختبارات)
+ * @param {number|null} cfg.meetings       حدّ لقاءات الفصل (يُقصّ الجدول عنده)
+ * @returns {{items: Array, totalPages: number, truncated: boolean}}
+ */
+function generateSchedule({
+  unit = 'page',
+  from,
+  to,
+  pagesPerMeeting = 1,
+  testsPerPart = 4,
+  meetings = null
+} = {}) {
+  const range = toPageRange({ unit, from, to });
+  if (!range) return { items: [], totalPages: 0, truncated: false };
+
+  const step = Number(pagesPerMeeting);
+  if (!Number.isInteger(step) || step < 1) {
+    return { items: [], totalPages: 0, truncated: false };
+  }
+  const perPart = Math.max(0, Math.trunc(Number(testsPerPart) || 0));
+  const cap = Number.isFinite(Number(meetings)) && Number(meetings) > 0
+    ? Math.trunc(Number(meetings))
+    : null;
+
+  const { firstPage, lastPage } = range;
+  const items = [];
+  const total = lastPage - firstPage + 1;
+  let stopped = false;
+
+  const push = (item) => {
+    if (cap && items.length >= cap) {
+      stopped = true;
+      return false;
+    }
+    items.push({ index: items.length + 1, ...item });
+    return true;
+  };
+
+  // نمضي جزءاً جزءاً: حدّ الجزء هو ما يرجع إليه الاختبار وما تُستأنف عنده
+  // أرقام الاختبارات، فلكلّ جزءٍ اختباراته الأربعة لا أكثر
+  let partNo = partOfPage(firstPage);
+  while (partNo <= 30 && !stopped) {
+    const partStart = Math.max(partFirstPage(partNo), firstPage);
+    const partEnd = Math.min(partLastPage(partNo), lastPage);
+    if (partStart > lastPage) break;
+
+    const partPages = partEnd - partStart + 1;
+
+    // تقسيم صفحات الجزء على عدد اختباراته. والقسمة لا تستوي دائماً —
+    // الجزء الأول إحدى وعشرون صفحة — فتُوزَّع البقيّة على أواخر الكتل،
+    // ولا يُترك الفائض كتلةً خامسة يتبعها اختبارٌ خامس يخالف عُرف الدار.
+    const blocks = [];
+    if (perPart > 0) {
+      const n = Math.min(perPart, Math.max(1, Math.ceil(partPages / step)));
+      const base = Math.floor(partPages / n);
+      const extra = partPages - base * n;
+      let p = partStart;
+      for (let b = 0; b < n; b++) {
+        // البقيّة إلى أواخر الكتل: الاختبار الأخير أقدرُ على حملها
+        const size = base + (b >= n - extra ? 1 : 0);
+        blocks.push({ start: p, end: p + size - 1 });
+        p += size;
+      }
+    } else {
+      blocks.push({ start: partStart, end: partEnd });
+    }
+
+    for (let b = 0; b < blocks.length && !stopped; b++) {
+      const block = blocks[b];
+      let cursor = block.start;
+
+      while (cursor <= block.end && !stopped) {
+        const newTo = Math.min(cursor + step - 1, block.end);
+        // يُسمّع ما تراكم في الكتلة ومعه جديد هذا اللقاء
+        push({
+          type: 'new',
+          fromPage: Math.ceil(block.start),
+          toPage: Math.ceil(newTo),
+          newFromPage: Math.ceil(cursor),
+          newToPage: Math.ceil(newTo),
+          pages: Math.round((newTo - block.start + 1) * 100) / 100,
+          part: partNo
+        });
+        cursor = newTo + 1;
+      }
+
+      // اختبارُ الكتلة يجمع الجزء من أوّله إلى آخرها: ٥ ثم ١٠ ثم ١٥ ثم
+      // الجزء كلّه — «من أجل تثبيت الصفحات»
+      if (perPart > 0 && !stopped) {
+        push({
+          type: 'test',
+          fromPage: Math.ceil(partStart),
+          toPage: Math.ceil(block.end),
+          pages: Math.round((block.end - partStart + 1) * 100) / 100,
+          part: partNo,
+          testNumber: b + 1
+        });
+      }
+    }
+
+    partNo += 1;
+  }
+
+  return { items, totalPages: total, truncated: stopped };
+}
+
+module.exports = {
+  generateSchedule,
+  partFirstPage,
+  partLastPage,
+  partOfPage,
+  toPageRange,
+  PART_START_PAGE,
+  LAST_PAGE
+};

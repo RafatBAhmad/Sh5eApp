@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../models/plan_schedule.dart';
+import '../../providers/member_provider.dart';
 import '../../providers/study_plan_provider.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -39,6 +41,99 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
     if (created == true && mounted) {
       showAppSnackBar(context, 'تم إنشاء الخطة');
     }
+  }
+
+  /// إسناد جدول الخطة: لحلقةٍ كاملة إن كانت خطّة حلقة، وإلا لمن يُختار
+  /// من الطلاب. وبه وحده يصير للخطة أثرٌ في شاشة التسميع.
+  Future<void> _assign(Map<String, dynamic> plan) async {
+    final provider = context.read<StudyPlanProvider>();
+
+    if (widget.groupId != null) {
+      final confirmed = await showConfirmDialog(
+        context,
+        title: 'إسناد الجدول',
+        message: 'سيُولَّد جدول لقاءاتٍ لكل طالب في '
+            '«${widget.groupName ?? 'الحلقة'}». ومن له جدولٌ من هذه الخطة '
+            'يُترك كما هو.',
+        confirmText: 'إسناد',
+      );
+      if (!confirmed || !mounted) return;
+      final ok = await provider.assignPlan('${plan['_id']}',
+          groupId: widget.groupId);
+      if (!mounted) return;
+      showAppSnackBar(context,
+          ok ? 'أُسند الجدول' : provider.error ?? 'تعذّر الإسناد',
+          isError: !ok);
+      return;
+    }
+
+    // خطّة الدار: تُسنَد لمن يُختار — إسنادُها للجميع دفعةً واحدة يُنشئ
+    // جداول لمن لا تنطبق عليه الخطة أصلاً
+    final members = context.read<MemberProvider>();
+    if (members.members.isEmpty) await members.fetchMembers();
+    if (!mounted) return;
+    final students =
+        members.members.where((m) => m.role == 'student').toList();
+    if (students.isEmpty) {
+      showAppSnackBar(context, 'لا طلاب في الدار بعد', isError: true);
+      return;
+    }
+
+    final picked = <String>{};
+    final go = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (c, setSheet) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.of(c).size.height * 0.75,
+            child: Column(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text('إسناد الجدول إلى',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: students.length,
+                    itemBuilder: (_, i) {
+                      final st = students[i];
+                      return CheckboxListTile(
+                        value: picked.contains(st.id),
+                        title: Text(st.name),
+                        onChanged: (on) => setSheet(() =>
+                            on == true ? picked.add(st.id) : picked.remove(st.id)),
+                      );
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: picked.isEmpty
+                          ? null
+                          : () => Navigator.pop(c, true),
+                      child: Text('إسناد (${picked.length})'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (go != true || picked.isEmpty || !mounted) return;
+    final ok = await provider.assignPlan('${plan['_id']}',
+        studentIds: picked.toList());
+    if (!mounted) return;
+    showAppSnackBar(context,
+        ok ? 'أُسند الجدول لـ${picked.length}' : provider.error ?? 'تعذّر الإسناد',
+        isError: !ok);
   }
 
   Future<void> _delete(Map<String, dynamic> plan) async {
@@ -90,7 +185,11 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
               itemCount: provider.plans.length,
               itemBuilder: (context, i) =>
-                  _PlanCard(plan: provider.plans[i], onDelete: _delete),
+                  _PlanCard(
+                    plan: provider.plans[i],
+                    onDelete: _delete,
+                    onAssign: _assign,
+                  ),
             ),
           );
         },
@@ -99,10 +198,25 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
   }
 }
 
+/// هل في الخطة مسارٌ مُفعَّل يُولَّد منه جدول؟
+bool _hasSchedule(Map<String, dynamic> plan) {
+  final t = plan['tracks'];
+  if (t is! Map) return false;
+  for (final k in const ['memorize', 'review']) {
+    if (t[k] is Map && t[k]['enabled'] == true) return true;
+  }
+  return false;
+}
+
 class _PlanCard extends StatelessWidget {
   final Map<String, dynamic> plan;
   final Future<void> Function(Map<String, dynamic>) onDelete;
-  const _PlanCard({required this.plan, required this.onDelete});
+  final Future<void> Function(Map<String, dynamic>) onAssign;
+  const _PlanCard({
+    required this.plan,
+    required this.onDelete,
+    required this.onAssign,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -134,6 +248,15 @@ class _PlanCard extends StatelessWidget {
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 15)),
                 ),
+                // الإسناد هو ما يُنشئ جدول كل طالب — وبلا زرّه تبقى
+                // الخطة ورقةً لا أثر لها في شاشة التسميع
+                if (_hasSchedule(plan))
+                  IconButton(
+                    icon: const Icon(Icons.person_add_alt,
+                        color: AppTheme.primaryColor),
+                    tooltip: 'إسناد الجدول للطلاب',
+                    onPressed: () => onAssign(plan),
+                  ),
                 IconButton(
                   icon: const Icon(Icons.delete_outline, color: Colors.red),
                   tooltip: 'حذف',
@@ -160,6 +283,13 @@ class _PlanCard extends StatelessWidget {
                   backgroundColor:
                       AppTheme.secondaryColor.withValues(alpha: 0.15),
                 ),
+                if (_hasSchedule(plan))
+                  Chip(
+                    avatar: const Icon(Icons.checklist_rtl, size: 16),
+                    label: const Text('فيها جدول لقاءات'),
+                    backgroundColor:
+                        AppTheme.successColor.withValues(alpha: 0.14),
+                  ),
                 if (!active)
                   const Chip(
                       label: Text('غير مُفعّلة'),
@@ -204,6 +334,10 @@ class _PlanFormState extends State<_PlanForm> {
   String _kind = 'any';
   bool _saving = false;
 
+  // مسارا الجدول — منهما يُولَّد جدول لقاءات كل طالب
+  PlanTrack _memorize = const PlanTrack();
+  PlanTrack _review = const PlanTrack(unit: 'part');
+
   @override
   void dispose() {
     for (final c in [
@@ -235,6 +369,8 @@ class _PlanFormState extends State<_PlanForm> {
           .where((s) => s.isNotEmpty)
           .toList(),
       notes: _notesC.text.trim(),
+      memorize: _memorize,
+      review: _review,
     );
     if (!mounted) return;
     setState(() => _saving = false);
@@ -326,6 +462,34 @@ class _PlanFormState extends State<_PlanForm> {
                   prefixIcon: Icon(Icons.menu_book_outlined),
                 ),
               ),
+              const Divider(height: 28),
+              const Align(
+                alignment: Alignment.centerRight,
+                child: Text('جدول اللقاءات:',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+              const Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  'يُقسّم المادّة على اللقاءات ويضع الاختبارات، فيجد الشيخ '
+                  'مادّة اليوم جاهزةً ويضع العلامة فقط.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ),
+              const SizedBox(height: 8),
+              _TrackEditor(
+                label: 'الحفظ',
+                icon: Icons.menu_book_outlined,
+                value: _memorize,
+                onChanged: (t) => setState(() => _memorize = t),
+              ),
+              const SizedBox(height: 8),
+              _TrackEditor(
+                label: 'المراجعة',
+                icon: Icons.replay_outlined,
+                value: _review,
+                onChanged: (t) => setState(() => _review = t),
+              ),
               const SizedBox(height: 12),
               TextField(
                 controller: _notesC,
@@ -360,4 +524,262 @@ class _PlanFormState extends State<_PlanForm> {
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         decoration: InputDecoration(labelText: label, isDense: true),
       );
+}
+
+/// محرّر مسارٍ واحد (حفظ أو مراجعة) مع معاينة الجدول قبل الحفظ.
+///
+/// المعاينة مقصودة: التقسيم يفاجئ من لم يره — «صفحة في اللقاء» تعني
+/// خمسةً وعشرين لقاءً للجزء الأول لا واحداً وعشرين، لأن الاختبارات
+/// الأربعة لقاءاتٌ أيضاً. فيراها الشيخ قبل أن يُلزم بها طلابه.
+class _TrackEditor extends StatefulWidget {
+  final String label;
+  final IconData icon;
+  final PlanTrack value;
+  final ValueChanged<PlanTrack> onChanged;
+
+  const _TrackEditor({
+    required this.label,
+    required this.icon,
+    required this.value,
+    required this.onChanged,
+  });
+
+  @override
+  State<_TrackEditor> createState() => _TrackEditorState();
+}
+
+class _TrackEditorState extends State<_TrackEditor> {
+  final _fromC = TextEditingController();
+  final _toC = TextEditingController();
+  final _meetingsC = TextEditingController();
+  List<PlanItem>? _preview;
+  bool _previewing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _fromC.text = widget.value.from?.toString() ?? '';
+    _toC.text = widget.value.to?.toString() ?? '';
+    _meetingsC.text = widget.value.meetings?.toString() ?? '';
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_fromC, _toC, _meetingsC]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  /// نجمع ما في الحقول مع ما في الحالة — الحقول نصٌّ حرّ لا يمرّ بـsetState.
+  ///
+  /// وبناءٌ صريح لا copyWith: تلك تقرأ `from ?? this.from`، فمحوُ الحقل
+  /// يُبقي القيمة القديمة — يمسح الشيخ «٢١» فتبقى ٢١ في الخطة.
+  PlanTrack get _current => PlanTrack(
+        enabled: widget.value.enabled,
+        unit: widget.value.unit,
+        from: int.tryParse(_fromC.text.trim()),
+        to: int.tryParse(_toC.text.trim()),
+        pagesPerMeeting: widget.value.pagesPerMeeting,
+        testsPerPart: widget.value.testsPerPart,
+        meetings: int.tryParse(_meetingsC.text.trim()),
+        startFrom: widget.value.startFrom,
+      );
+
+  void _emit(PlanTrack t) {
+    setState(() => _preview = null);
+    widget.onChanged(t);
+  }
+
+  Future<void> _showPreview() async {
+    final t = _current;
+    if (t.from == null || t.to == null) {
+      showAppSnackBar(context, 'حدّد المادّة من وإلى', isError: true);
+      return;
+    }
+    setState(() => _previewing = true);
+    final provider = context.read<StudyPlanProvider>();
+    final items = await provider.previewSchedule(t);
+    if (!mounted) return;
+    setState(() {
+      _previewing = false;
+      _preview = items;
+    });
+    if (items == null) {
+      showAppSnackBar(context, provider.error ?? 'تعذّر التوليد', isError: true);
+    }
+  }
+
+  Widget _num(String label, TextEditingController c) => TextField(
+        controller: c,
+        keyboardType: TextInputType.number,
+        textAlign: TextAlign.center,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        decoration: InputDecoration(labelText: label, isDense: true),
+        onChanged: (_) => _emit(_current),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.value;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: Icon(widget.icon, color: AppTheme.primaryColor),
+              title: Text(widget.label,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              value: t.enabled,
+              onChanged: (v) => _emit(t.copyWith(enabled: v)),
+            ),
+            if (t.enabled) ...[
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'page', label: Text('بالصفحة')),
+                  ButtonSegment(value: 'part', label: Text('بالجزء')),
+                ],
+                selected: {t.unit},
+                onSelectionChanged: (s) {
+                  // تبديل الوحدة يُفرغ المدى: «٢١» جزءاً غير «٢١» صفحة،
+                  // وتركُه يُنشئ مدىً لا يقصده أحد
+                  _fromC.clear();
+                  _toC.clear();
+                  // بناءٌ صريح: copyWith لا تُفرّغ حقلاً إلى null
+                  _emit(PlanTrack(
+                    enabled: t.enabled,
+                    unit: s.first,
+                    pagesPerMeeting: t.pagesPerMeeting,
+                    testsPerPart: t.testsPerPart,
+                    meetings: t.meetings,
+                    startFrom: t.startFrom,
+                  ));
+                },
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(child: _num('من ${t.unitLabel}', _fromC)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _num('إلى ${t.unitLabel}', _toC)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Align(
+                alignment: Alignment.centerRight,
+                child: Text('الجديد في كل لقاء (صفحات):',
+                    style: TextStyle(fontSize: 13)),
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 8,
+                children: [1, 2, 3, 4, 5]
+                    .map((n) => ChoiceChip(
+                          label: Text('$n'),
+                          selected: t.pagesPerMeeting == n,
+                          onSelected: (_) =>
+                              _emit(t.copyWith(pagesPerMeeting: n)),
+                        ))
+                    .toList(),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('اختبارات كل جزء',
+                            style: TextStyle(fontSize: 13)),
+                        Wrap(
+                          spacing: 6,
+                          children: [0, 2, 4]
+                              .map((n) => ChoiceChip(
+                                    label: Text(n == 0 ? 'بلا' : '$n'),
+                                    selected: t.testsPerPart == n,
+                                    onSelected: (_) =>
+                                        _emit(t.copyWith(testsPerPart: n)),
+                                  ))
+                              .toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: _num('لقاءات الفصل', _meetingsC)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              const Align(
+                alignment: Alignment.centerRight,
+                child: Text('يبدأ جدول كل طالب:',
+                    style: TextStyle(fontSize: 13)),
+              ),
+              const SizedBox(height: 4),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'plan', label: Text('من نقطة الخطة')),
+                  ButtonSegment(value: 'student', label: Text('من موضعه')),
+                ],
+                selected: {t.startFrom},
+                onSelectionChanged: (s) =>
+                    _emit(t.copyWith(startFrom: s.first)),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _previewing ? null : _showPreview,
+                icon: _previewing
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.visibility_outlined, size: 18),
+                label: const Text('معاينة الجدول'),
+              ),
+              if (_preview != null) _previewBox(_preview!),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _previewBox(List<PlanItem> items) {
+    final tests = items.where((i) => i.isTest).length;
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppTheme.primaryColor.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${items.length} لقاءً، منها $tests اختباراً',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+          const SizedBox(height: 6),
+          // أوّل ثمانيةٍ تكفي لفهم النمط: التراكم ثم الاختبار
+          ...items.take(8).map((i) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 1),
+                child: Text(
+                  '${i.index}. ${i.isTest ? 'اختبار ${i.testNumber}' : 'حفظ'}'
+                  ' — ${i.rangeLabel} (${i.pages} ص)',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight:
+                          i.isTest ? FontWeight.bold : FontWeight.normal),
+                ),
+              )),
+          if (items.length > 8)
+            Text('… و${items.length - 8} لقاءً بعدها',
+                style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+        ],
+      ),
+    );
+  }
 }

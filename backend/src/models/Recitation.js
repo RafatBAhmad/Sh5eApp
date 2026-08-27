@@ -57,6 +57,23 @@ const recitationSchema = new mongoose.Schema({
       required: true
     }
   }],
+  // مدى الصفحات — يملؤه التسميع المُنشأ من جدول الخطة.
+  //
+  // سجلّ التسميع كان بالأجزاء والسور وحدها، وجدول الخطة يُقسَّم بالصفحات
+  // («صفحة في اللقاء»). فبلا هذين الحقلين لا يُعرف ما سُمّع فعلاً من
+  // الجدول، ولا يُستأنف الجدول من موضع الطالب.
+  //
+  // اختياريّان: التسميع المُدخَل يدوياً بالجزء أو بالسورة يبقى كما كان.
+  pageFrom: { type: Number, default: null, min: 1, max: 604 },
+  pageTo: { type: Number, default: null, min: 1, max: 604 },
+  // اللقاء الذي نشأت عنه هذه الجلسة في جدول الخطة — به تُختم علامتُها
+  // في الجدول تلقائياً، فلا يضعها الشيخ مرّتين
+  planProgress: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'PlanProgress',
+    default: null
+  },
+  planItemIndex: { type: Number, default: null, min: 1 },
   // مقاطع محددة: سورة من آية إلى آية (تسميع أقل/أكثر من جزء) — اختياري
   passages: [{
     surah: { type: String, required: true, trim: true }, // اسم السورة

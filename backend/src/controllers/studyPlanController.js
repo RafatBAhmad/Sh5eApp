@@ -23,6 +23,27 @@ const pickPlanFields = (body) => {
         : []
     };
   }
+  // مسارا الجدول — كلٌّ يُنقّى حقلاً حقلاً ولا يُمرَّر كما جاء: العميل
+  // لا يكتب في وثيقةٍ ما لم نسمّه نحن
+  if (body.tracks !== undefined) {
+    const num = (v, dflt = null) =>
+      v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : dflt;
+    const one = (t = {}) => ({
+      enabled: !!t.enabled,
+      unit: t.unit === 'part' ? 'part' : 'page',
+      from: num(t.from),
+      to: num(t.to),
+      pagesPerMeeting: Math.max(1, Math.trunc(num(t.pagesPerMeeting, 1))),
+      testsPerPart: Math.min(10, Math.max(0, Math.trunc(num(t.testsPerPart, 4)))),
+      meetings: num(t.meetings),
+      startFrom: t.startFrom === 'student' ? 'student' : 'plan'
+    });
+    const src = body.tracks || {};
+    out.tracks = {
+      memorize: one(src.memorize),
+      review: one(src.review)
+    };
+  }
   for (const d of ['startDate', 'endDate']) {
     if (body[d] !== undefined) {
       out[d] = body[d] ? new Date(body[d]) : null;

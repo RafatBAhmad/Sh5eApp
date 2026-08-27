@@ -1,6 +1,31 @@
 const mongoose = require('mongoose');
 
 /**
+ * إعدادات مسارٍ واحد (حفظ أو مراجعة) يُولَّد منه جدول اللقاءات.
+ *
+ * مساران مستقلّان لأن الدار تسير فيهما معاً بمادّتين مختلفتين: يحفظ
+ * الطالب في جزءٍ ويراجع في آخر، ولكلٍّ سرعته واختباراته.
+ */
+const trackSchema = new mongoose.Schema({
+  enabled: { type: Boolean, default: false },
+  // الإدخال بالصفحة أو بالجزء — والحساب كلّه بالصفحات
+  unit: { type: String, enum: ['page', 'part'], default: 'page' },
+  from: { type: Number, default: null, min: 1 },
+  to: { type: Number, default: null, min: 1 },
+  // الجديد في كل لقاء: صفحة أو صفحتان أو ثلاث — حسب حاجة الشيخ.
+  // صحيحةٌ لا كسرية: كتلة الاختبار تُقاس بالصفحات (انظر planSchedule).
+  pagesPerMeeting: { type: Number, default: 1, min: 1, max: 20 },
+  // اختبارات كل جزء (٤ في عُرف الدار، ٠ = بلا اختبارات)
+  testsPerPart: { type: Number, default: 4, min: 0, max: 10 },
+  // عدد اللقاءات في الفصل — يُقصّ الجدول عنده إن طال
+  meetings: { type: Number, default: null, min: 1 },
+  // من أين يبدأ جدول كل طالب في الخطة العامة:
+  //   plan    = من نقطة الخطة نفسها (فصلٌ يبدأ الجميع فيه معاً)
+  //   student = من آخر ما أتمّه هو (فمن دخل متأخراً لا يُرمى في الوسط)
+  startFrom: { type: String, enum: ['plan', 'student'], default: 'plan' }
+}, { _id: false });
+
+/**
  * خطة دراسية.
  *
  * نوعان:
@@ -60,6 +85,13 @@ const studyPlanSchema = new mongoose.Schema({
     parts: { type: Number, default: null, min: 0 }, // عدد الأجزاء
     surahs: [{ type: String, trim: true }], // سور محدّدة
     sessions: { type: Number, default: null, min: 0 } // لقاءات مطلوبة
+  },
+  // مسارا الجدول: منهما يُولَّد جدول لقاءات كل طالب.
+  // تبقى `targets` أعلاه كما هي: الخطط القديمة مبنيّة عليها، وحسابُ
+  // «طالب الشهر» يقرؤها — فلا تُهدَم لأجل الجديد.
+  tracks: {
+    memorize: { type: trackSchema, default: () => ({}) },
+    review: { type: trackSchema, default: () => ({}) }
   },
   notes: { type: String, trim: true, default: '' },
   startDate: { type: Date, default: null },
