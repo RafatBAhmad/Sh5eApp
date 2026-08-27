@@ -1,6 +1,6 @@
 const request = require('supertest');
 const app = require('../src/server');
-const { createInstituteFixture } = require('./helpers');
+const { createInstituteFixture, loginUser } = require('./helpers');
 const PlanProgress = require('../src/models/PlanProgress');
 
 /**
@@ -162,6 +162,35 @@ describe('جدول الخطة الدراسية', () => {
       expect(far.statusCode).toBe(400);
     });
 
+    it('شيخٌ من غير حلقته لا يقرأ جدوله ولا مادّة يومه', async () => {
+      // فحصُ الدور وحده كان يجعل كل شيخٍ في الدار يقرأ جدول كل طالب
+      // وعلاماته وملاحظاته — والنطاق هو الحارس لا الدور
+      const other = await loginUser({
+        phoneNumber: '+966500000044',
+        name: 'خالد سليم ناصر الشيخ'
+      });
+      await request(app)
+        .post('/api/institutes/join')
+        .set('Authorization', `Bearer ${other.token}`)
+        .send({ inviteCode: fx.institute.inviteCode });
+      await auth(
+        request(app).put(`/api/users/${other.user.id}/role`), fx.owner
+      ).send({ role: 'teacher' });
+      const teacherToken = await loginUser({ phoneNumber: '+966500000044' });
+
+      const one = await auth(
+        request(app).get(`/api/plan-progress/student/${fx.student.id}`),
+        teacherToken
+      );
+      expect(one.statusCode).toBe(403);
+
+      const two = await auth(
+        request(app).get(`/api/plan-progress/next/${fx.student.id}`),
+        teacherToken
+      );
+      expect(two.statusCode).toBe(403);
+    });
+
     it('الطالب لا يعدّل جدوله بنفسه', async () => {
       const res = await auth(
         request(app).patch(`/api/plan-progress/${progressId}/items/1`), fx.student
@@ -201,10 +230,15 @@ describe('جدول الخطة الدراسية', () => {
       const firstNew = doc.items.slice(5).find((i) => i.type === 'new');
       expect(firstNew.newFromPage).toBe(6);
       expect(doc.config.pagesPerMeeting).toBe(3);
-      // الترقيم متّصل بلا فجوة
-      expect(doc.items.map((i) => i.index)).toEqual(
-        doc.items.map((_, n) => n + 1)
-      );
+      // **الأرقام لا تُعاد**: التسميع المحجوز يُشير إلى لقائه برقمه،
+      // فرقمٌ يُعاد استعماله يختم علامة جلسةٍ في لقاءٍ غير لقائها
+      const indices = doc.items.map((i) => i.index);
+      expect(new Set(indices).size).toBe(indices.length);
+      expect(indices).toEqual([...indices].sort((a, b) => a - b));
+      // والمنفَّذ يحتفظ بأرقامه كما هي
+      expect(doc.items.slice(0, 5).map((i) => i.index)).toEqual([1, 2, 3, 4, 5]);
+      // والجديد يبدأ بعد أكبر رقمٍ استُعمل قط، لا بعد عدد المحفوظ
+      expect(indices[5]).toBeGreaterThan(25);
     });
 
     it('يردّ إن لم يبقَ شيء', async () => {

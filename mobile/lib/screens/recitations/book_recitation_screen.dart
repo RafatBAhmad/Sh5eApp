@@ -142,8 +142,18 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
     });
   }
 
+  /// فكّ ربط لقاء الخطة متى مُسّت المادّة بيد الشيخ.
+  ///
+  /// الربط يختم علامة الجلسة في اللقاء المربوط. فلو طبّق الشيخ مادّة
+  /// اللقاء ثم بدّل الأجزاء أو نوع الجلسة، لخُتمت علامةُ ما سُمّع
+  /// فعلاً في لقاءٍ مادّتُه غيرُها. فالربط لا يبقى إلا ما بقيت مادّته.
+  void _unlinkPlan() {
+    if (_appliedPlan != null) _appliedPlan = null;
+  }
+
   void _changeKind(String kind) {
     setState(() {
+      _unlinkPlan();
       _kind = kind;
       if (kind == 'cumulative_review') {
         // السرد التراكمي يبدأ دائماً من الجزء الأول
@@ -161,6 +171,7 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
       return;
     }
     setState(() {
+      _unlinkPlan();
       _passages.add({
         'surah': surah,
         if (_fromAyahController.text.trim().isNotEmpty)
@@ -531,7 +542,10 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
                       ],
                       selected: {_passagesMode},
                       onSelectionChanged: (s) =>
-                          setState(() => _passagesMode = s.first),
+                          setState(() {
+                            _unlinkPlan();
+                            _passagesMode = s.first;
+                          }),
                     ),
                     const SizedBox(height: 12),
 
@@ -552,8 +566,10 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
                             onSelected: (value) {
                               setState(() {
                                 if (value) {
+                                  _unlinkPlan();
                                   _selectedParts.add(partNumber);
                                 } else {
+                                  _unlinkPlan();
                                   _selectedParts.remove(partNumber);
                                 }
                               });
@@ -615,7 +631,10 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
                           return Chip(
                             label: Text('${p['surah']}$range'),
                             onDeleted: () =>
-                                setState(() => _passages.removeAt(e.key)),
+                                setState(() {
+                                  _unlinkPlan();
+                                  _passages.removeAt(e.key);
+                                }),
                           );
                         }).toList(),
                       ),

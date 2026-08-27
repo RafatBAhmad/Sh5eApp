@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/plan_schedule.dart';
+import '../../providers/member_provider.dart';
 import '../../providers/study_plan_provider.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -40,6 +41,99 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
     if (created == true && mounted) {
       showAppSnackBar(context, 'تم إنشاء الخطة');
     }
+  }
+
+  /// إسناد جدول الخطة: لحلقةٍ كاملة إن كانت خطّة حلقة، وإلا لمن يُختار
+  /// من الطلاب. وبه وحده يصير للخطة أثرٌ في شاشة التسميع.
+  Future<void> _assign(Map<String, dynamic> plan) async {
+    final provider = context.read<StudyPlanProvider>();
+
+    if (widget.groupId != null) {
+      final confirmed = await showConfirmDialog(
+        context,
+        title: 'إسناد الجدول',
+        message: 'سيُولَّد جدول لقاءاتٍ لكل طالب في '
+            '«${widget.groupName ?? 'الحلقة'}». ومن له جدولٌ من هذه الخطة '
+            'يُترك كما هو.',
+        confirmText: 'إسناد',
+      );
+      if (!confirmed || !mounted) return;
+      final ok = await provider.assignPlan('${plan['_id']}',
+          groupId: widget.groupId);
+      if (!mounted) return;
+      showAppSnackBar(context,
+          ok ? 'أُسند الجدول' : provider.error ?? 'تعذّر الإسناد',
+          isError: !ok);
+      return;
+    }
+
+    // خطّة الدار: تُسنَد لمن يُختار — إسنادُها للجميع دفعةً واحدة يُنشئ
+    // جداول لمن لا تنطبق عليه الخطة أصلاً
+    final members = context.read<MemberProvider>();
+    if (members.members.isEmpty) await members.fetchMembers();
+    if (!mounted) return;
+    final students =
+        members.members.where((m) => m.role == 'student').toList();
+    if (students.isEmpty) {
+      showAppSnackBar(context, 'لا طلاب في الدار بعد', isError: true);
+      return;
+    }
+
+    final picked = <String>{};
+    final go = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (c, setSheet) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.of(c).size.height * 0.75,
+            child: Column(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text('إسناد الجدول إلى',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: students.length,
+                    itemBuilder: (_, i) {
+                      final st = students[i];
+                      return CheckboxListTile(
+                        value: picked.contains(st.id),
+                        title: Text(st.name),
+                        onChanged: (on) => setSheet(() =>
+                            on == true ? picked.add(st.id) : picked.remove(st.id)),
+                      );
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: picked.isEmpty
+                          ? null
+                          : () => Navigator.pop(c, true),
+                      child: Text('إسناد (${picked.length})'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (go != true || picked.isEmpty || !mounted) return;
+    final ok = await provider.assignPlan('${plan['_id']}',
+        studentIds: picked.toList());
+    if (!mounted) return;
+    showAppSnackBar(context,
+        ok ? 'أُسند الجدول لـ${picked.length}' : provider.error ?? 'تعذّر الإسناد',
+        isError: !ok);
   }
 
   Future<void> _delete(Map<String, dynamic> plan) async {
@@ -91,7 +185,11 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
               itemCount: provider.plans.length,
               itemBuilder: (context, i) =>
-                  _PlanCard(plan: provider.plans[i], onDelete: _delete),
+                  _PlanCard(
+                    plan: provider.plans[i],
+                    onDelete: _delete,
+                    onAssign: _assign,
+                  ),
             ),
           );
         },
@@ -100,10 +198,25 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
   }
 }
 
+/// هل في الخطة مسارٌ مُفعَّل يُولَّد منه جدول؟
+bool _hasSchedule(Map<String, dynamic> plan) {
+  final t = plan['tracks'];
+  if (t is! Map) return false;
+  for (final k in const ['memorize', 'review']) {
+    if (t[k] is Map && t[k]['enabled'] == true) return true;
+  }
+  return false;
+}
+
 class _PlanCard extends StatelessWidget {
   final Map<String, dynamic> plan;
   final Future<void> Function(Map<String, dynamic>) onDelete;
-  const _PlanCard({required this.plan, required this.onDelete});
+  final Future<void> Function(Map<String, dynamic>) onAssign;
+  const _PlanCard({
+    required this.plan,
+    required this.onDelete,
+    required this.onAssign,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -135,6 +248,15 @@ class _PlanCard extends StatelessWidget {
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 15)),
                 ),
+                // الإسناد هو ما يُنشئ جدول كل طالب — وبلا زرّه تبقى
+                // الخطة ورقةً لا أثر لها في شاشة التسميع
+                if (_hasSchedule(plan))
+                  IconButton(
+                    icon: const Icon(Icons.person_add_alt,
+                        color: AppTheme.primaryColor),
+                    tooltip: 'إسناد الجدول للطلاب',
+                    onPressed: () => onAssign(plan),
+                  ),
                 IconButton(
                   icon: const Icon(Icons.delete_outline, color: Colors.red),
                   tooltip: 'حذف',
@@ -161,6 +283,13 @@ class _PlanCard extends StatelessWidget {
                   backgroundColor:
                       AppTheme.secondaryColor.withValues(alpha: 0.15),
                 ),
+                if (_hasSchedule(plan))
+                  Chip(
+                    avatar: const Icon(Icons.checklist_rtl, size: 16),
+                    label: const Text('فيها جدول لقاءات'),
+                    backgroundColor:
+                        AppTheme.successColor.withValues(alpha: 0.14),
+                  ),
                 if (!active)
                   const Chip(
                       label: Text('غير مُفعّلة'),

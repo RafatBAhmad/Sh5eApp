@@ -5,6 +5,7 @@ const Group = require('../models/Group');
 const User = require('../models/User');
 const Recitation = require('../models/Recitation');
 const logger = require('../utils/logger');
+const { canViewStudent } = require('../utils/studentScope');
 const {
   generateSchedule,
   partOfPage,
@@ -207,19 +208,30 @@ exports.assignPlan = async (req, res) => {
           skipped.push({ studentId, track, reason: 'له جدولٌ أصلاً' });
           continue;
         }
-        const doc = await PlanProgress.create({
-          institute: req.user.institute,
-          plan: plan._id,
-          student: studentId,
-          track,
-          group: groupId || plan.group || null,
-          startDate: plan.startDate || null,
-          endDate: plan.endDate || null,
-          config: cfg,
-          items,
-          createdBy: req.user._id
-        });
-        created.push(doc._id);
+        try {
+          const doc = await PlanProgress.create({
+            institute: req.user.institute,
+            plan: plan._id,
+            student: studentId,
+            track,
+            group: groupId || plan.group || null,
+            startDate: plan.startDate || null,
+            endDate: plan.endDate || null,
+            config: cfg,
+            items,
+            createdBy: req.user._id
+          });
+          created.push(doc._id);
+        } catch (error) {
+          // الفحص أعلاه ليس ذرّياً مع الإنشاء: إسنادان متزامنان يجتازانه
+          // معاً فيسقط أحدهما على الفهرس المانع للتكرار. وهو ليس خطأً
+          // يُفشل الإسناد كلَّه — للطالب جدولُه، وذاك هو المقصود.
+          if (error.code === 11000) {
+            skipped.push({ studentId, track, reason: 'له جدولٌ أصلاً' });
+            continue;
+          }
+          throw error;
+        }
       }
     }
 
@@ -247,8 +259,10 @@ exports.assignPlan = async (req, res) => {
 exports.getStudentProgress = async (req, res) => {
   try {
     const studentId = req.params.id;
-    const isSelf = studentId === req.user._id.toString();
-    if (!isSelf && !['super_admin', 'admin', 'teacher', 'parent'].includes(req.user.role)) {
+    // النطاق لا الدور: فحصُ الدور وحده يجعل كلَّ شيخٍ في الدار يقرأ
+    // جدول كل طالب وعلاماته وملاحظاته — وهو ما تمنعه بقيّة الشاشات
+    // بـcanViewStudent، فيلزم أن تُمنعه هذه أيضاً
+    if (!(await canViewStudent(req, studentId))) {
       return res.status(403).json({ success: false, message: 'غير مصرّح' });
     }
 
@@ -275,6 +289,11 @@ exports.getStudentProgress = async (req, res) => {
 // @access  Private (super_admin, admin, teacher)
 exports.getNextItems = async (req, res) => {
   try {
+    // المسار مقصورٌ على الأدوار في الموجّه، والنطاق يُفحص هنا: شيخُ
+    // حلقةٍ لا يرى مادّة طلاب غيره ولا سرعتهم
+    if (!(await canViewStudent(req, req.params.studentId))) {
+      return res.status(403).json({ success: false, message: 'غير مصرّح' });
+    }
     const docs = await PlanProgress.find({
       institute: req.user.institute,
       student: req.params.studentId,
@@ -453,11 +472,21 @@ exports.regenerate = async (req, res) => {
       });
     }
 
-    // ترقيمٌ متّصل: المنفَّذ يحتفظ بأرقامه والجديد يُكمل بعده
-    const base = kept.length;
+    // **الأرقام لا تُعاد أبداً**: التسميع المحجوز يُشير إلى لقائه برقمه
+    // (`planItemIndex`)، فلو أُعيد ترقيم المحفوظ أو أُعطي رقمُ لقاءٍ
+    // مطروحٍ للقاءٍ جديد، لخُتمت علامةُ جلسةٍ في لقاءٍ غير لقائها —
+    // مدىً آخر وصفحاتٍ أخرى، بلا خطأ يظهر.
+    //
+    // فيُحتفظ للمنفَّذ بأرقامه كما هي، ويبدأ الجديد بعد أكبر رقمٍ
+    // استُعمل قط. والفجوات في الترقيم مقصودة: أرقام اللقاءات المطروحة
+    // تُترك خاليةً ولا تُملأ.
+    const maxUsed = progress.items.reduce(
+      (m, i) => (i.index > m ? i.index : m),
+      0
+    );
     progress.items = [
-      ...kept.map((i, n) => ({ ...i.toObject(), index: n + 1 })),
-      ...items.map((i) => ({ ...i, index: base + i.index }))
+      ...kept.map((i) => i.toObject()),
+      ...items.map((i) => ({ ...i, index: maxUsed + i.index }))
     ];
     progress.config = cfg;
     await progress.save();
