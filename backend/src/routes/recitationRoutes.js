@@ -30,6 +30,10 @@ const createRecitationValidation = [
   body('teacherId')
     .isMongoId()
     .withMessage('معرف الشيخ غير صحيح'),
+  body('substituteId')
+    .optional({ nullable: true, checkFalsy: true })
+    .isMongoId()
+    .withMessage('معرف الشيخ البديل غير صحيح'),
   // parts اختياري (يُقبل التسميع بالأجزاء أو بالمقاطع) — يُفرض وجود أحدهما في الكنترولر
   body('parts')
     .optional()
@@ -139,7 +143,28 @@ const updateRecitationValidation = [
     .optional()
     .isIn(['scheduled', 'cancelled', 'rescheduled'])
     .withMessage('الحالة غير صحيحة'),
-  body('notes').optional().trim().isLength({ max: 500 })
+  body('notes').optional().trim().isLength({ max: 500 }),
+  // المادّة والأطراف صارت تُعدَّل، فبقاؤها بلا فحصٍ يجعل التعديل باباً
+  // أوسع من الحجز نفسه
+  body('kind').optional()
+    .isIn(['memorization', 'block_review', 'cumulative_review'])
+    .withMessage('نوع الجلسة غير صحيح'),
+  body('parts').optional().isArray().withMessage('الأجزاء قائمة'),
+  body('parts.*.partNumber').optional().isInt({ min: 1, max: 30 })
+    .withMessage('رقم الجزء بين ١ و٣٠'),
+  body('passages').optional().isArray().withMessage('المقاطع قائمة'),
+  body('reviewRange.from').optional().isInt({ min: 1, max: 30 })
+    .withMessage('نطاق السرد بين ١ و٣٠'),
+  body('reviewRange.to').optional().isInt({ min: 1, max: 30 })
+    .withMessage('نطاق السرد بين ١ و٣٠'),
+  body('teacherId').optional().isMongoId().withMessage('معرف الشيخ غير صحيح'),
+  // البديل يُمحى بإرسال قيمةٍ فارغة، فيلزم قبول null صراحةً
+  body('substituteId').optional({ nullable: true, checkFalsy: true })
+    .isMongoId().withMessage('معرف الشيخ البديل غير صحيح'),
+  body('pageFrom').optional({ nullable: true }).isInt({ min: 1, max: 604 })
+    .withMessage('الصفحة بين ١ و٦٠٤'),
+  body('pageTo').optional({ nullable: true }).isInt({ min: 1, max: 604 })
+    .withMessage('الصفحة بين ١ و٦٠٤')
 ];
 
 const mongoIdValidation = [
