@@ -415,7 +415,9 @@ exports.updateGradingRules = async (req, res) => {
     const next = { ...current };
 
     const numbers = [
-      'passScore', 'openPenalty', 'hesitationPenalty', 'promptPenalty'
+      'passScore', 'openPenalty', 'hesitationPenalty', 'promptPenalty',
+      // حدُّ تنبيه العلامة الضعيفة — صفرٌ يُطفئه
+      'lowScoreAlert'
     ];
     for (const f of numbers) {
       if (req.body[f] === undefined) continue;

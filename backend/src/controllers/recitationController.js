@@ -5,6 +5,7 @@ const Institute = require('../models/Institute');
 const Group = require('../models/Group');
 const { notify } = require('../utils/notify');
 const { normalizeParts } = require('../utils/quran');
+const { formatDateArabic } = require('../utils/dateFormat');
 const { scoreFromErrors, cleanErrors, rulesOf } = require('../utils/grading');
 const {
   sessionContentLabel,
@@ -24,11 +25,7 @@ const normalizeScheduledDate = (dateInput) => {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 };
 
-const formatDateArabic = (date) => {
-  return new Date(date).toLocaleDateString('ar-SA-u-ca-gregory', {
-    year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC'
-  });
-};
+
 
 // Load a recitation scoped to the caller's institute (IDOR-safe)
 const findScopedRecitation = (id, user) => {

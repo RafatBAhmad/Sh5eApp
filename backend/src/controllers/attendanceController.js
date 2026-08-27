@@ -4,6 +4,8 @@ const Institute = require('../models/Institute');
 const User = require('../models/User');
 const logger = require('../utils/logger');
 const { scoreFromErrors, cleanErrors, rulesOf } = require('../utils/grading');
+const { notify } = require('../utils/notify');
+const { formatDateArabic } = require('../utils/dateFormat');
 
 // مقدار الحفظ/المراجعة وعلامته كما يرسلهما التطبيق — نص مقتضب وعلامة من 100.
 //
@@ -31,6 +33,94 @@ const cleanPortion = (portion, rules) => {
 const normalizeDate = (dateInput) => {
   const d = new Date(dateInput);
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+};
+
+
+/**
+ * إشعارات ما بعد تسجيل الحضور: الغياب، والعلامة الضعيفة.
+ *
+ * تصل الطالبَ ووليَّ أمره معاً إن كان له وليّ — فمن غاب قد لا يفتح
+ * التطبيق أصلاً، ومن نزلت علامته أولى الناس بمعرفتها بيتُه.
+ *
+ * ويُقرأ الوليّ من `parentId` لا من دورٍ اسمه «ولي أمر»: الشيخ قد
+ * يكون ولي أمر ابنه.
+ */
+const notifyAttendance = async ({ records, actor, group, rules, date }) => {
+  const absentIds = records
+    .filter((r) => r.status === 'absent')
+    .map((r) => r.studentId);
+
+  const limit = Number(rules?.lowScoreAlert);
+  const alertOn = Number.isFinite(limit) && limit > 0;
+
+  // العلامة الضعيفة: أدنى ما سُجّل في اللقاء من حفظٍ ومراجعة
+  const weak = [];
+  if (alertOn) {
+    for (const r of records) {
+      if (r.status === 'absent') continue;
+      const grades = [r.memorization?.grade, r.review?.grade]
+        .map((g) => (g === null || g === undefined || g === '' ? null : Number(g)))
+        .filter((g) => Number.isFinite(g));
+      if (grades.length === 0) continue;
+      const lowest = Math.min(...grades);
+      if (lowest < limit) weak.push({ studentId: r.studentId, score: lowest });
+    }
+  }
+
+  const touched = [...new Set([...absentIds, ...weak.map((w) => w.studentId)])];
+  if (touched.length === 0) return;
+
+  const students = await User.find({ _id: { $in: touched } })
+    .select('name parentId').lean();
+  const byId = Object.fromEntries(students.map((s) => [s._id.toString(), s]));
+  const dateStr = formatDateArabic(date);
+  const groupName = group?.name || 'الحلقة';
+
+  for (const id of absentIds) {
+    const student = byId[id];
+    if (!student) continue;
+    await notify({
+      recipient: id,
+      sender: actor._id,
+      type: 'attendance_alert',
+      title: 'غياب عن اللقاء',
+      message: `سُجِّل غيابك عن لقاء ${groupName} يوم ${dateStr}`,
+      data: { groupId: group._id.toString() }
+    });
+    if (student.parentId) {
+      await notify({
+        recipient: student.parentId,
+        sender: actor._id,
+        type: 'attendance_alert',
+        title: 'غياب ابنك/ابنتك',
+        message: `${student.name} غاب عن لقاء ${groupName} يوم ${dateStr}`,
+        data: { groupId: group._id.toString(), studentId: id }
+      });
+    }
+  }
+
+  for (const w of weak) {
+    const student = byId[w.studentId];
+    if (!student) continue;
+    await notify({
+      recipient: w.studentId,
+      sender: actor._id,
+      type: 'result_published',
+      title: 'علامتك في اللقاء تحتاج مراجعة',
+      message: `علامتك في لقاء ${groupName} يوم ${dateStr} كانت ${w.score} — راجع ما سمّعت`,
+      data: { groupId: group._id.toString() }
+    });
+    if (student.parentId) {
+      await notify({
+        recipient: student.parentId,
+        sender: actor._id,
+        type: 'result_published',
+        title: 'علامة ابنك/ابنتك في اللقاء',
+        message: `علامة ${student.name} في لقاء ${groupName} يوم ${dateStr} كانت ${w.score}`,
+        data: { groupId: group._id.toString(), studentId: w.studentId }
+      });
+    }
+  }
 };
 
 // @desc    Mark attendance for a group session (bulk upsert)
@@ -110,6 +200,18 @@ exports.markAttendance = async (req, res) => {
     }
 
     const result = await Attendance.bulkWrite(operations);
+
+    // إشعارا الغياب والعلامة الضعيفة — خارج المسار الحاسم وبأفضل جهد:
+    // الحضور سُجّل فعلاً، فتعذّرُ إشعارٍ تابعٍ له لا يجوز أن يُفشله.
+    notifyAttendance({
+      records: records.filter((r) => validIds.has(r.studentId)),
+      actor: req.user,
+      group,
+      rules,
+      date: sessionDate
+    }).catch((error) => {
+      logger.error('Attendance notifications failed:', { error: error.message });
+    });
 
     res.status(200).json({
       success: true,

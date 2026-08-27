@@ -70,7 +70,10 @@ const instituteSchema = new mongoose.Schema({
     // التنبيه: نبّهه على لحنٍ يسير فصحّحه
     promptPenalty: { type: Number, default: 2, min: 0, max: 100 },
     // إن أُطفئ كتب الشيخ العلامة بيده كما كان
-    enabled: { type: Boolean, default: true }
+    enabled: { type: Boolean, default: true },
+    // حدُّ التنبيه: من نزلت علامته في اللقاء عنه يُشعَر هو ووليّ أمره.
+    // صفرٌ يُطفئ التنبيه — كما تُطفأ أوزان الأخطاء بصفرها.
+    lowScoreAlert: { type: Number, default: 60, min: 0, max: 100 }
   },
   // بانر إعلان عام يظهر أعلى الصفحة الرئيسية لكل الأعضاء.
   //

@@ -17,7 +17,9 @@ const DEFAULT_RULES = {
   openPenalty: 5,
   hesitationPenalty: 3,
   promptPenalty: 2,
-  enabled: true
+  enabled: true,
+  // حدُّ تنبيه العلامة الضعيفة (٠ = مُطفأ)
+  lowScoreAlert: 60
 };
 
 /** عددٌ صحيح غير سالب، أو صفر */
