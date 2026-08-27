@@ -20,6 +20,10 @@ class Recitation {
   final int? reviewFrom;
   final int? reviewTo;
 
+  /// شيخٌ بديل اختياري — يُشعَر بالموعد كالأصيل
+  final String? substituteId;
+  final String? substituteName;
+
   Recitation({
     required this.id,
     required this.studentId,
@@ -37,6 +41,8 @@ class Recitation {
     this.kind = 'memorization',
     this.reviewFrom,
     this.reviewTo,
+    this.substituteId,
+    this.substituteName,
   });
 
   factory Recitation.fromJson(Map<String, dynamic> json) {
@@ -61,6 +67,8 @@ class Recitation {
       certificateStatus: json['certificateStatus'],
       notes: json['notes'],
       kind: json['kind'] ?? 'memorization',
+      substituteId: json['substitute']?['_id'] ?? json['substitute'],
+      substituteName: json['substitute']?['name'],
       reviewFrom: json['reviewRange']?['from'],
       reviewTo: json['reviewRange']?['to'],
     );

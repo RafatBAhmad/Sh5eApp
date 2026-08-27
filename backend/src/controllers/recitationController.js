@@ -300,6 +300,7 @@ exports.createRecitation = async (req, res) => {
     await recitation.populate([
       { path: 'student', select: 'name phoneNumber' },
       { path: 'teacher', select: 'name' },
+      { path: 'substitute', select: 'name' },
       { path: 'supervisor', select: 'name' }
     ]);
 
@@ -417,6 +418,8 @@ exports.getRecitations = async (req, res) => {
       Recitation.find(query)
         .populate('student', 'name phoneNumber')
         .populate('teacher', 'name')
+      .populate('substitute', 'name')
+        .populate('substitute', 'name')
         .populate('supervisor', 'name')
         .sort({ scheduledDate: -1, scheduledTime: -1 })
         .skip(skip)
@@ -844,7 +847,8 @@ exports.updateRecitation = async (req, res) => {
 
     await recitation.populate([
       { path: 'student', select: 'name phoneNumber' },
-      { path: 'teacher', select: 'name' }
+      { path: 'teacher', select: 'name' },
+      { path: 'substitute', select: 'name' }
     ]);
 
     if (isReschedule || status === 'cancelled') {

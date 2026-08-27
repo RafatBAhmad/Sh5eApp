@@ -222,6 +222,197 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
     }
   }
 
+  /// تعديل معلومات التسميع — مادّته وشيخه وبديله.
+  ///
+  /// كان أيّ خطأ في المعلومات يوجب إلغاء الموعد وحجز غيره: يضيع سجلّ
+  /// الجلسة ويصل الطرفين إشعارُ إلغاءٍ ثم إشعارُ حجز.
+  Future<void> _editDetails() async {
+    final r = _recitation!;
+    final parts = {...r.parts.map((p) => p.partNumber)};
+    var teacherId = r.teacherId;
+    var substituteId = r.substituteId;
+    var reviewFrom = r.reviewFrom ?? 1;
+    var reviewTo = r.reviewTo ?? 1;
+
+    // دليل من يجوز الحجز معهم — منه يُختار الشيخ والبديل
+    final res = await ApiService().get('/recitations/partners', requiresAuth: true);
+    if (!mounted) return;
+    final partners = (res['data'] as List? ?? const [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .where((u) => '${u['_id']}' != r.studentId)
+        .toList();
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (c, setSheet) => SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              top: 16,
+              bottom: MediaQuery.of(c).viewInsets.bottom + 16,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('تعديل معلومات التسميع',
+                    textAlign: TextAlign.center,
+                    style:
+                        TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 16),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('من يستمع:',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  value: partners.any((u) => '${u['_id']}' == teacherId)
+                      ? teacherId
+                      : null,
+                  decoration: const InputDecoration(isDense: true),
+                  items: partners
+                      .map((u) => DropdownMenuItem(
+                          value: '${u['_id']}',
+                          child: Text('${u['name'] ?? 'عضو'}')))
+                      .toList(),
+                  onChanged: (v) => setSheet(() => teacherId = v ?? teacherId),
+                ),
+                const SizedBox(height: 12),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('شيخ بديل (اختياري):',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('يصله إشعار الموعد كالأصيل',
+                      style: TextStyle(fontSize: 12)),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  value: partners.any((u) => '${u['_id']}' == substituteId)
+                      ? substituteId
+                      : null,
+                  decoration: const InputDecoration(
+                      isDense: true, hintText: 'بلا بديل'),
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('بلا بديل')),
+                    ...partners
+                        .where((u) => '${u['_id']}' != teacherId)
+                        .map((u) => DropdownMenuItem(
+                            value: '${u['_id']}',
+                            child: Text('${u['name'] ?? 'عضو'}'))),
+                  ],
+                  onChanged: (v) =>
+                      setSheet(() => substituteId = (v ?? '').isEmpty ? null : v),
+                ),
+                const Divider(height: 28),
+                if (r.isReview) ...[
+                  const Align(
+                    alignment: Alignment.centerRight,
+                    child: Text('نطاق السرد (بالأجزاء):',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<int>(
+                          value: reviewFrom,
+                          decoration: const InputDecoration(
+                              labelText: 'من', isDense: true),
+                          items: List.generate(30, (i) => i + 1)
+                              .map((n) => DropdownMenuItem(
+                                  value: n, child: Text('$n')))
+                              .toList(),
+                          onChanged: (v) =>
+                              setSheet(() => reviewFrom = v ?? reviewFrom),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: DropdownButtonFormField<int>(
+                          value: reviewTo,
+                          decoration: const InputDecoration(
+                              labelText: 'إلى', isDense: true),
+                          items: List.generate(30, (i) => i + 1)
+                              .map((n) => DropdownMenuItem(
+                                  value: n, child: Text('$n')))
+                              .toList(),
+                          onChanged: (v) =>
+                              setSheet(() => reviewTo = v ?? reviewTo),
+                        ),
+                      ),
+                    ],
+                  ),
+                ] else ...[
+                  const Align(
+                    alignment: Alignment.centerRight,
+                    child: Text('الأجزاء:',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: List.generate(30, (i) => i + 1)
+                        .map((n) => FilterChip(
+                              label: Text('$n'),
+                              selected: parts.contains(n),
+                              onSelected: (on) => setSheet(() =>
+                                  on ? parts.add(n) : parts.remove(n)),
+                            ))
+                        .toList(),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                ElevatedButton(
+                  onPressed: () => Navigator.pop(c, true),
+                  child: const Padding(
+                    padding: EdgeInsets.all(10),
+                    child: Text('حفظ التعديل'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (saved != true || !mounted) return;
+    if (!r.isReview && parts.isEmpty) {
+      showAppSnackBar(context, 'اختر جزءاً واحداً على الأقل', isError: true);
+      return;
+    }
+    if (r.isReview && reviewTo < reviewFrom) {
+      showAppSnackBar(context, 'نطاق السرد مقلوب', isError: true);
+      return;
+    }
+
+    final provider = context.read<RecitationProvider>();
+    final ok = await provider.updateRecitation(
+      recitationId: widget.recitationId,
+      teacherId: teacherId != r.teacherId ? teacherId : null,
+      substituteId: substituteId,
+      clearSubstitute: substituteId == null && r.substituteId != null,
+      partNumbers: r.isReview ? null : (parts.toList()..sort()),
+      reviewFrom: r.isReview ? reviewFrom : null,
+      reviewTo: r.isReview ? reviewTo : null,
+    );
+
+    if (!mounted) return;
+    if (ok) {
+      showAppSnackBar(context, 'تم حفظ التعديل');
+      _load();
+    } else {
+      showAppSnackBar(context, provider.error ?? 'تعذّر التعديل', isError: true);
+    }
+  }
+
   Future<void> _recordResult() async {
     final result = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
@@ -311,6 +502,11 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
                       icon: const Icon(Icons.edit_calendar_outlined),
                     ),
                     IconButton.outlined(
+                      tooltip: 'تعديل المعلومات',
+                      onPressed: _editDetails,
+                      icon: const Icon(Icons.edit_note_outlined),
+                    ),
+                    IconButton.outlined(
                       tooltip: 'إلغاء الموعد',
                       onPressed: _cancel,
                       icon: const Icon(Icons.cancel_outlined,
@@ -346,6 +542,13 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
                       icon: Icons.person_outline,
                       label: 'الشيخ',
                       value: r.teacherName),
+                  // البديل لا يُعرض إن لم يُعيَّن: صفٌّ يقول «لا أحد»
+                  // يشغل مكاناً ولا يفيد
+                  if ((r.substituteName ?? '').isNotEmpty)
+                    _InfoRow(
+                        icon: Icons.person_add_alt_outlined,
+                        label: 'الشيخ البديل',
+                        value: r.substituteName!),
                   _InfoRow(
                       icon: Icons.calendar_today_outlined,
                       label: 'التاريخ',
