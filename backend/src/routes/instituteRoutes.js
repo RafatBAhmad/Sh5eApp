@@ -14,6 +14,7 @@ const {
   getInstituteStats,
   updateSemesterRules,
   updateBanner,
+  updateBanners,
   updateRules,
   updateGradingRules
 } = require('../controllers/instituteController');
@@ -55,6 +56,8 @@ router.post('/me/regenerate-invite', requireInstitute, authorize('super_admin', 
 router.get('/me/stats', requireInstitute, authorize('super_admin', 'admin'), getInstituteStats);
 router.put('/me/semester-rules', requireInstitute, authorize('super_admin', 'admin'), updateSemesterRules);
 router.put('/me/banner', requireInstitute, authorize('super_admin', 'admin'), updateBanner);
+// حتى خمسة إعلانات تُعرض بطاقاتٍ متتالية
+router.put('/me/banners', requireInstitute, authorize('super_admin', 'admin'), updateBanners);
 // قاعدة احتساب العلامة من الأخطاء (الفتح والتعتّة والتنبيه)
 router.put('/me/grading-rules', requireInstitute, authorize('super_admin', 'admin'), updateGradingRules);
 router.put('/me/rules', requireInstitute, authorize('super_admin', 'admin'), updateRules);

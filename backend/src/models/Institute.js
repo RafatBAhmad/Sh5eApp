@@ -72,13 +72,31 @@ const instituteSchema = new mongoose.Schema({
     // إن أُطفئ كتب الشيخ العلامة بيده كما كان
     enabled: { type: Boolean, default: true }
   },
-  // بانر إعلان عام يظهر أعلى الصفحة الرئيسية لكل الأعضاء
+  // بانر إعلان عام يظهر أعلى الصفحة الرئيسية لكل الأعضاء.
+  //
+  // يبقى مع `banners` أدناه ولا يُحذف: النسخ المثبَّتة على أجهزة الأعضاء
+  // تقرؤه وحده، ولا تُحدَّث كلُّها في يوم. فيُكتب فيه أوّلُ إعلانٍ مُفعَّل،
+  // فيرى القديمُ إعلاناً والجديدُ الإعلانات كلَّها.
   banner: {
     title: { type: String, trim: true, default: '' },
     body: { type: String, trim: true, default: '' },
     active: { type: Boolean, default: false },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     updatedAt: { type: Date, default: null }
+  },
+  // حتى خمسة إعلانات تُعرض بطاقاتٍ متتالية تُمرَّر
+  banners: {
+    type: [{
+      title: { type: String, trim: true, default: '', maxlength: 120 },
+      body: { type: String, trim: true, default: '', maxlength: 600 },
+      active: { type: Boolean, default: true }
+    }],
+    default: [],
+    // الحدّ في النموذج لا في المتحكّم وحده: هو آخر ما يحرس القاعدة
+    validate: {
+      validator: (v) => !v || v.length <= 5,
+      message: 'الإعلانات خمسةٌ على الأكثر'
+    }
   },
   // قوانين وقواعد الدار (مرتبة) — يديرها صاحب الدار من لوحة التحكم
   rules: [{

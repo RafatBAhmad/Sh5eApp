@@ -35,10 +35,9 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
   final _promptC = TextEditingController();
   bool _gradingEnabled = true;
 
-  // الإعلان
-  final _bannerTitleC = TextEditingController();
-  final _bannerBodyC = TextEditingController();
-  bool _bannerActive = false;
+  // الإعلانات — حتى خمسة تُعرض بطاقاتٍ متتالية.
+  // لكلٍّ متحكّماه: نصٌّ حرّ لا يمرّ بـsetState، فلا يكفي حفظه في القائمة
+  final List<_BannerDraft> _banners = [];
 
   // القوانين
   List<String> _rules = [];
@@ -53,10 +52,12 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
   void dispose() {
     for (final c in [
       _thresholdC, _belowMonthsC, _belowSessionsC, _aboveMonthsC,
-      _aboveSessionsC, _passScoreC, _openC, _hesitationC, _promptC,
-      _bannerTitleC, _bannerBodyC
+      _aboveSessionsC, _passScoreC, _openC, _hesitationC, _promptC
     ]) {
       c.dispose();
+    }
+    for (final b in _banners) {
+      b.dispose();
     }
     super.dispose();
   }
@@ -80,10 +81,30 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
         _hesitationC.text = '${gr['hesitationPenalty'] ?? 3}';
         _promptC.text = '${gr['promptPenalty'] ?? 2}';
         _gradingEnabled = gr['enabled'] != false;
-        final banner = d['banner'] ?? {};
-        _bannerTitleC.text = (banner['title'] ?? '').toString();
-        _bannerBodyC.text = (banner['body'] ?? '').toString();
-        _bannerActive = banner['active'] == true;
+        // القائمة أولاً، وإلا فالإعلان المفرد — الدور التي لم تُحدَّث
+        // بعدُ ليس لها إلا هو
+        final list = d['banners'];
+        for (final b in _banners) {
+          b.dispose();
+        }
+        _banners.clear();
+        if (list is List && list.isNotEmpty) {
+          for (final b in list) {
+            _banners.add(_BannerDraft(
+              title: '${b['title'] ?? ''}',
+              body: '${b['body'] ?? ''}',
+              active: b['active'] != false,
+            ));
+          }
+        } else {
+          final banner = d['banner'] ?? {};
+          final t = '${banner['title'] ?? ''}';
+          final bd = '${banner['body'] ?? ''}';
+          if (t.isNotEmpty || bd.isNotEmpty) {
+            _banners.add(_BannerDraft(
+                title: t, body: bd, active: banner['active'] == true));
+          }
+        }
         _rules = (d['rules'] as List?)
                 ?.map((r) => (r['text'] ?? '').toString())
                 .where((t) => t.isNotEmpty)
@@ -241,14 +262,12 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
 
   Future<void> _saveBanner() async {
     try {
-      final res = await _api.put('/institutes/me/banner', {
-        'title': _bannerTitleC.text.trim(),
-        'body': _bannerBodyC.text.trim(),
-        'active': _bannerActive,
+      final res = await _api.put('/institutes/me/banners', {
+        'banners': _banners.map((b) => b.toJson()).toList(),
       }, requiresAuth: true);
       if (!mounted) return;
       showAppSnackBar(context,
-          res['success'] == true ? 'تم حفظ الإعلان' : (res['message'] ?? 'خطأ'),
+          res['success'] == true ? 'تم حفظ الإعلانات' : (res['message'] ?? 'خطأ'),
           isError: res['success'] != true);
     } catch (_) {
       if (mounted) showAppSnackBar(context, 'تعذّر الحفظ', isError: true);
@@ -440,33 +459,50 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
                   ),
                 ),
 
-                // الإعلان العام
+                // الإعلانات — حتى خمسة
                 _sectionCard(
                   icon: Icons.campaign_outlined,
-                  title: 'الإعلان العام',
+                  title: 'الإعلانات (حتى ٥)',
                   child: Column(
                     children: [
-                      TextField(
-                        controller: _bannerTitleC,
-                        decoration: const InputDecoration(labelText: 'العنوان'),
+                      const Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          'تُعرض بطاقاتٍ متتالية في الرئيسية: تُمرَّر باليد، '
+                          'وتنتقل وحدها كل عشر ثوانٍ.',
+                          style: TextStyle(fontSize: 12),
+                        ),
                       ),
                       const SizedBox(height: 8),
-                      TextField(
-                        controller: _bannerBodyC,
-                        maxLines: 3,
-                        decoration: const InputDecoration(labelText: 'نص الإعلان'),
-                      ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('تفعيل الإعلان'),
-                        value: _bannerActive,
-                        onChanged: (v) => setState(() => _bannerActive = v),
-                      ),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                            onPressed: _saveBanner,
-                            child: const Text('حفظ الإعلان')),
+                      if (_banners.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: Text('لا إعلانات — أضف واحداً'),
+                        ),
+                      for (var i = 0; i < _banners.length; i++)
+                        _bannerEditor(i),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: _banners.length >= 5
+                                  ? null
+                                  : () => setState(
+                                      () => _banners.add(_BannerDraft())),
+                              icon: const Icon(Icons.add, size: 18),
+                              label: Text(_banners.length >= 5
+                                  ? 'بلغتَ الخمسة'
+                                  : 'إضافة إعلان'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: ElevatedButton(
+                                onPressed: _saveBanner,
+                                child: const Text('حفظ الإعلانات')),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -545,5 +581,83 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
         ),
       ),
     );
+  }
+
+  /// محرّر إعلانٍ واحد: عنوانه ونصّه وتفعيله وحذفه
+  Widget _bannerEditor(int i) {
+    final b = _banners[i];
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 12,
+                  backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.15),
+                  child: Text('${i + 1}',
+                      style: const TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.bold)),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: b.titleC,
+                    decoration: const InputDecoration(
+                        labelText: 'العنوان', isDense: true),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline, color: Colors.red),
+                  tooltip: 'حذف الإعلان',
+                  onPressed: () => setState(() {
+                    _banners.removeAt(i).dispose();
+                  }),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: b.bodyC,
+              maxLines: 3,
+              decoration:
+                  const InputDecoration(labelText: 'نص الإعلان', isDense: true),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('مُفعَّل', style: TextStyle(fontSize: 14)),
+              value: b.active,
+              onChanged: (v) => setState(() => b.active = v),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// مسوّدة إعلانٍ في المحرّر — النصّ في متحكّم لا في القائمة، وإلا ضاع
+/// ما كُتب مع كل إعادة بناء
+class _BannerDraft {
+  final TextEditingController titleC;
+  final TextEditingController bodyC;
+  bool active;
+
+  _BannerDraft({String title = '', String body = '', this.active = true})
+      : titleC = TextEditingController(text: title),
+        bodyC = TextEditingController(text: body);
+
+  Map<String, dynamic> toJson() => {
+        'title': titleC.text.trim(),
+        'body': bodyC.text.trim(),
+        'active': active,
+      };
+
+  void dispose() {
+    titleC.dispose();
+    bodyC.dispose();
   }
 }
