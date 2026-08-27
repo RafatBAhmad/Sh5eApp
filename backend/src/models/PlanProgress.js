@@ -1,0 +1,144 @@
+const mongoose = require('mongoose');
+
+/**
+ * جدول طالبٍ واحد في مسارٍ واحد من خطّة.
+ *
+ * الجدول يُولَّد مرةً عند إسناد الخطة، ثم **يُملك بعدها للشيخ**: يعدّل
+ * كمية أي لقاء، ويسجّل الغياب، ويضع العلامة، ويعيد توليد ما لم يُنفَّذ
+ * بسرعةٍ جديدة. فالمولِّد يقترح والشيخ يقرّر — لا العكس.
+ *
+ * ولماذا نُثبّت الجدول في وثيقةٍ بدل حسابه عند كل طلب؟ لأن ما جرى قد
+ * جرى: من عُدّلت كميته أو سُجّل غيابه لا يجوز أن يتبدّل تحت يده لأن
+ * إعدادات الخطة تغيّرت بعده.
+ *
+ * والتراكم عند الغياب لا يحتاج شيئاً: اللقاءات متراكمة أصلاً داخل
+ * الكتلة (اللقاء الثالث يشمل ١-٣)، فمن غاب عن الثاني وجد صفحاته في
+ * الثالث. الذي يضيع هو الوقت لا المادّة — ولذلك تُحسب «السرعة اللازمة»
+ * لإتمام الفصل في موعده، ويرفع الشيخ الكمية إن لزم.
+ */
+const itemSchema = new mongoose.Schema({
+  index: { type: Number, required: true },
+  type: { type: String, enum: ['new', 'test'], required: true },
+  fromPage: { type: Number, required: true, min: 1, max: 604 },
+  toPage: { type: Number, required: true, min: 1, max: 604 },
+  // صفحات الجديد في هذا اللقاء (للقاءات الجديد فقط) — بها يُعرف موضع
+  // الحفظ، إذ مدى التسميع يشمل ما تراكم قبله
+  newFromPage: { type: Number, default: null, min: 1, max: 604 },
+  newToPage: { type: Number, default: null, min: 1, max: 604 },
+  pages: { type: Number, required: true, min: 0 },
+  part: { type: Number, default: null, min: 1, max: 30 },
+  testNumber: { type: Number, default: null, min: 1 },
+
+  status: {
+    type: String,
+    enum: ['pending', 'done', 'absent'],
+    default: 'pending'
+  },
+  score: { type: Number, default: null, min: 0, max: 100 },
+  doneAt: { type: Date, default: null },
+  // التسميع الذي سُجّل من هذا اللقاء — به يُربط الجدول بسجلّ التسميع
+  recitation: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Recitation',
+    default: null
+  },
+  // عُدّل مداه بيد الشيخ: إعادة التوليد لا تدهسه
+  edited: { type: Boolean, default: false },
+  note: { type: String, trim: true, default: '', maxlength: 300 }
+}, { _id: false });
+
+const planProgressSchema = new mongoose.Schema({
+  institute: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Institute',
+    required: true,
+    index: true
+  },
+  plan: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'StudyPlan',
+    required: true,
+    index: true
+  },
+  student: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    required: true,
+    index: true
+  },
+  track: {
+    type: String,
+    enum: ['memorize', 'review'],
+    required: true
+  },
+  // الحلقة التي أُسند فيها — بها يُعرف شيخُه المخوَّل بالتعديل
+  group: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Group',
+    default: null,
+    index: true
+  },
+  startDate: { type: Date, default: null },
+  endDate: { type: Date, default: null },
+  // نسخةٌ من إعدادات التوليد وقت الإسناد — بها يُعاد التوليد، وبها
+  // يُعرف ما كان عليه الجدول لو تغيّرت الخطة بعده
+  config: { type: mongoose.Schema.Types.Mixed, default: {} },
+  items: { type: [itemSchema], default: [] },
+  isActive: { type: Boolean, default: true },
+  createdBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  }
+}, { timestamps: true });
+
+// جدول الطالب في مسارٍ من خطّة واحدٌ لا يتكرّر
+planProgressSchema.index(
+  { plan: 1, student: 1, track: 1 },
+  { unique: true }
+);
+// «جداول هذا الطالب النشِطة» — أكثر ما يُطلب: شاشة التسميع تفتحه بها
+planProgressSchema.index({ institute: 1, student: 1, isActive: 1 });
+
+/** أول لقاءٍ لم يُنفَّذ — هو ما يُعرَض على الشيخ اليوم */
+planProgressSchema.methods.nextItem = function nextItem() {
+  return this.items.find((i) => i.status === 'pending') || null;
+};
+
+/**
+ * حال الطالب من فصله: كم بقي عليه وكم بقي له من لقاءات، وبكم صفحةً
+ * في اللقاء يُتمّه في موعده.
+ *
+ * الغياب لا يُنقص المادّة بل الوقت، فهذا هو الرقم الذي يحتاجه الشيخ
+ * ليقرّر رفع الكمية — وهو ما طلبته الدار صراحةً.
+ */
+planProgressSchema.methods.pace = function pace() {
+  const remaining = this.items.filter((i) => i.status === 'pending');
+  const doneNew = this.items.filter(
+    (i) => i.type === 'new' && i.status === 'done'
+  );
+  const lastDone = doneNew.length
+    ? Math.max(...doneNew.map((i) => i.newToPage || i.toPage))
+    : null;
+
+  const newRemaining = remaining.filter((i) => i.type === 'new');
+  const pagesLeft = newRemaining.reduce(
+    (sum, i) => sum + ((i.newToPage || i.toPage) - (i.newFromPage || i.fromPage) + 1),
+    0
+  );
+
+  return {
+    total: this.items.length,
+    done: this.items.filter((i) => i.status === 'done').length,
+    absent: this.items.filter((i) => i.status === 'absent').length,
+    remaining: remaining.length,
+    pagesLeft,
+    lastMemorizedPage: lastDone,
+    // السرعة اللازمة: ما بقي من صفحاتٍ على ما بقي من لقاءات
+    requiredPerMeeting: newRemaining.length
+      ? Math.ceil((pagesLeft / newRemaining.length) * 100) / 100
+      : 0
+  };
+};
+
+module.exports = mongoose.model('PlanProgress', planProgressSchema);

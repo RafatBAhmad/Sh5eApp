@@ -15,7 +15,7 @@ const logger = require('../utils/logger');
 const INSTITUTE_SCOPED = [
   'Recitation', 'Attendance', 'Behavior', 'Certificate',
   'Group', 'Notification', 'SessionCancellation',
-  'NotificationCampaign', 'StudyPlan', 'PrintOrder',
+  'NotificationCampaign', 'StudyPlan', 'PlanProgress', 'PrintOrder',
   // وسائط المحادثة: أثقل ما في القاعدة، ولو بقيت بعد حذف الدار لبقيت
   // إلى الأبد — لا دار تُنسب إليها ولا واجهة تصل إليها.
   'ChatMedia',
@@ -204,6 +204,17 @@ async function deleteAccount(ownerId) {
   if (StudyPlan) {
     await StudyPlan.deleteMany({ student: { $in: ids } });
     await StudyPlan.updateMany(
+      { createdBy: { $in: ids } },
+      { $set: { createdBy: null } }
+    );
+  }
+
+  // جدولُ الطالب يموت بموت حسابه: لا طالبَ له ولا واجهةَ تصل إليه،
+  // وفيه مادّته وعلاماته — فبقاؤه احتفاظٌ ببيانات من طلب محوها
+  const PlanProgress = model('PlanProgress');
+  if (PlanProgress) {
+    await PlanProgress.deleteMany({ student: { $in: ids } });
+    await PlanProgress.updateMany(
       { createdBy: { $in: ids } },
       { $set: { createdBy: null } }
     );

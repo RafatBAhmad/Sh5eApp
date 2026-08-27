@@ -135,6 +135,7 @@ app.get(
 );
 app.use('/api/chat', require('./routes/chatRoutes'));
 app.use('/api/study-plans', require('./routes/studyPlanRoutes'));
+app.use('/api/plan-progress', require('./routes/planProgressRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
 app.use('/api/press', require('./routes/pressRoutes'));
 app.use('/api/support', require('./routes/supportRoutes'));
