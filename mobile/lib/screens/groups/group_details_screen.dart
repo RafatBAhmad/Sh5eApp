@@ -13,6 +13,7 @@ import '../../utils/image_helper.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/member_picker.dart';
+import '../../widgets/nudge_button.dart';
 
 /// تفاصيل الحلقة: الشيخ والطلاب + محادثة الحلقة + إسناد طلاب وتسجيل الحضور.
 /// الطالب يرى حلقته ومن فيها، ويفتح محادثة خاصة بالضغط على أي اسم.
@@ -606,6 +607,12 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
       appBar: AppBar(
         title: const Text('تفاصيل الحلقة'),
         actions: [
+          // تنبيهٌ يدويّ لطلاب الحلقة وأوليائهم — على غير موعدٍ ولا حدث
+          if (isTeacherOrAdmin)
+            NudgeButton(
+              subject: NudgeSubject.group,
+              id: widget.groupId,
+            ),
           if (isTeacherOrAdmin)
             IconButton(
               tooltip: 'تأجيل لقاء أو إلغاؤه',

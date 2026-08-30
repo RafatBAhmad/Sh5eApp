@@ -11,6 +11,7 @@ import '../../providers/member_provider.dart';
 import '../../providers/report_provider.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/nudge_button.dart';
 import '../../widgets/prior_record_sheet.dart';
 import '../../widgets/ui_kit.dart';
 
@@ -48,6 +49,14 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
       appBar: AppBar(
         title: Text('تقرير ${widget.studentName ?? 'الطالب'}'),
         actions: [
+          // تنبيهٌ يدويّ يخصّ هذا الطالب — يصله هو ووليُّ أمره.
+          // من لا يملكه لا يراه: الشيخ لا يرى إلا طلاب حلقاته أصلاً
+          if (context.read<AuthProvider>().user?.canManage == true ||
+              context.read<AuthProvider>().user?.isTeacher == true)
+            NudgeButton(
+              subject: NudgeSubject.student,
+              id: widget.studentId,
+            ),
           // كشفٌ بمدىً يختاره: علامات كل يوم وما طُلب فيه
           IconButton(
             tooltip: 'كشف بين تاريخين',

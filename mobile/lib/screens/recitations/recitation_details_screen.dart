@@ -12,6 +12,7 @@ import '../../utils/time_format.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/nudge_button.dart';
 
 /// تفاصيل تسميع + تسجيل النتيجة (للشيخ المكلف والمشرفين)
 class RecitationDetailsScreen extends StatefulWidget {
@@ -448,7 +449,18 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('تفاصيل التسميع')),
+      appBar: AppBar(
+        title: const Text('تفاصيل التسميع'),
+        actions: [
+          // تنبيهٌ يدويّ بالموعد — يُكبَس متى شاء صاحبه: الإشعار التلقائي
+          // يقع عند الحجز ثم ينقضي، وقد يمرّ أسبوع قبل الموعد
+          if (_recitation != null && _canAct)
+            NudgeButton(
+              subject: NudgeSubject.recitation,
+              id: _recitation!.id,
+            ),
+        ],
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
