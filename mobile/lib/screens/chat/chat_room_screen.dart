@@ -15,6 +15,7 @@ import '../../models/chat_models.dart';
 import '../../services/chat_service.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/push_notification_service.dart';
+import '../../services/quran_sticker_service.dart';
 import '../../services/sticker_service.dart';
 import '../../utils/image_helper.dart';
 import '../../widgets/chat_background.dart';
@@ -578,6 +579,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   /// واتساب إلى صوره ثم يستوردها هنا مرّة واحدة.
   Future<void> _stickerSheet() async {
     var stickers = await StickerService.instance.list();
+    // لوحةٌ فارغة تفتح على الجاهزة: من لم يستورد شيئاً لا يُستقبل بفراغ
+    var presetsTab = stickers.isEmpty;
     if (!mounted) return;
 
     await showModalBottomSheet(
@@ -613,22 +616,59 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                     ),
                     // ملصقات واتساب ملفات لا صور معرض: المنتقي الأول
                     // يفتح على الملفات، والثاني للصور المحفوظة
-                    TextButton.icon(
-                      icon: const Icon(Icons.folder_open, size: 20),
-                      label: const Text('من الملفات'),
-                      onPressed: () => importInto(
-                          () => StickerService.instance.importFromFiles()),
-                    ),
-                    IconButton(
-                      tooltip: 'من الصور',
-                      icon: const Icon(Icons.add_photo_alternate_outlined,
-                          size: 20),
-                      onPressed: () => importInto(
-                          () => StickerService.instance.importFromGallery()),
-                    ),
+                    if (!presetsTab)
+                      TextButton.icon(
+                        icon: const Icon(Icons.folder_open, size: 20),
+                        label: const Text('من الملفات'),
+                        onPressed: () => importInto(
+                            () => StickerService.instance.importFromFiles()),
+                      ),
+                    if (!presetsTab)
+                      IconButton(
+                        tooltip: 'من الصور',
+                        icon: const Icon(Icons.add_photo_alternate_outlined,
+                            size: 20),
+                        onPressed: () => importInto(
+                            () => StickerService.instance.importFromGallery()),
+                      ),
                   ],
                 ),
-                if (stickers.isEmpty)
+                // الجاهزة أوّلاً لمن لا لوحة له، ولوحتُه لمن ملأها
+                SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: true, label: Text('جاهزة')),
+                    ButtonSegment(value: false, label: Text('لوحتي')),
+                  ],
+                  selected: {presetsTab},
+                  onSelectionChanged: (s) =>
+                      setSheet(() => presetsTab = s.first),
+                ),
+                if (presetsTab)
+                  Flexible(
+                    child: GridView.builder(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        mainAxisSpacing: 8,
+                        crossAxisSpacing: 8,
+                      ),
+                      itemCount: QuranStickerService.presets.length,
+                      itemBuilder: (context, i) {
+                        final preset = QuranStickerService.presets[i];
+                        return InkWell(
+                          onTap: () async {
+                            Navigator.pop(sheetCtx);
+                            await _sendPreset(preset);
+                          },
+                          child: _PresetStickerTile(sticker: preset),
+                        );
+                      },
+                    ),
+                  )
+                else if (stickers.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 16),
                     child: Text(
@@ -687,7 +727,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                       },
                     ),
                   ),
-                if (stickers.isNotEmpty)
+                if (!presetsTab && stickers.isNotEmpty)
                   const Padding(
                     padding: EdgeInsets.only(top: 4),
                     child: Text('اضغط مطولاً على الملصق لحذفه من لوحتك',
@@ -700,6 +740,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
         },
       ),
     );
+  }
+
+  /// ملصقٌ جاهز: يُرسم صورةً عند أول إرسال ثم يُعاد استعمال ملفه
+  Future<void> _sendPreset(QuranSticker preset) async {
+    try {
+      final file = await QuranStickerService.instance.fileFor(preset);
+      await _sendSticker(file);
+    } catch (_) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر تجهيز الملصق', isError: true);
+      }
+    }
   }
 
   Future<void> _sendSticker(File file) async {
@@ -3291,6 +3343,57 @@ class _VideoBubbleState extends State<_VideoBubble> {
               TextStyle(color: widget.tint.withValues(alpha: 0.8), fontSize: 11),
         ),
       ],
+    );
+  }
+}
+
+/// معاينة ملصقٍ جاهز في اللوحة.
+///
+/// تُرسم بودجات لا بالصورة المولَّدة: توليد اثني عشر ملصقاً عند كل فتحٍ
+/// للوحة عملٌ لا يُرى أثره — والصورة لا تلزم إلا عند الإرسال.
+class _PresetStickerTile extends StatelessWidget {
+  final QuranSticker sticker;
+
+  const _PresetStickerTile({required this.sticker});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: sticker.background,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: sticker.foreground, width: 2),
+      ),
+      padding: const EdgeInsets.all(6),
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            sticker.text,
+            textAlign: TextAlign.center,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: sticker.foreground,
+              fontSize: sticker.text.length > 26 ? 10 : 13,
+              fontWeight: FontWeight.bold,
+              height: 1.4,
+            ),
+          ),
+          if (sticker.subtitle.isNotEmpty)
+            Text(
+              sticker.subtitle,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: sticker.foreground.withValues(alpha: 0.75),
+                fontSize: 9,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
