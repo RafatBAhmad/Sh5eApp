@@ -98,12 +98,26 @@ describe('مواعيد الحلقة القادمة', () => {
     expect(res.body.data).toEqual([]);
   });
 
-  it('شيخ الحلقة يرى موعدها كما يراه طلابه', async () => {
-    // الشيخ ليس منتسباً للحلقة بالضرورة — ولا يُعطى ما ليس له
-    await auth(request(app).post(`/api/groups/${groupId}/students`), fx.owner)
-      .send({ studentIds: [fx.teacher.id] });
+  // الشيخ ليس منتسباً لحلقته، وهو يحضرها كما يحضرها طلابه
+  it('شيخ الحلقة يرى موعدها بلا انتسابٍ إليها', async () => {
     const { body } = await mine(fx.teacher);
     expect(body.data.find((s) => s.date === tomorrowISO())).toBeTruthy();
+  });
+
+  it('ولا يرى مواعيد حلقةٍ ليست له ولا هو فيها', async () => {
+    const other = await loginUser({
+      phoneNumber: '+966500000034',
+      name: 'سالم فهد راشد المقرئ'
+    });
+    await request(app)
+      .post('/api/institutes/join')
+      .set('Authorization', `Bearer ${other.token}`)
+      .send({ inviteCode: fx.institute.inviteCode });
+    await auth(request(app).put(`/api/users/${other.user.id}/role`), fx.owner)
+      .send({ role: 'teacher' });
+
+    const res = await mine(other);
+    expect(res.body.data).toEqual([]);
   });
 
   it('حلقةٌ بلا جدول لا تُنتج مواعيد', async () => {

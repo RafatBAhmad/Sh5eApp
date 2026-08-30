@@ -712,15 +712,18 @@ const MAX_SLOTS = 6;
 // @access  Private (كل عضو — يخصّ حلقاته هو)
 exports.getMySessions = async (req, res) => {
   try {
+    // حلقاته انتساباً **وحلقاته شياخةً**: الشيخ يحضر حلقته كما يحضرها
+    // طلابه، وهو ليس منتسباً إليها بالضرورة — فحصرُ الأمر على العضوية
+    // كان يحرمه من عدّاد حلقته هو
     const groupIds = req.user.groupIdsFor(req.user.institute);
-    if (groupIds.length === 0) {
-      return res.status(200).json({ success: true, data: [] });
-    }
 
     const groups = await Group.find({
-      _id: { $in: groupIds },
       institute: req.user.institute,
-      isActive: { $ne: false }
+      isActive: { $ne: false },
+      $or: [
+        { _id: { $in: groupIds } },
+        { teacher: req.user._id }
+      ]
     }).select('name schedule').lean();
     if (groups.length === 0) {
       return res.status(200).json({ success: true, data: [] });
