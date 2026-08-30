@@ -1,7 +1,11 @@
 const Notification = require('../models/Notification');
 const NotificationCampaign = require('../models/NotificationCampaign');
 const User = require('../models/User');
+const Group = require('../models/Group');
+const Recitation = require('../models/Recitation');
 const { notify } = require('../utils/notify');
+const { canViewStudent } = require('../utils/studentScope');
+const { formatDateArabic } = require('../utils/dateFormat');
 const logger = require('../utils/logger');
 
 // @desc    Get my notifications (paginated) with unread count
@@ -179,6 +183,144 @@ exports.sendCampaign = async (req, res) => {
   } catch (error) {
     logger.error('Error in sendCampaign:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في إرسال الإشعار' });
+  }
+};
+
+/**
+ * تنبيهٌ يدويّ عن شيءٍ بعينه: تسميعٍ أو حلقةٍ أو طالب.
+ *
+ * الإشعارات كلُّها كانت تلقائية تقع عند حدثها ثم تنقضي: يُحجز التسميع
+ * فيصل إشعارٌ واحد، ثم يمرّ أسبوع فينساه الطالب ولا يملك الشيخ أن
+ * يُذكِّره إلا أن يعدّل الموعد ليصل إشعارُ التعديل — فيُفسد الموعد
+ * ليُنبِّه عليه.
+ *
+ * وهذا زرٌّ يُكبَس متى شاء صاحبه ومهما شاء: لا مفتاحَ يمنع تكراره،
+ * لأن التكرار هو المقصود.
+ */
+const NUDGE_SUBJECTS = ['recitation', 'group', 'student'];
+
+/** مستلمو التنبيه ونصُّه الافتراضي، حسب موضوعه — أو null إن لم يُصرَّح به */
+const resolveNudge = async (req, subject, id) => {
+  const instituteId = req.user.institute;
+  const isManager = ['super_admin', 'admin'].includes(req.user.role);
+
+  if (subject === 'recitation') {
+    const rec = await Recitation.findOne({ _id: id, institute: instituteId })
+      .populate('student', 'name parentId')
+      .lean();
+    if (!rec) return { error: 404, message: 'الجلسة غير موجودة' };
+
+    // طرفا الجلسة يُنبِّهان عليها، والإدارة على أي جلسة
+    const isParty = [rec.teacher, rec.substitute, rec.student?._id]
+      .filter(Boolean)
+      .some((p) => p.toString() === req.user._id.toString());
+    if (!isManager && !isParty) {
+      return { error: 403, message: 'ليست جلستك' };
+    }
+
+    const recipients = [rec.teacher, rec.substitute, rec.student?._id,
+      rec.student?.parentId];
+    return {
+      recipients,
+      title: 'تذكير بموعد التسميع',
+      body: `تسميع ${rec.student?.name || 'الطالب'} يوم `
+        + `${formatDateArabic(rec.scheduledDate)} الساعة ${rec.scheduledTime}`,
+      deepLink: `/recitations/${rec._id}`
+    };
+  }
+
+  if (subject === 'group') {
+    const group = await Group.findOne({ _id: id, institute: instituteId })
+      .select('_id name teacher').lean();
+    if (!group) return { error: 404, message: 'الحلقة غير موجودة' };
+    if (!isManager && group.teacher?.toString() !== req.user._id.toString()) {
+      return { error: 403, message: 'حلقتك أنت فقط' };
+    }
+
+    const members = await User.find(
+      User.inGroupQuery(instituteId, group._id)
+    ).select('_id parentId').lean();
+    const recipients = [];
+    members.forEach((m) => {
+      recipients.push(m._id);
+      if (m.parentId) recipients.push(m.parentId);
+    });
+    return {
+      recipients,
+      title: `تنبيه من حلقة ${group.name}`,
+      body: `رسالة من شيخ حلقة ${group.name}`,
+      deepLink: `/groups/${group._id}`
+    };
+  }
+
+  // student
+  const student = await User.findOne({
+    _id: id,
+    ...User.memberQuery(instituteId)
+  }).select('name parentId').lean();
+  if (!student) return { error: 404, message: 'العضو غير موجود' };
+  // من يرى الطالب يُنبِّهه — والشيخ لا يرى إلا طلاب حلقاته
+  if (!(await canViewStudent(req, student._id))) {
+    return { error: 403, message: 'غير مصرّح' };
+  }
+
+  return {
+    recipients: [student._id, student.parentId],
+    title: 'تنبيه من الدار',
+    body: `رسالة تخصّ ${student.name}`,
+    // صفحة الطالب في التطبيق تقريرُه — لا مسار «/students/:id»
+    deepLink: `/reports/student/${student._id}`
+  };
+};
+
+// @desc    تنبيه يدويّ عن تسميعٍ أو حلقةٍ أو طالب — يُكبَس متى شاء صاحبه
+// @route   POST /api/notifications/nudge
+// @access  Private (الإدارة، وشيخ الحلقة، وطرفا الجلسة)
+exports.sendNudge = async (req, res) => {
+  try {
+    const { subject, id, title, body } = req.body;
+
+    if (!NUDGE_SUBJECTS.includes(subject)) {
+      return res.status(400).json({ success: false, message: 'موضوع التنبيه غير صحيح' });
+    }
+    if (!id) {
+      return res.status(400).json({ success: false, message: 'حدّد ما تُنبِّه عليه' });
+    }
+
+    const resolved = await resolveNudge(req, subject, id);
+    if (resolved.error) {
+      return res.status(resolved.error)
+        .json({ success: false, message: resolved.message });
+    }
+
+    // المرسِل لا يُنبِّه نفسه، ولا يتكرّر مستلم
+    const recipients = [...new Set(
+      resolved.recipients.filter(Boolean).map((r) => r.toString())
+    )].filter((r) => r !== req.user._id.toString());
+
+    if (recipients.length === 0) {
+      return res.status(400).json({ success: false, message: 'لا يوجد من يُنبَّه' });
+    }
+
+    await notify({
+      recipient: recipients,
+      sender: req.user._id,
+      type: 'general',
+      title: String(title || '').trim().slice(0, 120) || resolved.title,
+      message: String(body || '').trim().slice(0, 500) || resolved.body,
+      data: { deepLink: resolved.deepLink },
+      // تنبيهٌ عابر كإعلان الدار: يُكبَس ثانيةً متى لزم
+      expiresInHours: 24
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `تم إرسال التنبيه إلى ${recipients.length} مستلماً`,
+      data: { recipientCount: recipients.length }
+    });
+  } catch (error) {
+    logger.error('Error in sendNudge:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في إرسال التنبيه' });
   }
 };
 

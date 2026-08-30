@@ -415,7 +415,9 @@ exports.updateGradingRules = async (req, res) => {
     const next = { ...current };
 
     const numbers = [
-      'passScore', 'openPenalty', 'hesitationPenalty', 'promptPenalty'
+      'passScore', 'openPenalty', 'hesitationPenalty', 'promptPenalty',
+      // حدُّ تنبيه العلامة الضعيفة — صفرٌ يُطفئه
+      'lowScoreAlert'
     ];
     for (const f of numbers) {
       if (req.body[f] === undefined) continue;
@@ -477,12 +479,71 @@ exports.updateBanner = async (req, res) => {
       updatedBy: req.user._id,
       updatedAt: new Date()
     };
+    // المسار القديم يكتب إعلاناً واحداً — فيُجعل هو القائمة كلَّها، وإلا
+    // بقيت قائمةٌ قديمة تُعرض في النسخ الجديدة وتُخالف ما حُفظ هنا
+    institute.banners = [{
+      title: institute.banner.title,
+      body: institute.banner.body,
+      active: institute.banner.active
+    }];
     await institute.save();
 
     res.status(200).json({ success: true, message: 'تم تحديث الإعلان', data: institute.banner });
   } catch (error) {
     logger.error('Error in updateBanner:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في تحديث الإعلان' });
+  }
+};
+
+// @desc    حفظ إعلانات الدار (حتى خمسة)
+// @route   PUT /api/institutes/me/banners
+// @access  Private (super_admin, admin)
+//
+// و`banner` المفرد يبقى مكتوباً بأوّل مُفعَّل: النسخ المثبَّتة على أجهزة
+// الأعضاء تقرؤه وحده، ولا تُحدَّث كلُّها في يوم.
+exports.updateBanners = async (req, res) => {
+  try {
+    const list = Array.isArray(req.body.banners) ? req.body.banners : null;
+    if (!list) {
+      return res.status(400).json({ success: false, message: 'أرسل قائمة الإعلانات' });
+    }
+    if (list.length > 5) {
+      return res.status(400).json({ success: false, message: 'الإعلانات خمسةٌ على الأكثر' });
+    }
+
+    const institute = await Institute.findById(req.user.institute);
+    if (!institute) {
+      return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
+    }
+
+    // إعلانٌ بلا عنوانٍ ولا نصّ لا يُحفظ: بطاقةٌ فارغة تُمرَّر ولا تقول شيئاً
+    const cleaned = list
+      .map((b) => ({
+        title: String(b?.title || '').trim().slice(0, 120),
+        body: String(b?.body || '').trim().slice(0, 600),
+        active: b?.active !== false
+      }))
+      .filter((b) => b.title || b.body);
+
+    institute.banners = cleaned;
+    const first = cleaned.find((b) => b.active);
+    institute.banner = {
+      title: first?.title || '',
+      body: first?.body || '',
+      active: !!first,
+      updatedBy: req.user._id,
+      updatedAt: new Date()
+    };
+    await institute.save();
+
+    res.status(200).json({
+      success: true,
+      message: 'تم حفظ الإعلانات',
+      data: { banners: institute.banners, banner: institute.banner }
+    });
+  } catch (error) {
+    logger.error('Error in updateBanners:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في حفظ الإعلانات' });
   }
 };
 

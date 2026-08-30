@@ -25,6 +25,13 @@ const recitationSchema = new mongoose.Schema({
     ref: 'User',
     required: true
   },
+  // شيخٌ بديل اختياري — يُشعَر بالموعد كالأصيل، فإن تعذّر على الأصيل
+  // الحضور وجد الطالبُ من يُسمّع له بدل أن يضيع اللقاء
+  substitute: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null
+  },
   supervisor: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',

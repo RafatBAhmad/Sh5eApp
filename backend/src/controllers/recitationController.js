@@ -5,6 +5,7 @@ const Institute = require('../models/Institute');
 const Group = require('../models/Group');
 const { notify } = require('../utils/notify');
 const { normalizeParts } = require('../utils/quran');
+const { formatDateArabic } = require('../utils/dateFormat');
 const { scoreFromErrors, cleanErrors, rulesOf } = require('../utils/grading');
 const {
   sessionContentLabel,
@@ -24,11 +25,7 @@ const normalizeScheduledDate = (dateInput) => {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 };
 
-const formatDateArabic = (date) => {
-  return new Date(date).toLocaleDateString('ar-SA-u-ca-gregory', {
-    year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC'
-  });
-};
+
 
 // Load a recitation scoped to the caller's institute (IDOR-safe)
 const findScopedRecitation = (id, user) => {
@@ -137,7 +134,7 @@ const pageInRange = (v) => {
 exports.createRecitation = async (req, res) => {
   try {
     const {
-      studentId, teacherId, parts, passages,
+      studentId, teacherId, substituteId, parts, passages,
       scheduledDate, scheduledTime, notes,
       kind, reviewRange,
       pageFrom, pageTo, planProgressId, planItemIndex
@@ -173,10 +170,27 @@ exports.createRecitation = async (req, res) => {
 
     // طرفا الجلسة عضوان في الدار أياً كان دورهما: الشيخ قد يكون طالباً
     // لشيخٍ آخر، والطالب يُسمِّع لزميله. الأدوار لا تحدّد من يسمّع لمن.
-    const [student, teacher] = await Promise.all([
+    const [student, teacher, substitute] = await Promise.all([
       User.findOne({ _id: studentId, ...User.memberQuery(req.user.institute) }),
-      User.findOne({ _id: teacherId, ...User.memberQuery(req.user.institute) })
+      User.findOne({ _id: teacherId, ...User.memberQuery(req.user.institute) }),
+      // البديل اختياري — لكنه إن ذُكر فليكن عضواً في الدار كالأصيل
+      substituteId
+        ? User.findOne({ _id: substituteId, ...User.memberQuery(req.user.institute) })
+        : Promise.resolve(null)
     ]);
+
+    if (substituteId && !substitute) {
+      return res.status(404).json({
+        success: false,
+        message: 'الشيخ البديل غير موجود في الدار'
+      });
+    }
+    if (substituteId && substituteId.toString() === teacherId.toString()) {
+      return res.status(400).json({
+        success: false,
+        message: 'البديل هو الأصيل نفسه — اختر غيره أو اتركه فارغاً'
+      });
+    }
 
     if (!student) {
       return res.status(404).json({
@@ -242,6 +256,7 @@ exports.createRecitation = async (req, res) => {
         institute: req.user.institute,
         group: student.membershipFor(req.user.institute)?.group || null,
         teacher: teacherId,
+        substitute: substitute?._id || null,
         supervisor: req.user._id,
         parts: normalizeParts(parts),
         passages: hasPassages
@@ -282,6 +297,7 @@ exports.createRecitation = async (req, res) => {
     await recitation.populate([
       { path: 'student', select: 'name phoneNumber' },
       { path: 'teacher', select: 'name' },
+      { path: 'substitute', select: 'name' },
       { path: 'supervisor', select: 'name' }
     ]);
 
@@ -311,6 +327,18 @@ exports.createRecitation = async (req, res) => {
         type: 'recitation_scheduled',
         title: 'تسميع محجوز لك',
         message: `${student.name} يُسمِّع لك يوم ${dateStr} الساعة ${scheduledTime}`,
+        data: { recitationId: recitation._id.toString() }
+      });
+    }
+
+    // البديل يُشعَر كالأصيل: لا معنى لتعيينه إن لم يعلم أنه معيَّن
+    if (substitute && substitute._id.toString() !== booker) {
+      await notify({
+        recipient: substitute._id,
+        sender: req.user._id,
+        type: 'recitation_scheduled',
+        title: 'أنت شيخٌ بديل في تسميع',
+        message: `${student.name} يُسمِّع لـ${teacher.name} يوم ${dateStr} الساعة ${scheduledTime} — أنت البديل`,
         data: { recitationId: recitation._id.toString() }
       });
     }
@@ -387,6 +415,8 @@ exports.getRecitations = async (req, res) => {
       Recitation.find(query)
         .populate('student', 'name phoneNumber')
         .populate('teacher', 'name')
+      .populate('substitute', 'name')
+        .populate('substitute', 'name')
         .populate('supervisor', 'name')
         .sort({ scheduledDate: -1, scheduledTime: -1 })
         .skip(skip)
@@ -653,12 +683,21 @@ exports.updateRecitationResult = async (req, res) => {
   }
 };
 
-// @desc    Cancel or reschedule recitation
+// @desc    تعديل موعد التسميع ومادّته وأطرافه، أو إلغاؤه
 // @route   PUT /api/recitations/:id
 // @access  Private (super_admin, admin, or the assigned teacher)
+//
+// كان لا يقبل إلا الموعد والملاحظات، فمن أخطأ في **المادّة** أو في
+// **الشيخ** لزمه أن يُلغي الجلسة ويحجز غيرها — يضيع سجلُّها ويصل
+// الطرفين إشعارُ إلغاءٍ ثم إشعارُ حجزٍ عن الجلسة الواحدة. صار يقبل
+// المادّة (الأجزاء والمقاطع ونطاق السرد ونوع الجلسة) والشيخَ والبديل.
 exports.updateRecitation = async (req, res) => {
   try {
-    const { scheduledDate, scheduledTime, status, notes } = req.body;
+    const {
+      scheduledDate, scheduledTime, status, notes,
+      parts, passages, kind, reviewRange,
+      teacherId, substituteId, pageFrom, pageTo
+    } = req.body;
 
     const recitation = await findScopedRecitation(req.params.id, req.user);
 
@@ -694,6 +733,103 @@ exports.updateRecitation = async (req, res) => {
     }
     if (notes !== undefined) recitation.notes = notes;
 
+    // ===== المادّة =====
+    const sessionKind = ['memorization', 'block_review', 'cumulative_review']
+      .includes(kind) ? kind : null;
+    if (sessionKind) recitation.kind = sessionKind;
+    const nowReview = ['block_review', 'cumulative_review']
+      .includes(recitation.kind);
+
+    if (nowReview && reviewRange !== undefined) {
+      const from = Number(reviewRange?.from);
+      const to = Number(reviewRange?.to);
+      if (!Number.isInteger(from) || !Number.isInteger(to) ||
+          from < 1 || to > 30 || from > to) {
+        return res.status(400).json({
+          success: false,
+          message: 'حدد نطاق السرد: من جزء إلى جزء (بين 1 و30)'
+        });
+      }
+      recitation.reviewRange = { from, to };
+      recitation.parts = [];
+      recitation.passages = [];
+    }
+
+    if (!nowReview) {
+      if (Array.isArray(parts)) {
+        recitation.parts = normalizeParts(parts);
+        if (recitation.parts.length) recitation.passages = [];
+      }
+      if (Array.isArray(passages)) {
+        recitation.passages = passages
+          .map((p) => ({
+            surah: String(p.surah || '').trim(),
+            fromAyah: p.fromAyah != null ? Number(p.fromAyah) : undefined,
+            toAyah: p.toAyah != null ? Number(p.toAyah) : undefined
+          }))
+          .filter((p) => p.surah);
+        if (recitation.passages.length) recitation.parts = [];
+      }
+      // جلسةُ حفظٍ بلا مادّة لا معنى لها — والتعديل لا يجوز أن يُفرغها
+      if (recitation.parts.length === 0 && recitation.passages.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'حدد محتوى التسميع: أجزاء أو مقاطع (سورة من آية إلى آية)'
+        });
+      }
+      recitation.reviewRange = { from: null, to: null };
+    }
+
+    if (pageFrom !== undefined) recitation.pageFrom = pageInRange(pageFrom);
+    if (pageTo !== undefined) recitation.pageTo = pageInRange(pageTo);
+
+    // ===== الأطراف =====
+    let newTeacher = null;
+    if (teacherId && teacherId.toString() !== recitation.teacher.toString()) {
+      newTeacher = await User.findOne({
+        _id: teacherId,
+        ...User.memberQuery(req.user.institute)
+      }).select('name');
+      if (!newTeacher) {
+        return res.status(404).json({
+          success: false,
+          message: 'الشيخ غير موجود في الدار'
+        });
+      }
+      if (teacherId.toString() === recitation.student.toString()) {
+        return res.status(400).json({
+          success: false,
+          message: 'لا يُسمّع أحدٌ لنفسه'
+        });
+      }
+      recitation.teacher = newTeacher._id;
+    }
+
+    let newSubstitute = null;
+    if (substituteId !== undefined) {
+      if (!substituteId) {
+        recitation.substitute = null;
+      } else {
+        newSubstitute = await User.findOne({
+          _id: substituteId,
+          ...User.memberQuery(req.user.institute)
+        }).select('name');
+        if (!newSubstitute) {
+          return res.status(404).json({
+            success: false,
+            message: 'الشيخ البديل غير موجود في الدار'
+          });
+        }
+        if (newSubstitute._id.toString() === recitation.teacher.toString()) {
+          return res.status(400).json({
+            success: false,
+            message: 'البديل هو الأصيل نفسه — اختر غيره أو اتركه فارغاً'
+          });
+        }
+        recitation.substitute = newSubstitute._id;
+      }
+    }
+
     try {
       await recitation.save();
     } catch (error) {
@@ -708,7 +844,8 @@ exports.updateRecitation = async (req, res) => {
 
     await recitation.populate([
       { path: 'student', select: 'name phoneNumber' },
-      { path: 'teacher', select: 'name' }
+      { path: 'teacher', select: 'name' },
+      { path: 'substitute', select: 'name' }
     ]);
 
     if (isReschedule || status === 'cancelled') {
@@ -720,6 +857,33 @@ exports.updateRecitation = async (req, res) => {
         message: status === 'cancelled'
           ? 'تم إلغاء موعد التسميع الخاص بك'
           : `تم تعديل موعد التسميع إلى ${formatDateArabic(recitation.scheduledDate)} الساعة ${recitation.scheduledTime}`,
+        data: { recitationId: recitation._id.toString() }
+      });
+    }
+
+    // الشيخ الجديد يُخبَر أن جلسةً نُقلت إليه — وإلا كُلّف بما لا يعلم
+    if (newTeacher && newTeacher._id.toString() !== req.user._id.toString()) {
+      await notify({
+        recipient: newTeacher._id,
+        sender: req.user._id,
+        type: 'recitation_scheduled',
+        title: 'نُقل إليك تسميع',
+        message: `${recitation.student.name} يُسمِّع لك يوم `
+          + `${formatDateArabic(recitation.scheduledDate)} الساعة `
+          + `${recitation.scheduledTime}`,
+        data: { recitationId: recitation._id.toString() }
+      });
+    }
+
+    if (newSubstitute && newSubstitute._id.toString() !== req.user._id.toString()) {
+      await notify({
+        recipient: newSubstitute._id,
+        sender: req.user._id,
+        type: 'recitation_scheduled',
+        title: 'أنت شيخٌ بديل في تسميع',
+        message: `${recitation.student.name} يُسمِّع يوم `
+          + `${formatDateArabic(recitation.scheduledDate)} الساعة `
+          + `${recitation.scheduledTime} — أنت البديل`,
         data: { recitationId: recitation._id.toString() }
       });
     }

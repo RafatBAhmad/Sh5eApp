@@ -556,14 +556,22 @@ exports.deleteGroup = async (req, res) => {
   }
 };
 
-// @desc    إلغاء لقاء الحلقة في تاريخ محدد + إشعار طلابها حصراً
+// @desc    إلغاء لقاء الحلقة في تاريخ محدد أو تأجيله + إشعار طلابها حصراً
 // @route   POST /api/groups/:id/cancel
 // @access  Private (شيخ الحلقة، المشرف، المدير)
+//
+// `postponedTo` ("HH:MM") يجعلها تأجيلاً إلى ساعةٍ من اليوم نفسه بدل
+// الإلغاء التامّ — ويتبعه تذكيرُ ما قبل الساعة على الوقت الجديد.
 exports.cancelSession = async (req, res) => {
   try {
     const { date, note } = req.body;
     if (!date) {
       return res.status(400).json({ success: false, message: 'حدد تاريخ اللقاء الملغى' });
+    }
+
+    const postponedTo = String(req.body.postponedTo || '').trim() || null;
+    if (postponedTo && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(postponedTo)) {
+      return res.status(400).json({ success: false, message: 'وقت التأجيل غير صحيح' });
     }
 
     const group = await Group.findOne({ _id: req.params.id, institute: req.user.institute });
@@ -581,16 +589,32 @@ exports.cancelSession = async (req, res) => {
     const day = new Date(date);
     day.setUTCHours(0, 0, 0, 0);
 
+    // قرار اليوم يُستبدل لا يُرفض: من أجّل ثم رأى الإلغاء أولى، أو أجّل
+    // إلى ساعةٍ ثم بدا له غيرها، يكتب قراره الأخير على الأول
+    const existing = await SessionCancellation.findOne({
+      group: group._id,
+      date: day
+    }).lean();
+    if (existing && !existing.postponedTo && !postponedTo) {
+      return res.status(409).json({ success: false, message: 'لقاء هذا اليوم ملغى مسبقاً' });
+    }
+
     let cancellation;
     try {
-      cancellation = await SessionCancellation.create({
-        group: group._id,
-        institute: req.user.institute,
-        date: day,
-        note: (note || '').trim(),
-        cancelledBy: req.user._id
-      });
+      cancellation = await SessionCancellation.findOneAndUpdate(
+        { group: group._id, date: day },
+        {
+          $set: {
+            institute: req.user.institute,
+            postponedTo,
+            note: (note || '').trim(),
+            cancelledBy: req.user._id
+          }
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: true }
+      );
     } catch (e) {
+      // سباقُ إدخالٍ متزامن — والقرار الآخر قد سبق فلا يُكتب فوقه
       if (e.code === 11000) {
         return res.status(409).json({ success: false, message: 'لقاء هذا اليوم ملغى مسبقاً' });
       }
@@ -613,15 +637,22 @@ exports.cancelSession = async (req, res) => {
         recipient: recipients,
         sender: req.user._id,
         type: 'general',
-        title: `إلغاء لقاء ${group.name}`,
-        message: `أُلغي لقاء حلقة ${group.name} ليوم ${dateStr}.${note ? ' ' + note : ''}`,
+        title: postponedTo
+          ? `تأجيل لقاء ${group.name}`
+          : `إلغاء لقاء ${group.name}`,
+        message: postponedTo
+          ? `أُجّل لقاء حلقة ${group.name} ليوم ${dateStr} إلى الساعة `
+            + `${postponedTo}.${note ? ' ' + note : ''}`
+          : `أُلغي لقاء حلقة ${group.name} ليوم ${dateStr}.${note ? ' ' + note : ''}`,
         data: { deepLink: `/groups/${group._id}` }
       }).catch(() => {});
     }
 
     res.status(201).json({
       success: true,
-      message: `تم إلغاء اللقاء وإشعار ${students.length} طالباً`,
+      message: postponedTo
+        ? `تم تأجيل اللقاء إلى ${postponedTo} وإشعار ${students.length} طالباً`
+        : `تم إلغاء اللقاء وإشعار ${students.length} طالباً`,
       data: cancellation
     });
   } catch (error) {

@@ -8,7 +8,8 @@ const {
   getStats,
   getChildren,
   getMonthlyAwards,
-  getStudentLog
+  getStudentLog,
+  getTermCertificate
 } = require('../controllers/reportController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
@@ -35,6 +36,14 @@ router.get(
   [param('id').isMongoId().withMessage('معرف غير صحيح')],
   validate,
   getStudentLog
+);
+
+// شهادة آخر الفصل — كشهادة المدرسة: تُحسب من السجلّ ولا تُخزَّن
+router.get(
+  '/students/:id/term-certificate',
+  [param('id').isMongoId().withMessage('معرف غير صحيح')],
+  validate,
+  getTermCertificate
 );
 
 // أبناء ولي أمر — لفتح تقرير التقدم لكل ابن

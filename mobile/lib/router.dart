@@ -15,6 +15,7 @@ import 'screens/members/members_screen.dart';
 import 'screens/groups/group_details_screen.dart';
 import 'screens/groups/attendance_screen.dart';
 import 'screens/certificates/certificates_screen.dart';
+import 'screens/certificates/term_certificate_screen.dart';
 import 'screens/developer/developer_screen.dart';
 import 'screens/press/press_screen.dart';
 import 'screens/press/dar_press_screen.dart';
@@ -198,6 +199,14 @@ GoRouter createRouter(AuthProvider authProvider) {
       GoRoute(
         path: '/reports/student/:id/log',
         builder: (context, state) => StudentLogScreen(
+          studentId: state.pathParameters['id']!,
+          studentName: state.uri.queryParameters['name'],
+        ),
+      ),
+      // شهادة آخر الفصل — يفتحها الطالب ووليّه وشيخه، وتُطبع
+      GoRoute(
+        path: '/reports/student/:id/term-certificate',
+        builder: (context, state) => TermCertificateScreen(
           studentId: state.pathParameters['id']!,
           studentName: state.uri.queryParameters['name'],
         ),

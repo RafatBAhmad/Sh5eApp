@@ -270,12 +270,27 @@ class RecitationProvider with ChangeNotifier {
   }
 
   /// إلغاء أو إعادة جدولة تسميع
+  /// تعديل التسميع — موعده ومادّته وأطرافه.
+  ///
+  /// كان لا يُرسل إلا الموعد والحالة، فمن أخطأ في المادّة أو في الشيخ
+  /// لزمه أن يُلغي الجلسة ويحجز غيرها.
+  ///
+  /// و[clearSubstitute] تمحو البديل: حذفُ المفتاح يعني «لا تمسّه»،
+  /// فلا سبيل إلى المحو إلا بإرسال قيمةٍ فارغة صراحةً.
   Future<bool> updateRecitation({
     required String recitationId,
     DateTime? scheduledDate,
     String? scheduledTime,
     String? status,
     String? notes,
+    List<int>? partNumbers,
+    List<Map<String, dynamic>>? passages,
+    String? kind,
+    int? reviewFrom,
+    int? reviewTo,
+    String? teacherId,
+    String? substituteId,
+    bool clearSubstitute = false,
   }) async {
     _error = null;
 
@@ -288,6 +303,17 @@ class RecitationProvider with ChangeNotifier {
           if (scheduledTime != null) 'scheduledTime': scheduledTime,
           if (status != null) 'status': status,
           if (notes != null) 'notes': notes,
+          if (partNumbers != null)
+            'parts': partNumbers.map((n) => {'partNumber': n}).toList(),
+          if (passages != null) 'passages': passages,
+          if (kind != null) 'kind': kind,
+          if (reviewFrom != null && reviewTo != null)
+            'reviewRange': {'from': reviewFrom, 'to': reviewTo},
+          if (teacherId != null) 'teacherId': teacherId,
+          if (clearSubstitute)
+            'substituteId': ''
+          else if (substituteId != null)
+            'substituteId': substituteId,
         },
         requiresAuth: true,
       );

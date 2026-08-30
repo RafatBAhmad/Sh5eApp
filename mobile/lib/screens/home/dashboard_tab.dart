@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' as intl;
@@ -23,13 +25,41 @@ class DashboardTab extends StatefulWidget {
 }
 
 class _DashboardTabState extends State<DashboardTab> {
-  Map<String, dynamic>? _banner; // إعلان الدار العام
+  /// إعلانات الدار المُفعَّلة — تُعرض بطاقاتٍ متتالية
+  List<Map<String, dynamic>> _banners = const [];
   List<String> _rules = const []; // قوانين الدار
+
+  final _bannerPage = PageController();
+  Timer? _bannerTimer;
+  int _bannerIndex = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadData());
+  }
+
+  @override
+  void dispose() {
+    _bannerTimer?.cancel();
+    _bannerPage.dispose();
+    super.dispose();
+  }
+
+  /// التبديل التلقائي كل عشر ثوانٍ — ولا يبدأ لإعلانٍ واحد: بطاقةٌ
+  /// وحيدة «تنتقل» إلى نفسها حركةً بلا معنى
+  void _armBannerTimer() {
+    _bannerTimer?.cancel();
+    if (_banners.length < 2) return;
+    _bannerTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (!mounted || !_bannerPage.hasClients) return;
+      final next = (_bannerIndex + 1) % _banners.length;
+      _bannerPage.animateToPage(
+        next,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeInOut,
+      );
+    });
   }
 
   Future<void> _loadData() async {
@@ -56,7 +86,23 @@ class _DashboardTabState extends State<DashboardTab> {
       if (res['success'] == true && mounted) {
         final data = res['data'] ?? {};
         setState(() {
-          _banner = data['banner'] as Map<String, dynamic>?;
+          // القائمة أولاً، وإلا فالإعلان المفرد — خادمٌ لم يُحدَّث بعد
+          // لا يرسل إلا هو
+          final list = data['banners'];
+          if (list is List && list.isNotEmpty) {
+            _banners = list
+                .map((b) => Map<String, dynamic>.from(b as Map))
+                .where((b) => b['active'] != false)
+                .toList();
+          } else {
+            final one = data['banner'] as Map<String, dynamic>?;
+            _banners = (one != null && one['active'] == true) ? [one] : const [];
+          }
+          _bannerIndex = 0;
+          // القائمة قد تصغر إلى واحدٍ فيلزم إيقاف المؤقّت، أو تكبر
+          // فيلزم تسليحه — و`_armBannerTimer` تفعل الأمرين
+          _bannerTimer?.cancel();
+          _bannerTimer = null;
           _rules = (data['rules'] as List?)
                   ?.map((r) => (r['text'] ?? '').toString())
                   .where((t) => t.isNotEmpty)
@@ -69,6 +115,24 @@ class _DashboardTabState extends State<DashboardTab> {
 
   /// واجب الحلقة القادمة الذي حدده الشيخ لهذا العضو
   Map<String, dynamic>? _assignment;
+
+  /// «علامتك في آخر لقاء» — سطرٌ واحد من حفظٍ ومراجعةٍ وتقييم، أو فارغ
+  /// إن لم تُسجَّل علامة بعد.
+  ///
+  /// العلامة من ١٠٠ كما يضعها الشيخ، والتقييم نجومٌ من خمس.
+  String get _lastSessionLine {
+    final last = (_assignment?['lastSession'] as Map?) ?? const {};
+    final parts = <String>[];
+    final mem = (last['memorization'] as Map?)?['grade'];
+    final rev = (last['review'] as Map?)?['grade'];
+    final rating = last['rating'];
+    if (mem != null) parts.add('حفظ $mem');
+    if (rev != null) parts.add('مراجعة $rev');
+    // num لا int: التقييم قد يصل ٤ أو ٤٫٠ حسب ما خزّنته القاعدة
+    final stars = num.tryParse('$rating')?.round() ?? 0;
+    if (stars > 0) parts.add('التقييم ${'★' * stars}');
+    return parts.isEmpty ? '' : 'علامتك في آخر لقاء: ${parts.join(' • ')}';
+  }
 
   Future<void> _loadAssignment() async {
     try {
@@ -316,9 +380,12 @@ class _DashboardTabState extends State<DashboardTab> {
                   child: _buildDuesAlert(user)),
 
             // واجب الحلقة القادمة الذي حدده الشيخ
+            // تظهر البطاقة بالعلامة وحدها أيضاً: قد يضع الشيخ العلامة
+            // ولا يكتب واجباً، فتبقى علامة الطالب محجوبةً عنه بلا سبب
             if (_assignment != null &&
                 ('${_assignment!['memorization'] ?? ''}'.isNotEmpty ||
-                    '${_assignment!['review'] ?? ''}'.isNotEmpty))
+                    '${_assignment!['review'] ?? ''}'.isNotEmpty ||
+                    _lastSessionLine.isNotEmpty))
               FadeInUp(
                 delay: const Duration(milliseconds: 75),
                 child: Card(
@@ -335,9 +402,18 @@ class _DashboardTabState extends State<DashboardTab> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('واجب الحلقة القادمة',
-                                  style:
-                                      TextStyle(fontWeight: FontWeight.bold)),
+                              // العنوان يتبع ما فيها: بطاقةٌ بلا واجبٍ
+                              // عنوانها «واجب» تُوهم أن ثمّ واجباً
+                              Text(
+                                '${_assignment!['memorization'] ?? ''}'
+                                            .isNotEmpty ||
+                                        '${_assignment!['review'] ?? ''}'
+                                            .isNotEmpty
+                                    ? 'واجب الحلقة القادمة'
+                                    : 'آخر لقاء',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold),
+                              ),
                               if ('${_assignment!['memorization'] ?? ''}'
                                   .isNotEmpty)
                                 Text('حفظ: ${_assignment!['memorization']}',
@@ -351,6 +427,16 @@ class _DashboardTabState extends State<DashboardTab> {
                                     style: TextStyle(
                                         fontSize: 11,
                                         color: Colors.grey[600])),
+                              // علامة آخر لقاء بجانب المطلوب منه: كان
+                              // الخادم يُرسلها ولا تُعرض، فيرى الطالب ما
+                              // عليه ولا يرى ما ناله
+                              if (_lastSessionLine.isNotEmpty) ...[
+                                const Divider(height: 14),
+                                Text(_lastSessionLine,
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600)),
+                              ],
                             ],
                           ),
                         ),
@@ -396,10 +482,10 @@ class _DashboardTabState extends State<DashboardTab> {
               ),
             ),
 
-            // إعلان الدار العام (بانر متدرّج قابل للتوسّع)
-            if (_banner != null && _banner!['active'] == true)
+            // إعلانات الدار — بطاقاتٌ تُمرَّر وتنتقل وحدها
+            if (_banners.isNotEmpty)
               FadeInUp(delay: const Duration(milliseconds: 90),
-                  child: _buildBanner()),
+                  child: _buildBanners()),
 
             // حلقتي (للطالب) — من فيها ومحادثتها
             if ((user.isStudent || user.isParent) && user.groupId != null)
@@ -600,10 +686,55 @@ class _DashboardTabState extends State<DashboardTab> {
     );
   }
 
+  /// الإعلانات بطاقاتٍ متتالية: تُمرَّر باليد وتنتقل وحدها كل عشر ثوانٍ.
+  ///
+  /// ارتفاعٌ ثابت لا مرن: PageView يتطلّب حدّاً، وبطاقاتٌ متفاوتة الطول
+  /// تجعل الصفحة تقفز مع كل انتقال.
+  Widget _buildBanners() {
+    // المؤقّت يُسلَّح بعد أن يُبنى الشريط: قبله لا عملاء لـPageController
+    if (_bannerTimer == null && _banners.length > 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _armBannerTimer());
+    }
+    if (_banners.length == 1) return _buildBanner(_banners.first);
+
+    return Column(
+      children: [
+        SizedBox(
+          height: 92,
+          child: PageView.builder(
+            controller: _bannerPage,
+            itemCount: _banners.length,
+            onPageChanged: (i) => setState(() => _bannerIndex = i),
+            itemBuilder: (_, i) => _buildBanner(_banners[i]),
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(
+            _banners.length,
+            (i) => AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              width: i == _bannerIndex ? 18 : 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: i == _bannerIndex
+                    ? AppTheme.secondaryColor
+                    : Colors.grey.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   /// شريط الإعلان بتصميم متدرّج ناعم — يتوسّع كـ Modal أنيق عند النقر
-  Widget _buildBanner() {
-    final title = (_banner!['title'] ?? '').toString();
-    final body = (_banner!['body'] ?? '').toString();
+  Widget _buildBanner(Map<String, dynamic> banner) {
+    final title = (banner['title'] ?? '').toString();
+    final body = (banner['body'] ?? '').toString();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       child: ClipRRect(

@@ -8,8 +8,10 @@ const { notify } = require('../utils/notify');
  * تذكير طلاب الحلقة قبل موعدها.
  *
  * الحلقة موعدها في جدول الحلقة نفسها (يوم + ساعة)، ولم يكن أحد يُذكِّر به:
- * يمرّ الموعد فيتخلّف الطالب لا لأنه تكاسل بل لأنه نسي. نُرسل تنبيهين:
- * قبل نصف ساعة وقبل عشر دقائق.
+ * يمرّ الموعد فيتخلّف الطالب لا لأنه تكاسل بل لأنه نسي. نُرسل ثلاثة
+ * تنبيهات: قبل ساعة، وقبل نصف ساعة، وقبل عشر دقائق. والساعةُ أُضيفت
+ * لأنها المهلة التي يتصرّف فيها الطالب فعلاً: من عَلِم قبل عشر دقائق
+ * لا يستطيع أن يعتذر ولا أن يستعدّ.
  *
  * تُنفَّذ كل خمس دقائق، وتلتقط كل موعد يقع ضمن نافذة التذكير. ولئلا
  * يتكرّر التنبيه في كل دورة، نُعلِّم كل تذكير بمفتاح (الحلقة + اليوم +
@@ -40,7 +42,7 @@ const reminderKey = (groupId, date, lead) =>
  * @param {number[]} leads دقائق التذكير قبل الموعد
  * @param {number} windowMinutes سعة النافذة (يجب أن تساوي فترة التشغيل)
  */
-async function runReminderCycle(now = new Date(), leads = [30, 10], windowMinutes = 5) {
+async function runReminderCycle(now = new Date(), leads = [60, 30, 10], windowMinutes = 5) {
   // Notification يُستورد هنا لا في الأعلى كي تبقى الدالة قابلة للاختبار
   const Notification = require('../models/Notification');
 
@@ -55,11 +57,22 @@ async function runReminderCycle(now = new Date(), leads = [30, 10], windowMinute
     .lean();
 
   let sent = 0;
+  const dayStart = new Date(Date.UTC(
+    now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 
   for (const group of groups) {
+    // قرار اليوم في هذه الحلقة: إلغاءٌ فلا تذكير، أو تأجيلٌ فالتذكير
+    // على الوقت الجديد — ومن ذُكِّر بموعدٍ أُجّل ذهب إلى لا أحد
+    const decision = await SessionCancellation.findOne({
+      group: group._id,
+      date: dayStart
+    }).select('postponedTo').lean();
+    if (decision && !decision.postponedTo) continue;
+
     for (const slot of group.schedule || []) {
       if (slot.day !== dayName) continue;
-      const start = minutesOf(slot.startTime);
+      const time = decision?.postponedTo || slot.startTime;
+      const start = minutesOf(time);
       if (start == null) continue;
 
       for (const lead of leads) {
@@ -74,15 +87,6 @@ async function runReminderCycle(now = new Date(), leads = [30, 10], windowMinute
           'data.reminderKey': key
         });
         if (already) continue;
-
-        // حلقة مُلغاة اليوم لا يُذكَّر بها
-        const dayStart = new Date(Date.UTC(
-          now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-        const cancelled = await SessionCancellation.exists({
-          group: group._id,
-          date: dayStart
-        });
-        if (cancelled) continue;
 
         const members = await User.find(
           User.inGroupQuery(group.institute, group._id)
@@ -100,12 +104,17 @@ async function runReminderCycle(now = new Date(), leads = [30, 10], windowMinute
           recipient: recipients,
           type: 'recitation_reminder',
           title: `تذكير: حلقة ${group.name}`,
-          message: lead >= 30
-            ? `تبدأ حلقتك بعد نصف ساعة (${slot.startTime})`
-            : `تبدأ حلقتك بعد ${lead} دقائق (${slot.startTime})`,
+          message: (lead >= 60
+            ? `تبدأ حلقتك بعد ساعة (${time})`
+            : lead >= 30
+              ? `تبدأ حلقتك بعد نصف ساعة (${time})`
+              : `تبدأ حلقتك بعد ${lead} دقائق (${time})`)
+            + (decision?.postponedTo ? ' — موعدٌ مؤجَّل' : ''),
           data: {
             groupId: group._id.toString(),
-            reminderKey: key
+            reminderKey: key,
+            // يفتح التطبيقُ عليها ورقةَ الاعتذار وزرَّي الشيخ
+            sessionDate: dayStart.toISOString().slice(0, 10)
           },
           // التذكير عابر: ينتهي أجله بانتهاء اليوم فلا يتراكم في اللوحة
           expiresInHours: 12
@@ -119,19 +128,105 @@ async function runReminderCycle(now = new Date(), leads = [30, 10], windowMinute
   return sent;
 }
 
+
+/**
+ * تذكير بموعد التسميع قبله بيوم — للطالب ووليّ أمره والشيخ والبديل
+ * وإدارة الدار.
+ *
+ * تذكيرُ الحلقة قبل ساعةٍ لا يكفي للتسميع: التسميع يُستعدّ له، ومن
+ * عَلِم قبل ساعةٍ لم يبقَ له وقتٌ يراجع فيه.
+ *
+ * ويُرسَل في ساعةٍ مدنيّة لا عند منتصف الليل: الدورة تعمل كل خمس دقائق،
+ * فلولا هذا القيد لوصل التذكير الثانيةَ صباحاً وأيقظ البيت كلَّه.
+ */
+async function runDayBeforeCycle(now = new Date(), sendHour = 8) {
+  const Notification = require('../models/Notification');
+  const Recitation = require('../models/Recitation');
+
+  if (now.getUTCHours() < sendHour) return 0;
+
+  // الغد تقويمياً — والمواعيد مخزَّنة تواريخَ تقويمية محضة
+  const tomorrow = new Date(Date.UTC(
+    now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+
+  const sessions = await Recitation.find({
+    scheduledDate: tomorrow,
+    status: { $in: ['scheduled', 'rescheduled'] },
+    archived: { $ne: true }
+  })
+    .select('student teacher substitute institute scheduledTime')
+    .populate('student', 'name parentId')
+    .lean();
+
+  let sent = 0;
+
+  for (const session of sessions) {
+    const key = `recitation:${session._id}:day`;
+    const already = await Notification.exists({
+      type: 'recitation_reminder',
+      'data.reminderKey': key
+    });
+    if (already) continue;
+
+    const recipients = [session.teacher];
+    if (session.substitute) recipients.push(session.substitute);
+    if (session.student?._id) recipients.push(session.student._id);
+    if (session.student?.parentId) recipients.push(session.student.parentId);
+
+    // الإدارة تُذكَّر أيضاً — هي من يتابع أن الموعد وقع فعلاً
+    const admins = await User.find(
+      User.memberQuery(session.institute, ['super_admin', 'admin'])
+    ).select('_id').lean();
+    admins.forEach((a) => recipients.push(a._id));
+
+    const unique = [...new Set(recipients.filter(Boolean).map((r) => r.toString()))];
+    if (unique.length === 0) continue;
+
+    await notify({
+      recipient: unique,
+      type: 'recitation_reminder',
+      title: 'تذكير: تسميع غداً',
+      message: `${session.student?.name || 'الطالب'} له تسميع غداً `
+        + `الساعة ${session.scheduledTime}`,
+      data: {
+        recitationId: session._id.toString(),
+        reminderKey: key
+      },
+      // ينتهي أجله بانقضاء الموعد فلا يتراكم في اللوحة
+      expiresInHours: 36
+    });
+    sent += unique.length;
+  }
+
+  if (sent > 0) logger.info(`Day-before recitation reminders sent: ${sent}`);
+  return sent;
+}
+
 const FIVE_MIN_MS = 5 * 60 * 1000;
 
 function startSessionReminderJob({ intervalMs = FIVE_MIN_MS } = {}) {
   if (process.env.NODE_ENV === 'test') return null;
   const windowMinutes = Math.max(1, Math.round(intervalMs / 60000));
-  const tick = () =>
-    runReminderCycle(new Date(), [30, 10], windowMinutes).catch((error) =>
+  const tick = () => {
+    const now = new Date();
+    runReminderCycle(now, [60, 30, 10], windowMinutes).catch((error) =>
       logger.error('Session reminder cycle failed', { error: error.message })
     );
+    // تذكير الغد يجري في الدورة نفسها: مؤقّتٌ ثانٍ لدورةٍ يومية إسرافٌ،
+    // والمفتاح يمنع التكرار مهما تكرّرت الدورة
+    runDayBeforeCycle(now).catch((error) =>
+      logger.error('Day-before reminder cycle failed', { error: error.message })
+    );
+  };
   const timer = setInterval(tick, intervalMs);
   timer.unref?.();
   logger.info(`Session reminder job started (every ${windowMinutes} min)`);
   return timer;
 }
 
-module.exports = { startSessionReminderJob, runReminderCycle, minutesOf };
+module.exports = {
+  startSessionReminderJob,
+  runReminderCycle,
+  runDayBeforeCycle,
+  minutesOf
+};
