@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../../models/grading_rules.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../providers/report_provider.dart';
@@ -436,8 +437,10 @@ class _LastSessionCard extends StatelessWidget {
   final Map<String, dynamic> session;
   const _LastSessionCard({required this.session});
 
+  // fmt لا toStringAsFixed(0): دارٌ أوزانها عشرية تُخرج ٩٦٫٢٥، وتقريبُها
+  // إلى ٩٦ يُري الطالب غيرَ علامته
   String _gradeText(dynamic grade) =>
-      grade == null ? '—' : '${(grade as num).toStringAsFixed(0)} / 100';
+      grade == null ? '—' : '${GradingRules.fmt(grade as num)} / 100';
 
   Widget _gradeTile(String label, String value, Color color) => Column(
         children: [

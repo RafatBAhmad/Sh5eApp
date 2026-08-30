@@ -94,6 +94,70 @@ describe('قاعدة العلامات في الدار', () => {
     expect(res.statusCode).toBe(400);
   });
 
+  // دارٌ تجعل الفتح درجةً ونصفاً والتنبيه رُبعَ درجة — والكسر يُحفظ كما
+  // كُتب لا يُقرَّب إلى صحيح
+  it('يقبل الأوزان العشرية ويحفظها كما هي', async () => {
+    const res = await request(app)
+      .put('/api/institutes/me/grading-rules')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({
+        passScore: 62.5,
+        openPenalty: 1.5,
+        hesitationPenalty: 0.5,
+        promptPenalty: 0.25
+      });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.openPenalty).toBe(1.5);
+    expect(res.body.data.promptPenalty).toBe(0.25);
+
+    // وتبقى بعد الحفظ: تُقرأ من الدار كما كُتبت
+    const me = await request(app)
+      .get('/api/institutes/me')
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+    expect(me.body.data.gradingRules.hesitationPenalty).toBe(0.5);
+    expect(me.body.data.gradingRules.passScore).toBe(62.5);
+  });
+
+  it('الأوزان العشرية تُحتسب في علامة اللقاء', async () => {
+    await request(app)
+      .put('/api/institutes/me/grading-rules')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ openPenalty: 1.5, hesitationPenalty: 0.5, promptPenalty: 0.25 });
+
+    const g = await request(app)
+      .post('/api/groups')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ name: 'حلقة الكسور', teacherId: fx.teacher.id });
+    const groupId = g.body.data._id;
+    await request(app)
+      .post(`/api/groups/${groupId}/students`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ studentIds: [fx.student.id] });
+
+    const res = await request(app)
+      .post('/api/attendance')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({
+        groupId,
+        date: '2027-04-04',
+        records: [{
+          studentId: fx.student.id,
+          status: 'present',
+          // فتحان (٣) وتعتّة (٠٫٥) وتنبيه (٠٫٢٥) = ٣٫٧٥ خصماً
+          memorization: {
+            amount: 'صفحة',
+            errors: { open: 2, hesitation: 1, prompt: 1 }
+          }
+        }]
+      });
+    expect(res.statusCode).toBe(200);
+
+    const Attendance = require('../src/models/Attendance');
+    const record = await Attendance.findOne({ student: fx.student.id }).lean();
+    expect(record.session.memorization.grade).toBe(96.25);
+  });
+
   it('refuses a rule that scores everything a hundred', async () => {
     const res = await request(app)
       .put('/api/institutes/me/grading-rules')

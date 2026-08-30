@@ -116,6 +116,22 @@ class _DashboardTabState extends State<DashboardTab> {
   /// واجب الحلقة القادمة الذي حدده الشيخ لهذا العضو
   Map<String, dynamic>? _assignment;
 
+  /// «علامتك في آخر لقاء» — سطرٌ واحد من حفظٍ ومراجعةٍ وتقييم، أو فارغ
+  /// إن لم تُسجَّل علامة بعد.
+  ///
+  /// العلامة من ١٠٠ كما يضعها الشيخ، والتقييم نجومٌ من خمس.
+  String get _lastSessionLine {
+    final last = (_assignment?['lastSession'] as Map?) ?? const {};
+    final parts = <String>[];
+    final mem = (last['memorization'] as Map?)?['grade'];
+    final rev = (last['review'] as Map?)?['grade'];
+    final rating = last['rating'];
+    if (mem != null) parts.add('حفظ $mem');
+    if (rev != null) parts.add('مراجعة $rev');
+    if (rating != null) parts.add('التقييم ${'★' * (int.tryParse('$rating') ?? 0)}');
+    return parts.isEmpty ? '' : 'علامتك في آخر لقاء: ${parts.join(' • ')}';
+  }
+
   Future<void> _loadAssignment() async {
     try {
       final res = await ApiService()
@@ -362,9 +378,12 @@ class _DashboardTabState extends State<DashboardTab> {
                   child: _buildDuesAlert(user)),
 
             // واجب الحلقة القادمة الذي حدده الشيخ
+            // تظهر البطاقة بالعلامة وحدها أيضاً: قد يضع الشيخ العلامة
+            // ولا يكتب واجباً، فتبقى علامة الطالب محجوبةً عنه بلا سبب
             if (_assignment != null &&
                 ('${_assignment!['memorization'] ?? ''}'.isNotEmpty ||
-                    '${_assignment!['review'] ?? ''}'.isNotEmpty))
+                    '${_assignment!['review'] ?? ''}'.isNotEmpty ||
+                    _lastSessionLine.isNotEmpty))
               FadeInUp(
                 delay: const Duration(milliseconds: 75),
                 child: Card(
@@ -381,9 +400,18 @@ class _DashboardTabState extends State<DashboardTab> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('واجب الحلقة القادمة',
-                                  style:
-                                      TextStyle(fontWeight: FontWeight.bold)),
+                              // العنوان يتبع ما فيها: بطاقةٌ بلا واجبٍ
+                              // عنوانها «واجب» تُوهم أن ثمّ واجباً
+                              Text(
+                                '${_assignment!['memorization'] ?? ''}'
+                                            .isNotEmpty ||
+                                        '${_assignment!['review'] ?? ''}'
+                                            .isNotEmpty
+                                    ? 'واجب الحلقة القادمة'
+                                    : 'آخر لقاء',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold),
+                              ),
                               if ('${_assignment!['memorization'] ?? ''}'
                                   .isNotEmpty)
                                 Text('حفظ: ${_assignment!['memorization']}',
@@ -397,6 +425,16 @@ class _DashboardTabState extends State<DashboardTab> {
                                     style: TextStyle(
                                         fontSize: 11,
                                         color: Colors.grey[600])),
+                              // علامة آخر لقاء بجانب المطلوب منه: كان
+                              // الخادم يُرسلها ولا تُعرض، فيرى الطالب ما
+                              // عليه ولا يرى ما ناله
+                              if (_lastSessionLine.isNotEmpty) ...[
+                                const Divider(height: 14),
+                                Text(_lastSessionLine,
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600)),
+                              ],
                             ],
                           ),
                         ),

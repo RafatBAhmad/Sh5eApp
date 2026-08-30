@@ -7,6 +7,7 @@ import '../../models/grading_rules.dart';
 import '../../providers/group_provider.dart';
 import '../../services/api_service.dart';
 import '../../utils/arabic_search.dart';
+import '../../utils/number_input.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -644,7 +645,9 @@ class _PortionRowState extends State<_PortionRow> {
                       EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 ),
                 onChanged: (v) {
-                  final n = double.tryParse(v);
+                  // parseNumber لا tryParse: من كتب «٩٦٫٥» بالعربية كانت
+                  // علامته تسقط صامتةً إلى null
+                  final n = parseNumber(v);
                   portion['grade'] =
                       (n == null || n < 0 || n > 100) ? null : n;
                 },

@@ -678,7 +678,10 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
                     if (r.result!.grade.isNotEmpty)
                       Text('التقدير: ${r.result!.gradeArabic}'),
                     if (r.result!.score != null)
-                      Text('الدرجة: ${r.result!.score!.toInt()} / 100'),
+                      // fmt لا toInt: أوزانٌ عشرية تُخرج ٩٦٫٢٥،
+                      // وtoInt كانت تعرضها ٩٦ فتضيع رُبع درجة
+                      Text('الدرجة: ${GradingRules.fmt(r.result!.score!)}'
+                          ' / 100'),
                     // بيان الدرجة: ممّ خُصمت — فلا تبقى رقماً بلا سند
                     if (r.result!.errorsSummary != null)
                       Text('ما وقع: ${r.result!.errorsSummary}',

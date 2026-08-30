@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../services/api_service.dart';
+import '../../utils/number_input.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -33,6 +33,8 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
   final _openC = TextEditingController();
   final _hesitationC = TextEditingController();
   final _promptC = TextEditingController();
+  // حدُّ تنبيه العلامة الضعيفة: من نزلت علامته عنه يُشعَر هو ووليّه
+  final _lowScoreC = TextEditingController();
   bool _gradingEnabled = true;
 
   // الإعلانات — حتى خمسة تُعرض بطاقاتٍ متتالية.
@@ -52,7 +54,8 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
   void dispose() {
     for (final c in [
       _thresholdC, _belowMonthsC, _belowSessionsC, _aboveMonthsC,
-      _aboveSessionsC, _passScoreC, _openC, _hesitationC, _promptC
+      _aboveSessionsC, _passScoreC, _openC, _hesitationC, _promptC,
+      _lowScoreC
     ]) {
       c.dispose();
     }
@@ -80,6 +83,7 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
         _openC.text = '${gr['openPenalty'] ?? 5}';
         _hesitationC.text = '${gr['hesitationPenalty'] ?? 3}';
         _promptC.text = '${gr['promptPenalty'] ?? 2}';
+        _lowScoreC.text = '${gr['lowScoreAlert'] ?? 60}';
         _gradingEnabled = gr['enabled'] != false;
         // القائمة أولاً، وإلا فالإعلان المفرد — الدور التي لم تُحدَّث
         // بعدُ ليس لها إلا هو
@@ -178,11 +182,14 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
   Future<void> _saveGrading() async {
     try {
       final res = await _api.put('/institutes/me/grading-rules', {
-        // double لا int: الوزن قد يكون رُبعَ درجة
-        'passScore': double.tryParse(_passScoreC.text) ?? 60,
-        'openPenalty': double.tryParse(_openC.text) ?? 5,
-        'hesitationPenalty': double.tryParse(_hesitationC.text) ?? 3,
-        'promptPenalty': double.tryParse(_promptC.text) ?? 2,
+        // double لا int: الوزن قد يكون رُبعَ درجة.
+        // وparseNumber لا tryParse: تقرأ ما كُتب بالأرقام العربية أيضاً
+        'passScore': parseNumber(_passScoreC.text) ?? 60,
+        'openPenalty': parseNumber(_openC.text) ?? 5,
+        'hesitationPenalty': parseNumber(_hesitationC.text) ?? 3,
+        'promptPenalty': parseNumber(_promptC.text) ?? 2,
+        // حدُّ تنبيه العلامة الضعيفة — صفرٌ يُطفئه
+        'lowScoreAlert': parseNumber(_lowScoreC.text) ?? 60,
         'enabled': _gradingEnabled,
       }, requiresAuth: true);
       if (!mounted) return;
@@ -199,10 +206,10 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
 
   /// مثالٌ حيّ بالأوزان المكتوبة الآن — يرى المشرف أثر ضبطه قبل حفظه
   String get _gradingExample {
-    final open = double.tryParse(_openC.text) ?? 0;
-    final hes = double.tryParse(_hesitationC.text) ?? 0;
-    final prompt = double.tryParse(_promptC.text) ?? 0;
-    final pass = double.tryParse(_passScoreC.text) ?? 60;
+    final open = parseNumber(_openC.text) ?? 0;
+    final hes = parseNumber(_hesitationC.text) ?? 0;
+    final prompt = parseNumber(_promptC.text) ?? 0;
+    final pass = parseNumber(_passScoreC.text) ?? 60;
     final raw = (100 - (2 * open + hes + prompt)).clamp(0, 100).toDouble();
     // بلا أصفارٍ زائدة: ٩٧ لا ٩٧٫٠، و٩٧٫٢٥ كما هي
     final score = raw == raw.roundToDouble()
@@ -224,9 +231,10 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
           controller: c,
           keyboardType:
               const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: [
-            // رقمٌ عشريّ بنقطةٍ واحدة على الأكثر وخانتين بعدها
-            FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+          inputFormatters: const [
+            // رقمٌ عشريّ بنقطةٍ واحدة وخانتين بعدها — ويُطبّع ما كُتب
+            // بالعربية: «١٫٥» كانت تُرشَّح حرفاً حرفاً فلا يظهر شيء
+            DecimalTextInputFormatter(),
           ],
           onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
@@ -334,7 +342,8 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
               controller: c,
               keyboardType: TextInputType.number,
               textAlign: TextAlign.center,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              // digitsOnly وحدها تردّ الأرقام العربية — والدار تكتب بها
+              inputFormatters: const [IntegerTextInputFormatter()],
               decoration: const InputDecoration(isDense: true),
             ),
           ),
@@ -432,6 +441,9 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
                           'تردّد وتلعثم ثم مضى'),
                       _gradeField(_promptC, 'خصم التنبيه',
                           'نبّهه على لحنٍ يسير فصحّحه'),
+                      _gradeField(_lowScoreC, 'حدّ تنبيه العلامة الضعيفة',
+                          'من نزلت علامته عنه يُشعَر هو ووليّ أمره '
+                          '(٠ = مُطفأ)'),
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
