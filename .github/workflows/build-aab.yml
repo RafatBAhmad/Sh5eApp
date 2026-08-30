@@ -30,6 +30,26 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+      # مساحة القرص: بناءُ أندرويد مع ذاكرة فلاتر وGradle يملأ قرص
+      # المُشغِّل، فتسقط المهمة في **حفظ الذاكرة بعد البناء** بـ
+      # «No space left on device» — والبناء نفسه قد نجح. نُفرّغ ما لا
+      # نحتاجه من أدواتٍ مثبَّتة مسبقاً (dotnet وswift وHaskell وCodeQL
+      # وصور docker) فيتّسع نحو خمسة عشر جيجابايت.
+      #
+      # وكلٌّ بـ`|| true`: مسارٌ غاب في صورةٍ جديدة للمُشغِّل لا يُسقط بناءً.
+      - name: تفريغ مساحة القرص
+        working-directory: .
+        run: |
+          echo "قبل:" && df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet || true
+          sudo rm -rf /opt/ghc /usr/local/.ghcup || true
+          sudo rm -rf /usr/share/swift || true
+          sudo rm -rf /usr/local/share/powershell || true
+          sudo rm -rf /usr/share/miniconda || true
+          sudo rm -rf /opt/hostedtoolcache/CodeQL || true
+          docker system prune -af >/dev/null 2>&1 || true
+          echo "بعد:" && df -h / | tail -1
+
 
       # تحقق مبكر من مفاتيح التوقيع (رسالة واضحة بدل خطأ Gradle غامض)
       - name: Verify signing secrets
