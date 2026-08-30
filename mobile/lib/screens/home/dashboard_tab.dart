@@ -14,6 +14,7 @@ import '../../utils/time_format.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/next_session_card.dart';
 import '../../widgets/ui_kit.dart';
 
 /// لوحة الرئيسية — محتوى مختلف حسب الدور
@@ -372,6 +373,13 @@ class _DashboardTabState extends State<DashboardTab> {
               ),
             ),
             const SizedBox(height: 12),
+
+            // عدّاد الحلقة القادمة — لمن له حلقة، أياً كان دوره:
+            // الشيخ يحضرها كما يحضرها طلابه
+            const FadeInUp(
+              delay: Duration(milliseconds: 50),
+              child: NextSessionCard(),
+            ),
 
             // تنبيه المستحقات المالية / تجميد الحساب (للطالب)
             if (user.isStudent &&

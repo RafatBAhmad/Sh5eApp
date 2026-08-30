@@ -26,6 +26,16 @@ class GroupDetailsScreen extends StatefulWidget {
   State<GroupDetailsScreen> createState() => _GroupDetailsScreenState();
 }
 
+/// «الأحد ٤:٠٠ م – ٦:٠٠ م» — أو بلا نهايةٍ إن لم تُضبط
+String _slotLabel(GroupScheduleEntry s) {
+  final start = formatTime12(s.startTime);
+  final end = formatTime12(s.endTime);
+  if (start.isEmpty) return s.dayArabic;
+  return end.isEmpty
+      ? '${s.dayArabic} $start'
+      : '${s.dayArabic} $start – $end';
+}
+
 /// أيام الأسبوع كما يخزّنها الخادم مع أسمائها العربية
 const _weekDays = [
   ('sunday', 'الأحد'),
@@ -723,12 +733,19 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                           Text(group.description!),
                         if (group.schedule.isNotEmpty) ...[
                           const SizedBox(height: 8),
+                          const Text('أوقات الدوام',
+                              style: TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 4),
                           Wrap(
                             spacing: 8,
+                            runSpacing: 4,
+                            // البداية والنهاية معاً: «الأحد ٤:٠٠ م» تقول
+                            // متى يحضر ولا تقول متى ينصرف
                             children: group.schedule
                                 .map((s) => Chip(
                                       label: Text(
-                                        '${s.dayArabic}${s.startTime != null ? ' ${formatTime12(s.startTime)}' : ''}',
+                                        _slotLabel(s),
                                         style: const TextStyle(fontSize: 12),
                                       ),
                                     ))
@@ -790,10 +807,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                           subtitle: Text(
                             group.schedule.isEmpty
                                 ? 'لم تُضبط بعد — تظهر لكل أعضاء الحلقة'
-                                : group.schedule
-                                    .map((e) =>
-                                        '${e.dayArabic}${e.startTime != null ? ' ${formatTime12(e.startTime)}' : ''}')
-                                    .join('، '),
+                                : group.schedule.map(_slotLabel).join('، '),
                             style: const TextStyle(fontSize: 12),
                           ),
                           trailing: const Icon(Icons.edit_outlined, size: 18),

@@ -11,7 +11,8 @@ const {
   removeStudent,
   deleteGroup,
   cancelSession,
-  getCancellations
+  getCancellations,
+  getMySessions
 } = require('../controllers/groupController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
@@ -35,6 +36,10 @@ router
   .route('/')
   .get(getGroups)
   .post(authorize('super_admin', 'admin'), groupValidation, validate, createGroup);
+
+// مواعيد حلقات العضو القادمة — منها يُبنى عدّاد «كم بقي للحلقة».
+// قبل '/:id' لزاماً: وإلا ابتلعه فحصُ المعرّف فردّ «معرف غير صحيح»
+router.get('/my-sessions', getMySessions);
 
 router
   .route('/:id')

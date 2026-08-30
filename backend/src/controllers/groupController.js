@@ -683,3 +683,100 @@ exports.getCancellations = async (req, res) => {
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب اللقاءات الملغاة' });
   }
 };
+
+/**
+ * مواعيد حلقات العضو القادمة — منها يُبنى عدّاد «كم بقي للحلقة».
+ *
+ * موعد الحلقة كان مكتوباً في صفحة الحلقة وحدها: من أراد أن يعرف متى
+ * حلقته فتح الحلقة وقرأ «الثلاثاء ٤:٠٠»، ثم حسب بنفسه كم بقي. وأكثر
+ * من يسأل هذا السؤال هم الصغار.
+ *
+ * ونُعيد **مواعيد** لا موعداً واحداً، ونبدأ من أمس: القرار في «هل مضى
+ * موعد اليوم؟» يحتاج ساعة الطالب لا ساعة الخادم — وقد يفترقان يوماً
+ * كاملاً إن تباعدت المناطق. فالخادم يُعطي التقويم، والجهاز يختار أوّل
+ * ما لم يمضِ بساعته هو.
+ *
+ * ويُطرح الملغى ويُحوَّل المؤجَّل إلى وقته الجديد: عدّادٌ يعدّ إلى لقاءٍ
+ * أُلغي أسوأ من لا عدّاد.
+ */
+const DAY_NAMES = [
+  'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'
+];
+
+// نافذة البحث: أسبوعان يكفيان لأيّ جدولٍ أسبوعي، ولو كان لقاءً واحداً
+const LOOKAHEAD_DAYS = 15;
+const MAX_SLOTS = 6;
+
+// @desc    مواعيد حلقات العضو القادمة (تقويماً ووقتاً) بعد طرح الملغى
+// @route   GET /api/groups/my-sessions
+// @access  Private (كل عضو — يخصّ حلقاته هو)
+exports.getMySessions = async (req, res) => {
+  try {
+    const groupIds = req.user.groupIdsFor(req.user.institute);
+    if (groupIds.length === 0) {
+      return res.status(200).json({ success: true, data: [] });
+    }
+
+    const groups = await Group.find({
+      _id: { $in: groupIds },
+      institute: req.user.institute,
+      isActive: { $ne: false }
+    }).select('name schedule').lean();
+    if (groups.length === 0) {
+      return res.status(200).json({ success: true, data: [] });
+    }
+
+    // من أمس: ساعة الطالب قد تسبق ساعة الخادم أو تتأخّر عنها
+    const now = new Date();
+    const start = new Date(Date.UTC(
+      now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
+    const end = new Date(start.getTime() + LOOKAHEAD_DAYS * 86400000);
+
+    const decisions = await SessionCancellation.find({
+      group: { $in: groups.map((g) => g._id) },
+      date: { $gte: start, $lte: end }
+    }).select('group date postponedTo').lean();
+    const decisionOf = new Map(
+      decisions.map((d) => [
+        `${d.group}:${d.date.toISOString().slice(0, 10)}`,
+        d
+      ])
+    );
+
+    const slots = [];
+    for (let i = 0; i < LOOKAHEAD_DAYS; i++) {
+      const day = new Date(start.getTime() + i * 86400000);
+      const iso = day.toISOString().slice(0, 10);
+      const dayName = DAY_NAMES[day.getUTCDay()];
+
+      for (const group of groups) {
+        const decision = decisionOf.get(`${group._id}:${iso}`);
+        // ملغىً بلا تأجيل: لا لقاء أصلاً في هذا اليوم
+        if (decision && !decision.postponedTo) continue;
+
+        for (const entry of group.schedule || []) {
+          if (entry.day !== dayName || !entry.startTime) continue;
+          slots.push({
+            groupId: group._id.toString(),
+            groupName: group.name,
+            date: iso,
+            day: dayName,
+            startTime: decision?.postponedTo || entry.startTime,
+            endTime: decision?.postponedTo ? null : (entry.endTime || null),
+            postponed: !!decision?.postponedTo
+          });
+        }
+      }
+    }
+
+    slots.sort((a, b) =>
+      a.date === b.date
+        ? a.startTime.localeCompare(b.startTime)
+        : a.date.localeCompare(b.date));
+
+    res.status(200).json({ success: true, data: slots.slice(0, MAX_SLOTS) });
+  } catch (error) {
+    logger.error('Error in getMySessions:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب المواعيد' });
+  }
+};
