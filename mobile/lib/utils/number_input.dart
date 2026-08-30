@@ -54,16 +54,18 @@ class DecimalTextInputFormatter extends TextInputFormatter {
         '';
 
     if (kept == newValue.text) return newValue;
-    // المؤشر حيث كان ما أمكن — لا يُقذف إلى الآخر مع كل حرفٍ يُصحَّح
-    final offset = newValue.selection.baseOffset < 0
-        ? kept.length
-        : newValue.selection.baseOffset.clamp(0, kept.length);
     return TextEditingValue(
       text: kept,
-      selection: TextSelection.collapsed(offset: offset),
+      selection: TextSelection.collapsed(
+          offset: _caret(newValue.selection.baseOffset, kept.length)),
     );
   }
 }
+
+/// موضع المؤشر بعد الترشيح: حيث كان ما أمكن — لا يُقذف إلى الآخر مع كل
+/// حرفٍ يُصحَّح في وسط الرقم
+int _caret(int base, int length) =>
+    (base < 0 || base > length) ? length : base;
 
 /// حقلٌ صحيح: كالعشريّ بلا كسر — للأشهر وعدد اللقاءات ونحوها
 class IntegerTextInputFormatter extends TextInputFormatter {
@@ -74,12 +76,10 @@ class IntegerTextInputFormatter extends TextInputFormatter {
       TextEditingValue oldValue, TextEditingValue newValue) {
     final kept = normalizeDigits(newValue.text).replaceAll(RegExp(r'\D'), '');
     if (kept == newValue.text) return newValue;
-    final offset = newValue.selection.baseOffset < 0
-        ? kept.length
-        : newValue.selection.baseOffset.clamp(0, kept.length);
     return TextEditingValue(
       text: kept,
-      selection: TextSelection.collapsed(offset: offset),
+      selection: TextSelection.collapsed(
+          offset: _caret(newValue.selection.baseOffset, kept.length)),
     );
   }
 }

@@ -128,7 +128,9 @@ class _DashboardTabState extends State<DashboardTab> {
     final rating = last['rating'];
     if (mem != null) parts.add('حفظ $mem');
     if (rev != null) parts.add('مراجعة $rev');
-    if (rating != null) parts.add('التقييم ${'★' * (int.tryParse('$rating') ?? 0)}');
+    // num لا int: التقييم قد يصل ٤ أو ٤٫٠ حسب ما خزّنته القاعدة
+    final stars = num.tryParse('$rating')?.round() ?? 0;
+    if (stars > 0) parts.add('التقييم ${'★' * stars}');
     return parts.isEmpty ? '' : 'علامتك في آخر لقاء: ${parts.join(' • ')}';
   }
 
