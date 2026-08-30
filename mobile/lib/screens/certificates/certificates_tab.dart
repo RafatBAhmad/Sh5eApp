@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart' as intl;
 
@@ -252,6 +253,18 @@ class _CertificatesTabState extends State<CertificatesTab> {
 
     return Column(
       children: [
+        // شهادة آخر الفصل: تخصّ صاحب الصفحة نفسه، لا الشهادات المطبوعة.
+        // ومن يدير الدار يفتحها من تقرير الطالب لا من هنا — هذه صفحته هو
+        if (!canManage && auth.user?.id != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.workspace_premium_outlined, size: 18),
+              label: const Text('شهادة نهاية الفصل'),
+              onPressed: () => context.push(
+                  '/reports/student/${auth.user!.id}/term-certificate'),
+            ),
+          ),
         // استدراك الدروع: لمن أتمّ سرداً قبل إضافة الدرع فلم ينله
         if (canManage)
           Padding(

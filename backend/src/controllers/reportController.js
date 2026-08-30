@@ -5,6 +5,7 @@ const Behavior = require('../models/Behavior');
 const User = require('../models/User');
 const Institute = require('../models/Institute');
 const Group = require('../models/Group');
+const PlanProgress = require('../models/PlanProgress');
 const logger = require('../utils/logger');
 const {
   sardStatus,
@@ -1153,5 +1154,185 @@ exports.getStudentLog = async (req, res) => {
   } catch (error) {
     logger.error('Error in getStudentLog:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب الكشف' });
+  }
+};
+
+/**
+ * شهادة آخر الفصل — كشهادة المدرسة.
+ *
+ * الشهادات في التطبيق كانت على الإنجاز وحده: جزءٌ سُمِّع فشهادة، وخمسةٌ
+ * سُردت فدرع. وليس فيها ما يُعطى **كلَّ** طالبٍ آخر الفصل يحمله إلى
+ * بيته: حضورُه وغيابُه وعلاماتُ لقاءاته وما أنجزه حفظاً ومراجعة، باسمه
+ * الرباعي واسم الدار وختمها.
+ *
+ * وهي محسوبةٌ لا مخزَّنة: لا وثيقةَ تُنشأ ولا رقمَ يُحجز — الشهادة صورةُ
+ * سجلٍّ قائم، فمتى صُحِّحت علامةٌ في الدفتر صُحِّحت فيها.
+ */
+// @desc    شهادة الطالب آخر الفصل: حضوره وعلاماته وما أنجزه
+// @route   GET /api/reports/students/:id/term-certificate?groupId=&from=&to=
+// @access  Private (الطالب نفسه، ووليّه، وشيخه، وإدارة الدار)
+exports.getTermCertificate = async (req, res) => {
+  try {
+    const studentId = req.params.id;
+
+    // عضويّة الدار أولاً — كما في الكشف: المشرف يرى «الكلّ» بلا نظرٍ
+    // إلى داره، والعضو قد ينتسب لدارين
+    // بلا lean: نقرأ حلقاته بـ groupIdsFor لا بقراءة العضويات بيدنا —
+    // الحقلان (group وgroups) يُقرآن معاً هناك، والسجلات القديمة تحمل
+    // الأول وحده
+    const student = await User.findOne({
+      _id: studentId,
+      ...User.memberQuery(req.user.institute)
+    }).select('name memberships');
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: 'العضو غير موجود في الدار'
+      });
+    }
+    if (!(await canViewStudent(req, studentId))) {
+      return res.status(403).json({
+        success: false,
+        message: 'لا تملك صلاحية عرض هذه الشهادة'
+      });
+    }
+
+    // حلقته: المطلوبة إن حُدّدت، وإلا أُولى حلقاته
+    const myGroups = student.groupIdsFor(req.user.institute);
+
+    const wanted = req.query.groupId;
+    if (wanted && !myGroups.includes(wanted)) {
+      return res.status(404).json({
+        success: false,
+        message: 'الطالب ليس في هذه الحلقة'
+      });
+    }
+    const group = await Group.findOne({
+      _id: wanted || { $in: myGroups },
+      institute: req.user.institute
+    })
+      .select('name teacher term')
+      .populate('teacher', 'name')
+      .lean();
+
+    // مدى الفصل: ما طُلب، فتواريخ فصل الحلقة، فآخر ستة أشهر
+    const now = new Date();
+    const halfYearAgo = new Date(now.getTime() - 182 * 24 * 3600 * 1000);
+    const from = req.query.from
+      ? new Date(req.query.from)
+      : (group?.term?.startDate || halfYearAgo);
+    const to = req.query.to
+      ? new Date(req.query.to)
+      : (group?.term?.endDate || now);
+    if (isNaN(from.getTime()) || isNaN(to.getTime()) || from > to) {
+      return res.status(400).json({ success: false, message: 'مدى غير صحيح' });
+    }
+    const toEnd = new Date(to);
+    toEnd.setUTCHours(23, 59, 59, 999);
+
+    const [institute, sessions, progresses] = await Promise.all([
+      Institute.findById(req.user.institute).select('name logo').lean(),
+      Attendance.find({
+        student: studentId,
+        institute: req.user.institute,
+        ...(group ? { group: group._id } : {}),
+        date: { $gte: from, $lte: toEnd }
+      })
+        .select('date status session')
+        .sort({ date: 1 })
+        .lean(),
+      // الصفحات المنجزة تُقرأ من جدول الخطة لا من نصّ المقدار: الشيخ
+      // يكتب «صفحة» و«صفحتين» و«٣ صفحات» فلا يُجمع نصٌّ حرّ
+      PlanProgress.find({
+        student: studentId,
+        institute: req.user.institute
+      }).select('track items').lean()
+    ]);
+
+    const meetings = sessions.map((s) => ({
+      date: s.date,
+      status: s.status,
+      attended: s.status === 'present' || s.status === 'late',
+      memorization: {
+        amount: s.session?.memorization?.amount || '',
+        grade: s.session?.memorization?.grade ?? null
+      },
+      review: {
+        amount: s.session?.review?.amount || '',
+        grade: s.session?.review?.grade ?? null
+      }
+    }));
+
+    const average = (list) => list.length === 0
+      ? null
+      : Number((list.reduce((a, g) => a + g, 0) / list.length).toFixed(1));
+    const memGrades = meetings
+      .map((m) => m.memorization.grade).filter((g) => g != null);
+    const revGrades = meetings
+      .map((m) => m.review.grade).filter((g) => g != null);
+
+    // ما أُنجز في المدى: الجديدُ من مسار الحفظ، والمعادُ من مسار
+    // المراجعة ومن اختبارات التثبيت (وهي مراجعةٌ في حقيقتها)
+    const inRange = (item) => {
+      if (item.status !== 'done') return false;
+      if (!item.doneAt) return true;
+      const at = new Date(item.doneAt);
+      return at >= from && at <= toEnd;
+    };
+    let pagesMemorized = 0;
+    let pagesReviewed = 0;
+    for (const p of progresses) {
+      for (const item of p.items || []) {
+        if (!inRange(item)) continue;
+        const span = (a, b) => (a && b && b >= a ? b - a + 1 : 0);
+        if (p.track === 'memorize' && item.type === 'new') {
+          // الجديد وحده: مدى التسميع يشمل ما تراكم قبله في الكتلة
+          pagesMemorized += span(item.newFromPage, item.newToPage);
+        } else {
+          pagesReviewed += span(item.fromPage, item.toPage);
+        }
+      }
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        student: { id: student._id, name: student.name },
+        institute: {
+          name: institute?.name || '',
+          // الختم: شعار الدار — تطبعه الشهادة كما يُطبع ختم المدرسة
+          logo: institute?.logo || null
+        },
+        group: group
+          ? {
+              id: group._id,
+              name: group.name,
+              teacherName: group.teacher?.name || '',
+              term: group.term || null
+            }
+          : null,
+        term: {
+          from,
+          to: toEnd,
+          // انقضى الفصل؟ الشهادة تُعرض للطالب ووليّه عند انقضائه
+          ended: toEnd <= now
+        },
+        meetings,
+        summary: {
+          meetings: meetings.length,
+          attended: meetings.filter((m) => m.attended).length,
+          absences: meetings.filter((m) => m.status === 'absent').length,
+          excused: meetings.filter((m) => m.status === 'excused').length,
+          late: meetings.filter((m) => m.status === 'late').length,
+          memorizationAverage: average(memGrades),
+          reviewAverage: average(revGrades),
+          pagesMemorized,
+          pagesReviewed
+        }
+      }
+    });
+  } catch (error) {
+    logger.error('Error in getTermCertificate:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب الشهادة' });
   }
 };

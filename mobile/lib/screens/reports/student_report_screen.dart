@@ -57,6 +57,14 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
               subject: NudgeSubject.student,
               id: widget.studentId,
             ),
+          // شهادة آخر الفصل — يفتحها الشيخ والوليّ والطالب نفسه
+          IconButton(
+            tooltip: 'شهادة نهاية الفصل',
+            icon: const Icon(Icons.workspace_premium_outlined),
+            onPressed: () => context.push(
+                '/reports/student/${widget.studentId}/term-certificate'
+                '?name=${Uri.encodeComponent(widget.studentName ?? '')}'),
+          ),
           // كشفٌ بمدىً يختاره: علامات كل يوم وما طُلب فيه
           IconButton(
             tooltip: 'كشف بين تاريخين',
