@@ -479,7 +479,9 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
 class _ExcuseNote extends StatelessWidget {
   final Map<String, dynamic> excuse;
 
-  const _ExcuseNote({super.key, required this.excuse});
+  // بلا `key`: لا يُنشأ إلا في موضعٍ واحد فلا يُمرَّر — ووجودُه بلا
+  // مُمرِّرٍ تحذيرٌ يُسقط التحليل
+  const _ExcuseNote({required this.excuse});
 
   @override
   Widget build(BuildContext context) {
