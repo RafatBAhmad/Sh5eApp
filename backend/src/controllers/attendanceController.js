@@ -5,6 +5,7 @@ const User = require('../models/User');
 const logger = require('../utils/logger');
 const { scoreFromErrors, cleanErrors, rulesOf } = require('../utils/grading');
 const { notify } = require('../utils/notify');
+const SessionExcuse = require('../models/SessionExcuse');
 const { formatDateArabic } = require('../utils/dateFormat');
 
 // مقدار الحفظ/المراجعة وعلامته كما يرسلهما التطبيق — نص مقتضب وعلامة من 100.
@@ -120,6 +121,140 @@ const notifyAttendance = async ({ records, actor, group, rules, date }) => {
         data: { groupId: group._id.toString(), studentId: w.studentId }
       });
     }
+  }
+};
+
+
+// @desc    اعتذار طالبٍ عن لقاءٍ قبل وقوعه
+// @route   POST /api/attendance/excuse
+// @access  Private (الطالب عن نفسه، ووليُّ الأمر عن ابنه، والإدارة)
+//
+// إخبارٌ لا إذن: لا يُغيّر الحضور من تلقاء نفسه — الشيخ يراه عند
+// التسجيل فيقرّر. فالدفتر يبقى بيده.
+exports.submitExcuse = async (req, res) => {
+  try {
+    const { groupId, date, reason, note, studentId } = req.body;
+
+    if (!SessionExcuse.REASONS.includes(reason)) {
+      return res.status(400).json({ success: false, message: 'اختر سبب الاعتذار' });
+    }
+    // «سبب آخر» بلا تفصيل لا يقول شيئاً — والشيخ يقرأ ليقرّر
+    if (reason === 'other' && !String(note || '').trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'اكتب سبب الاعتذار'
+      });
+    }
+
+    // عن نفسه إلا أن يكون وليَّ أمرٍ أو من الإدارة
+    const target = studentId || req.user._id.toString();
+    if (target !== req.user._id.toString()) {
+      const isManager = ['super_admin', 'admin'].includes(req.user.role);
+      const child = await User.findOne({
+        _id: target,
+        parentId: req.user._id
+      }).select('_id').lean();
+      if (!isManager && !child) {
+        return res.status(403).json({
+          success: false,
+          message: 'تعتذر عن نفسك أو عن ابنك'
+        });
+      }
+    }
+
+    const group = await Group.findOne({
+      _id: groupId,
+      institute: req.user.institute
+    }).select('_id name teacher').lean();
+    if (!group) {
+      return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
+    }
+
+    const day = normalizeDate(date);
+    // الاعتذار عمّا مضى لا معنى له: الحضور سُجّل أو فات وقتُ تسجيله
+    const today = normalizeDate(new Date());
+    if (day < today) {
+      return res.status(400).json({
+        success: false,
+        message: 'لا يُعتذر عن لقاءٍ مضى'
+      });
+    }
+
+    const excuse = await SessionExcuse.findOneAndUpdate(
+      { student: target, group: group._id, date: day },
+      {
+        $set: {
+          institute: req.user.institute,
+          reason,
+          note: String(note || '').trim().slice(0, 300),
+          submittedBy: req.user._id
+        }
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    // الشيخ يُخبَر: هو من يعوّل على العدد ويرتّب اللقاء عليه
+    const student = await User.findById(target).select('name').lean();
+    if (group.teacher) {
+      await notify({
+        recipient: group.teacher,
+        sender: req.user._id,
+        type: 'attendance_alert',
+        title: `اعتذار عن لقاء ${group.name}`,
+        message: `${student?.name || 'طالب'} اعتذر عن لقاء `
+          + `${formatDateArabic(day)} — ${SessionExcuse.reasonLabel(reason)}`
+          + (excuse.note ? `: ${excuse.note}` : ''),
+        data: { groupId: group._id.toString(), studentId: target }
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'وصل اعتذارك إلى الشيخ',
+      data: excuse
+    });
+  } catch (error) {
+    logger.error('Error in submitExcuse:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في إرسال الاعتذار' });
+  }
+};
+
+// @desc    اعتذارات لقاءٍ — يقرؤها الشيخ عند تسجيل الحضور
+// @route   GET /api/attendance/excuses?groupId=&date=
+// @access  Private (super_admin, admin, teacher)
+exports.getExcuses = async (req, res) => {
+  try {
+    const { groupId, date } = req.query;
+    if (!groupId || !date) {
+      return res.status(400).json({ success: false, message: 'حدد الحلقة والتاريخ' });
+    }
+    const group = await Group.findOne({
+      _id: groupId,
+      institute: req.user.institute
+    }).select('_id teacher').lean();
+    if (!group) {
+      return res.status(404).json({ success: false, message: 'الحلقة غير موجودة' });
+    }
+    if (req.user.role === 'teacher' &&
+        group.teacher?.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'حلقتك أنت فقط' });
+    }
+
+    const excuses = await SessionExcuse.find({
+      group: group._id,
+      date: normalizeDate(date)
+    }).populate('student', 'name').lean();
+
+    res.status(200).json({
+      success: true,
+      data: excuses.map((e) => ({
+        ...e,
+        reasonLabel: SessionExcuse.reasonLabel(e.reason)
+      }))
+    });
+  } catch (error) {
+    logger.error('Error in getExcuses:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب الاعتذارات' });
   }
 };
 
@@ -296,17 +431,24 @@ exports.getAttendanceSheet = async (req, res) => {
 
     const sessionDate = normalizeDate(date || new Date());
 
-    const [students, existingRecords] = await Promise.all([
+    const [students, existingRecords, excuses] = await Promise.all([
       // كل منتسبي الحلقة (قد ينتسب العضو لأكثر من حلقة)
       User.find(User.inGroupQuery(req.user.institute, groupId))
         .select('name avatar')
         .sort({ name: 1 })
         .lean(),
-      Attendance.find({ group: groupId, date: sessionDate }).lean()
+      Attendance.find({ group: groupId, date: sessionDate }).lean(),
+      // اعتذارات اليوم — تُقرأ في الكشف نفسه لا في طلبٍ ثانٍ: الشيخ
+      // يقرّر وهو ينظر في الأسماء، فلو لم يرها هنا لم يرها أصلاً
+      SessionExcuse.find({ group: groupId, date: sessionDate })
+        .select('student reason note').lean()
     ]);
 
     const recordMap = Object.fromEntries(
       existingRecords.map((r) => [r.student.toString(), r])
+    );
+    const excuseMap = Object.fromEntries(
+      excuses.map((e) => [e.student.toString(), e])
     );
 
     // واجب الجلسة السابقة لكل طالب — ليراه الشيخ وهو يقيّم اليوم
@@ -338,8 +480,17 @@ exports.getAttendanceSheet = async (req, res) => {
     const sheet = students.map((s) => {
       const record = recordMap[s._id.toString()];
       const last = previousMap[s._id.toString()];
+      const excuse = excuseMap[s._id.toString()];
       return {
         student: s,
+        // اعتذارُ الطالب إن قدّمه — إخبارٌ للشيخ لا حالةَ حضورٍ مسبقة
+        excuse: excuse
+          ? {
+              reason: excuse.reason,
+              reasonLabel: SessionExcuse.reasonLabel(excuse.reason),
+              note: excuse.note || ''
+            }
+          : null,
         status: record?.status || null,
         notes: record?.notes || null,
         rating: record?.rating ?? null,

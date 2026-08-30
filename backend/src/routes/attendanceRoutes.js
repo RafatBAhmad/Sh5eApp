@@ -6,7 +6,9 @@ const {
   markAttendance,
   getAttendance,
   getAttendanceSheet,
-  getMyAssignment
+  getMyAssignment,
+  submitExcuse,
+  getExcuses
 } = require('../controllers/attendanceController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
@@ -16,6 +18,35 @@ router.get('/', getAttendance);
 
 // واجب الحلقة القادمة للعضو الحالي — قبل '/sheet' كي لا يبتلعه أي مسار عام
 router.get('/my-assignment', getMyAssignment);
+
+// اعتذارات لقاءٍ — يقرؤها الشيخ عند تسجيل الحضور، قبل '/sheet' في الترتيب
+// لا يهم: كلاهما مسار ثابت لا يبتلع الآخر
+router.get(
+  '/excuses',
+  authorize('super_admin', 'admin', 'teacher'),
+  [
+    query('groupId').isMongoId().withMessage('معرف الحلقة غير صحيح'),
+    query('date').isISO8601().withMessage('تاريخ غير صحيح')
+  ],
+  validate,
+  getExcuses
+);
+
+// اعتذار الطالب عن لقاءٍ قبل وقوعه — بلا `authorize`: يعتذر عن نفسه،
+// ووليُّ الأمر عن ابنه، والتحقق من ذلك في المتحكّم لأنه يقرأ `parentId`
+router.post(
+  '/excuse',
+  [
+    body('groupId').isMongoId().withMessage('معرف الحلقة غير صحيح'),
+    body('date').isISO8601().withMessage('تاريخ غير صحيح'),
+    body('reason').isIn(['sick', 'occasion', 'travel', 'other'])
+      .withMessage('اختر سبب الاعتذار'),
+    body('note').optional().trim().isLength({ max: 300 }),
+    body('studentId').optional().isMongoId().withMessage('معرف الطالب غير صحيح')
+  ],
+  validate,
+  submitExcuse
+);
 
 router.get(
   '/sheet',

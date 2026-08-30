@@ -366,7 +366,10 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
     }
   }
 
-  /// إلغاء لقاء الحلقة في تاريخ محدد → إشعار طلاب الحلقة
+  /// تأجيل لقاء الحلقة أو إلغاؤه في تاريخ محدد → إشعار طلاب الحلقة.
+  ///
+  /// التأجيل خيارٌ قائم بذاته: من تأخّر ساعةً لم يكن أمامه إلا أن يُلغي
+  /// اللقاء كلَّه، فيُحرَم الطلاب لقاءً كان يمكن أن يقع.
   Future<void> _cancelSession() async {
     final now = DateTime.now();
     final date = await showDatePicker(
@@ -378,43 +381,170 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
     if (date == null || !mounted) return;
 
     final noteC = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    TimeOfDay? newTime;
+
+    // 'postpone' أو 'cancel' أو لا شيء
+    final action = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('إلغاء لقاء ${date.year}/${date.month}/${date.day}'),
-        content: TextField(
-          controller: noteC,
-          maxLines: 2,
-          decoration: const InputDecoration(
-              labelText: 'سبب/ملاحظة (اختياري)',
-              hintText: 'سيصل إشعار لطلاب الحلقة'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => AlertDialog(
+          title: Text('لقاء ${date.year}/${date.month}/${date.day}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.schedule),
+                title: const Text('تأجيل إلى ساعة أخرى من اليوم نفسه'),
+                subtitle: Text(newTime == null
+                    ? 'اختر الوقت الجديد'
+                    : 'الوقت الجديد: ${newTime!.hour.toString().padLeft(2, '0')}'
+                        ':${newTime!.minute.toString().padLeft(2, '0')}'),
+                onTap: () async {
+                  final picked = await showTimePicker(
+                    context: ctx,
+                    initialTime: TimeOfDay.now(),
+                  );
+                  if (picked != null) setSheet(() => newTime = picked);
+                },
+              ),
+              TextField(
+                controller: noteC,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                    labelText: 'سبب/ملاحظة (اختياري)',
+                    hintText: 'سيصل إشعار لطلاب الحلقة'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, null),
+                child: const Text('تراجع')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, 'cancel'),
+                child: const Text('إلغاء اللقاء',
+                    style: TextStyle(color: Colors.red))),
+            ElevatedButton(
+                onPressed: newTime == null
+                    ? null
+                    : () => Navigator.pop(ctx, 'postpone'),
+                child: const Text('تأجيل')),
+          ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('تراجع')),
-          ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('إلغاء اللقاء')),
-        ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (action == null || !mounted) return;
 
+    final at = newTime;
     try {
       final res = await ApiService().post(
         '/groups/${widget.groupId}/cancel',
         {
           'date': date.toIso8601String(),
           'note': noteC.text.trim(),
+          if (action == 'postpone' && at != null)
+            'postponedTo': '${at.hour.toString().padLeft(2, '0')}'
+                ':${at.minute.toString().padLeft(2, '0')}',
         },
         requiresAuth: true,
       );
       if (!mounted) return;
-      showAppSnackBar(context, res['message'] ?? 'تم إلغاء اللقاء',
+      showAppSnackBar(context, res['message'] ?? 'تم',
           isError: res['success'] != true);
     } catch (_) {
-      if (mounted) showAppSnackBar(context, 'تعذّر إلغاء اللقاء', isError: true);
+      if (mounted) showAppSnackBar(context, 'تعذّر تنفيذ الطلب', isError: true);
+    }
+  }
+
+  /// اعتذار الطالب عن لقاءٍ قبل وقوعه — يصل شيخَه فوراً.
+  ///
+  /// وهو إخبارٌ لا إذن: الشيخ يراه في كشف الحضور فيقرّر «مستأذن» أو
+  /// «غائب». فالدفتر يبقى بيده.
+  Future<void> _excuseSession() async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 60)),
+    );
+    if (date == null || !mounted) return;
+
+    const reasons = [
+      ('sick', 'مرض'),
+      ('occasion', 'مناسبة'),
+      ('travel', 'سفر'),
+      ('other', 'سبب آخر'),
+    ];
+    String reason = 'sick';
+    final noteC = TextEditingController();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => AlertDialog(
+          title: Text('اعتذار عن لقاء ${date.year}/${date.month}/${date.day}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Wrap(
+                spacing: 8,
+                children: reasons
+                    .map((r) => ChoiceChip(
+                          label: Text(r.$2),
+                          selected: reason == r.$1,
+                          onSelected: (_) => setSheet(() => reason = r.$1),
+                        ))
+                    .toList(),
+              ),
+              TextField(
+                controller: noteC,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  labelText: reason == 'other'
+                      ? 'اكتب السبب (مطلوب)'
+                      : 'تفصيل (اختياري)',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('تراجع')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('إرسال الاعتذار')),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    if (reason == 'other' && noteC.text.trim().isEmpty) {
+      showAppSnackBar(context, 'اكتب سبب الاعتذار', isError: true);
+      return;
+    }
+
+    try {
+      final res = await ApiService().post(
+        '/attendance/excuse',
+        {
+          'groupId': widget.groupId,
+          'date': date.toIso8601String().substring(0, 10),
+          'reason': reason,
+          'note': noteC.text.trim(),
+        },
+        requiresAuth: true,
+      );
+      if (!mounted) return;
+      showAppSnackBar(context, res['message'] ?? 'وصل اعتذارك إلى الشيخ',
+          isError: res['success'] != true);
+    } catch (_) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر إرسال الاعتذار', isError: true);
+      }
     }
   }
 
@@ -478,9 +608,16 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
         actions: [
           if (isTeacherOrAdmin)
             IconButton(
-              tooltip: 'إلغاء لقاء',
+              tooltip: 'تأجيل لقاء أو إلغاؤه',
               icon: const Icon(Icons.event_busy_outlined),
               onPressed: _cancelSession,
+            ),
+          // الطالب يعتذر عن لقاءٍ قادم — لا يملك إلغاءه ولا تأجيله
+          if (!isTeacherOrAdmin)
+            IconButton(
+              tooltip: 'أعتذر عن لقاء',
+              icon: const Icon(Icons.event_busy_outlined),
+              onPressed: _excuseSession,
             ),
           if (isTeacherOrAdmin)
             Consumer<GroupProvider>(

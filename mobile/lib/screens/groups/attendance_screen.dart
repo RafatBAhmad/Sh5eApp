@@ -283,6 +283,14 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                         ),
                                       ],
                                     ),
+                                    // اعتذار الطالب إن قدّمه قبل اللقاء —
+                                    // خبرٌ للشيخ لا حالةَ حضور: هو من يقرّر
+                                    // «مستأذن» أو «غائب» بعد أن يقرأه
+                                    if (entry['excuse'] != null)
+                                      _ExcuseNote(
+                                        excuse: (entry['excuse'] as Map)
+                                            .cast<String, dynamic>(),
+                                      ),
                                     const SizedBox(height: 8),
                                     Wrap(
                                       spacing: 8,
@@ -462,6 +470,40 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// اعتذار الطالب عن اللقاء كما يقرؤه الشيخ في الكشف
+class _ExcuseNote extends StatelessWidget {
+  final Map<String, dynamic> excuse;
+
+  const _ExcuseNote({super.key, required this.excuse});
+
+  @override
+  Widget build(BuildContext context) {
+    final note = '${excuse['note'] ?? ''}'.trim();
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.blueGrey.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.mail_outline, size: 16, color: Colors.blueGrey),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'اعتذر مسبقاً: ${excuse['reasonLabel'] ?? ''}'
+              '${note.isEmpty ? '' : ' — $note'}',
+              style: const TextStyle(fontSize: 12, color: Colors.blueGrey),
+            ),
+          ),
+        ],
       ),
     );
   }

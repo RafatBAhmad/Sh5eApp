@@ -2,6 +2,10 @@ const mongoose = require('mongoose');
 
 // إلغاء لقاء حلقة في تاريخ محدد — يسجّله الشيخ/المشرف/المدير،
 // ويُرسَل إشعار لطلاب الحلقة المعنية حصراً.
+//
+// ويحمل السجل حالتين: إلغاءٌ تامّ (postponedTo فارغ)، وتأجيلٌ إلى ساعةٍ
+// من اليوم نفسه. فالشيخ الذي يتأخّر ساعةً لم يكن أمامه إلا أن يُلغي
+// اللقاء كلَّه، فيُحرَم الطلاب لقاءً كان يمكن أن يقع.
 const sessionCancellationSchema = new mongoose.Schema({
   group: {
     type: mongoose.Schema.Types.ObjectId,
@@ -17,6 +21,15 @@ const sessionCancellationSchema = new mongoose.Schema({
   date: {
     type: Date,
     required: true
+  },
+  // ساعة اللقاء المؤجَّل من اليوم نفسه ("HH:MM") — فارغٌ يعني إلغاءً تامّاً
+  postponedTo: {
+    type: String,
+    default: null,
+    validate: {
+      validator: (v) => v === null || /^([01]?\d|2[0-3]):[0-5]\d$/.test(v),
+      message: 'وقت غير صحيح'
+    }
   },
   note: {
     type: String,
