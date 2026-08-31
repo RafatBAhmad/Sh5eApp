@@ -1,0 +1,168 @@
+const request = require('supertest');
+const app = require('../src/server');
+const { createInstituteFixture, loginUser } = require('./helpers');
+const Certificate = require('../src/models/Certificate');
+const Group = require('../src/models/Group');
+const Institute = require('../src/models/Institute');
+const PrintOrder = require('../src/models/PrintOrder');
+const Press = require('../src/models/Press');
+const Recitation = require('../src/models/Recitation');
+const User = require('../src/models/User');
+
+const ADMIN_PHONE = '+970590000001';
+
+/**
+ * الحذف حين يلزم الآن: شهادةٌ صدرت خطأً، ودارٌ لا معنى لبقائها شهراً.
+ */
+describe('الحذف الفوريّ', () => {
+  let fx;
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+  });
+
+  describe('حذف شهادة أو درع', () => {
+    const instituteId = () => fx.institute._id || fx.institute.id;
+
+    /** درعٌ «بانتظار الطباعة» مع طلب طباعةٍ قائم لدى مطبعة */
+    const shieldWithOrder = async () => {
+      const recitation = await Recitation.create({
+        student: fx.student.id,
+        teacher: fx.teacher.id,
+        supervisor: fx.teacher.id,
+        institute: instituteId(),
+        kind: 'block_review',
+        reviewRange: { from: 6, to: 10 },
+        scheduledDate: new Date(),
+        scheduledTime: '10:00',
+        status: 'completed',
+        certificateStatus: 'requested',
+        certificateRequested: true,
+        result: { passed: true, grade: 'excellent', score: 95 }
+      });
+      const certificate = await Certificate.create({
+        student: fx.student.id,
+        institute: instituteId(),
+        recitation: recitation._id,
+        certificateNumber: `SHIELD-6-10-${Date.now()}`,
+        kind: 'shield',
+        awardParts: 5,
+        awardRange: { from: 6, to: 10 },
+        status: 'requested'
+      });
+      const press = await Press.create({
+        name: 'مطبعة النور',
+        owner: fx.owner.id,
+        linkCode: `LINK${Date.now()}`
+      });
+      const order = await PrintOrder.create({
+        press: press._id,
+        institute: instituteId(),
+        certificate: certificate._id,
+        requestedBy: fx.owner.id,
+        status: 'pending'
+      });
+      return { recitation, certificate, order };
+    };
+
+    const del = (id, who) =>
+      request(app)
+        .delete(`/api/certificates/${id}`)
+        .set('Authorization', `Bearer ${who.token}`);
+
+    // كانت لا تُحذف إلا بعد التسليم — والحاجة إليها قبله أشدّ
+    it('تُحذف وهي «بانتظار الطباعة»', async () => {
+      const { certificate } = await shieldWithOrder();
+      const res = await del(certificate._id, fx.owner);
+
+      expect(res.statusCode).toBe(200);
+      expect(await Certificate.findById(certificate._id)).toBeNull();
+    });
+
+    it('ويُلغى طلب طباعتها في المطبعة', async () => {
+      const { certificate, order } = await shieldWithOrder();
+      const res = await del(certificate._id, fx.owner);
+
+      expect(res.body.message).toContain('أُلغي طلب طباعتها');
+      const after = await PrintOrder.findById(order._id).lean();
+      // لا يُحذف الطلب: المطبعة ترى أنه أُلغي ولا يختفي من دفترها
+      expect(after.status).toBe('cancelled');
+      expect(after.notes).toContain('حُذفت');
+    });
+
+    it('وتعود جلستها «لم تُطلب» فتُطلب شهادتها من جديد', async () => {
+      const { certificate, recitation } = await shieldWithOrder();
+      await del(certificate._id, fx.owner);
+
+      const after = await Recitation.findById(recitation._id).lean();
+      expect(after.certificateStatus).toBe('not_requested');
+      expect(after.certificateRequested).toBe(false);
+    });
+
+    it('والمسلَّمة تبقى مسلَّمةً في سجلّ جلستها', async () => {
+      const { certificate, recitation } = await shieldWithOrder();
+      await Certificate.updateOne({ _id: certificate._id }, { status: 'delivered' });
+      await del(certificate._id, fx.owner);
+
+      const after = await Recitation.findById(recitation._id).lean();
+      expect(after.certificateStatus).toBe('delivered');
+    });
+
+    it('ولا يحذفها شيخٌ ولا طالب', async () => {
+      const { certificate } = await shieldWithOrder();
+      expect((await del(certificate._id, fx.teacher)).statusCode).toBe(403);
+      expect((await del(certificate._id, fx.student)).statusCode).toBe(403);
+      expect(await Certificate.findById(certificate._id)).not.toBeNull();
+    });
+  });
+
+  describe('حذف دار نهائياً بلا مهلة', () => {
+    let dev;
+    let instituteId;
+
+    const del = (body, who) =>
+      request(app)
+        .delete(`/api/admin/institutes/${instituteId}`)
+        .set('Authorization', `Bearer ${who.token}`)
+        .send(body);
+
+    beforeEach(async () => {
+      dev = await loginUser({ phoneNumber: ADMIN_PHONE, name: 'مطور تطبيق شيخي' });
+      instituteId = (fx.institute._id || fx.institute.id).toString();
+      await request(app)
+        .post('/api/groups')
+        .set('Authorization', `Bearer ${fx.owner.token}`)
+        .send({ name: 'حلقة تُحذف', teacherId: fx.teacher.id });
+    });
+
+    it('تُمحى الدار وبياناتها الآن', async () => {
+      const res = await del({ confirmName: 'دار الاختبار' }, dev);
+
+      expect(res.statusCode).toBe(200);
+      expect(await Institute.findById(instituteId)).toBeNull();
+      expect(await Group.countDocuments({ institute: instituteId })).toBe(0);
+    });
+
+    it('وحسابات أعضائها تبقى — تُنزع عضويتهم فيها فقط', async () => {
+      await del({ confirmName: 'دار الاختبار' }, dev);
+
+      const student = await User.findById(fx.student.id).lean();
+      expect(student).not.toBeNull();
+      expect((student.memberships || []).some(
+        (m) => m.institute?.toString() === instituteId
+      )).toBe(false);
+    });
+
+    it('لا تُحذف باسمٍ غير اسمها', async () => {
+      expect((await del({ confirmName: 'دار أخرى' }, dev)).statusCode).toBe(400);
+      expect((await del({}, dev)).statusCode).toBe(400);
+      expect(await Institute.findById(instituteId)).not.toBeNull();
+    });
+
+    it('ولا يحذفها مالك الدار نفسه — هذا باب المطوّر', async () => {
+      const res = await del({ confirmName: 'دار الاختبار' }, fx.owner);
+      expect(res.statusCode).toBe(403);
+      expect(await Institute.findById(instituteId)).not.toBeNull();
+    });
+  });
+});

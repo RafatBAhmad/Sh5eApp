@@ -210,6 +210,26 @@ class DeveloperProvider with ChangeNotifier {
       _accountAction(id, 'cancel-deletion');
 
   /// حذف نهائي فوري — لا رجعة فيه
+  /// حذف دار نهائياً الآن بلا مهلة — يُشترط كتابة اسمها كما هو
+  Future<String?> deleteInstituteNow(String id, String confirmName) async {
+    try {
+      final response = await _apiService.delete(
+        '/admin/institutes/$id',
+        requiresAuth: true,
+        body: {'confirmName': confirmName},
+      );
+      if (response['success'] == true) {
+        await fetchInstitutes();
+        return null;
+      }
+      return response['message'] ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'حدث خطأ في حذف الدار';
+    }
+  }
+
   Future<String?> deleteAccountNow(String id) async {
     try {
       final response =

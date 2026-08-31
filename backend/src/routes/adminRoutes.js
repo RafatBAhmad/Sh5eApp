@@ -24,7 +24,8 @@ const {
   freezeInstitute,
   unfreezeInstitute,
   requestDeletion,
-  cancelDeletion
+  cancelDeletion,
+  deleteInstituteNow
 } = require('../controllers/subscriptionController');
 const {
   getStorageUsage,
@@ -154,6 +155,14 @@ router.post('/institutes/:id/request-deletion',
   [param('id').isMongoId()], validate, requestDeletion);
 router.post('/institutes/:id/cancel-deletion',
   [param('id').isMongoId()], validate, cancelDeletion);
+// حذفٌ نهائيّ الآن بلا مهلة — يُشترط كتابة اسم الدار في الجسم
+router.delete('/institutes/:id',
+  [
+    param('id').isMongoId(),
+    body('confirmName').trim().notEmpty().withMessage('اكتب اسم الدار للتأكيد')
+  ],
+  validate,
+  deleteInstituteNow);
 
 // ===== إدارة الحسابات: تجميد، حذف مؤجَّل 30 يوماً، حذف نهائي فوري =====
 router.get('/accounts', listAccounts);

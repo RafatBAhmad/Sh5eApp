@@ -1,6 +1,7 @@
 const Certificate = require('../models/Certificate');
 const Recitation = require('../models/Recitation');
 const { backfillShields: runBackfill } = require('../services/shieldAward');
+const PrintOrder = require('../models/PrintOrder');
 const { notify } = require('../utils/notify');
 const logger = require('../utils/logger');
 
@@ -172,27 +173,43 @@ exports.deleteCertificate = async (req, res) => {
       return res.status(404).json({ success: false, message: 'الشهادة غير موجودة' });
     }
 
-    // لا تُحذف إلا بعد التسليم — قبل ذلك هي طلب طباعة قائم
-    if (certificate.status !== 'delivered') {
-      return res.status(400).json({
-        success: false,
-        message: 'لا تُحذف الشهادة إلا بعد تسليمها'
-      });
-    }
+    // كانت لا تُحذف إلا بعد التسليم — والحاجة إلى حذفها قبله أشدّ:
+    // درعٌ صدر بمدىً خاطئ، أو شهادةٌ لطالبٍ غير صاحبها. وتركُها حتى
+    // «تُسلَّم» يعني تسليمَ ما لا يجوز أن يُسلَّم.
+    //
+    // وطلبُ طباعتها يُلغى معها: طلبٌ يبقى في المطبعة لشهادةٍ حُذفت
+    // يُنقَش ويُسلَّم، ولا يجد من يقرؤه في الدار خبراً عنه.
+    const orders = await PrintOrder.updateMany(
+      { certificate: certificate._id, status: { $in: ['pending', 'printing'] } },
+      { status: 'cancelled', notes: 'أُلغي: حُذفت الشهادة من الدار' }
+    );
 
     await certificate.deleteOne();
 
-    // سجل التسميع يبقى كما هو (الإحصائيات لا تتأثر)، وتُعلَّم شهادته مسلَّمة
+    // سجل التسميع يبقى كما هو (الإحصائيات لا تتأثر). وحالة شهادته تتبع
+    // ما جرى: المسلَّمة تُعلَّم مسلَّمة، وما حُذف قبل التسليم يعود «لم
+    // تُطلب» — فيستطيع صاحبه طلبها من جديد إن أراد
     await Recitation.updateOne(
       { _id: certificate.recitation },
-      { certificateStatus: 'delivered' }
+      {
+        certificateStatus:
+          certificate.status === 'delivered' ? 'delivered' : 'not_requested',
+        ...(certificate.status === 'delivered'
+          ? {}
+          : { certificateRequested: false })
+      }
     );
 
     logger.warn(
       `Certificate ${certificate.certificateNumber} deleted by ${req.user._id}`
     );
 
-    res.status(200).json({ success: true, message: 'تم حذف الشهادة من القائمة' });
+    res.status(200).json({
+      success: true,
+      message: orders.modifiedCount > 0
+        ? 'حُذفت الشهادة وأُلغي طلب طباعتها'
+        : 'تم حذف الشهادة من القائمة'
+    });
   } catch (error) {
     logger.error('Error in deleteCertificate:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في حذف الشهادة' });
