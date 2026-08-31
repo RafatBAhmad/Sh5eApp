@@ -1230,6 +1230,15 @@ class _PricingTabState extends State<_PricingTab> {
   final _minChargeC = TextEditingController();
   final _whatsappC = TextEditingController();
 
+  // النسخة المنشورة في المتجرين — بها تظهر نافذة «يوجد تحديث» لمن هو
+  // على أقدم منها، ويصل الأعضاء إشعارٌ مرّةً واحدة عند رفع الرقم
+  final _versionNameC = TextEditingController();
+  final _androidBuildC = TextEditingController();
+  final _iosBuildC = TextEditingController();
+  final _releaseNotesC = TextEditingController();
+  final _androidUrlC = TextEditingController();
+  final _iosUrlC = TextEditingController();
+
   bool _loading = true;
   bool _saving = false;
 
@@ -1251,6 +1260,8 @@ class _PricingTabState extends State<_PricingTab> {
       ..._priceC.values,
       ..._currencyC.values,
       _trialC, _graceC, _deletionC, _noticeC, _minChargeC, _whatsappC,
+      _versionNameC, _androidBuildC, _iosBuildC, _releaseNotesC,
+      _androidUrlC, _iosUrlC,
     ]) {
       c.dispose();
     }
@@ -1276,6 +1287,13 @@ class _PricingTabState extends State<_PricingTab> {
       _noticeC.text = '${s['expiryNoticeDays'] ?? 3}';
       _minChargeC.text = '${s['minimumCharge'] ?? 0}';
       _whatsappC.text = '${s['contactWhatsapp'] ?? ''}';
+      final release = (s['appRelease'] ?? const {}) as Map;
+      _versionNameC.text = '${release['versionName'] ?? ''}';
+      _androidBuildC.text = '${release['androidBuild'] ?? 0}';
+      _iosBuildC.text = '${release['iosBuild'] ?? 0}';
+      _releaseNotesC.text = '${release['notes'] ?? ''}';
+      _androidUrlC.text = '${release['androidUrl'] ?? ''}';
+      _iosUrlC.text = '${release['iosUrl'] ?? ''}';
     }
     setState(() => _loading = false);
   }
@@ -1299,6 +1317,14 @@ class _PricingTabState extends State<_PricingTab> {
       'expiryNoticeDays': int.tryParse(_noticeC.text.trim()) ?? 3,
       'minimumCharge': num.tryParse(_minChargeC.text.trim()) ?? 0,
       'contactWhatsapp': _whatsappC.text.trim(),
+      'appRelease': {
+        'versionName': _versionNameC.text.trim(),
+        'androidBuild': int.tryParse(_androidBuildC.text.trim()) ?? 0,
+        'iosBuild': int.tryParse(_iosBuildC.text.trim()) ?? 0,
+        'notes': _releaseNotesC.text.trim(),
+        'androidUrl': _androidUrlC.text.trim(),
+        'iosUrl': _iosUrlC.text.trim(),
+      },
     });
     if (!mounted) return;
     setState(() => _saving = false);
@@ -1405,6 +1431,57 @@ class _PricingTabState extends State<_PricingTab> {
               labelText: 'رقم واتساب المطوّر',
               prefixIcon: Icon(Icons.chat),
               hintText: '+970598662581',
+            ),
+          ),
+
+          const Divider(height: 32),
+          const Text('النسخة المنشورة في المتاجر',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 4),
+          Text(
+            'ارفع رقم البناء بعد نشر النسخة في المتجر فعلاً. عندها:\n'
+            '• يصل كل عضو إشعارٌ بالتحديث — مرّةً واحدة لكل بناء.\n'
+            '• ومن يفتح التطبيق على نسخةٍ أقدم تظهر له نافذة «يوجد تحديث» '
+            'حتى يُحدّث.\n'
+            'رقم البناء هو ما بعد + في النسخة (مثال: 1.8.0+35 ← 35).',
+            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _versionNameC,
+            decoration: const InputDecoration(
+              labelText: 'اسم النسخة (للعرض)',
+              hintText: '1.8.0',
+              prefixIcon: Icon(Icons.label_outline),
+            ),
+          ),
+          _numRow('رقم بناء أندرويد', _androidBuildC),
+          _numRow('رقم بناء آيفون', _iosBuildC),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _releaseNotesC,
+            maxLines: 3,
+            maxLength: 600,
+            decoration: const InputDecoration(
+              labelText: 'ما الجديد',
+              hintText: 'يُعرض في النافذة وفي الإشعار',
+            ),
+          ),
+          TextField(
+            controller: _androidUrlC,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(
+              labelText: 'رابط جوجل بلاي',
+              prefixIcon: Icon(Icons.android),
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _iosUrlC,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(
+              labelText: 'رابط آب ستور',
+              prefixIcon: Icon(Icons.apple),
             ),
           ),
 

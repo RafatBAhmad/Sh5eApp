@@ -51,6 +51,33 @@ const platformSettingsSchema = new mongoose.Schema({
   contactWhatsapp: { type: String, default: '+970598662581', trim: true },
   // متى جرى استدراك دروع السرد الشامل — يُجرى مرّةً واحدة لا في كل إقلاع
   shieldBackfillAt: { type: Date, default: null },
+  /**
+   * النسخة المنشورة في المتجرين.
+   *
+   * التطبيق لا يعرف أن نسخةً أحدث نُشرت: المستخدم يبقى على القديمة
+   * شهوراً — أو حتى يُطفئ التحديث التلقائي في متجره — فيشتكي من عطبٍ
+   * أُصلح، ويُسمّع على واجهةٍ تغيّرت.
+   *
+   * ورقم البناء (`+35`) لا اسم النسخة هو الحَكَم: هو الذي يتزايد أبداً
+   * ولا يُعاد، واسمُ النسخة نصٌّ للعرض.
+   */
+  appRelease: {
+    versionName: { type: String, default: '', trim: true, maxlength: 20 },
+    // آخر بناءٍ منشور في كل متجر — صفرٌ يعني «لم يُنشر بعد فلا تُنبّه»
+    androidBuild: { type: Number, default: 0, min: 0 },
+    iosBuild: { type: Number, default: 0, min: 0 },
+    // «ما الجديد» — يُعرض في نافذة التحديث وفي الإشعار
+    notes: { type: String, default: '', trim: true, maxlength: 600 },
+    androidUrl: {
+      type: String,
+      trim: true,
+      default: 'https://play.google.com/store/apps/details?id=com.shi5i.app'
+    },
+    iosUrl: { type: String, default: '', trim: true },
+    publishedAt: { type: Date, default: null },
+    // آخر بناءٍ أُرسل به إشعار — كي لا يتكرّر الإشعار مع كل حفظٍ للإعدادات
+    notifiedBuild: { type: Number, default: 0, min: 0 }
+  },
   updatedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',

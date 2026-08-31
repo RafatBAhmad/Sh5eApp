@@ -63,6 +63,34 @@ exports.getSettings = async (req, res) => {
   }
 };
 
+/**
+ * إشعار كل عضوٍ بالنسخة الجديدة.
+ *
+ * والإشعار وحده لا يكفي — من يقرؤه قد لا يفهم ما يُطلب منه — ولذلك
+ * يسأل التطبيق عند كل فتحٍ ويعرض نافذته. لكن الإشعار يبلغ من لا يفتح
+ * التطبيق اليوم، وهو أوّل من يتخلّف عن النسخ.
+ */
+const announceRelease = async (settings, actorId) => {
+  const release = settings.appRelease || {};
+  const recipients = await User.find({ isActive: true }).select('_id').lean();
+  if (recipients.length === 0) return;
+
+  await notify({
+    recipient: recipients.map((r) => r._id),
+    sender: actorId,
+    type: 'general',
+    title: release.versionName
+      ? `تحديث جديد للتطبيق (${release.versionName})`
+      : 'تحديث جديد للتطبيق',
+    message: release.notes ||
+      'صدرت نسخة جديدة من التطبيق — حدّثها من المتجر لتعمل على الأحدث',
+    data: { appUpdate: true },
+    // خبرٌ عابر: من لم يفتح التطبيق ثلاثة أيام ستستقبله نافذةُ التحديث
+    // نفسها عند فتحه، فلا يتراكم إشعارٌ انقضى وقته
+    expiresInHours: 72
+  });
+};
+
 // @desc    تحديث الأسعار والمدد ورقم واتساب التواصل
 // @route   PUT /api/admin/settings
 // @access  Platform Admin
@@ -121,12 +149,65 @@ exports.updateSettings = async (req, res) => {
       settings.contactWhatsapp = String(req.body.contactWhatsapp).trim();
     }
 
+    // النسخة المنشورة في المتجرين
+    const release = req.body.appRelease;
+    let announce = 0;
+    if (release && typeof release === 'object') {
+      for (const field of ['androidBuild', 'iosBuild']) {
+        if (release[field] === undefined) continue;
+        const v = Number(release[field]);
+        if (!Number.isInteger(v) || v < 0) {
+          return res.status(400).json({
+            success: false,
+            message: 'رقم البناء عددٌ صحيح غير سالب'
+          });
+        }
+        // رقم البناء لا يرجع إلى الوراء: متجرٌ لا يقبل نسخةً أقدم،
+        // وإرجاعُه هنا يُظهر نافذة تحديثٍ لمن هو على الأحدث
+        if (v < settings.appRelease[field]) {
+          return res.status(400).json({
+            success: false,
+            message: 'رقم البناء لا يقلّ عن المنشور حالياً'
+          });
+        }
+        settings.appRelease[field] = v;
+      }
+      for (const field of ['versionName', 'notes', 'androidUrl', 'iosUrl']) {
+        if (release[field] !== undefined) {
+          settings.appRelease[field] = String(release[field]).trim();
+        }
+      }
+
+      // أعلى بناءٍ منشور — به يُعرف أن نسخةً جديدة صدرت فعلاً
+      const top = Math.max(
+        settings.appRelease.androidBuild || 0,
+        settings.appRelease.iosBuild || 0
+      );
+      if (top > (settings.appRelease.notifiedBuild || 0)) {
+        announce = top;
+        settings.appRelease.publishedAt = new Date();
+        // يُعلَّم قبل الإرسال: الإشعار يُرسل مرّةً واحدة لكل بناء مهما
+        // تكرّر حفظُ الإعدادات بعده
+        settings.appRelease.notifiedBuild = top;
+      }
+    }
+
     settings.updatedBy = req.user._id;
     await settings.save();
 
+    // إشعار الجميع بالنسخة الجديدة — بأفضل جهد وخارج المسار الحاسم:
+    // الإعدادات حُفظت فعلاً، فتعذّرُ إشعارٍ تابعٍ لها لا يجوز أن يُفشلها
+    if (announce > 0) {
+      announceRelease(settings, req.user._id).catch((error) =>
+        logger.error('Release announcement failed', { error: error.message })
+      );
+    }
+
     res.status(200).json({
       success: true,
-      message: 'تم تحديث إعدادات المنصة',
+      message: announce > 0
+        ? 'تم تحديث الإعدادات وإشعار الأعضاء بالنسخة الجديدة'
+        : 'تم تحديث إعدادات المنصة',
       data: settings
     });
   } catch (error) {
