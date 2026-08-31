@@ -15,10 +15,20 @@ const {
 } = require('../utils/sardPlan');
 
 /**
- * درع الإتقان: عند إتمام سرد كل خمسة أجزاء يُجهَّز للطالب درع.
+ * درع الإتقان: **درعٌ لكل كتلةٍ خماسية سُردت**، يحمل مداها هي.
  *
- * الدرع يُطلب من مطبعة الدار كما تُطلب الشهادة — فلا مسار جديد للطباعة،
- * ولا يُطلب مرتين للعدد نفسه (نتحقق من درعٍ سابق بالعدد ذاته).
+ * كان الدرع يُصدر بالعدد التراكمي: من سرد ١–٥ ثم ٦–١٠ ناله درعان،
+ * «٥ أجزاء ١–٥» و«١٠ أجزاء ١–١٠» — فيُنقش على الثاني ما نُقش على الأول
+ * ويُنسى ما استُحقّ به. والشيخ يسمع كتلة ٦–١٠ فينتظر درعها، فيجد درعاً
+ * يبدأ من الجزء الأول.
+ *
+ * وكان يُخطئ المدى أصلاً إن تفرّقت الكتل: من سرد ١–٥ ثم ١١–١٥ كان
+ * درعُه العاشر «من ١ إلى ١٥» — يدّعي خمسة عشر جزءاً وقد سُرد عشرة،
+ * وفيه ٦–١٠ لم تُسرد قط.
+ *
+ * فصار لكل كتلةٍ درعُها بمداها: «درع إتقان ٥ أجزاء — من الجزء ٦ إلى
+ * الجزء ١٠». والدرع يُطلب من مطبعة الدار كما تُطلب الشهادة، ولا يُطلب
+ * مرّتين لكتلةٍ واحدة.
  *
  * ملاحظة على المعيار: العبرة بما **سُرد** لا بما حُفظ. الحفظ وحده لا
  * يستحق درعاً في نظام الدار: الدرع على الكتلة المسرودة كاملةً.
@@ -34,11 +44,26 @@ const sardedBlocks = (status) =>
 const sardedParts = (status) => sardedBlocks(status).length * BLOCK;
 
 /**
- * أجزاء درعٍ بعدد [parts]: الكتل الأولى في ترتيب السرد.
+ * مدى كتلةٍ واحدة: أجزاؤها من أوّلها إلى آخرها.
  *
  * الدرع لا يُنقش عليه عددٌ مجرّد بل مدى: «من الجزء ٢٦ إلى الجزء ٣٠».
  * فالطالب النازل يبدأ من آخر المصحف، وقول «خمسة أجزاء» وحده لا يُعرِّف
  * المطبعة أيَّ خمسة تنقش.
+ */
+function blockCoverage(block) {
+  const juz = [];
+  for (let n = block.from; n <= block.to; n += 1) juz.push(n);
+  return { from: block.from, to: block.to, juz };
+}
+
+/** مفتاح المدى — به يُعرف أن كتلةً نالت درعها فلا يتكرّر */
+const rangeKey = (from, to) => `${from}-${to}`;
+
+/**
+ * **للتراث وحده**: مدى درعٍ صدر بالعدد التراكمي القديم بلا مدى.
+ *
+ * لا يُصدر به درعٌ جديد — الجديد لكل كتلةٍ مداها — وإنما يُكمَل به ما
+ * صدر ناقصاً قبل هذا التحديث كي تعرف المطبعة ما تنقش.
  *
  * @returns {{from:number, to:number, juz:number[]}|null}
  */
@@ -63,15 +88,16 @@ const shieldLabel = (parts, coverage) =>
 /**
  * يُصدر الدروع المستحقة (إن استُحقّت) بعد سرد ناجح.
  *
- * تُصدر كل المحطات الفائتة لا الأخيرة وحدها: من سرد عشرة أجزاء ولم يُصدر
- * له درع الخمسة (لأن جلسته سبقت هذه الميزة) يستحقّ الدرعين معاً.
+ * تُصدر كل الكتل الفائتة لا الأخيرة وحدها: من سرد كتلتين ولم يُصدر له
+ * درع الأولى (لأن جلستها سبقت هذه الميزة) يستحقّ الدرعين معاً — درعَ
+ * كتلته الأولى ودرعَ الثانية، كلٌّ بمداه.
  *
  * @param {Object} args
  * @param {Object} args.student وثيقة الطالب (أو ما يحمل _id واسمه)
  * @param {ObjectId} args.instituteId
  * @param {ObjectId} args.recitationId جلسة السرد التي استُحقّ بها
  * @param {ObjectId} args.requestedBy من سجّل النتيجة
- * @returns {Promise<number[]>} أعداد أجزاء الدروع التي أُصدرت الآن
+ * @returns {Promise<Array<{from:number,to:number}>>} مدَيات ما أُصدر الآن
  */
 /**
  * حال مسار السرد لطالبٍ في دار: ما حفظه وما سرده ومحطاته.
@@ -144,23 +170,24 @@ async function issueShieldIfDue({ student, instituteId, recitationId, requestedB
     if (!current) return [];
     const { user, status } = current;
 
-    const parts = sardedParts(status);
-    if (parts < BLOCK) return [];
+    // كتلةٌ كتلة — لا بالعدد التراكمي: كل كتلةٍ سُردت لها درعُها بمداها
+    const blocks = sardedBlocks(status);
+    if (blocks.length === 0) return [];
 
-    // كل المحطات حتى ما بلغه — لا الأخيرة وحدها
-    const milestones = [];
-    for (let p = BLOCK; p <= parts; p += BLOCK) milestones.push(p);
-
-    // ما صدر من قبل لا يُكرَّر
+    // ما صدر من قبل لا يُكرَّر — والمطابقة **بالمدى**: الكتل كلُّها خمسة
+    // أجزاء، فالعدد وحده لا يميّز ٦–١٠ من ١–٥
     const issuedBefore = await Certificate.find({
       student: studentId,
       institute: instituteId,
-      kind: 'shield',
-      awardParts: { $in: milestones }
-    }).select('awardParts').lean();
-    const already = new Set(issuedBefore.map((c) => c.awardParts));
+      kind: 'shield'
+    }).select('awardRange').lean();
+    const already = new Set(
+      issuedBefore
+        .filter((c) => c.awardRange?.from && c.awardRange?.to)
+        .map((c) => rangeKey(c.awardRange.from, c.awardRange.to))
+    );
 
-    const due = milestones.filter((p) => !already.has(p));
+    const due = blocks.filter((b) => !already.has(rangeKey(b.from, b.to)));
     if (due.length === 0) return [];
 
     const [institute, managers] = await Promise.all([
@@ -173,29 +200,29 @@ async function issueShieldIfDue({ student, instituteId, recitationId, requestedB
     const requester = requestedBy || managers[0]?._id || null;
 
     const issued = [];
-    for (const p of due) {
-      // كل محطة على حدة: تعثّر العاشرة لا يمحو أن الخامسة صدرت فعلاً،
+    for (const block of due) {
+      // كل كتلة على حدة: تعثّر الثانية لا يمحو أن الأولى صدرت فعلاً،
       // وإلا أبلغنا المدير بعددٍ أقل مما في القاعدة
       try {
-        // مدى الدرع: أيُّ أجزاءٍ سُردت — لا عددها المجرّد
-        const coverage = shieldCoverage(status, p);
-        const label = shieldLabel(p, coverage);
+        // مدى الدرع: أجزاء هذه الكتلة — لا كل ما سُرد قبلها
+        const coverage = blockCoverage(block);
+        const label = shieldLabel(BLOCK, coverage);
 
         const certificate = await Certificate.create({
           student: studentId,
           institute: instituteId,
           recitation: recitationId,
-          certificateNumber: `SHIELD-${p}-${Date.now()}-${String(studentId).slice(-6)}`,
+          certificateNumber:
+            `SHIELD-${coverage.from}-${coverage.to}-${Date.now()}`
+            + `-${String(studentId).slice(-6)}`,
           kind: 'shield',
-          awardParts: p,
-          awardRange: coverage
-            ? { from: coverage.from, to: coverage.to }
-            : undefined,
-          partsCompleted: normalizeParts(coverage?.juz || []),
+          awardParts: BLOCK,
+          awardRange: { from: coverage.from, to: coverage.to },
+          partsCompleted: normalizeParts(coverage.juz),
           status: 'requested',
           notes: label
         });
-        issued.push(p);
+        issued.push({ from: coverage.from, to: coverage.to });
         logger.info(`Shield issued: ${label} for ${studentId}`);
 
         // مطبعة الدار — إن لم تكن مرتبطة تبقى الشهادة مطلوبةً بلا طلب طباعة.
@@ -222,12 +249,15 @@ async function issueShieldIfDue({ student, instituteId, recitationId, requestedB
           type: 'certificate_ready',
           title: label,
           message: sentToPress
-            ? `أتمّ ${user.name} سرد ${p} أجزاء${coverage ? ` (${coverage.from}–${coverage.to})` : ''} — أُرسل طلب الدرع إلى المطبعة`
-            : `أتمّ ${user.name} سرد ${p} أجزاء${coverage ? ` (${coverage.from}–${coverage.to})` : ''} — يستحق درعاً (اربط مطبعة الدار لإرسال الطلب)`,
+            ? `أتمّ ${user.name} سرد الأجزاء ${coverage.from}–${coverage.to} — أُرسل طلب الدرع إلى المطبعة`
+            : `أتمّ ${user.name} سرد الأجزاء ${coverage.from}–${coverage.to} — يستحق درعاً (اربط مطبعة الدار لإرسال الطلب)`,
           data: { certificateId: certificate._id.toString() }
         });
       } catch (error) {
-        logger.error(`Shield ${p} failed for ${studentId}`, { error: error.message });
+        logger.error(
+          `Shield ${block.from}-${block.to} failed for ${studentId}`,
+          { error: error.message }
+        );
       }
     }
 
@@ -269,6 +299,19 @@ async function repairShieldRanges({ instituteId } = {}) {
       if (!current) continue;
       const coverage = shieldCoverage(current.status, cert.awardParts);
       if (!coverage) continue;
+
+      // مدىً يحمله درعٌ آخر لصاحبه لا يُكتب: الفهرس يمنعه، ومحاولتُه
+      // تُسجّل خطأً في كل إقلاع بلا فائدة. (يقع حين صدر درعا ٥ و١٠
+      // لمن لم يسرد إلا كتلةً واحدة)
+      const taken = await Certificate.exists({
+        _id: { $ne: cert._id },
+        student: cert.student,
+        institute: cert.institute,
+        kind: 'shield',
+        'awardRange.from': coverage.from,
+        'awardRange.to': coverage.to
+      });
+      if (taken) continue;
 
       const label = shieldLabel(cert.awardParts, coverage);
       cert.awardRange = { from: coverage.from, to: coverage.to };
@@ -381,5 +424,6 @@ module.exports = {
   repairShieldRanges,
   runShieldBackfillOnce,
   shieldCoverage,
+  blockCoverage,
   sardedParts
 };

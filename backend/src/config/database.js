@@ -42,6 +42,13 @@ const connectDB = async () => {
         await certs.dropIndex('student_1_kind_1_awardParts_1');
         logger.info('Dropped institute-less shield index (recreating with institute)');
       }
+      // ترحيلٌ ثانٍ: صار لكل كتلةٍ خماسية درعُها بمداها، فالدروع كلُّها
+      // «٥ أجزاء». والفهرس على العدد يمنع الكتلة الثانية درعَها بخطأ
+      // تكرار — فيُسقط ليُبنى الجديد على المدى.
+      if (names.includes('student_1_institute_1_kind_1_awardParts_1')) {
+        await certs.dropIndex('student_1_institute_1_kind_1_awardParts_1');
+        logger.info('Dropped count-based shield index (recreating on range)');
+      }
     } catch (e) {
       logger.warn(`shield index migration skipped: ${e.message}`);
     }
