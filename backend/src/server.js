@@ -116,6 +116,8 @@ const apiLimiter = rateLimit({
 app.use('/api/', apiLimiter);
 
 // Routes
+// نسخة التطبيق المنشورة — مفتوحٌ بلا توثيق (يُسأل قبل الدخول أيضاً)
+app.use('/api/app', require('./routes/appRoutes'));
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/institutes', require('./routes/instituteRoutes'));
 app.use('/api/recitations', require('./routes/recitationRoutes'));

@@ -6,6 +6,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/chat_service.dart';
+import '../../services/update_service.dart';
 import '../../widgets/common.dart';
 import 'dashboard_tab.dart';
 import '../recitations/recitations_tab.dart';
@@ -34,6 +35,9 @@ class _HomeShellState extends State<HomeShell> {
       ChatService.instance.init().then((ok) {
         if (ok && mounted) setState(() {});
       });
+      // «يوجد تحديث» — تُسأل مرّةً عند فتح التطبيق. وهنا لا في الرئيسية
+      // لأنها تظهر مهما كان التبويب الذي فُتح عليه
+      UpdateService.instance.promptIfNeeded(context);
     });
   }
 
