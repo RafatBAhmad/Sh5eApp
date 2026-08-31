@@ -339,9 +339,12 @@ static String get baseUrl {
   }
 
   /// DELETE Request
+  /// [body] لطلبات الحذف التي تشترط تأكيداً — كحذف دارٍ نهائياً: يُكتب
+  /// اسمها في الجسم فلا يمضي الحذف بضغطةٍ على السطر الخطأ
   Future<Map<String, dynamic>> delete(
     String endpoint, {
     bool requiresAuth = false,
+    Map<String, dynamic>? body,
   }) async {
     return _handleApiCall(() async {
       return _executeRequestWithRetry(
@@ -351,6 +354,7 @@ static String get baseUrl {
               .delete(
                 Uri.parse('$baseUrl$endpoint'),
                 headers: headers,
+                body: body == null ? null : jsonEncode(body),
               )
               .timeout(const Duration(seconds: 30));
         },

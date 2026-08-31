@@ -350,6 +350,17 @@ class _InstitutesTab extends StatelessWidget {
                               : 'طلب حذف الدار'),
                         ]),
                       ),
+                      // حذفٌ بلا مهلة: دارُ تجربةٍ أو دارٌ أُنشئت خطأً
+                      // لا معنى لبقائها شهراً في القوائم
+                      const PopupMenuItem(
+                        value: 'delete-now',
+                        child: Row(children: [
+                          Icon(Icons.delete_forever, size: 20, color: Colors.red),
+                          SizedBox(width: 8),
+                          Text('حذف نهائي الآن',
+                              style: TextStyle(color: Colors.red)),
+                        ]),
+                      ),
                       const PopupMenuItem(
                         value: 'settings',
                         child: Row(children: [
@@ -414,12 +425,72 @@ class _InstitutesTab extends StatelessWidget {
         err = await provider.cancelDeletion(id);
         break;
 
+      case 'delete-now':
+        // كتابة الاسم لا زرّ تأكيدٍ وحده: الحذف لا يُستدرك، والقوائم
+        // متجاورة فتُكبَس الدار الجارة
+        final typed = await _confirmByName(context, name);
+        if (typed == null) return;
+        err = await provider.deleteInstituteNow(id, typed);
+        break;
+
       default:
         return;
     }
 
     if (!context.mounted) return;
     showAppSnackBar(context, err ?? 'تم تنفيذ الإجراء', isError: err != null);
+  }
+
+  /// تأكيد الحذف النهائي بكتابة اسم الدار — يُعيد ما كُتب أو null
+  Future<String?> _confirmByName(BuildContext context, String name) async {
+    final controller = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setInner) => AlertDialog(
+          icon: const Icon(Icons.delete_forever, color: Colors.red, size: 32),
+          title: const Text('حذف نهائي بلا مهلة'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'ستُحذف دار «$name» وكل بياناتها الآن: حلقاتها وتسميعاتها '
+                'وحضورها وشهاداتها ومحادثاتها. ولا يُستدرك هذا.\n\n'
+                'وحسابات أعضائها تبقى — تُنزع عضويتهم فيها فقط.\n\n'
+                'اكتب اسم الدار للتأكيد:',
+                style: const TextStyle(height: 1.6, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                onChanged: (_) => setInner(() {}),
+                decoration: InputDecoration(
+                  hintText: name,
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('تراجع'),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: Colors.red),
+              onPressed: controller.text.trim() == name.trim()
+                  ? () => Navigator.pop(ctx, true)
+                  : null,
+              child: const Text('حذف نهائياً'),
+            ),
+          ],
+        ),
+      ),
+    );
+    return ok == true ? controller.text.trim() : null;
   }
 
   Future<bool> _confirm(

@@ -3,6 +3,7 @@ const PlatformSettings = require('../models/PlatformSettings');
 const User = require('../models/User');
 const logger = require('../utils/logger');
 const { notify } = require('../utils/notify');
+const { purgeInstitute } = require('../services/accountDeletion');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -438,6 +439,63 @@ exports.requestDeletion = async (req, res) => {
   } catch (error) {
     logger.error('Error in requestDeletion:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في طلب الحذف' });
+  }
+};
+
+// @desc    حذف دار نهائياً الآن — بلا انتظار مهلة الحذف المؤجَّل
+// @route   DELETE /api/admin/institutes/:id
+// @access  Platform Admin
+//
+// المهلة رحمةٌ بمن طلب الحذف وهو غير عازم: يُراجع نفسه فيسترجع داره.
+// لكنّ المطوّر يُنشئ داراً للتجربة فيريد محوها الآن، ودارٌ أُنشئت خطأً
+// تبقى شهراً في القوائم تُربك من يقرؤها. فالمهلة تبقى هي الأصل، وهذا
+// بابٌ يُفتح بقصد.
+//
+// ويُشترط كتابة اسم الدار: حذفُ دارٍ لا يُستدرك، وزرٌّ وحده قد يُكبَس
+// بالخطأ على دارٍ في القائمة جارةٍ للمقصودة.
+exports.deleteInstituteNow = async (req, res) => {
+  try {
+    const institute = await Institute.findById(req.params.id).select('name');
+    if (!institute) {
+      return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
+    }
+
+    const typed = String(req.body?.confirmName || '').trim();
+    if (typed !== institute.name.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'اكتب اسم الدار كما هو للتأكيد'
+      });
+    }
+
+    const name = institute.name;
+    const managers = await instituteManagerIds(institute._id);
+
+    // الإشعار قبل الحذف: بعده لا تبقى عضويةٌ يُعرف بها من كان فيها
+    for (const uid of managers) {
+      notify({
+        recipient: uid,
+        sender: req.user._id,
+        type: 'general',
+        title: 'حُذفت الدار',
+        message: `حُذفت دار «${name}» وكل بياناتها نهائياً من إدارة التطبيق.`
+      }).catch(() => {});
+    }
+
+    await purgeInstitute(institute._id);
+
+    logger.warn(
+      `Platform admin ${req.user.phoneNumber} permanently deleted institute `
+      + `${req.params.id} («${name}») with no grace period`
+    );
+
+    res.status(200).json({
+      success: true,
+      message: `حُذفت دار «${name}» وكل بياناتها نهائياً`
+    });
+  } catch (error) {
+    logger.error('Error in deleteInstituteNow:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في حذف الدار' });
   }
 };
 

@@ -101,12 +101,24 @@ certificateSchema.virtual('title').get(function () {
 // Indexes
 certificateSchema.index({ student: 1 });
 certificateSchema.index({ institute: 1, status: 1 });
-// درعٌ واحد لكل عدد أجزاء لكل طالب **في كل دار** — يمنع تكرار الطلب على
-// المطبعة. والدار في المفتاح لأن العضو قد ينتسب لدارين، فيسرد في كلٍّ
-// منهما ويستحق درعها؛ ولو أُغفلت لسقط درع الدار الثانية بخطأ تكرار
+// درعٌ واحد لكل **مدىً** لكل طالب في كل دار — يمنع تكرار الطلب على
+// المطبعة. والمفتاح المدى لا العدد: الدروع كلُّها خمسة أجزاء منذ صار
+// لكل كتلةٍ درعُها، فالعدد لا يميّز ٦–١٠ من ١–٥ ولو جُعل مفتاحاً لمنع
+// الثانيةَ درعَها. والدار في المفتاح لأن العضو قد ينتسب لدارين، فيسرد
+// في كلٍّ منهما ويستحق درعها.
+//
+// و`$type: 'number'` يُخرج دروع التراث التي صدرت بلا مدى: قيمتها null،
+// ولو دخلت الفهرس لتصادمت nullاتها ولتعذّر بناؤه على قاعدةٍ قائمة.
+// وهي تُكمَل بـ`repairShieldRanges` عند الإقلاع فتدخله بمداها.
 certificateSchema.index(
-  { student: 1, institute: 1, kind: 1, awardParts: 1 },
-  { unique: true, partialFilterExpression: { kind: 'shield' } }
+  { student: 1, institute: 1, kind: 1, 'awardRange.from': 1, 'awardRange.to': 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      kind: 'shield',
+      'awardRange.from': { $type: 'number' }
+    }
+  }
 );
 
 const Certificate = mongoose.model('Certificate', certificateSchema);

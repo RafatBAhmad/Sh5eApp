@@ -66,14 +66,20 @@ class _CertificatesTabState extends State<CertificatesTab> {
     );
   }
 
-  /// حذف شهادة مسلَّمة بعد تأكيد — سجل التسميع لا يُمَس
+  /// حذف شهادة أو درع بعد تأكيد — سجل التسميع لا يُمَس، وطلب الطباعة
+  /// القائم يُلغى معها
   Future<void> _deleteCertificate(Certificate certificate) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('حذف الشهادة من القائمة'),
+        title: Text(certificate.isShield
+            ? 'حذف الدرع من القائمة'
+            : 'حذف الشهادة من القائمة'),
         content: Text(
-          'ستُحذف شهادة ${certificate.studentName} من قائمة الشهادات.\n'
+          'ستُحذف ${certificate.isShield ? 'درع' : 'شهادة'} '
+          '${certificate.studentName} من القائمة'
+          '${certificate.status == 'delivered' ? '' : '، ويُلغى طلب طباعتها '
+              'في المطبعة إن كان قائماً'}.\n'
           'سجل التسميع وإحصاءات الطالب تبقى كما هي.',
         ),
         actions: [
@@ -170,20 +176,23 @@ class _CertificatesTabState extends State<CertificatesTab> {
                   },
                 ),
               ),
-              // الشهادة المسلَّمة انتهى دورها في القائمة — تُحذف لتخفيفها
-              if (certificate.status == 'delivered') ...[
-                const Divider(),
-                ListTile(
-                  leading: const Icon(Icons.delete_outline, color: Colors.red),
-                  title: const Text('حذف من القائمة',
-                      style: TextStyle(color: Colors.red)),
-                  subtitle: const Text('سجل التسميع وإحصاءاته تبقى كما هي'),
-                  onTap: () async {
-                    Navigator.pop(sheetContext);
-                    await _deleteCertificate(certificate);
-                  },
+              // الحذف في كل حال لا بعد التسليم وحده: درعٌ صدر بمدىً
+              // خاطئ أو شهادةٌ لغير صاحبها لا يُنتظر بها التسليم
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.red),
+                title: const Text('حذف من القائمة',
+                    style: TextStyle(color: Colors.red)),
+                subtitle: Text(
+                  certificate.status == 'delivered'
+                      ? 'سجل التسميع وإحصاءاته تبقى كما هي'
+                      : 'ويُلغى طلب طباعتها في المطبعة',
                 ),
-              ],
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  await _deleteCertificate(certificate);
+                },
+              ),
             ],
           ],
         ),
