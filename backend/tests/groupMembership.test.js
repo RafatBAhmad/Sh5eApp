@@ -237,18 +237,11 @@ describe('Archiving sessions and deleting delivered certificates', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it('deletes a delivered certificate only', async () => {
+  // كانت لا تُحذف إلا بعد التسليم — والحاجة إليها قبله أشدّ: شهادةٌ
+  // صدرت لغير صاحبها، أو درعٌ بمدىً خاطئ. وتركُها حتى «تُسلَّم» يعني
+  // تسليمَ ما لا يجوز أن يُسلَّم
+  it('deletes a certificate at any status', async () => {
     const cert = await Certificate.findOne({ recitation: recitationId });
-
-    const early = await request(app)
-      .delete(`/api/certificates/${cert._id}`)
-      .set('Authorization', `Bearer ${fx.owner.token}`);
-    expect(early.statusCode).toBe(400);
-
-    await request(app)
-      .put(`/api/certificates/${cert._id}/status`)
-      .set('Authorization', `Bearer ${fx.owner.token}`)
-      .send({ status: 'delivered' });
 
     const res = await request(app)
       .delete(`/api/certificates/${cert._id}`)

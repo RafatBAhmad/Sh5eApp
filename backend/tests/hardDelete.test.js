@@ -127,7 +127,7 @@ describe('الحذف الفوريّ', () => {
         .send(body);
 
     beforeEach(async () => {
-      dev = await loginUser({ phoneNumber: ADMIN_PHONE, name: 'مطور تطبيق شيخي' });
+      dev = await loginUser({ phoneNumber: ADMIN_PHONE, name: 'مطور تطبيق شيخي الأول' });
       instituteId = (fx.institute._id || fx.institute.id).toString();
       await request(app)
         .post('/api/groups')
