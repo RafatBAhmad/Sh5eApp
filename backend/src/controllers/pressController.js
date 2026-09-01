@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const Press = require('../models/Press');
 const Institute = require('../models/Institute');
 const Certificate = require('../models/Certificate');
+const Recitation = require('../models/Recitation');
 const PrintOrder = require('../models/PrintOrder');
 const { notify } = require('../utils/notify');
 const logger = require('../utils/logger');
@@ -288,16 +289,67 @@ exports.updateOrderStatus = async (req, res) => {
     order.status = status;
     await order.save();
 
+    // حالة الشهادة تتبع حالة طلبها — وإلا افترق الدفتران:
+    // المطبعة تكتب «اكتمل» والدار تقرأ «بانتظار الطباعة» أبداً، فيصل
+    // مديرَها إشعارُ الاكتمال ثم لا يجد في «مطبوعة» شيئاً.
+    //
+    // والإلغاء يُعيدها «بانتظار الطباعة» لا يُسقطها: المطبعة اعتذرت عن
+    // الطلب، والشهادة ما زالت مستحقّةً تُرسَل من جديد.
+    const CERT_STATUS = {
+      printing: 'in_printing',
+      completed: 'printed',
+      cancelled: 'requested'
+    };
+    const certStatus = CERT_STATUS[status];
+    const certificate = await Certificate.findById(order.certificate);
+    // شهادةٌ حُذفت من الدار بعد إرسال طلبها — الطلب يُحدَّث وحده
+    if (certificate) {
+      certificate.status = certStatus;
+      if (status === 'completed') {
+        certificate.printedBy = req.user._id;
+        certificate.printedAt = new Date();
+      }
+      await certificate.save();
+
+      // وسجلّ الجلسة يتبعها كما يتبعها حين تُحدَّث من الدار
+      await Recitation.updateOne(
+        { _id: certificate.recitation },
+        {
+          certificateStatus:
+            { in_printing: 'printing', printed: 'printed' }[certStatus]
+            || 'requested'
+        }
+      );
+    }
+
     const statusText = { printing: 'قيد الطباعة', completed: 'مكتمل', cancelled: 'ملغى' }[status];
+    // يُسمّى المطلوب في الإشعار: الدار تُرسل عشرات الطلبات، و«طلب طباعة
+    // الشهادة أصبح مكتملاً» لا يقول أيَّ شهادة
+    const named = String(order.notes || '').trim();
     notify({
       recipient: order.requestedBy,
       sender: req.user._id,
       type: 'general',
       title: 'تحديث طلب الطباعة',
-      message: `طلب طباعة الشهادة أصبح: ${statusText}`,
+      message: named
+        ? `${named} — ${statusText}`
+        : `طلب طباعة الشهادة أصبح: ${statusText}`,
       // يستلمه صاحب الدار لا المطبعة، فوجهته شاشة مطبعة داره
       data: { orderId: order._id.toString(), status, deepLink: '/dar-press' }
     }).catch(() => {});
+
+    // وصاحبها يُبشَّر بها — كما يُبشَّر حين تُعلَّم مطبوعةً من الدار.
+    // كان الخبر يقف عند مدير الدار، والشهادة شهادةُ الطالب
+    if (status === 'completed' && certificate) {
+      notify({
+        recipient: certificate.student,
+        sender: req.user._id,
+        type: 'certificate_ready',
+        title: 'شهادتك جاهزة!',
+        message: `تمت طباعة ${named || 'شهادتك'} — يمكنك استلامها من الإدارة`,
+        data: { certificateId: certificate._id.toString() }
+      }).catch(() => {});
+    }
 
     res.status(200).json({ success: true, message: 'تم تحديث الحالة', data: { status } });
   } catch (error) {
