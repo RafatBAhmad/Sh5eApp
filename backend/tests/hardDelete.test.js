@@ -406,3 +406,120 @@ describe('استدراك الشهادات', () => {
     expect(res.body.data.certificates).toBe(0);
   });
 });
+
+/**
+ * حالة الشهادة تتبع حالة طلبها في المطبعة.
+ *
+ * كانت المطبعة تكتب «اكتمل» فيتغيّر الطلب وحده: الدار تقرأ «بانتظار
+ * الطباعة» أبداً، ويصل مديرَها إشعارُ الاكتمال ثم لا يجد في «مطبوعة»
+ * شيئاً. دفتران لا يلتقيان، والذي يقرؤه الناس هو دفتر الدار.
+ */
+describe('مزامنة حالة الشهادة مع المطبعة', () => {
+  let fx;
+  let instituteId;
+  let orderId;
+  let certificateId;
+
+  const Press = require('../src/models/Press');
+  const Certificate = require('../src/models/Certificate');
+  const Recitation = require('../src/models/Recitation');
+  const Institute = require('../src/models/Institute');
+  const Notification = require('../src/models/Notification');
+
+  const settle = () => new Promise((r) => setTimeout(r, 60));
+
+  const setStatus = (status) =>
+    request(app)
+      .put(`/api/press/me/orders/${orderId}`)
+      .set('Authorization', `Bearer ${fx.teacher.token}`)
+      .send({ status });
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+    instituteId = fx.institute._id || fx.institute.id;
+
+    const press = await Press.create({
+      name: 'مطبعة سراج',
+      owner: fx.teacher.id,
+      linkCode: `LINK${Date.now()}`
+    });
+    await Institute.updateOne({ _id: instituteId }, { press: press._id });
+
+    const recitation = await Recitation.create({
+      student: fx.student.id,
+      teacher: fx.teacher.id,
+      supervisor: fx.teacher.id,
+      institute: instituteId,
+      parts: [{ partNumber: 27, partName: 'الجزء 27' }],
+      scheduledDate: new Date(),
+      scheduledTime: '10:00',
+      status: 'completed',
+      certificateStatus: 'requested',
+      result: { passed: true, grade: 'excellent', score: 95 }
+    });
+    const certificate = await Certificate.create({
+      student: fx.student.id,
+      institute: instituteId,
+      recitation: recitation._id,
+      certificateNumber: `CERT-${Date.now()}`,
+      partsCompleted: recitation.parts,
+      status: 'requested'
+    });
+    certificateId = certificate._id;
+
+    const sent = await request(app)
+      .post('/api/press/orders')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ certificateId: certificate._id.toString() });
+    orderId = sent.body.data.id;
+  });
+
+  it('«قيد الطباعة» في المطبعة = «قيد الطباعة» في الدار', async () => {
+    expect((await setStatus('printing')).statusCode).toBe(200);
+    expect((await Certificate.findById(certificateId)).status)
+      .toBe('in_printing');
+  });
+
+  it('و«اكتمل» = «مطبوعة» — وهي التي لم تكن تظهر', async () => {
+    await setStatus('completed');
+
+    const cert = await Certificate.findById(certificateId);
+    expect(cert.status).toBe('printed');
+    expect(cert.printedAt).toBeTruthy();
+
+    // وسجلّ الجلسة يتبعها
+    const recitation = await Recitation.findById(cert.recitation).lean();
+    expect(recitation.certificateStatus).toBe('printed');
+  });
+
+  // المطبعة اعتذرت عن الطلب، والشهادة ما زالت مستحقّة
+  it('والإلغاء يُعيدها «بانتظار الطباعة» لا يُسقطها', async () => {
+    await setStatus('completed');
+    await setStatus('cancelled');
+    expect((await Certificate.findById(certificateId)).status).toBe('requested');
+  });
+
+  it('ويُسمّى المطلوب في إشعار الدار', async () => {
+    await setStatus('completed');
+    await settle();
+
+    const note = await Notification.findOne({
+      recipient: fx.owner.id,
+      title: 'تحديث طلب الطباعة'
+    }).lean();
+    expect(note.message).toContain('الجزء 27');
+    expect(note.message).toContain('مكتمل');
+  });
+
+  it('وصاحبها يُبشَّر بها — لا يقف الخبر عند المدير', async () => {
+    await setStatus('completed');
+    await settle();
+
+    const note = await Notification.findOne({
+      recipient: fx.student.id,
+      type: 'certificate_ready'
+    }).lean();
+    expect(note).toBeTruthy();
+    expect(note.title).toContain('جاهزة');
+  });
+});
