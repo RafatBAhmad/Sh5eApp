@@ -51,8 +51,9 @@ class _CertificatesTabState extends State<CertificatesTab> {
     );
   }
 
-  /// إصدار الدروع الفائتة: من أتمّ سرد خمسة أجزاء (أو عشرة…) قبل إضافة
-  /// الدرع لم يُرسل له شيء إلى المطبعة. لا يُكرَّر درعٌ صدر
+  /// إصدار ما فات من دروعٍ وشهادات: من أتمّ سرد كتلةٍ قبل إضافة الدرع،
+  /// ومن نجح في تسميعه وتعثّر إنشاء شهادته. لا يُكرَّر ما صدر، ولا
+  /// يُبعث ما حُذف قصداً
   Future<void> _backfillShields() async {
     setState(() => _backfilling = true);
     final provider = context.read<CertificateProvider>();
@@ -61,7 +62,7 @@ class _CertificatesTabState extends State<CertificatesTab> {
     setState(() => _backfilling = false);
     showAppSnackBar(
       context,
-      message ?? (provider.error ?? 'تعذّر استدراك الدروع'),
+      message ?? (provider.error ?? 'تعذّر الاستدراك'),
       isError: message == null,
     );
   }
@@ -274,7 +275,8 @@ class _CertificatesTabState extends State<CertificatesTab> {
                   '/reports/student/${auth.user!.id}/term-certificate'),
             ),
           ),
-        // استدراك الدروع: لمن أتمّ سرداً قبل إضافة الدرع فلم ينله
+        // الاستدراك: لمن أتمّ سرداً قبل إضافة الدرع فلم ينله، ولمن نجح
+        // في تسميعه وتعثّر إنشاء شهادته
         if (canManage)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -286,7 +288,7 @@ class _CertificatesTabState extends State<CertificatesTab> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.shield_moon_outlined, size: 18),
-              label: const Text('استدراك الدروع المستحقة'),
+              label: const Text('استدراك الدروع والشهادات'),
               onPressed: _backfilling ? null : _backfillShields,
             ),
           ),

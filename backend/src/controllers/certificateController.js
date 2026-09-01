@@ -1,6 +1,7 @@
 const Certificate = require('../models/Certificate');
 const Recitation = require('../models/Recitation');
 const { backfillShields: runBackfill } = require('../services/shieldAward');
+const { backfillCertificates } = require('../services/certificateBackfill');
 const PrintOrder = require('../models/PrintOrder');
 const { notify } = require('../utils/notify');
 const logger = require('../utils/logger');
@@ -216,34 +217,42 @@ exports.deleteCertificate = async (req, res) => {
   }
 };
 
-// @desc    استدراك دروع السرد المستحقة في الدار
+// @desc    استدراك ما فات من دروعٍ وشهادات في الدار
 // @route   POST /api/certificates/shields/backfill
 // @access  Private (super_admin, admin)
 //
 // الجلسات التي سُجّلت نتائجها قبل إضافة الدرع لم يُصدر لها شيء، وأصحابها
-// يستحقّونه. هذا المسار يمرّ على سرد الدار كله فيُصدر ما فات — ولا يُكرّر
-// درعاً صدر، فإعادته لا تضرّ.
+// يستحقّونه. والشهادة مثلها: جلسةٌ نجحت وتعثّر إنشاء شهادتها تبقى بلا
+// شيء، ولا سبيل إلى إصدارها إلا بتعديل النتيجة — أي بالعبث بالسجلّ
+// لأجل ورقة.
+//
+// وكلاهما لا يُكرَّر ما صدر، ولا يبعث ما حُذف قصداً، فإعادة الكبس لا تضرّ.
 exports.backfillShields = async (req, res) => {
   try {
     const result = await runBackfill({ instituteId: req.user.institute });
+    const certs = await backfillCertificates({
+      instituteId: req.user.institute
+    });
 
-    const parts = [];
-    if (result.shields > 0) {
-      parts.push(`أُصدر ${result.shields} درعاً لـ ${result.students} من الطلاب`);
-    }
+    const issued = [];
+    if (result.shields > 0) issued.push(`${result.shields} درعاً`);
+    if (certs.certificates > 0) issued.push(`${certs.certificates} شهادة`);
+
+    const said = [];
+    if (issued.length > 0) said.push(`أُصدر ${issued.join(' و')}`);
     if (result.repaired > 0) {
-      parts.push(`وأُكمل مدى ${result.repaired} درعاً سابقاً`);
+      said.push(`أُكمل مدى ${result.repaired} درعاً سابقاً`);
     }
 
     res.status(200).json({
       success: true,
-      message: parts.length > 0
-        ? parts.join(' ')
-        : 'لا دروع مستحقة — كل من أتمّ سرداً نال درعه',
-      data: result
+      message: said.length > 0
+        ? said.join('، و')
+        : 'لا شيء مستحقّ — كل من أتمّ نال درعه وشهادته',
+      data: { ...result, ...certs }
     });
   } catch (error) {
     logger.error('Error in backfillShields:', { error: error.message });
-    res.status(500).json({ success: false, message: 'حدث خطأ في استدراك الدروع' });
+    res.status(500).json({ success: false, message: 'حدث خطأ في الاستدراك' });
   }
 };
