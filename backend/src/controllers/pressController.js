@@ -200,6 +200,22 @@ exports.unlinkDarFromPress = async (req, res) => {
 // @desc    طلبات الطباعة الواردة لمطبعتي (فلترة بالحالة)
 // @route   GET /api/press/me/orders
 // @access  Private (owner)
+/**
+ * وصف الطلب كما تقرؤه المطبعة: اسم صاحبه وما يُنقش له.
+ *
+ * يُقرأ من الشهادة إن بقيت، وإلا فمن نصّ الطلب المحفوظ عند إرساله —
+ * فالشهادة قد تُحذف من الدار بعد إرسال طلبها، وطلبٌ بلا وصفٍ لا يُعرف
+ * صاحبه ولا ما يُنقش فيه.
+ */
+const orderLabel = (order) => {
+  const cert = order.certificate;
+  if (cert) {
+    const parts = [cert.student?.name, cert.title].filter(Boolean);
+    if (parts.length > 0) return parts.join(' — ');
+  }
+  return String(order.notes || '').trim() || 'طلب طباعة';
+};
+
 exports.getPressOrders = async (req, res) => {
   try {
     const press = await findMyPress(req.user._id);
@@ -238,7 +254,12 @@ exports.getPressOrders = async (req, res) => {
               title: o.certificate.title,
               studentName: o.certificate.student?.name || ''
             }
-          : null
+          : null,
+        // الوصف يحسمه الخادم: من الشهادة إن بقيت، وإلا فمن نصّ الطلب
+        // المحفوظ. والتطبيق يعرض ما يصله ولا يخمّن
+        label: orderLabel(o),
+        // شهادةٌ حُذفت من الدار بعد إرسال طلبها — تُعرَّف لا تُخفى
+        certificateMissing: !o.certificate
       }))
     });
   } catch (error) {
@@ -407,7 +428,7 @@ exports.sendCertificateToPress = async (req, res) => {
     const certificate = await Certificate.findOne({
       _id: certificateId,
       institute: institute._id
-    });
+    }).populate('student', 'name');
     if (!certificate) {
       return res.status(404).json({ success: false, message: 'الشهادة غير موجودة' });
     }
@@ -422,12 +443,21 @@ exports.sendCertificateToPress = async (req, res) => {
       return res.status(400).json({ success: false, message: 'يوجد طلب طباعة قائم لهذه الشهادة' });
     }
 
+    // وصفُ المطلوب يُكتب في الطلب نفسه لا يُترك للربط وحده — كما تفعل
+    // الدروع. فالمطبعة كانت تستقبل الشهادات بلا اسمٍ ولا رقم: بطاقةٌ
+    // فيها «— شهادة» لا غير، لأن الوصف كان يُقرأ من الشهادة المرتبطة،
+    // فإن حُذفت من الدار لم يبقَ في الطلب ما يدلّ عليه.
+    const described = String(notes || '').trim() ||
+      [certificate.student?.name, certificate.title]
+        .filter(Boolean)
+        .join(' — ');
+
     const order = await PrintOrder.create({
       press: institute.press,
       institute: institute._id,
       certificate: certificate._id,
       requestedBy: req.user._id,
-      notes
+      notes: described
     });
 
     const press = await Press.findById(institute.press).select('owner name');

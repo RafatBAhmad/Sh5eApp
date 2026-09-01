@@ -166,3 +166,105 @@ describe('الحذف الفوريّ', () => {
     });
   });
 });
+
+/**
+ * ما تقرؤه المطبعة في الطلب.
+ *
+ * كانت تستقبل الدروع بتفاصيلها والشهادات بلا شيء: بطاقةٌ فيها «— شهادة»
+ * لا اسم فيها ولا رقم. والسبب أن وصف الدرع يُكتب في طلبه عند إنشائه،
+ * أمّا الشهادة فكان وصفها يُقرأ من المرتبط بها وحده — فإن حُذف لم يبقَ
+ * في الطلب ما يدلّ على صاحبه.
+ */
+describe('وصف طلب الطباعة', () => {
+  let fx;
+  let instituteId;
+
+  const Press = require('../src/models/Press');
+  const PrintOrder = require('../src/models/PrintOrder');
+  const Certificate = require('../src/models/Certificate');
+  const Recitation = require('../src/models/Recitation');
+  const Institute = require('../src/models/Institute');
+
+  /** شهادة جزءٍ لطالب الدار */
+  const certificateFor = async (partNumber) => {
+    const recitation = await Recitation.create({
+      student: fx.student.id,
+      teacher: fx.teacher.id,
+      supervisor: fx.teacher.id,
+      institute: instituteId,
+      parts: [{ partNumber, partName: `الجزء ${partNumber}` }],
+      scheduledDate: new Date(),
+      scheduledTime: '10:00',
+      status: 'completed',
+      result: { passed: true, grade: 'excellent', score: 95 }
+    });
+    return Certificate.create({
+      student: fx.student.id,
+      institute: instituteId,
+      recitation: recitation._id,
+      certificateNumber: `CERT-${partNumber}-${Date.now()}`,
+      partsCompleted: [{ partNumber, partName: `الجزء ${partNumber}` }],
+      status: 'requested'
+    });
+  };
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+    instituteId = fx.institute._id || fx.institute.id;
+
+    // مطبعةٌ يملكها الشيخ، مرتبطة بالدار
+    const press = await Press.create({
+      name: 'مطبعة سراج',
+      owner: fx.teacher.id,
+      linkCode: `LINK${Date.now()}`
+    });
+    await Institute.updateOne({ _id: instituteId }, { press: press._id });
+  });
+
+  const send = (certificateId, notes) =>
+    request(app)
+      .post('/api/press/orders')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ certificateId, ...(notes ? { notes } : {}) });
+
+  const orders = () =>
+    request(app)
+      .get('/api/press/me/orders')
+      .set('Authorization', `Bearer ${fx.teacher.token}`);
+
+  it('يحمل اسم صاحبه وما يُنقش له', async () => {
+    const cert = await certificateFor(27);
+    expect((await send(cert._id)).statusCode).toBe(201);
+
+    const { body } = await orders();
+    expect(body.data[0].label).toContain('محمد');
+    expect(body.data[0].label).toContain('الجزء 27');
+  });
+
+  it('والوصف يُحفظ في الطلب نفسه لا في المرتبط به وحده', async () => {
+    const cert = await certificateFor(27);
+    await send(cert._id);
+
+    const order = await PrintOrder.findOne({ certificate: cert._id }).lean();
+    expect(order.notes).toContain('الجزء 27');
+  });
+
+  it('فإن حُذفت الشهادة بقي الطلب معروفاً ومُعلَّماً', async () => {
+    const cert = await certificateFor(27);
+    await send(cert._id);
+    await Certificate.deleteOne({ _id: cert._id });
+
+    const { body } = await orders();
+    expect(body.data[0].certificateMissing).toBe(true);
+    // لا «— شهادة» بلا اسمٍ ولا رقم
+    expect(body.data[0].label).toContain('الجزء 27');
+  });
+
+  it('وما كتبته الدار بيدها مقدَّمٌ على الوصف التلقائي', async () => {
+    const cert = await certificateFor(27);
+    await send(cert._id, 'اطبعها على ورق مقوّى');
+
+    const order = await PrintOrder.findOne({ certificate: cert._id }).lean();
+    expect(order.notes).toBe('اطبعها على ورق مقوّى');
+  });
+});

@@ -398,8 +398,14 @@ class _OrdersTabState extends State<_OrdersTab> {
             Row(
               children: [
                 Expanded(
+                  // الوصف يحسمه الخادم — والبناء من الشهادة وحدها كان
+                  // يُخرج «— شهادة» بلا اسمٍ ولا رقم متى حُذفت من الدار.
+                  // والسطر الثاني لخادمٍ لم يُحدَّث بعد
                   child: Text(
-                    '${cert['studentName'] ?? ''} — ${cert['title'] ?? 'شهادة'}',
+                    '${o['label'] ?? ''}'.trim().isNotEmpty
+                        ? '${o['label']}'
+                        : '${cert['studentName'] ?? ''} — '
+                            '${cert['title'] ?? 'شهادة'}',
                     style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
@@ -419,8 +425,31 @@ class _OrdersTabState extends State<_OrdersTab> {
               ],
             ),
             const SizedBox(height: 4),
-            Text('الدار: ${inst['name'] ?? ''} • رقم: ${cert['certificateNumber'] ?? ''}',
-                style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+            Text(
+              'الدار: ${inst['name'] ?? ''}'
+              '${'${cert['certificateNumber'] ?? ''}'.isEmpty ? '' : ' • رقم: ${cert['certificateNumber']}'}',
+              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+            ),
+            // حُذفت من الدار بعد إرسال طلبها: تُعرَّف ولا تُترك للناقش
+            // يظنّها طلباً قائماً
+            if (o['certificateMissing'] == true)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  children: [
+                    const Icon(Icons.warning_amber_rounded,
+                        size: 14, color: Colors.orange),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        'حُذفت هذه الشهادة من الدار — راجعها قبل النقش',
+                        style: TextStyle(
+                            fontSize: 11, color: Colors.orange[800]),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (status == 'pending' || status == 'printing') ...[
               const SizedBox(height: 8),
               Row(
