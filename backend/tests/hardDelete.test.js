@@ -268,3 +268,141 @@ describe('وصف طلب الطباعة', () => {
     expect(order.notes).toBe('اطبعها على ورق مقوّى');
   });
 });
+
+/**
+ * استدراك ما فات: الدرع له زرُّه، والشهادة مثله.
+ *
+ * جلسةٌ نجحت وتعثّر إنشاء شهادتها تبقى بلا شيء، ولا سبيل إلى إصدارها
+ * إلا بتعديل النتيجة — أي بالعبث بالسجلّ لأجل ورقة. وما حُذف قصداً لا
+ * يُبعث، وإلا عاد الخطأ مع كل كبسة.
+ */
+describe('استدراك الشهادات', () => {
+  let fx;
+  let instituteId;
+
+  const Certificate = require('../src/models/Certificate');
+  const Recitation = require('../src/models/Recitation');
+
+  /** جلسة حفظٍ ناجحة — بشهادةٍ أو بلا شهادة */
+  const passedSession = async ({ withCertificate = false } = {}) => {
+    const recitation = await Recitation.create({
+      student: fx.student.id,
+      teacher: fx.teacher.id,
+      supervisor: fx.teacher.id,
+      institute: instituteId,
+      kind: 'memorization',
+      parts: [{ partNumber: 30, partName: 'الجزء 30' }],
+      scheduledDate: new Date(),
+      scheduledTime: '10:00',
+      status: 'completed',
+      result: { passed: true, grade: 'excellent', score: 95 },
+      ...(withCertificate
+        ? {
+            certificateRequested: true,
+            certificateRequestedAt: new Date(),
+            certificateStatus: 'requested'
+          }
+        : {})
+    });
+    if (withCertificate) {
+      await Certificate.create({
+        student: fx.student.id,
+        institute: instituteId,
+        recitation: recitation._id,
+        certificateNumber: `CERT-${Date.now()}`,
+        partsCompleted: recitation.parts,
+        status: 'requested'
+      });
+    }
+    return recitation;
+  };
+
+  const backfill = () =>
+    request(app)
+      .post('/api/certificates/shields/backfill')
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+    instituteId = fx.institute._id || fx.institute.id;
+  });
+
+  it('يُصدر شهادة جلسةٍ نجحت ولم تُنشأ لها', async () => {
+    const recitation = await passedSession();
+    const res = await backfill();
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.certificates).toBe(1);
+    expect(res.body.message).toContain('شهادة');
+
+    const cert = await Certificate.findOne({ recitation: recitation._id }).lean();
+    expect(cert).not.toBeNull();
+    expect(cert.partsCompleted[0].partNumber).toBe(30);
+  });
+
+  it('ويُعلَّم سجلّ الجلسة فلا يُستدرك مرّتين', async () => {
+    await passedSession();
+    await backfill();
+    const second = await backfill();
+
+    expect(second.body.data.certificates).toBe(0);
+    expect(await Certificate.countDocuments({ institute: instituteId })).toBe(1);
+  });
+
+  it('ولا يُكرّر شهادةً قائمة', async () => {
+    await passedSession({ withCertificate: true });
+    const res = await backfill();
+
+    expect(res.body.data.certificates).toBe(0);
+    expect(await Certificate.countDocuments({ institute: instituteId })).toBe(1);
+  });
+
+  // ما حُذف قصداً لا يُبعث — وإلا عاد الخطأ مع كل كبسة
+  it('ولا يبعث شهادةً حُذفت قصداً', async () => {
+    const recitation = await passedSession({ withCertificate: true });
+    const cert = await Certificate.findOne({ recitation: recitation._id });
+    await request(app)
+      .delete(`/api/certificates/${cert._id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+
+    const res = await backfill();
+    expect(res.body.data.certificates).toBe(0);
+    expect(await Certificate.countDocuments({ institute: instituteId })).toBe(0);
+  });
+
+  it('والسرد لا شهادة له — مراجعةٌ لمحفوظ سابق', async () => {
+    await Recitation.create({
+      student: fx.student.id,
+      teacher: fx.teacher.id,
+      supervisor: fx.teacher.id,
+      institute: instituteId,
+      kind: 'block_review',
+      reviewRange: { from: 26, to: 30 },
+      scheduledDate: new Date(),
+      scheduledTime: '10:00',
+      status: 'completed',
+      result: { passed: true, grade: 'excellent', score: 95 }
+    });
+
+    const res = await backfill();
+    expect(res.body.data.certificates).toBe(0);
+  });
+
+  it('والراسب لا شهادة له', async () => {
+    await Recitation.create({
+      student: fx.student.id,
+      teacher: fx.teacher.id,
+      supervisor: fx.teacher.id,
+      institute: instituteId,
+      kind: 'memorization',
+      parts: [{ partNumber: 29, partName: 'الجزء 29' }],
+      scheduledDate: new Date(),
+      scheduledTime: '11:00',
+      status: 'failed',
+      result: { passed: false, grade: 'fail', score: 40 }
+    });
+
+    const res = await backfill();
+    expect(res.body.data.certificates).toBe(0);
+  });
+});
