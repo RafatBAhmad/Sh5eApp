@@ -8,7 +8,7 @@ const { notify } = require('../utils/notify');
 const SessionExcuse = require('../models/SessionExcuse');
 const PlanProgress = require('../models/PlanProgress');
 const { formatDateArabic } = require('../utils/dateFormat');
-const { applySessionToPlans } = require('../services/planAttendance');
+const { applySessionToPlans, sameDay } = require('../services/planAttendance');
 
 // مقدار الحفظ/المراجعة وعلامته كما يرسلهما التطبيق — نص مقتضب وعلامة من 100.
 //
@@ -476,12 +476,12 @@ async function plannedForStudents(institute, studentIds, date) {
   }).select('student track items').lean();
 
   const out = {};
-  const day = new Date(date);
   for (const doc of docs) {
     const track = doc.track === 'review' ? 'review' : 'memorize';
     const items = doc.items || [];
-    let current = items.find((i) => i.sessionDate &&
-      new Date(i.sessionDate).toDateString() === day.toDateString());
+    // `sameDay` نفسها التي يقيس بها التقديم — لئلّا يعرض الكشفُ لقاءً
+    // ويُعلّم الحفظُ غيرَه لاختلافٍ في حساب اليوم
+    let current = items.find((i) => sameDay(i.sessionDate, date));
     if (!current) current = items.find((i) => i.status === 'pending');
     if (!current) continue;
     const following = items.find(

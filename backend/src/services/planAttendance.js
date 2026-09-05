@@ -132,4 +132,4 @@ async function applySessionToPlans({ institute, date, records = [] } = {}) {
   return { advanced, redistributed };
 }
 
-module.exports = { applySessionToPlan, applySessionToPlans };
+module.exports = { applySessionToPlan, applySessionToPlans, sameDay };
