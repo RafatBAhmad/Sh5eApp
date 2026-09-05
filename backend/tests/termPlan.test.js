@@ -1,0 +1,522 @@
+const request = require('supertest');
+const app = require('../src/server');
+const { createInstituteFixture } = require('./helpers');
+const Group = require('../src/models/Group');
+const PlanProgress = require('../src/models/PlanProgress');
+
+/**
+ * الخطة الفصلية بطبقاتها الثلاث: الدار ← الحلقة ← الطالب.
+ *
+ * وما يُختبر هنا ليس وجودَ الحقول بل السلوك الذي وصفته الدار: أن تُستورَد
+ * حدودُ الفصل ولا تُنسخ يدوياً، وأن يملك الشيخ خطةَ حلقته بعد إنشائها،
+ * وأن تُقسَم الكميةُ على اللقاءات فإذا غاب في لقاءٍ قُسّمت بقيّتُه على ما
+ * بقي — «لنحافظ على الخطة».
+ */
+describe('الخطة الفصلية', () => {
+  let fx;
+  let groupId;
+
+  const auth = (req, who) => req.set('Authorization', `Bearer ${who.token}`);
+
+  const START = '2026-09-01';
+  const END = '2026-12-22';
+
+  /** خطة الدار الفصلية: تواريخ، وعددُ لقاءات، وأهدافٌ كليّة */
+  const makeTermPlan = async (over = {}) => {
+    const res = await auth(request(app).post('/api/study-plans'), fx.owner).send({
+      title: 'الفصل الأول',
+      period: 'term',
+      scope: 'institute',
+      startDate: START,
+      endDate: END,
+      term: {
+        totalMeetings: 40,
+        goalNote: 'تخريج دفعة جديدة من الحفظة',
+        memorizeParts: 200,
+        reviewParts: 350
+      },
+      ...over
+    });
+    expect(res.statusCode).toBe(201);
+    return res.body.data;
+  };
+
+  /** خطة الحلقة المشتقّة منها: عشرون لقاءً، جزءٌ حفظاً وجزءٌ مراجعة */
+  const makeCirclePlan = async (parentId, over = {}) => {
+    const res = await auth(request(app).post('/api/study-plans'), fx.teacher).send({
+      title: 'خطة حلقة الفرقان',
+      period: 'term',
+      scope: 'group',
+      group: groupId,
+      parent: parentId,
+      term: { totalMeetings: 20 },
+      tracks: {
+        memorize: {
+          enabled: true,
+          mode: 'quantity',
+          amount: 1,
+          amountUnit: 'part',
+          unit: 'page',
+          from: 1,
+          startFrom: 'plan'
+        },
+        review: {
+          enabled: true,
+          mode: 'quantity',
+          amount: 1,
+          amountUnit: 'part',
+          unit: 'page',
+          from: 1,
+          startFrom: 'plan'
+        }
+      },
+      ...over
+    });
+    return res;
+  };
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+    const group = await Group.create({
+      name: 'حلقة الفرقان',
+      institute: fx.institute._id || fx.institute.id,
+      teacher: fx.teacher.id
+    });
+    groupId = group._id.toString();
+    const join = await auth(
+      request(app).post(`/api/groups/${groupId}/students`), fx.owner
+    ).send({ studentIds: [fx.student.id] });
+    expect(join.statusCode).toBe(200);
+  });
+
+  describe('خطة الدار', () => {
+    it('تحفظ الإطار الزمني والأهداف الكليّة', async () => {
+      const plan = await makeTermPlan();
+      expect(plan.term.totalMeetings).toBe(40);
+      expect(plan.term.memorizeParts).toBe(200);
+      expect(plan.term.reviewParts).toBe(350);
+      expect(plan.term.goalNote).toBe('تخريج دفعة جديدة من الحفظة');
+    });
+
+    it('تشتقّ نصيبَ الأسبوع من عدد اللقاءات ومدّة الفصل', async () => {
+      const plan = await makeTermPlan();
+      // ١١٣ يوماً ≈ ١٦٫١ أسبوعاً، وأربعون لقاءً ← ثلاثة في الأسبوع
+      expect(plan.term.meetingsPerWeek).toBe(3);
+    });
+
+    it('لا تدهس نصيباً وضعه صاحبُ الخطة بيده', async () => {
+      const plan = await makeTermPlan({
+        term: { totalMeetings: 40, meetingsPerWeek: 5 }
+      });
+      expect(plan.term.meetingsPerWeek).toBe(5);
+    });
+
+    it('لا يضعها الشيخ — الخطط العامة للإدارة', async () => {
+      const res = await auth(request(app).post('/api/study-plans'), fx.teacher)
+        .send({ title: 'خطتي', period: 'term', scope: 'institute' });
+      expect(res.statusCode).toBe(403);
+    });
+  });
+
+  describe('خطة الحلقة', () => {
+    it('تستورد تاريخي الفصل وعددَ لقاءاته من خطة الدار', async () => {
+      const term = await makeTermPlan();
+      const res = await auth(request(app).post('/api/study-plans'), fx.teacher)
+        .send({
+          title: 'خطة حلقتي',
+          period: 'term',
+          scope: 'group',
+          group: groupId,
+          parent: term._id
+        });
+
+      expect(res.statusCode).toBe(201);
+      expect(res.body.data.startDate.slice(0, 10)).toBe(START);
+      expect(res.body.data.endDate.slice(0, 10)).toBe(END);
+      // العدد الكلي يُستورَد ليكون نقطةَ بدءٍ يعدّلها الشيخ
+      expect(res.body.data.term.totalMeetings).toBe(40);
+      expect(res.body.data.parent).toBe(term._id);
+    });
+
+    it('العدد الذي يضعه الشيخ يتقدّم على المستورَد', async () => {
+      const term = await makeTermPlan();
+      const res = await makeCirclePlan(term._id);
+      expect(res.statusCode).toBe(201);
+      expect(res.body.data.term.totalMeetings).toBe(20);
+    });
+
+    it('يملكها شيخُها فيعدّلها بعد إنشائها', async () => {
+      const term = await makeTermPlan();
+      const plan = (await makeCirclePlan(term._id)).body.data;
+
+      const res = await auth(
+        request(app).put(`/api/study-plans/${plan._id}`), fx.teacher
+      ).send({ term: { totalMeetings: 24 } });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.term.totalMeetings).toBe(24);
+    });
+
+    it('ولا يعدّل خطة حلقةٍ ليست له', async () => {
+      const term = await makeTermPlan();
+      const other = await Group.create({
+        name: 'حلقة أخرى',
+        institute: fx.institute._id || fx.institute.id,
+        teacher: fx.owner.id
+      });
+      const plan = await auth(
+        request(app).post('/api/study-plans'), fx.owner
+      ).send({
+        title: 'خطة حلقة أخرى',
+        period: 'term',
+        scope: 'group',
+        group: other._id.toString(),
+        parent: term._id
+      });
+
+      const res = await auth(
+        request(app).put(`/api/study-plans/${plan.body.data._id}`), fx.teacher
+      ).send({ term: { totalMeetings: 5 } });
+      expect(res.statusCode).toBe(403);
+    });
+
+    it('ترفض خطةً أمّاً من دارٍ أخرى', async () => {
+      const res = await makeCirclePlan('64b7f1c2c2c2c2c2c2c2c2c2');
+      expect(res.statusCode).toBe(404);
+    });
+  });
+
+  describe('معاينة التوزيع', () => {
+    it('تُري الشيخ ما يقع في كل لقاءٍ قبل أن يُلزم به', async () => {
+      const res = await auth(
+        request(app).post('/api/plan-progress/preview'), fx.teacher
+      ).send({
+        mode: 'quantity',
+        firstPage: 1,
+        amount: 1,
+        amountUnit: 'part',
+        meetings: 20
+      });
+
+      expect(res.statusCode).toBe(200);
+      // الجزء الأول إحدى وعشرون صفحة على عشرين لقاءً
+      expect(res.body.data.items).toHaveLength(20);
+      expect(res.body.data.lastPage).toBe(21);
+      expect(await PlanProgress.countDocuments()).toBe(0);
+    });
+
+    it('ترفض كميةً خالية', async () => {
+      const res = await auth(
+        request(app).post('/api/plan-progress/preview'), fx.teacher
+      ).send({ mode: 'quantity', firstPage: 1, meetings: 20 });
+      expect(res.statusCode).toBe(400);
+    });
+  });
+
+  describe('الخطة الفردية', () => {
+    let planId;
+
+    beforeEach(async () => {
+      const term = await makeTermPlan();
+      planId = (await makeCirclePlan(term._id)).body.data._id;
+      const res = await auth(
+        request(app).post('/api/plan-progress/assign'), fx.teacher
+      ).send({ planId, groupId });
+      expect(res.statusCode).toBe(201);
+    });
+
+    it('ترث عددَ اللقاءات والكمية من خطة الحلقة', async () => {
+      const docs = await PlanProgress.find({ student: fx.student.id }).lean();
+      expect(docs).toHaveLength(2); // حفظ ومراجعة
+
+      for (const doc of docs) {
+        expect(doc.items).toHaveLength(20);
+        expect(doc.config.mode).toBe('quantity');
+        expect(doc.config.firstPage).toBe(1);
+        expect(doc.config.lastPage).toBe(21);
+        // ٢١ صفحةً على عشرين لقاءً: صفحتان في الأول وصفحةٌ في البقية
+        expect(doc.items[0].pages).toBe(2);
+        expect(doc.items[19].toPage).toBe(21);
+      }
+    });
+
+    it('تُعرَض بطاقاتٍ يجمع كلٌّ منها حفظَ اللقاء ومراجعتَه', async () => {
+      const res = await auth(
+        request(app).get(`/api/plan-progress/meetings/${fx.student.id}`),
+        fx.teacher
+      );
+
+      expect(res.statusCode).toBe(200);
+      const { meetings, summary, nextIndex } = res.body.data;
+      expect(meetings).toHaveLength(20);
+      expect(meetings[0].memorize).toBeTruthy();
+      expect(meetings[0].review).toBeTruthy();
+      expect(summary.pending).toBe(20);
+      expect(nextIndex).toBe(1);
+      expect(meetings[0].isNext).toBe(true);
+    });
+
+    it('يراها الطالب في حسابه', async () => {
+      const res = await auth(
+        request(app).get(`/api/plan-progress/meetings/${fx.student.id}`),
+        fx.student
+      );
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.meetings).toHaveLength(20);
+    });
+  });
+
+  describe('إعادة التوزيع بمضيّ الجلسات', () => {
+    let planId;
+
+    const mark = (status, extra = {}) => auth(
+      request(app).post('/api/attendance'), fx.teacher
+    ).send({
+      groupId,
+      date: extra.date || '2026-09-01',
+      records: [{
+        studentId: fx.student.id,
+        status,
+        memorization: extra.memorization,
+        review: extra.review
+      }]
+    });
+
+    const items = async (track) => {
+      const doc = await PlanProgress.findOne({
+        student: fx.student.id, track
+      }).lean();
+      return doc.items;
+    };
+
+    beforeEach(async () => {
+      const term = await makeTermPlan();
+      planId = (await makeCirclePlan(term._id, {
+        term: { totalMeetings: 5 },
+        tracks: {
+          memorize: {
+            enabled: true, mode: 'quantity', amount: 20,
+            amountUnit: 'page', unit: 'page', from: 1, startFrom: 'plan'
+          },
+          review: {
+            enabled: true, mode: 'quantity', amount: 20,
+            amountUnit: 'page', unit: 'page', from: 1, startFrom: 'plan'
+          }
+        }
+      })).body.data._id;
+      await auth(request(app).post('/api/plan-progress/assign'), fx.teacher)
+        .send({ planId, groupId });
+    });
+
+    it('تبدأ بأربع صفحاتٍ في كل لقاءٍ من خمسة', async () => {
+      expect((await items('memorize')).map((i) => i.pages))
+        .toEqual([4, 4, 4, 4, 4]);
+    });
+
+    it('الغياب يرفع نصيبَ ما بقي ولا يمدّ الفصل', async () => {
+      const res = await mark('absent');
+      expect(res.statusCode).toBe(200);
+
+      const after = await items('memorize');
+      expect(after).toHaveLength(5);
+      expect(after[0].status).toBe('absent');
+      // عشرون صفحةً على أربعة لقاءات ← خمسٌ في كلٍّ
+      expect(after.slice(1).map((i) => i.pages)).toEqual([5, 5, 5, 5]);
+      expect(after[4].toPage).toBe(20);
+    });
+
+    it('من سمّع الحفظ ولم يسمّع المراجعة: مسارُه المتعثّر وحده يُعاد', async () => {
+      await mark('present', {
+        memorization: { amount: 'الصفحات ١-٤', grade: 95 }
+      });
+
+      const memorize = await items('memorize');
+      const review = await items('review');
+
+      expect(memorize[0].status).toBe('done');
+      expect(memorize.slice(1).map((i) => i.pages)).toEqual([4, 4, 4, 4]);
+
+      expect(review[0].status).toBe('absent');
+      expect(review.slice(1).map((i) => i.pages)).toEqual([5, 5, 5, 5]);
+    });
+
+    it('تصحيحُ حضورِ يومٍ لا يدفع الجدولَ خطوةً ثانية', async () => {
+      await mark('absent');
+      await mark('present', {
+        memorization: { amount: 'الصفحات ١-٤', grade: 90 },
+        review: { amount: 'الصفحات ١-٤', grade: 90 }
+      });
+
+      const after = await items('memorize');
+      // اللقاء الأول هو الذي صُحّح، والثاني ما زال معلَّقاً
+      expect(after[0].status).toBe('done');
+      expect(after[1].status).toBe('pending');
+      expect(after.filter((i) => i.status !== 'pending')).toHaveLength(1);
+    });
+
+    it('يُعلَّم لقاءُ اليوم بيومه فيُقرأ في بطاقته', async () => {
+      await mark('present', {
+        memorization: { amount: 'الصفحات ١-٤', grade: 90 }
+      });
+      const after = await items('memorize');
+      expect(after[0].sessionDate).toBeTruthy();
+    });
+  });
+
+  describe('كشف الحضور يُعبَّأ من الخطة', () => {
+    beforeEach(async () => {
+      const term = await makeTermPlan();
+      const planId = (await makeCirclePlan(term._id)).body.data._id;
+      await auth(request(app).post('/api/plan-progress/assign'), fx.teacher)
+        .send({ planId, groupId });
+    });
+
+    it('يحمل مقرّرَ اليوم وواجبَ ما بعده لكل طالب', async () => {
+      const res = await auth(
+        request(app).get(`/api/attendance/sheet?groupId=${groupId}`),
+        fx.teacher
+      );
+
+      expect(res.statusCode).toBe(200);
+      const row = res.body.data.students
+        .find((s) => s.student._id === fx.student.id);
+      expect(row.plan.memorize.due.label).toBe('الصفحات 1-2');
+      expect(row.plan.memorize.next.label).toBe('الصفحة 3');
+      expect(row.plan.review.due).toBeTruthy();
+    });
+  });
+
+  describe('مؤشرات الأداء', () => {
+    let termId;
+    let circleId;
+
+    beforeEach(async () => {
+      const term = await makeTermPlan();
+      termId = term._id;
+      circleId = (await makeCirclePlan(termId, {
+        term: { totalMeetings: 5 },
+        tracks: {
+          memorize: {
+            enabled: true, mode: 'quantity', amount: 20,
+            amountUnit: 'page', unit: 'page', from: 1, startFrom: 'plan'
+          },
+          review: { enabled: false }
+        }
+      })).body.data._id;
+      await auth(request(app).post('/api/plan-progress/assign'), fx.teacher)
+        .send({ planId: circleId, groupId });
+    });
+
+    it('تقيس ما غُطّي من المقرّر وما عُقد من اللقاءات', async () => {
+      await auth(request(app).post('/api/attendance'), fx.teacher).send({
+        groupId,
+        date: '2026-09-01',
+        records: [{
+          studentId: fx.student.id,
+          status: 'present',
+          memorization: { amount: 'الصفحات ١-٤', grade: 90 }
+        }]
+      });
+
+      const res = await auth(
+        request(app).get(`/api/study-plans/${circleId}/kpis`), fx.teacher
+      );
+
+      expect(res.statusCode).toBe(200);
+      const { tracks, students } = res.body.data;
+      expect(students).toBe(1);
+      expect(tracks.memorize.targetPages).toBe(20);
+      expect(tracks.memorize.coveredPages).toBe(4);
+      expect(tracks.memorize.coveredPercent).toBe(20);
+      expect(tracks.memorize.meetings.done).toBe(1);
+      expect(tracks.memorize.meetings.total).toBe(5);
+    });
+
+    it('خطةُ الدار تُقاس بخطط حلقاتها المشتقّة منها', async () => {
+      const res = await auth(
+        request(app).get(`/api/study-plans/${termId}/kpis`), fx.owner
+      );
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.derivedPlans).toBe(1);
+      expect(res.body.data.students).toBe(1);
+      expect(res.body.data.goals.memorizeParts).toBe(200);
+      expect(res.body.data.goals.note).toBe('تخريج دفعة جديدة من الحفظة');
+    });
+
+    it('لا يقرؤها شيخٌ لغير حلقته', async () => {
+      const res = await auth(
+        request(app).get(`/api/study-plans/${termId}/kpis`), fx.teacher
+      );
+      expect(res.statusCode).toBe(403);
+    });
+  });
+
+  describe('تعديل حدود الجدول الكمّي', () => {
+    let progressId;
+
+    beforeEach(async () => {
+      const term = await makeTermPlan();
+      const planId = (await makeCirclePlan(term._id, {
+        term: { totalMeetings: 5 },
+        tracks: {
+          memorize: {
+            enabled: true, mode: 'quantity', amount: 20,
+            amountUnit: 'page', unit: 'page', from: 1, startFrom: 'plan'
+          },
+          review: { enabled: false }
+        }
+      })).body.data._id;
+      await auth(request(app).post('/api/plan-progress/assign'), fx.teacher)
+        .send({ planId, groupId });
+      const doc = await PlanProgress.findOne({ student: fx.student.id });
+      progressId = doc._id.toString();
+    });
+
+    it('رفعُ عدد اللقاءات يُنقص نصيبَ كلٍّ منها', async () => {
+      const res = await auth(
+        request(app).post(`/api/plan-progress/${progressId}/regenerate`),
+        fx.teacher
+      ).send({ meetings: 10 });
+
+      expect(res.statusCode).toBe(200);
+      const doc = await PlanProgress.findById(progressId).lean();
+      expect(doc.items).toHaveLength(10);
+      expect(doc.items.every((i) => i.pages === 2)).toBe(true);
+    });
+
+    it('لا يُنقَص العدد دون ما انعقد من لقاءات', async () => {
+      for (const date of ['2026-09-01', '2026-09-03']) {
+        await auth(request(app).post('/api/attendance'), fx.teacher).send({
+          groupId,
+          date,
+          records: [{
+            studentId: fx.student.id,
+            status: 'present',
+            memorization: { amount: 'صفحات', grade: 90 }
+          }]
+        });
+      }
+
+      const res = await auth(
+        request(app).post(`/api/plan-progress/${progressId}/regenerate`),
+        fx.teacher
+      ).send({ meetings: 1 });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body.message).toContain('انعقدت');
+    });
+
+    it('رفعُ الكمية يُوزَّع على ما بقي من لقاءات', async () => {
+      const res = await auth(
+        request(app).post(`/api/plan-progress/${progressId}/regenerate`),
+        fx.teacher
+      ).send({ amount: 40, amountUnit: 'page' });
+
+      expect(res.statusCode).toBe(200);
+      const doc = await PlanProgress.findById(progressId).lean();
+      expect(doc.config.lastPage).toBe(40);
+      expect(doc.items.map((i) => i.pages)).toEqual([8, 8, 8, 8, 8]);
+    });
+  });
+});

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/plan_schedule.dart';
+import '../../models/term_plan.dart';
 import '../../providers/member_provider.dart';
 import '../../providers/study_plan_provider.dart';
 import '../../utils/theme.dart';
@@ -41,6 +42,34 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
     if (created == true && mounted) {
       showAppSnackBar(context, 'تم إنشاء الخطة');
     }
+  }
+
+  Future<void> _editPlan(Map<String, dynamic> plan) async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _PlanForm(groupId: widget.groupId, existing: plan),
+    );
+    if (saved == true && mounted) {
+      showAppSnackBar(context, 'تم حفظ الخطة');
+    }
+  }
+
+  /// مؤشرات إنجاز أهداف الخطة — «هل نحن على الخطة أم تأخّرنا؟»
+  Future<void> _showKpis(Map<String, dynamic> plan) async {
+    final provider = context.read<StudyPlanProvider>();
+    final kpis = await provider.fetchKpis('${plan['_id']}');
+    if (!mounted) return;
+    if (kpis == null) {
+      showAppSnackBar(context, provider.error ?? 'تعذّر حساب المؤشرات',
+          isError: true);
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _KpisSheet(kpis: kpis),
+    );
   }
 
   /// إسناد جدول الخطة: لحلقةٍ كاملة إن كانت خطّة حلقة، وإلا لمن يُختار
@@ -189,6 +218,8 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
                     plan: provider.plans[i],
                     onDelete: _delete,
                     onAssign: _assign,
+                    onEdit: _editPlan,
+                    onKpis: _showKpis,
                   ),
             ),
           );
@@ -212,17 +243,33 @@ class _PlanCard extends StatelessWidget {
   final Map<String, dynamic> plan;
   final Future<void> Function(Map<String, dynamic>) onDelete;
   final Future<void> Function(Map<String, dynamic>) onAssign;
+  final Future<void> Function(Map<String, dynamic>) onEdit;
+  final Future<void> Function(Map<String, dynamic>) onKpis;
   const _PlanCard({
     required this.plan,
     required this.onDelete,
     required this.onAssign,
+    required this.onEdit,
+    required this.onKpis,
   });
+
+  /// «١ أيلول ← ٢٢ كانون الأول» — مدّة الفصل كما تُقرأ
+  static String _span(dynamic from, dynamic to) {
+    final a = from == null ? null : DateTime.tryParse('$from');
+    final b = to == null ? null : DateTime.tryParse('$to');
+    if (a == null || b == null) return '';
+    return '${a.day}/${a.month}/${a.year} — ${b.day}/${b.month}/${b.year}';
+  }
 
   @override
   Widget build(BuildContext context) {
     final targets = (plan['targets'] ?? const {}) as Map;
     final surahs = List<String>.from(targets['surahs'] ?? const []);
     final active = plan['isActive'] != false;
+    final term = TermInfo.fromJson(plan['term'] is Map
+        ? Map<String, dynamic>.from(plan['term'] as Map)
+        : null);
+    final span = _span(plan['startDate'], plan['endDate']);
 
     final chips = <String>[
       if (targets['pages'] != null) '${targets['pages']} صفحة',
@@ -257,6 +304,18 @@ class _PlanCard extends StatelessWidget {
                     tooltip: 'إسناد الجدول للطلاب',
                     onPressed: () => onAssign(plan),
                   ),
+                // مؤشرات الإنجاز — تُقرأ في مكان الخطة لا في شاشةٍ بعيدة
+                IconButton(
+                  icon: const Icon(Icons.insights_outlined,
+                      color: AppTheme.accentColor),
+                  tooltip: 'مؤشرات الإنجاز',
+                  onPressed: () => onKpis(plan),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.edit_outlined),
+                  tooltip: 'تعديل',
+                  onPressed: () => onEdit(plan),
+                ),
                 IconButton(
                   icon: const Icon(Icons.delete_outline, color: Colors.red),
                   tooltip: 'حذف',
@@ -264,6 +323,18 @@ class _PlanCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (span.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Icon(Icons.date_range_outlined,
+                      size: 14, color: Colors.grey[600]),
+                  const SizedBox(width: 4),
+                  Text(span,
+                      style: TextStyle(fontSize: 12, color: Colors.grey[700])),
+                ],
+              ),
+            ],
             const SizedBox(height: 4),
             Wrap(
               spacing: 6,
@@ -290,12 +361,44 @@ class _PlanCard extends StatelessWidget {
                     backgroundColor:
                         AppTheme.successColor.withValues(alpha: 0.14),
                   ),
+                if (term.totalMeetings != null)
+                  Chip(
+                    avatar: const Icon(Icons.event_repeat, size: 16),
+                    label: Text('${term.totalMeetings} لقاءً'
+                        '${term.meetingsPerWeek != null ? ' • ${term.meetingsPerWeek} أسبوعياً' : ''}'),
+                    backgroundColor:
+                        AppTheme.accentColor.withValues(alpha: 0.14),
+                  ),
+                if (plan['parent'] != null)
+                  Chip(
+                    avatar: const Icon(Icons.link, size: 16),
+                    label: const Text('مشتقّة من خطة الدار'),
+                    backgroundColor:
+                        AppTheme.secondaryColor.withValues(alpha: 0.14),
+                  ),
                 if (!active)
                   const Chip(
                       label: Text('غير مُفعّلة'),
                       backgroundColor: Color(0xFFEEEEEE)),
               ],
             ),
+            if (term.goalNote.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text('الهدف العام: ${term.goalNote}',
+                  style: const TextStyle(fontSize: 12)),
+            ],
+            if (term.memorizeParts != null || term.reviewParts != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                [
+                  if (term.memorizeParts != null)
+                    'حفظ ${term.memorizeParts} جزء',
+                  if (term.reviewParts != null)
+                    'مراجعة ${term.reviewParts} جزء',
+                ].join('  •  '),
+                style: const TextStyle(fontSize: 12),
+              ),
+            ],
             if (chips.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text('الأهداف: ${chips.join('  •  ')}',
@@ -313,11 +416,15 @@ class _PlanCard extends StatelessWidget {
   }
 }
 
-/// نموذج إنشاء خطة عامة
+/// نموذج إنشاء خطة أو تعديلها
 class _PlanForm extends StatefulWidget {
   /// عند تمريره تُنشأ الخطة لهذه الحلقة بدل الدار كلها
   final String? groupId;
-  const _PlanForm({this.groupId});
+
+  /// خطةٌ قائمة تُعدَّل بدل أن تُنشأ
+  final Map<String, dynamic>? existing;
+
+  const _PlanForm({this.groupId, this.existing});
 
   @override
   State<_PlanForm> createState() => _PlanFormState();
@@ -330,6 +437,19 @@ class _PlanFormState extends State<_PlanForm> {
   final _sessionsC = TextEditingController();
   final _surahsC = TextEditingController();
   final _notesC = TextEditingController();
+
+  // الإطار الزمني والأهداف الكليّة
+  final _meetingsC = TextEditingController();
+  final _goalC = TextEditingController();
+  final _memPartsC = TextEditingController();
+  final _revPartsC = TextEditingController();
+  DateTime? _startDate;
+  DateTime? _endDate;
+
+  /// خطة الدار التي تُشتقّ منها هذه — لخطط الحلقات
+  String? _parentId;
+  List<Map<String, dynamic>> _termPlans = const [];
+
   String _period = 'weekly';
   String _kind = 'any';
   bool _saving = false;
@@ -338,46 +458,189 @@ class _PlanFormState extends State<_PlanForm> {
   PlanTrack _memorize = const PlanTrack();
   PlanTrack _review = const PlanTrack(unit: 'part');
 
+  bool get _isEdit => widget.existing != null;
+  bool get _isGroupPlan => widget.groupId != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final plan = widget.existing;
+    if (plan != null) {
+      _titleC.text = '${plan['title'] ?? ''}';
+      _notesC.text = '${plan['notes'] ?? ''}';
+      _period = const ['weekly', 'monthly', 'term'].contains(plan['period'])
+          ? '${plan['period']}'
+          : 'term';
+      _kind = '${plan['semesterKind'] ?? 'any'}';
+      _startDate = plan['startDate'] == null
+          ? null
+          : DateTime.tryParse('${plan['startDate']}');
+      _endDate = plan['endDate'] == null
+          ? null
+          : DateTime.tryParse('${plan['endDate']}');
+      final term = TermInfo.fromJson(plan['term'] is Map
+          ? Map<String, dynamic>.from(plan['term'] as Map)
+          : null);
+      _meetingsC.text = term.totalMeetings?.toString() ?? '';
+      _goalC.text = term.goalNote;
+      _memPartsC.text = term.memorizeParts?.toString() ?? '';
+      _revPartsC.text = term.reviewParts?.toString() ?? '';
+      final tracks = plan['tracks'];
+      if (tracks is Map) {
+        _memorize = PlanTrack.fromJson(tracks['memorize'] is Map
+            ? Map<String, dynamic>.from(tracks['memorize'] as Map)
+            : null);
+        _review = PlanTrack.fromJson(tracks['review'] is Map
+            ? Map<String, dynamic>.from(tracks['review'] as Map)
+            : null);
+      }
+    } else if (_isGroupPlan) {
+      // خطة الحلقة فصليةٌ بطبعها: تُشتقّ من فصل الدار
+      _period = 'term';
+    }
+    // بعد أول إطار: قراءة المزوّد داخل initState تجري قبل اكتمال الشجرة
+    if (_isGroupPlan && !_isEdit) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadTermPlans());
+    }
+  }
+
+  Future<void> _loadTermPlans() async {
+    final plans = await context.read<StudyPlanProvider>().fetchTermPlans();
+    if (!mounted) return;
+    setState(() => _termPlans = plans);
+  }
+
+  /// استيراد حدود الفصل من خطة الدار — مرّةً عند الاختيار، ثم تُعدَّل
+  void _adoptParent(String? id) {
+    setState(() {
+      _parentId = id;
+      final parent = _termPlans.firstWhere(
+        (p) => '${p['_id']}' == id,
+        orElse: () => const <String, dynamic>{},
+      );
+      if (parent.isEmpty) return;
+      _startDate = parent['startDate'] == null
+          ? _startDate
+          : DateTime.tryParse('${parent['startDate']}');
+      _endDate = parent['endDate'] == null
+          ? _endDate
+          : DateTime.tryParse('${parent['endDate']}');
+      if (_meetingsC.text.trim().isEmpty) {
+        final term = TermInfo.fromJson(parent['term'] is Map
+            ? Map<String, dynamic>.from(parent['term'] as Map)
+            : null);
+        _meetingsC.text = term.totalMeetings?.toString() ?? '';
+      }
+    });
+  }
+
+  /// عدد لقاءات الفصل كما هو في الحقل الآن
+  int? get _totalMeetings => int.tryParse(_meetingsC.text.trim());
+
+  /// نصيبُ الأسبوع الذي يُريه للشيخ فور كتابة العدد الكلي.
+  ///
+  /// يُحسب في الخادم أيضاً وهو المرجع، ويُحسب هنا ليُرى قبل الحفظ —
+  /// وإلا اختار الشيخ أيامَه ثم اكتشف أن العدد لا يسعها.
+  int? get _perWeek {
+    final total = _totalMeetings;
+    if (total == null || total < 1) return null;
+    if (_startDate == null || _endDate == null) return null;
+    final days = _endDate!.difference(_startDate!).inDays + 1;
+    if (days < 1) return null;
+    final weeks = days / 7;
+    final n = (total / (weeks < 1 ? 1 : weeks)).ceil();
+    return n < 1 ? 1 : (n > 7 ? 7 : n);
+  }
+
   @override
   void dispose() {
     for (final c in [
-      _titleC, _pagesC, _partsC, _sessionsC, _surahsC, _notesC
+      _titleC, _pagesC, _partsC, _sessionsC, _surahsC, _notesC,
+      _meetingsC, _goalC, _memPartsC, _revPartsC
     ]) {
       c.dispose();
     }
     super.dispose();
   }
 
+  Future<void> _pickDate({required bool start}) async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: (start ? _startDate : _endDate) ?? now,
+      firstDate: DateTime(now.year - 2),
+      lastDate: DateTime(now.year + 3),
+    );
+    if (picked == null) return;
+    setState(() {
+      if (start) {
+        _startDate = picked;
+      } else {
+        _endDate = picked;
+      }
+    });
+  }
+
+  TermInfo get _term => TermInfo(
+        totalMeetings: _totalMeetings,
+        goalNote: _goalC.text.trim(),
+        memorizeParts: int.tryParse(_memPartsC.text.trim()),
+        reviewParts: int.tryParse(_revPartsC.text.trim()),
+      );
+
   Future<void> _save() async {
     if (_titleC.text.trim().isEmpty) {
       showAppSnackBar(context, 'أدخل عنوان الخطة', isError: true);
       return;
     }
+    if (_startDate != null && _endDate != null &&
+        !_endDate!.isAfter(_startDate!)) {
+      showAppSnackBar(context, 'تاريخ النهاية يجب أن يكون بعد البداية',
+          isError: true);
+      return;
+    }
     setState(() => _saving = true);
     final provider = context.read<StudyPlanProvider>();
-    final ok = await provider.createPlan(
-      title: _titleC.text.trim(),
-      period: _period,
-      scope: widget.groupId == null ? 'institute' : 'group',
-      semesterKind: _kind,
-      pages: int.tryParse(_pagesC.text.trim()),
-      parts: int.tryParse(_partsC.text.trim()),
-      sessions: int.tryParse(_sessionsC.text.trim()),
-      surahs: _surahsC.text
-          .split(RegExp(r'[،,]'))
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty)
-          .toList(),
-      notes: _notesC.text.trim(),
-      memorize: _memorize,
-      review: _review,
-    );
+    final ok = _isEdit
+        ? await provider.updatePlan(
+            '${widget.existing!['_id']}',
+            title: _titleC.text.trim(),
+            notes: _notesC.text.trim(),
+            startDate: _startDate,
+            endDate: _endDate,
+            term: _term,
+            memorize: _memorize,
+            review: _review,
+          )
+        : await provider.createPlan(
+            title: _titleC.text.trim(),
+            period: _period,
+            scope: _isGroupPlan ? 'group' : 'institute',
+            semesterKind: _kind,
+            pages: int.tryParse(_pagesC.text.trim()),
+            parts: int.tryParse(_partsC.text.trim()),
+            sessions: int.tryParse(_sessionsC.text.trim()),
+            surahs: _surahsC.text
+                .split(RegExp(r'[،,]'))
+                .map((s) => s.trim())
+                .where((s) => s.isNotEmpty)
+                .toList(),
+            notes: _notesC.text.trim(),
+            startDate: _startDate,
+            endDate: _endDate,
+            term: _term,
+            parentId: _parentId,
+            memorize: _memorize,
+            review: _review,
+          );
     if (!mounted) return;
     setState(() => _saving = false);
     if (ok) {
       Navigator.pop(context, true);
     } else {
-      showAppSnackBar(context, provider.error ?? 'تعذّر الإنشاء', isError: true);
+      showAppSnackBar(context,
+          provider.error ?? (_isEdit ? 'تعذّر الحفظ' : 'تعذّر الإنشاء'),
+          isError: true);
     }
   }
 
@@ -394,10 +657,10 @@ class _PlanFormState extends State<_PlanForm> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('خطة دراسية جديدة',
+              Text(_isEdit ? 'تعديل الخطة' : 'خطة دراسية جديدة',
                   textAlign: TextAlign.center,
-                  style:
-                      TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.bold)),
               const SizedBox(height: 16),
               TextField(
                 controller: _titleC,
@@ -405,63 +668,173 @@ class _PlanFormState extends State<_PlanForm> {
                     labelText: 'عنوان الخطة',
                     prefixIcon: Icon(Icons.title)),
               ),
-              const SizedBox(height: 12),
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Text('الدورية:',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-              ),
-              const SizedBox(height: 6),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'weekly', label: Text('أسبوعية')),
-                  ButtonSegment(value: 'monthly', label: Text('شهرية')),
-                  ButtonSegment(value: 'term', label: Text('فصلية')),
-                ],
-                selected: {_period},
-                onSelectionChanged: (s) =>
-                    setState(() => _period = s.first),
-              ),
-              const SizedBox(height: 12),
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Text('تنطبق على:',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-              ),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
-                value: _kind,
-                decoration: const InputDecoration(isDense: true),
-                items: StudyPlanProvider.semesterKindNames.entries
-                    .map((e) => DropdownMenuItem(
-                        value: e.key, child: Text(e.value)))
-                    .toList(),
-                onChanged: (v) => setState(() => _kind = v ?? 'any'),
-              ),
+              if (!_isEdit) ...[
+                const SizedBox(height: 12),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('الدورية:',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+                const SizedBox(height: 6),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'weekly', label: Text('أسبوعية')),
+                    ButtonSegment(value: 'monthly', label: Text('شهرية')),
+                    ButtonSegment(value: 'term', label: Text('فصلية')),
+                  ],
+                  selected: {_period},
+                  onSelectionChanged: (s) =>
+                      setState(() => _period = s.first),
+                ),
+              ],
+              if (!_isEdit && !_isGroupPlan) ...[
+                const SizedBox(height: 12),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('تنطبق على:',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  value: _kind,
+                  decoration: const InputDecoration(isDense: true),
+                  items: StudyPlanProvider.semesterKindNames.entries
+                      .map((e) => DropdownMenuItem(
+                          value: e.key, child: Text(e.value)))
+                      .toList(),
+                  onChanged: (v) => setState(() => _kind = v ?? 'any'),
+                ),
+              ],
+
+              // ===== الإطار الزمني للفصل =====
               const Divider(height: 28),
               const Align(
                 alignment: Alignment.centerRight,
-                child: Text('الأهداف (اتركها فارغة إن لم تلزم):',
+                child: Text('الإطار الزمني:',
                     style: TextStyle(fontWeight: FontWeight.bold)),
               ),
+              // خطة الحلقة تشتقّ حدودَها من خطة الدار ولا تُكتب مرّتين
+              if (_isGroupPlan && !_isEdit && _termPlans.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  value: _parentId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'تُشتقّ من خطة الدار الفصلية',
+                    isDense: true,
+                  ),
+                  items: _termPlans
+                      .map((p) => DropdownMenuItem(
+                            value: '${p['_id']}',
+                            child: Text('${p['title']}',
+                                overflow: TextOverflow.ellipsis),
+                          ))
+                      .toList(),
+                  onChanged: _adoptParent,
+                ),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    'تُستورَد تواريخُ الفصل وعددُ لقاءاته، ثم تُعدَّل كما تشاء.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
               Row(
                 children: [
-                  Expanded(child: _numField('صفحات', _pagesC)),
+                  Expanded(
+                    child: _dateField('بداية الفصل', _startDate,
+                        () => _pickDate(start: true)),
+                  ),
                   const SizedBox(width: 8),
-                  Expanded(child: _numField('أجزاء', _partsC)),
-                  const SizedBox(width: 8),
-                  Expanded(child: _numField('لقاءات', _sessionsC)),
+                  Expanded(
+                    child: _dateField('نهاية الفصل', _endDate,
+                        () => _pickDate(start: false)),
+                  ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               TextField(
-                controller: _surahsC,
+                controller: _meetingsC,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 decoration: const InputDecoration(
-                  labelText: 'سور محدّدة (افصل بينها بفاصلة)',
-                  prefixIcon: Icon(Icons.menu_book_outlined),
+                  labelText: 'العدد الإجمالي للقاءات الفصل',
+                  prefixIcon: Icon(Icons.event_repeat),
+                  isDense: true,
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+              if (_perWeek != null) ...[
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppTheme.accentColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    'يلزمك $_perWeek لقاءً في الأسبوع لتُتمّ '
+                    '$_totalMeetings لقاءً في مدّة الفصل — اختر أيامها '
+                    'وأوقاتها في إعدادات الحلقة.',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              TextField(
+                controller: _goalC,
+                decoration: const InputDecoration(
+                  labelText: 'الهدف العام (نصّاً)',
+                  hintText: 'مثال: تخريج دفعة جديدة من الحفظة',
+                  prefixIcon: Icon(Icons.flag_outlined),
+                  isDense: true,
                 ),
               ),
+              const SizedBox(height: 10),
+              const Align(
+                alignment: Alignment.centerRight,
+                child: Text('أهداف الفصل بالأجزاء:',
+                    style: TextStyle(fontSize: 13)),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(child: _numField('حفظ (جزء)', _memPartsC)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _numField('مراجعة (جزء)', _revPartsC)),
+                ],
+              ),
+              // أهدافٌ وصفيّة قديمة تبقى للخطط الأسبوعية والشهرية.
+              // ولا تُعرَض في التعديل: الخادم لا يستبدلها ما لم تُرسَل،
+              // فعرضُها فارغةً يوهم أنها مُحيت.
+              if (!_isEdit) ...[
+                const Divider(height: 28),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('الأهداف (اتركها فارغة إن لم تلزم):',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: _numField('صفحات', _pagesC)),
+                    const SizedBox(width: 8),
+                    Expanded(child: _numField('أجزاء', _partsC)),
+                    const SizedBox(width: 8),
+                    Expanded(child: _numField('لقاءات', _sessionsC)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _surahsC,
+                  decoration: const InputDecoration(
+                    labelText: 'سور محدّدة (افصل بينها بفاصلة)',
+                    prefixIcon: Icon(Icons.menu_book_outlined),
+                  ),
+                ),
+              ],
               const Divider(height: 28),
               const Align(
                 alignment: Alignment.centerRight,
@@ -481,6 +854,7 @@ class _PlanFormState extends State<_PlanForm> {
                 label: 'الحفظ',
                 icon: Icons.menu_book_outlined,
                 value: _memorize,
+                termMeetings: _totalMeetings,
                 onChanged: (t) => setState(() => _memorize = t),
               ),
               const SizedBox(height: 8),
@@ -488,6 +862,7 @@ class _PlanFormState extends State<_PlanForm> {
                 label: 'المراجعة',
                 icon: Icons.replay_outlined,
                 value: _review,
+                termMeetings: _totalMeetings,
                 onChanged: (t) => setState(() => _review = t),
               ),
               const SizedBox(height: 12),
@@ -507,7 +882,8 @@ class _PlanFormState extends State<_PlanForm> {
                           width: 20,
                           height: 20,
                           child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Text('حفظ الخطة', style: TextStyle(fontSize: 16)),
+                      : Text(_isEdit ? 'حفظ التعديل' : 'حفظ الخطة',
+                          style: const TextStyle(fontSize: 16)),
                 ),
               ),
             ],
@@ -524,6 +900,24 @@ class _PlanFormState extends State<_PlanForm> {
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         decoration: InputDecoration(labelText: label, isDense: true),
       );
+
+  Widget _dateField(String label, DateTime? value, VoidCallback onTap) =>
+      InkWell(
+        onTap: onTap,
+        child: InputDecorator(
+          decoration: InputDecoration(
+            labelText: label,
+            isDense: true,
+            prefixIcon: const Icon(Icons.calendar_today, size: 18),
+          ),
+          child: Text(
+            value == null
+                ? 'اختر'
+                : '${value.day}/${value.month}/${value.year}',
+            style: const TextStyle(fontSize: 13),
+          ),
+        ),
+      );
 }
 
 /// محرّر مسارٍ واحد (حفظ أو مراجعة) مع معاينة الجدول قبل الحفظ.
@@ -537,11 +931,16 @@ class _TrackEditor extends StatefulWidget {
   final PlanTrack value;
   final ValueChanged<PlanTrack> onChanged;
 
+  /// عدد لقاءات الفصل من الإطار الزمني — عليه تُقسَم الكمية في النمط
+  /// الكمّي، فيُمرَّر إلى المعاينة لتُري ما سيقع فعلاً
+  final int? termMeetings;
+
   const _TrackEditor({
     required this.label,
     required this.icon,
     required this.value,
     required this.onChanged,
+    this.termMeetings,
   });
 
   @override
@@ -552,6 +951,7 @@ class _TrackEditorState extends State<_TrackEditor> {
   final _fromC = TextEditingController();
   final _toC = TextEditingController();
   final _meetingsC = TextEditingController();
+  final _amountC = TextEditingController();
   List<PlanItem>? _preview;
   bool _previewing = false;
 
@@ -561,11 +961,12 @@ class _TrackEditorState extends State<_TrackEditor> {
     _fromC.text = widget.value.from?.toString() ?? '';
     _toC.text = widget.value.to?.toString() ?? '';
     _meetingsC.text = widget.value.meetings?.toString() ?? '';
+    _amountC.text = widget.value.amount?.toString() ?? '';
   }
 
   @override
   void dispose() {
-    for (final c in [_fromC, _toC, _meetingsC]) {
+    for (final c in [_fromC, _toC, _meetingsC, _amountC]) {
       c.dispose();
     }
     super.dispose();
@@ -584,6 +985,9 @@ class _TrackEditorState extends State<_TrackEditor> {
         testsPerPart: widget.value.testsPerPart,
         meetings: int.tryParse(_meetingsC.text.trim()),
         startFrom: widget.value.startFrom,
+        mode: widget.value.mode,
+        amount: int.tryParse(_amountC.text.trim()),
+        amountUnit: widget.value.amountUnit,
       );
 
   void _emit(PlanTrack t) {
@@ -593,13 +997,23 @@ class _TrackEditorState extends State<_TrackEditor> {
 
   Future<void> _showPreview() async {
     final t = _current;
-    if (t.from == null || t.to == null) {
+    if (t.isQuantity) {
+      if (t.amount == null || t.amount! < 1) {
+        showAppSnackBar(context, 'حدّد كمية الفصل', isError: true);
+        return;
+      }
+      if ((widget.termMeetings ?? t.meetings ?? 0) < 1) {
+        showAppSnackBar(context, 'حدّد عدد لقاءات الفصل أولاً', isError: true);
+        return;
+      }
+    } else if (t.from == null || t.to == null) {
       showAppSnackBar(context, 'حدّد المادّة من وإلى', isError: true);
       return;
     }
     setState(() => _previewing = true);
     final provider = context.read<StudyPlanProvider>();
-    final items = await provider.previewSchedule(t);
+    final items = await provider.previewSchedule(t,
+        meetings: widget.termMeetings ?? t.meetings);
     if (!mounted) return;
     setState(() {
       _previewing = false;
@@ -638,6 +1052,105 @@ class _TrackEditorState extends State<_TrackEditor> {
               onChanged: (v) => _emit(t.copyWith(enabled: v)),
             ),
             if (t.enabled) ...[
+              // النمط: أيّهما يقود، المدى أم عددُ اللقاءات؟
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(
+                      value: 'range',
+                      label: Text('بالمدى'),
+                      icon: Icon(Icons.straighten, size: 16)),
+                  ButtonSegment(
+                      value: 'quantity',
+                      label: Text('بالكمية'),
+                      icon: Icon(Icons.pie_chart_outline, size: 16)),
+                ],
+                selected: {t.mode},
+                onSelectionChanged: (s) => _emit(t.copyWith(mode: s.first)),
+              ),
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  t.isQuantity
+                      ? 'الكميةُ تُقسَم على لقاءات الفصل، وإن غاب الطالب '
+                          'في لقاءٍ قُسّمت بقيّتُه على ما بقي تلقائياً.'
+                      : 'المدى يقود: الجدول يطول أو يقصر بحسب الكمية في '
+                          'كل لقاء، وفيه الاختبارات.',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (t.isQuantity) ...[
+                // وحدةُ نقطة البداية — بها يُفهم «يبدأ من ٢»: أهو الجزء
+                // الثاني أم الصفحة الثانية؟
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'page', label: Text('يبدأ بصفحة')),
+                    ButtonSegment(value: 'part', label: Text('يبدأ بجزء')),
+                  ],
+                  selected: {t.unit},
+                  onSelectionChanged: (s) {
+                    _fromC.clear();
+                    _emit(_current.copyWith(unit: s.first));
+                  },
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                        child: _num('يبدأ من ${t.unitLabel}', _fromC)),
+                    const SizedBox(width: 8),
+                    Expanded(child: _num('كمية الفصل', _amountC)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'part', label: Text('أجزاء')),
+                    ButtonSegment(value: 'page', label: Text('صفحات')),
+                  ],
+                  selected: {t.amountUnit},
+                  onSelectionChanged: (s) =>
+                      _emit(_current.copyWith(amountUnit: s.first)),
+                ),
+                if (widget.termMeetings != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'تُقسَم على ${widget.termMeetings} لقاءً من الإطار '
+                      'الزمني أعلاه.',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('يبدأ جدول كل طالب:',
+                      style: TextStyle(fontSize: 13)),
+                ),
+                const SizedBox(height: 4),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'plan', label: Text('من نقطة الخطة')),
+                    ButtonSegment(value: 'student', label: Text('من موضعه')),
+                  ],
+                  selected: {t.startFrom},
+                  onSelectionChanged: (s) =>
+                      _emit(_current.copyWith(startFrom: s.first)),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _previewing ? null : _showPreview,
+                  icon: _previewing
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.visibility_outlined, size: 18),
+                  label: const Text('معاينة التوزيع'),
+                ),
+                if (_preview != null) _previewBox(_preview!),
+              ] else ...[
               SegmentedButton<String>(
                 segments: const [
                   ButtonSegment(value: 'page', label: Text('بالصفحة')),
@@ -741,6 +1254,7 @@ class _TrackEditorState extends State<_TrackEditor> {
                 label: const Text('معاينة الجدول'),
               ),
               if (_preview != null) _previewBox(_preview!),
+              ],
             ],
           ],
         ),
@@ -760,7 +1274,10 @@ class _TrackEditorState extends State<_TrackEditor> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('${items.length} لقاءً، منها $tests اختباراً',
+          Text(
+              tests > 0
+                  ? '${items.length} لقاءً، منها $tests اختباراً'
+                  : '${items.length} لقاءً',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
           const SizedBox(height: 6),
           // أوّل ثمانيةٍ تكفي لفهم النمط: التراكم ثم الاختبار
@@ -779,6 +1296,170 @@ class _TrackEditorState extends State<_TrackEditor> {
             Text('… و${items.length - 8} لقاءً بعدها',
                 style: TextStyle(fontSize: 12, color: Colors.grey[600])),
         ],
+      ),
+    );
+  }
+}
+
+/// مؤشرات إنجاز أهداف الخطة.
+///
+/// لا رقمٌ واحد بل ثلاثة أسئلة: كم من المقرّر غُطّي؟ وكم من اللقاءات
+/// عُقد؟ وأين موضعُنا من الزمن؟ — فالحلقة التي غطّت نصف مقرّرها وقد مضى
+/// ثلاثةُ أرباع فصلها متأخّرةٌ وإن بدا نصفُها حسناً. ولذلك يُعرَض ما مضى
+/// من الفصل خطّاً على شريط الإنجاز نفسه.
+class _KpisSheet extends StatelessWidget {
+  final PlanKpis kpis;
+  const _KpisSheet({required this.kpis});
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('مؤشرات ${kpis.title}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 17, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                _stat('${kpis.students}', 'طالباً'),
+                if (kpis.derivedPlans > 0)
+                  _stat('${kpis.derivedPlans}', 'خطة حلقة'),
+                if (kpis.elapsedPercent != null)
+                  _stat('${kpis.elapsedPercent}%', 'مضى من الفصل'),
+                if (kpis.onTrack != null)
+                  _stat('${kpis.onTrack}', 'على الخطة'),
+                if (kpis.offTrack != null && kpis.offTrack! > 0)
+                  _stat('${kpis.offTrack}', 'متأخّر'),
+              ],
+            ),
+            if (kpis.goalNote.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppTheme.secondaryColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.flag_outlined, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(kpis.goalNote)),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            _track('الحفظ', Icons.menu_book_outlined, kpis.memorize,
+                kpis.term.memorizeParts, kpis.memorizePartsDone,
+                kpis.memorizeGoalPercent),
+            const SizedBox(height: 12),
+            _track('المراجعة', Icons.replay_outlined, kpis.review,
+                kpis.term.reviewParts, kpis.reviewPartsDone,
+                kpis.reviewGoalPercent),
+            const SizedBox(height: 8),
+            Text(
+              'الأجزاء تقديرية: الصفحاتُ مقسومةٌ على متوسّط طول الجزء.',
+              style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+            ),
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('إغلاق'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _stat(String value, String label) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: AppTheme.primaryColor.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(value,
+                style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                    color: AppTheme.primaryColor)),
+            Text(label, style: const TextStyle(fontSize: 11)),
+          ],
+        ),
+      );
+
+  /// نسبةٌ مئوية إلى قيمة شريطٍ بين صفرٍ وواحد
+  static double _bar(num percent) {
+    final value = percent / 100;
+    if (value < 0) return 0;
+    return value > 1 ? 1 : value;
+  }
+
+  Widget _track(String label, IconData icon, TrackKpi kpi, int? goalParts,
+      num partsDone, num? goalPercent) {
+    if (!kpi.enabled) return const SizedBox.shrink();
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 18, color: AppTheme.primaryColor),
+                const SizedBox(width: 6),
+                Text(label,
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                const Spacer(),
+                Text('${kpi.coveredPercent}%',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.primaryColor)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                // بيدٍ لا بـclamp: تلك تردّ `num` ولا تقبلها `double?`
+                value: _bar(kpi.coveredPercent),
+                minHeight: 8,
+                backgroundColor: Colors.grey.withValues(alpha: 0.2),
+                valueColor:
+                    const AlwaysStoppedAnimation(AppTheme.primaryColor),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '${kpi.coveredPages} من ${kpi.targetPages} صفحة  •  '
+              'اللقاءات ${kpi.meetingsDone}/${kpi.meetingsTotal}'
+              '${kpi.meetingsAbsent > 0 ? '  •  ${kpi.meetingsAbsent} غياباً' : ''}',
+              style: const TextStyle(fontSize: 12),
+            ),
+            if (goalParts != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'من هدف الدار: $partsDone من $goalParts جزءاً'
+                '${goalPercent != null ? ' ($goalPercent%)' : ''}',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

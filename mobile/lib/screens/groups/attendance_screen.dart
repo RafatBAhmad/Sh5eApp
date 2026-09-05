@@ -97,6 +97,40 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     });
   }
 
+  /// تعبئةُ مقرّر اليوم من خطة الطالب عند تعليمه حاضراً.
+  ///
+  /// الخادم يُرسل مع الكشف ما تقوله الخطةُ إنه مستحقٌّ اليوم وما يليه،
+  /// فيُنقَل إلى الحقول عند الكبس على «حاضر» — قبل أن تُبنى حقولُ
+  /// المقدار، إذ تقرأ قيمتَها الأولى مرّةً واحدة.
+  ///
+  /// **ولا يُكتب فوق ما كتبه الشيخ**: من عدّل المقدار أو سجّل الجلسة
+  /// قبلُ يبقى ما عنده. التعبئة اقتراحٌ لا إملاء.
+  void _fillFromPlan(Map<String, dynamic> entry) {
+    final plan = entry['plan'];
+    if (plan is! Map) return;
+
+    void fill(String track, String portionKey, String nextKey) {
+      final side = plan[track];
+      if (side is! Map) return;
+
+      final portion = entry[portionKey];
+      final due = side['due'];
+      if (portion is Map &&
+          '${portion['amount'] ?? ''}'.trim().isEmpty &&
+          due is Map) {
+        portion['amount'] = '${due['label'] ?? ''}';
+      }
+
+      final next = side['next'];
+      if ('${entry[nextKey] ?? ''}'.trim().isEmpty && next is Map) {
+        entry[nextKey] = '${next['label'] ?? ''}';
+      }
+    }
+
+    fill('memorize', 'memorization', 'nextMemorization');
+    fill('review', 'review', 'nextReview');
+  }
+
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
       context: context,
@@ -114,6 +148,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     setState(() {
       for (final entry in _sheet) {
         entry['status'] = status;
+        // «الجميع حاضرون» أكثرُ ما يُكبس في الحلقة، فتلزمه التعبئة نفسها
+        if (status == 'present' || status == 'late') _fillFromPlan(entry);
       }
     });
   }
@@ -307,8 +343,18 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                             fontSize: 13,
                                           ),
                                           onSelected: (_) {
-                                            setState(() =>
-                                                entry['status'] = s.$1);
+                                            setState(() {
+                                              entry['status'] = s.$1;
+                                              // «لما أكبس حاضر يظهر ما
+                                              // عليه حفظاً ومراجعةً،
+                                              // وواجبُ القادمة يُعبَّأ
+                                              // تلقائياً» — والحقول بعدُ
+                                              // تُعدَّل كما يشاء
+                                              if (s.$1 == 'present' ||
+                                                  s.$1 == 'late') {
+                                                _fillFromPlan(entry);
+                                              }
+                                            });
                                           },
                                         );
                                       }).toList(),
@@ -388,6 +434,12 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                         children: [
                                           Expanded(
                                             child: _AssignmentField(
+                                              // مفتاحٌ لكل طالب كما في
+                                              // حقول المقدار: بلا مفتاح
+                                              // يُعاد استعمال الحقل عند
+                                              // البحث فيُحفظ واجبُ غيره
+                                              key: ValueKey(
+                                                  'nm_${student['_id']}'),
                                               hint: 'حفظ: صفحة، سورة…',
                                               initial:
                                                   '${entry['nextMemorization'] ?? ''}',
@@ -398,6 +450,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                           const SizedBox(width: 8),
                                           Expanded(
                                             child: _AssignmentField(
+                                              key: ValueKey(
+                                                  'nr_${student['_id']}'),
                                               hint: 'مراجعة: جزء، حزب…',
                                               initial:
                                                   '${entry['nextReview'] ?? ''}',
@@ -725,6 +779,7 @@ class _AssignmentField extends StatelessWidget {
   final ValueChanged<String> onChanged;
 
   const _AssignmentField({
+    super.key,
     required this.hint,
     required this.initial,
     required this.onChanged,

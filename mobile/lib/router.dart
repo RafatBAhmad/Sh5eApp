@@ -35,6 +35,7 @@ import 'screens/chat/chat_info_screen.dart';
 import 'screens/admin/study_plans_screen.dart';
 import 'screens/admin/subscription_screen.dart';
 import 'screens/members/student_plan_screen.dart';
+import 'screens/plans/meetings_screen.dart';
 import 'screens/plans/plan_schedule_screen.dart';
 import 'screens/chat/new_chat_screen.dart';
 import 'screens/awards/awards_screen.dart';
@@ -201,6 +202,14 @@ GoRouter createRouter(AuthProvider authProvider) {
         builder: (context, state) => StudentLogScreen(
           studentId: state.pathParameters['id']!,
           studentName: state.uri.queryParameters['name'],
+        ),
+      ),
+      // لقاءات الفصل بطاقاتٍ: المنجَز والغياب وما لم يأتِ بعد
+      GoRoute(
+        path: '/reports/student/:id/meetings',
+        builder: (context, state) => MeetingsScreen(
+          studentId: state.pathParameters['id']!,
+          studentName: state.uri.queryParameters['name'] ?? '',
         ),
       ),
       // شهادة آخر الفصل — يفتحها الطالب ووليّه وشيخه، وتُطبع

@@ -19,6 +19,22 @@ const trackSchema = new mongoose.Schema({
   testsPerPart: { type: Number, default: 4, min: 0, max: 10 },
   // عدد اللقاءات في الفصل — يُقصّ الجدول عنده إن طال
   meetings: { type: Number, default: null, min: 1 },
+
+  /**
+   * كيف يُبنى الجدول:
+   *
+   *   range    — المدى يقود: من صفحةٍ إلى صفحة بكذا في اللقاء، والجدول
+   *              يطول أو يقصر بحسب ذلك. وهذا الأصل، وعليه الخطط القائمة.
+   *   quantity — عددُ اللقاءات يقود: الفصل يبدأ في يومٍ وينتهي في يوم،
+   *              فاللقاءات معدودةٌ مُلزِمة، والكميةُ تُقسَم عليها. وهذه
+   *              هي الخطة الفصلية التي تشتقّها الحلقةُ من خطة الدار.
+   *
+   * والفرق ليس في الحساب بل في من يتكيّف: هناك الجدول، وهنا الكمية.
+   */
+  mode: { type: String, enum: ['range', 'quantity'], default: 'range' },
+  // كمية الفصل في النمط الكمّي: كذا صفحةً أو كذا جزءاً يُحفظ أو يُراجع
+  amountUnit: { type: String, enum: ['page', 'part'], default: 'part' },
+  amount: { type: Number, default: null, min: 0 },
   // من أين يبدأ جدول كل طالب في الخطة العامة:
   //   plan    = من نقطة الخطة نفسها (فصلٌ يبدأ الجميع فيه معاً)
   //   student = من آخر ما أتمّه هو (فمن دخل متأخراً لا يُرمى في الوسط)
@@ -71,6 +87,37 @@ const studyPlanSchema = new mongoose.Schema({
     type: String,
     enum: ['below', 'atOrAbove', 'any'],
     default: 'any'
+  },
+  /**
+   * الخطة التي اشتُقّت منها هذه: خطةُ الحلقة تُشير إلى خطة الدار
+   * الفصلية، والفردية تُشير إلى خطة حلقتها.
+   *
+   * الاشتقاق نسبٌ لا نسخ: تُستورَد التواريخُ وعددُ اللقاءات مرةً عند
+   * الإنشاء لتُعدَّل بعدها بحرية («كل شيء قابل للتعديل»)، ويبقى النسبُ
+   * مكتوباً ليُعرف عند حساب المؤشرات ماذا يقيس أيَّ هدف.
+   */
+  parent: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'StudyPlan',
+    default: null,
+    index: true
+  },
+  /**
+   * الإطار الزمني والأهداف الكلية.
+   *
+   * على مستوى الدار: تاريخا الفصل، وعددُ لقاءاته، وأهدافٌ كليّة تُقاس
+   * بالأجزاء («حفظ ٢٠٠ جزء، مراجعة ٣٥٠») مع هدفٍ نصّي لا يُقاس بعدد
+   * («تخريج دفعة جديدة من الحفظة») — فلا كلَّ هدفٍ رقم.
+   *
+   * وعلى مستوى الحلقة: العدد الكلي يضعه شيخُها فيُشتقّ منه نصيبُ
+   * الأسبوع، ومنه يختار أيامه وأوقاته.
+   */
+  term: {
+    totalMeetings: { type: Number, default: null, min: 1, max: 500 },
+    meetingsPerWeek: { type: Number, default: null, min: 1, max: 7 },
+    goalNote: { type: String, trim: true, default: '', maxlength: 500 },
+    memorizeParts: { type: Number, default: null, min: 0 },
+    reviewParts: { type: Number, default: null, min: 0 }
   },
   // للخطط الفردية فقط
   student: {

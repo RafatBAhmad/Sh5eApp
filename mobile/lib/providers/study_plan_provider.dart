@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/plan_schedule.dart';
+import '../models/term_plan.dart';
 import '../services/api_service.dart';
 import '../utils/exceptions.dart';
 
@@ -61,6 +62,29 @@ class StudyPlanProvider with ChangeNotifier {
     }
   }
 
+  /// الخطط الفصلية العامة للدار — تُشتقّ منها خططُ الحلقات.
+  ///
+  /// طلبٌ مستقلٌّ لا يمسّ `plans`: شاشةُ خطة الحلقة تعرض خططَ حلقتها
+  /// وتحتاج في الوقت نفسه أن تُري الشيخ خططَ الدار ليختار منها أمّاً،
+  /// فلو كتبت هذه فوق تلك لاختفت قائمتُه تحت يده.
+  Future<List<Map<String, dynamic>>> fetchTermPlans() async {
+    try {
+      final res = await _api.get(
+        '/study-plans',
+        requiresAuth: true,
+        queryParams: const {'period': 'term', 'active': 'true'},
+      );
+      if (res['success'] == true) {
+        return (res['data'] as List? ?? const [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+      }
+    } catch (_) {
+      // قائمةُ اختيارٍ لا أكثر: تعذّرُها لا يمنع إنشاء خطةٍ بلا أمّ
+    }
+    return const [];
+  }
+
   /// خطة طالب الفعّالة (فردية إن وُجدت، وإلا العامة حسب نوع فصله)
   Future<Map<String, dynamic>?> fetchStudentPlan(String studentId) async {
     try {
@@ -93,6 +117,8 @@ class StudyPlanProvider with ChangeNotifier {
     DateTime? endDate,
     PlanTrack? memorize,
     PlanTrack? review,
+    TermInfo? term,
+    String? parentId,
   }) async {
     _error = null;
     try {
@@ -103,6 +129,9 @@ class StudyPlanProvider with ChangeNotifier {
         if (scope == 'group' && _groupId != null) 'group': _groupId,
         'semesterKind': semesterKind,
         if (studentId != null) 'student': studentId,
+        // النسب إلى الخطة الأمّ: به تُستورَد حدودُ الفصل مرةً واحدة
+        if (parentId != null) 'parent': parentId,
+        if (term != null) 'term': term.toJson(),
         'targets': {
           'pages': pages,
           'parts': parts,
@@ -133,6 +162,88 @@ class StudyPlanProvider with ChangeNotifier {
       _error = 'حدث خطأ في إنشاء الخطة';
       return false;
     }
+  }
+
+  /// تعديل خطةٍ قائمة.
+  ///
+  /// لا يُرسَل إلا ما تغيّر: الخادم يستبدل `tracks` و`term` كاملَين، فمن
+  /// أرسل أحدَهما وهو لا يقصده محا ما فيه.
+  Future<bool> updatePlan(
+    String id, {
+    String? title,
+    String? notes,
+    bool? isActive,
+    DateTime? startDate,
+    DateTime? endDate,
+    TermInfo? term,
+    PlanTrack? memorize,
+    PlanTrack? review,
+  }) async {
+    _error = null;
+    try {
+      final res = await _api.put('/study-plans/$id', {
+        if (title != null) 'title': title,
+        if (notes != null) 'notes': notes,
+        if (isActive != null) 'isActive': isActive,
+        if (startDate != null) 'startDate': startDate.toIso8601String(),
+        if (endDate != null) 'endDate': endDate.toIso8601String(),
+        if (term != null) 'term': term.toJson(),
+        if (memorize != null || review != null)
+          'tracks': {
+            'memorize': (memorize ?? const PlanTrack()).toJson(),
+            'review': (review ?? const PlanTrack()).toJson(),
+          },
+      }, requiresAuth: true);
+      if (res['success'] == true) {
+        await fetchPlans();
+        return true;
+      }
+      _error = res['message']?.toString();
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      return false;
+    } catch (_) {
+      _error = 'حدث خطأ في تحديث الخطة';
+      return false;
+    }
+  }
+
+  /// مؤشرات أداء خطة — ما أُنجز من أهدافها وأين موضعُها من الزمن
+  Future<PlanKpis?> fetchKpis(String planId) async {
+    _error = null;
+    try {
+      final res =
+          await _api.get('/study-plans/$planId/kpis', requiresAuth: true);
+      if (res['success'] == true) {
+        return PlanKpis.fromJson(Map<String, dynamic>.from(res['data'] as Map));
+      }
+      _error = res['message']?.toString();
+    } on AppException catch (e) {
+      _error = e.message;
+    } catch (_) {
+      _error = 'تعذّر حساب المؤشرات';
+    }
+    return null;
+  }
+
+  /// لقاءات الطالب بطاقاتٍ — الحفظ والمراجعة مجموعان في كل لقاء
+  Future<MeetingsReport?> fetchMeetings(String studentId) async {
+    _error = null;
+    try {
+      final res = await _api.get('/plan-progress/meetings/$studentId',
+          requiresAuth: true);
+      if (res['success'] == true) {
+        return MeetingsReport.fromJson(
+            Map<String, dynamic>.from(res['data'] as Map));
+      }
+      _error = res['message']?.toString();
+    } on AppException catch (e) {
+      _error = e.message;
+    } catch (_) {
+      _error = 'تعذّر جلب اللقاءات';
+    }
+    return null;
   }
 
   Future<bool> deletePlan(String id) async {
@@ -178,17 +289,31 @@ class StudyPlanProvider with ChangeNotifier {
 
   /// معاينة جدولٍ قبل إسناده — لا تكتب شيئاً في القاعدة، فيجرّب بها
   /// الشيخ الكميات (صفحة أو صفحتان أو ثلاث) قبل أن يُلزم بها طلابه
-  Future<List<PlanItem>?> previewSchedule(PlanTrack track) async {
+  ///
+  /// و[meetings] يُمرَّر في النمط الكمّي: عددُ لقاءات الفصل يأتي من خطة
+  /// الحلقة لا من المسار، فيُعطى صراحةً حتى تُري المعاينةُ ما سيقع فعلاً.
+  Future<List<PlanItem>?> previewSchedule(PlanTrack track,
+      {int? meetings}) async {
     _error = null;
     try {
-      final res = await _api.post('/plan-progress/preview', {
-        'unit': track.unit,
-        'from': track.from,
-        'to': track.to,
-        'pagesPerMeeting': track.pagesPerMeeting,
-        'testsPerPart': track.testsPerPart,
-        if (track.meetings != null) 'meetings': track.meetings,
-      }, requiresAuth: true);
+      final body = track.isQuantity
+          ? {
+              'mode': 'quantity',
+              'firstPage': track.from,
+              'amount': track.amount,
+              'amountUnit': track.amountUnit,
+              'meetings': meetings ?? track.meetings,
+            }
+          : {
+              'unit': track.unit,
+              'from': track.from,
+              'to': track.to,
+              'pagesPerMeeting': track.pagesPerMeeting,
+              'testsPerPart': track.testsPerPart,
+              if (track.meetings != null) 'meetings': track.meetings,
+            };
+      final res =
+          await _api.post('/plan-progress/preview', body, requiresAuth: true);
       if (res['success'] != true) {
         _error = res['message']?.toString();
         return null;
@@ -302,15 +427,26 @@ class StudyPlanProvider with ChangeNotifier {
     }
   }
 
-  /// إعادة توليد ما لم يُنفَّذ بسرعةٍ جديدة — ما جرى يبقى كما جرى
+  /// إعادة توليد ما لم يُنفَّذ بسرعةٍ جديدة — ما جرى يبقى كما جرى.
+  ///
+  /// وفي الجدول الكمّي تُعدَّل حدودُه بدل سرعته: [amount] كميةُ الفصل،
+  /// و[meetings] عددُ لقاءاته، ثم تُقسَم البقيّةُ على البقيّة.
   Future<bool> regenerate(String progressId,
-      {int? pagesPerMeeting, int? testsPerPart, int? to}) async {
+      {int? pagesPerMeeting,
+      int? testsPerPart,
+      int? to,
+      int? amount,
+      String? amountUnit,
+      int? meetings}) async {
     _error = null;
     try {
       final res = await _api.post('/plan-progress/$progressId/regenerate', {
         if (pagesPerMeeting != null) 'pagesPerMeeting': pagesPerMeeting,
         if (testsPerPart != null) 'testsPerPart': testsPerPart,
         if (to != null) 'to': to,
+        if (amount != null) 'amount': amount,
+        if (amountUnit != null) 'amountUnit': amountUnit,
+        if (meetings != null) 'meetings': meetings,
       }, requiresAuth: true);
       if (res['success'] == true) return true;
       _error = res['message']?.toString();

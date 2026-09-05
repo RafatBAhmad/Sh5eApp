@@ -6,6 +6,7 @@ import '../../models/group_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/group_provider.dart';
 import '../../providers/member_provider.dart';
+import '../../providers/study_plan_provider.dart';
 import '../../services/api_service.dart';
 import '../../services/chat_service.dart';
 import '../../utils/time_format.dart';
@@ -48,12 +49,34 @@ const _weekDays = [
 ];
 
 class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
+  /// نصيبُ الأسبوع الذي تقتضيه خطةُ الحلقة الفصلية — يُقرأ من الخطة
+  /// نفسها ليُعرَض عند اختيار الأيام، فالعددُ والأيامُ قرارٌ واحد
+  int? _perWeekNeeded;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<GroupProvider>().fetchGroupDetails(widget.groupId);
+      _loadTermNeed();
     });
+  }
+
+  Future<void> _loadTermNeed() async {
+    final provider = context.read<StudyPlanProvider>();
+    provider.setGroup(widget.groupId);
+    await provider.fetchPlans();
+    if (!mounted) return;
+    int? need;
+    for (final plan in provider.plans) {
+      if (plan['isActive'] == false) continue;
+      final term = plan['term'];
+      if (term is Map && term['meetingsPerWeek'] != null) {
+        need = int.tryParse('${term['meetingsPerWeek']}');
+        break;
+      }
+    }
+    if (need != null) setState(() => _perWeekNeeded = need);
   }
 
   /// فتح محادثة خاصة مع عضو في الحلقة (كما في واتساب: اضغط الاسم فتُفتح)
@@ -234,6 +257,27 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                 Text('اختر أيام اللقاء وساعاته — تظهر لكل أعضاء الحلقة',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                // ما تقتضيه خطةُ الفصل: «يعيّن الشيخ العدد الكلي فينتج
+                // أمامه نصيبُ الأسبوع، ثم يختار الأيام» — فيُعرَض هنا
+                // حيث يختار، لا في شاشةٍ أخرى يحفظها عن ظهر قلب
+                if (_perWeekNeeded != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: picked.length >= _perWeekNeeded!
+                          ? AppTheme.successColor.withValues(alpha: 0.12)
+                          : AppTheme.secondaryColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'خطة الفصل تقتضي $_perWeekNeeded لقاءً في الأسبوع — '
+                      'اخترتَ ${picked.length}.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 ..._weekDays.map((d) {
                   final on = picked.containsKey(d.$1);

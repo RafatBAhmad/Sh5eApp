@@ -3,8 +3,14 @@ const User = require('../models/User');
 const Institute = require('../models/Institute');
 const Recitation = require('../models/Recitation');
 const Group = require('../models/Group');
+const PlanProgress = require('../models/PlanProgress');
 const logger = require('../utils/logger');
 const { canViewStudent } = require('../utils/studentScope');
+const { meetingsPerWeek } = require('../utils/planDistribution');
+const { LAST_PAGE } = require('../utils/planSchedule');
+
+/** متوسط طول الجزء — به تُترجَم الصفحاتُ أجزاءً في الأهداف الكليّة */
+const PAGES_PER_PART = LAST_PAGE / 30;
 
 // تنقية حقول الخطة القادمة من العميل (نمنع تعيين institute/createdBy من الخارج)
 const pickPlanFields = (body) => {
@@ -23,6 +29,23 @@ const pickPlanFields = (body) => {
         : []
     };
   }
+  // الإطار الزمني والأهداف الكلية — رقمٌ فرقمٌ، لا كائنٌ يُمرَّر كما جاء
+  if (body.term !== undefined) {
+    const t = body.term || {};
+    const n = (v, min, max) => {
+      if (v == null || v === '') return null;
+      const x = Math.trunc(Number(v));
+      return Number.isFinite(x) && x >= min && x <= max ? x : null;
+    };
+    out.term = {
+      totalMeetings: n(t.totalMeetings, 1, 500),
+      meetingsPerWeek: n(t.meetingsPerWeek, 1, 7),
+      goalNote: String(t.goalNote || '').trim().slice(0, 500),
+      memorizeParts: n(t.memorizeParts, 0, 100000),
+      reviewParts: n(t.reviewParts, 0, 100000)
+    };
+  }
+
   // مسارا الجدول — كلٌّ يُنقّى حقلاً حقلاً ولا يُمرَّر كما جاء: العميل
   // لا يكتب في وثيقةٍ ما لم نسمّه نحن
   if (body.tracks !== undefined) {
@@ -36,7 +59,10 @@ const pickPlanFields = (body) => {
       pagesPerMeeting: Math.max(1, Math.trunc(num(t.pagesPerMeeting, 1))),
       testsPerPart: Math.min(10, Math.max(0, Math.trunc(num(t.testsPerPart, 4)))),
       meetings: num(t.meetings),
-      startFrom: t.startFrom === 'student' ? 'student' : 'plan'
+      startFrom: t.startFrom === 'student' ? 'student' : 'plan',
+      mode: t.mode === 'quantity' ? 'quantity' : 'range',
+      amountUnit: t.amountUnit === 'page' ? 'page' : 'part',
+      amount: num(t.amount)
     });
     const src = body.tracks || {};
     out.tracks = {
@@ -52,6 +78,29 @@ const pickPlanFields = (body) => {
   if (body.isActive !== undefined) out.isActive = !!body.isActive;
   return out;
 };
+
+/**
+ * نصيبُ الأسبوع من لقاءات الفصل.
+ *
+ * هذا ما طلبته الدار صراحةً: «يعيّن الشيخ عدد اللقاءات الكلي، فينتج
+ * أمامه عدد اللقاءات الأسبوعية اللازمة، ويختار الأيام والأوقات». فيُحسب
+ * هنا لا في العميل، لئلّا يختلف رقمُ الهاتف عن رقم الخادم.
+ *
+ * ويُحسب فقط إن لم يضعه صاحبُ الخطة بيده: الحساب اقتراحٌ لا إلزام.
+ */
+function applyWeeklyCount(fields, body = {}) {
+  if (!fields.term) return;
+  if (body.term && body.term.meetingsPerWeek != null &&
+      body.term.meetingsPerWeek !== '') {
+    return;
+  }
+  const derived = meetingsPerWeek({
+    startDate: fields.startDate,
+    endDate: fields.endDate,
+    totalMeetings: fields.term.totalMeetings
+  });
+  fields.term.meetingsPerWeek = derived ? derived.perWeek : null;
+}
 
 // @desc    قائمة الخطط العامة للدار
 // @route   GET /api/study-plans
@@ -157,12 +206,36 @@ exports.createPlan = async (req, res) => {
       fields.group = null;
     }
 
+    // الاشتقاق من خطةٍ أعلى: تُستورَد التواريخ وعددُ اللقاءات مرةً واحدة
+    // عند الإنشاء، ثم يملكها صاحبُ الخطة الجديدة فيعدّلها كما يشاء
+    if (req.body.parent) {
+      const parent = await StudyPlan.findOne({
+        _id: req.body.parent,
+        institute: req.user.institute
+      }).select('startDate endDate term').lean();
+      if (!parent) {
+        return res.status(404).json({
+          success: false,
+          message: 'الخطة الأمّ غير موجودة'
+        });
+      }
+      fields.parent = parent._id;
+      if (fields.startDate === undefined) fields.startDate = parent.startDate;
+      if (fields.endDate === undefined) fields.endDate = parent.endDate;
+      if (fields.term === undefined) fields.term = {};
+      if (fields.term.totalMeetings == null) {
+        fields.term.totalMeetings = parent.term?.totalMeetings ?? null;
+      }
+    }
+
     if (fields.startDate && fields.endDate && fields.endDate <= fields.startDate) {
       return res.status(400).json({
         success: false,
         message: 'تاريخ النهاية يجب أن يكون بعد البداية'
       });
     }
+
+    applyWeeklyCount(fields, req.body);
 
     const plan = await StudyPlan.create({
       ...fields,
@@ -190,13 +263,29 @@ exports.updatePlan = async (req, res) => {
       return res.status(404).json({ success: false, message: 'الخطة غير موجودة' });
     }
 
-    // الشيخ لا يعدّل الخطط العامة، ويعدّل الفردية لطلابه فقط
+    // الشيخ لا يعدّل الخطط العامة، ويعدّل الفردية لطلابه وخطةَ حلقته.
+    //
+    // وخطةُ الحلقة داخلةٌ هنا لأنها خطّته هو: يضعها في `createPlan` ثم
+    // يعيّن عدد اللقاءات ويقسّم المقرّر — فمنعُه من تعديلها بعد إنشائها
+    // يجعلها بابًا يُفتح مرةً ولا يُغلق.
     if (!['super_admin', 'admin'].includes(req.user.role)) {
-      if (plan.scope !== 'student' || !plan.student) {
+      if (plan.scope === 'group') {
+        const group = await Group.findOne({
+          _id: plan.group,
+          institute: req.user.institute
+        }).select('teacher').lean();
+        if (!group || group.teacher.toString() !== req.user._id.toString()) {
+          return res.status(403).json({
+            success: false,
+            message: 'يمكنك تعديل خطة حلقتك أنت فقط'
+          });
+        }
+      } else if (plan.scope === 'student' && plan.student) {
+        if (!(await canViewStudent(req, plan.student))) {
+          return res.status(403).json({ success: false, message: 'غير مصرح لك بهذا الطالب' });
+        }
+      } else {
         return res.status(403).json({ success: false, message: 'غير مصرح لك' });
-      }
-      if (!(await canViewStudent(req, plan.student))) {
-        return res.status(403).json({ success: false, message: 'غير مصرح لك بهذا الطالب' });
       }
     }
 
@@ -207,6 +296,7 @@ exports.updatePlan = async (req, res) => {
         message: 'تاريخ النهاية يجب أن يكون بعد البداية'
       });
     }
+    applyWeeklyCount(plan, req.body);
     await plan.save();
 
     res.status(200).json({ success: true, message: 'تم تحديث الخطة', data: plan });
@@ -232,6 +322,212 @@ exports.deletePlan = async (req, res) => {
   } catch (error) {
     logger.error('Error in deletePlan:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في حذف الخطة' });
+  }
+};
+
+/** مجموعة أرقامٍ فارغة — تُبنى عليها الحصيلة مسارًا مسارًا */
+const emptyTrack = () => ({
+  enabled: false,
+  students: 0,
+  targetPages: 0,
+  coveredPages: 0,
+  meetings: { total: 0, done: 0, absent: 0, pending: 0 }
+});
+
+/** حصيلةُ جدولٍ واحد تُضاف إلى مسارها */
+function foldProgress(bucket, doc) {
+  bucket.enabled = true;
+  bucket.students += 1;
+  // المقرّر: حدودُ الجدول الكمّي إن كانت، وإلا مدى لقاءاته الفعلي —
+  // فالجداول المدَويّة لا حدود مكتوبة لها، وتركُها بلا مقرّرٍ يجعل
+  // نسبتَها صفراً أبداً مهما أنجز أصحابُها
+  const cfg = doc.config || {};
+  const items = doc.items || [];
+  let first = Number(cfg.firstPage);
+  let last = Number(cfg.lastPage);
+  if (!Number.isFinite(first) || !Number.isFinite(last)) {
+    const news = items.filter((i) => i.type === 'new');
+    if (news.length > 0) {
+      first = Math.min(...news.map((i) => i.newFromPage || i.fromPage));
+      last = Math.max(...news.map((i) => i.newToPage || i.toPage));
+    }
+  }
+  if (Number.isFinite(first) && Number.isFinite(last) && last >= first) {
+    bucket.targetPages += last - first + 1;
+  }
+  for (const item of items) {
+    bucket.meetings.total += 1;
+    if (item.status === 'done') {
+      bucket.meetings.done += 1;
+      // المُنجَز يُقاس بصفحاته الجديدة وحدها: مدى اللقاء في الجدول
+      // المدَويّ يشمل ما تراكم قبله، فجمعُه يعدّ الصفحةَ الواحدة مرّاتٍ
+      // حتى تتجاوز النسبةُ المئةَ. والاختبارُ مراجعةُ ما عُدّ فلا يُعدّ.
+      // ولقاءٌ بلا مقرّر (أتمّ صاحبُه كميّته مبكراً) لا يُضيف شيئاً
+      if (item.type === 'new' && Number(item.pages) !== 0) {
+        const from = Number(item.newFromPage || item.fromPage);
+        const to = Number(item.newToPage || item.toPage);
+        if (Number.isFinite(from) && Number.isFinite(to) && to >= from) {
+          bucket.coveredPages += to - from + 1;
+        }
+      }
+    } else if (item.status === 'absent') {
+      bucket.meetings.absent += 1;
+    } else {
+      bucket.meetings.pending += 1;
+    }
+  }
+}
+
+/** نسبةٌ مئوية بمنزلةٍ واحدة، وصفرٌ عند انعدام المقام */
+const pct = (part, whole) =>
+  whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0;
+
+// @desc    مؤشرات أداء خطة: كم أُنجز من أهدافها وأين موضعها من الزمن
+// @route   GET /api/study-plans/:id/kpis
+// @access  Private (super_admin, admin, teacher لخطة حلقته)
+//
+// «مؤشرات إنجاز الأهداف العامة للحلقة» التي طلبتها الدار: لا رقمٌ واحد
+// بل ثلاثة أسئلة — كم من المقرّر غُطّي؟ وكم من اللقاءات عُقد؟ وهل هما
+// متوازيان؟ فالحلقة التي غطّت نصف مقرّرها في ثلاثة أرباع لقاءاتها
+// متأخّرةٌ وإن بدا نصفُها حسناً.
+exports.getPlanKpis = async (req, res) => {
+  try {
+    const plan = await StudyPlan.findOne({
+      _id: req.params.id,
+      institute: req.user.institute
+    }).lean();
+    if (!plan) {
+      return res.status(404).json({ success: false, message: 'الخطة غير موجودة' });
+    }
+
+    if (!['super_admin', 'admin'].includes(req.user.role)) {
+      if (plan.scope !== 'group' || !plan.group) {
+        return res.status(403).json({ success: false, message: 'غير مصرح لك' });
+      }
+      const group = await Group.findOne({
+        _id: plan.group,
+        institute: req.user.institute
+      }).select('teacher').lean();
+      if (!group || group.teacher.toString() !== req.user._id.toString()) {
+        return res.status(403).json({ success: false, message: 'غير مصرح لك' });
+      }
+    }
+
+    // خطةُ الدار تُقاس بخطط حلقاتها المشتقّة منها، لا بجداولَ تُسنَد
+    // إليها مباشرةً — فالدار لا تُسمّع، وإنما حلقاتُها
+    const children = plan.scope === 'institute'
+      ? await StudyPlan.find({
+          institute: plan.institute,
+          parent: plan._id
+        }).select('_id title group').lean()
+      : [];
+    const planIds = children.length
+      ? children.map((c) => c._id)
+      : [plan._id];
+
+    const docs = await PlanProgress.find({
+      institute: plan.institute,
+      plan: { $in: planIds },
+      isActive: true
+    }).select('track student config items plan').lean();
+
+    const tracks = { memorize: emptyTrack(), review: emptyTrack() };
+    const byStudent = new Map();
+    for (const doc of docs) {
+      const track = doc.track === 'review' ? 'review' : 'memorize';
+      foldProgress(tracks[track], doc);
+
+      const key = String(doc.student);
+      if (!byStudent.has(key)) {
+        byStudent.set(key, {
+          student: key,
+          memorize: emptyTrack(),
+          review: emptyTrack()
+        });
+      }
+      foldProgress(byStudent.get(key)[track], doc);
+    }
+
+    // أين موضعُنا من الزمن؟ نسبةُ ما مضى من الفصل — يُقاس بها التقدّم
+    const now = Date.now();
+    const start = plan.startDate ? new Date(plan.startDate).getTime() : null;
+    const end = plan.endDate ? new Date(plan.endDate).getTime() : null;
+    const elapsedPct = start && end && end > start
+      ? Math.min(100, Math.max(0, pct(now - start, end - start)))
+      : null;
+
+    const shape = (t) => ({
+      ...t,
+      // نسبة الإنجاز من المقرّر، ونسبة اللقاءات المعقودة — والفرق بينهما
+      // هو الإنذار: تأخّرٌ في المادّة أو تقدّمٌ عليها
+      coveredPercent: pct(t.coveredPages, t.targetPages),
+      meetingsPercent: pct(t.meetings.done, t.meetings.total),
+      // الأجزاء تقديرية: الصفحاتُ مقسومةٌ على متوسّط طول الجزء، فالأجزاء
+      // متفاوتةٌ ولا يستقيم عدُّها إلا بمعرفة مواضعها
+      coveredParts: Math.round((t.coveredPages / PAGES_PER_PART) * 10) / 10
+    });
+
+    // الأسماء دفعةً واحدة: المؤشرات تُقرأ لتُعرَض، ورقمٌ بلا اسمٍ لا يُقرأ
+    const names = await User.find({ _id: { $in: [...byStudent.keys()] } })
+      .select('name').lean();
+    const nameOf = new Map(names.map((u) => [String(u._id), u.name]));
+
+    const perStudent = [...byStudent.values()].map((s) => ({
+      student: s.student,
+      name: nameOf.get(s.student) || '',
+      memorize: shape(s.memorize),
+      review: shape(s.review)
+    }));
+
+    // «على الخطة» من غطّى من مقرّره قدرَ ما مضى من الفصل فأكثر
+    const onTrack = elapsedPct == null
+      ? null
+      : perStudent.filter((s) => {
+          const parts = [s.memorize, s.review].filter((t) => t.enabled);
+          if (parts.length === 0) return false;
+          return parts.every((t) => t.coveredPercent >= elapsedPct);
+        }).length;
+
+    const memorize = shape(tracks.memorize);
+    const review = shape(tracks.review);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        plan: {
+          id: plan._id,
+          title: plan.title,
+          scope: plan.scope,
+          startDate: plan.startDate,
+          endDate: plan.endDate,
+          term: plan.term || {}
+        },
+        derivedPlans: children.length,
+        students: byStudent.size,
+        elapsedPercent: elapsedPct,
+        onTrack,
+        offTrack: onTrack == null ? null : perStudent.length - onTrack,
+        tracks: { memorize, review },
+        // أهداف الدار الكليّة مقابل ما تحقّق منها
+        goals: {
+          note: plan.term?.goalNote || '',
+          memorizeParts: plan.term?.memorizeParts ?? null,
+          reviewParts: plan.term?.reviewParts ?? null,
+          memorizePartsDone: memorize.coveredParts,
+          reviewPartsDone: review.coveredParts,
+          memorizePercent: plan.term?.memorizeParts
+            ? pct(memorize.coveredParts, plan.term.memorizeParts)
+            : null,
+          reviewPercent: plan.term?.reviewParts
+            ? pct(review.coveredParts, plan.term.reviewParts)
+            : null
+        },
+        perStudent
+      }
+    });
+  } catch (error) {
+    logger.error('Error in getPlanKpis:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في حساب المؤشرات' });
   }
 };
 

@@ -1,0 +1,214 @@
+const {
+  buildMeetings,
+  redistribute,
+  lastPageFor,
+  partsSpanPages,
+  meetingsPerWeek
+} = require('../src/utils/planDistribution');
+
+/**
+ * توزيع كمية الفصل على لقاءاته حسابٌ خالص لا يمسّ قاعدة بيانات، فيُختبر
+ * وحده — وهو موضع الخطأ: القسمة غير المستوية، وإعادة التوزيع بعد الغياب.
+ */
+
+describe('كمية الفصل بالأجزاء', () => {
+  it('الجزء قدرُ جزءٍ لا بقيّةُ جزء', () => {
+    // الجزء الثاني ٢٢-٤١ = عشرون صفحة، فمن بدأ في وسطه وطُلب منه جزءٌ
+    // أخذ عشرين صفحةً لا ما بقي من جزئه
+    expect(partsSpanPages(30, 1)).toBe(20);
+    expect(lastPageFor({ firstPage: 30, amount: 1, amountUnit: 'part' }))
+      .toBe(49);
+  });
+
+  it('يجمع أطوال الأجزاء الفعلية لا قسمةً تقريبية', () => {
+    // الجزء الأول ٢١ صفحة والثاني ٢٠ — لا عشرون وعشرون
+    expect(partsSpanPages(1, 1)).toBe(21);
+    expect(partsSpanPages(1, 2)).toBe(41);
+    expect(lastPageFor({ firstPage: 1, amount: 2, amountUnit: 'part' }))
+      .toBe(41);
+  });
+
+  it('يقف عند آخر المصحف ولا يتجاوزه', () => {
+    expect(lastPageFor({ firstPage: 600, amount: 5, amountUnit: 'part' }))
+      .toBe(604);
+  });
+
+  it('الصفحات تُؤخذ كما هي، والكمية الصفرية مرفوضة', () => {
+    expect(lastPageFor({ firstPage: 10, amount: 20, amountUnit: 'page' }))
+      .toBe(29);
+    expect(lastPageFor({ firstPage: 10, amount: 0, amountUnit: 'page' }))
+      .toBeNull();
+  });
+});
+
+describe('بناء جدول الفصل', () => {
+  it('عشرون لقاءً وعشرون صفحة ← صفحةٌ في كل لقاء', () => {
+    const { items } = buildMeetings({ firstPage: 1, lastPage: 20, meetings: 20 });
+    expect(items).toHaveLength(20);
+    expect(items.every((i) => i.pages === 1)).toBe(true);
+    expect(items[0].fromPage).toBe(1);
+    expect(items[19].toPage).toBe(20);
+  });
+
+  it('لا يترك فجوةً ولا تداخلاً بين اللقاءات', () => {
+    const { items } = buildMeetings({ firstPage: 22, lastPage: 61, meetings: 12 });
+    expect(items[0].fromPage).toBe(22);
+    expect(items[items.length - 1].toPage).toBe(61);
+    for (let n = 1; n < items.length; n += 1) {
+      expect(items[n].fromPage).toBe(items[n - 1].toPage + 1);
+    }
+    const total = items.reduce((s, i) => s + i.pages, 0);
+    expect(total).toBe(40);
+  });
+
+  it('القسمة غير المستوية: الكسر إلى اللقاءات الأولى', () => {
+    // ٢١ صفحة على ٤ لقاءات ← ٦ ثم ٥ ثم ٥ ثم ٥
+    const { items } = buildMeetings({ firstPage: 1, lastPage: 21, meetings: 4 });
+    expect(items.map((i) => i.pages)).toEqual([6, 5, 5, 5]);
+  });
+
+  it('لقاءاتٌ أكثر من الصفحات: الزائد بلا مقرّر', () => {
+    const { items } = buildMeetings({ firstPage: 1, lastPage: 3, meetings: 5 });
+    expect(items.map((i) => i.pages)).toEqual([1, 1, 1, 0, 0]);
+  });
+
+  it('يردّ فارغاً على مدخلاتٍ غير صالحة', () => {
+    expect(buildMeetings({ firstPage: 5, lastPage: 1, meetings: 3 }).items)
+      .toHaveLength(0);
+    expect(buildMeetings({ firstPage: 1, lastPage: 10, meetings: 0 }).items)
+      .toHaveLength(0);
+  });
+});
+
+describe('إعادة التوزيع بعد الغياب', () => {
+  const fresh = () => buildMeetings({
+    firstPage: 1, lastPage: 20, meetings: 20
+  }).items;
+
+  it('الغياب يرفع نصيب ما بقي ولا يمدّ الفصل', () => {
+    const items = fresh();
+    // التزم بعشرة لقاءات ثم غاب في الحادي عشر
+    for (let n = 0; n < 10; n += 1) items[n].status = 'done';
+    items[10].status = 'absent';
+
+    redistribute(items, { firstPage: 1, lastPage: 20 });
+
+    // بقيت عشر صفحات (١١-٢٠) على تسعة لقاءات
+    const pending = items.filter((i) => i.status === 'pending');
+    expect(pending).toHaveLength(9);
+    expect(pending[0].fromPage).toBe(11);
+    expect(pending[pending.length - 1].toPage).toBe(20);
+    expect(pending.reduce((s, i) => s + i.pages, 0)).toBe(10);
+    // ولا يزال عددُ اللقاءات عشرين: الفصل لم يُمدّ
+    expect(items).toHaveLength(20);
+  });
+
+  it('المنفَّذ لا يُمسّ', () => {
+    const items = fresh();
+    for (let n = 0; n < 10; n += 1) items[n].status = 'done';
+    items[10].status = 'absent';
+    const before = items.slice(0, 11).map((i) => `${i.fromPage}-${i.toPage}`);
+
+    redistribute(items, { firstPage: 1, lastPage: 20 });
+
+    expect(items.slice(0, 11).map((i) => `${i.fromPage}-${i.toPage}`))
+      .toEqual(before);
+  });
+
+  it('من سمّع أقلّ ممّا قُرّر تعود بقيّته إلى الوعاء', () => {
+    const items = buildMeetings({ firstPage: 1, lastPage: 20, meetings: 5 }).items;
+    expect(items[0].toPage).toBe(4); // أربع صفحات في اللقاء
+    // لم يُسمّع إلا صفحتين
+    items[0].status = 'done';
+    items[0].newToPage = 2;
+    items[0].toPage = 2;
+
+    redistribute(items, { firstPage: 1, lastPage: 20 });
+
+    expect(items[1].fromPage).toBe(3);
+    expect(items[items.length - 1].toPage).toBe(20);
+    // ١٨ صفحةً على أربعة لقاءات ← ٥ ثم ٥ ثم ٤ ثم ٤
+    expect(items.slice(1).map((i) => i.pages)).toEqual([5, 5, 4, 4]);
+  });
+
+  it('من سبق المقرّر لا يُعاد إلى ما حفظه', () => {
+    const items = buildMeetings({ firstPage: 1, lastPage: 20, meetings: 5 }).items;
+    items[0].status = 'done';
+    items[0].newToPage = 10; // سمّع عشراً بدل أربع
+
+    redistribute(items, { firstPage: 1, lastPage: 20 });
+
+    expect(items[1].fromPage).toBe(11);
+    expect(items.slice(1).reduce((s, i) => s + i.pages, 0)).toBe(10);
+  });
+
+  it('ما عدّله الشيخ يحتفظ بحجمه ويتزحزح موضعُه', () => {
+    const items = buildMeetings({ firstPage: 1, lastPage: 20, meetings: 4 }).items;
+    // الشيخ خفّض اللقاء الثالث إلى صفحةٍ واحدة
+    items[2].pages = 1;
+    items[2].edited = true;
+    items[0].status = 'absent';
+
+    redistribute(items, { firstPage: 1, lastPage: 20 });
+
+    const third = items[2];
+    expect(third.pages).toBe(1);
+    expect(third.edited).toBe(true);
+    // والباقي يُقسَم على اللقاءين الحرّين: ١٩ صفحةً منها واحدةٌ محجوزة
+    expect(items[1].pages + items[3].pages).toBe(19);
+    expect(items[3].toPage).toBe(20);
+  });
+
+  it('من أتمّ كميّته مبكراً تبقى لقاءاته بلا مقرّر', () => {
+    const items = buildMeetings({ firstPage: 1, lastPage: 20, meetings: 5 }).items;
+    items[0].status = 'done';
+    items[0].newToPage = 20;
+
+    redistribute(items, { firstPage: 1, lastPage: 20 });
+
+    expect(items.slice(1).every((i) => i.pages === 0)).toBe(true);
+  });
+
+  it('جدولٌ لا لقاء فيه معلَّق لا يتغيّر', () => {
+    const items = buildMeetings({ firstPage: 1, lastPage: 20, meetings: 3 }).items;
+    items.forEach((i) => { i.status = 'done'; });
+    const result = redistribute(items, { firstPage: 1, lastPage: 20 });
+    expect(result.changed).toBe(0);
+  });
+});
+
+describe('اللقاءات الأسبوعية', () => {
+  it('عشرون لقاءً في عشرة أسابيع ← لقاءان في الأسبوع', () => {
+    const out = meetingsPerWeek({
+      startDate: '2026-09-01',
+      endDate: '2026-11-09', // عشرة أسابيع
+      totalMeetings: 20
+    });
+    expect(out.perWeek).toBe(2);
+  });
+
+  it('القسمة إلى أعلى: لقاءٌ ونصفٌ لا يُجدوَل', () => {
+    const out = meetingsPerWeek({
+      startDate: '2026-09-01',
+      endDate: '2026-11-09',
+      totalMeetings: 15
+    });
+    expect(out.perWeek).toBe(2);
+  });
+
+  it('لا يتجاوز سبعة في الأسبوع', () => {
+    const out = meetingsPerWeek({
+      startDate: '2026-09-01',
+      endDate: '2026-09-15',
+      totalMeetings: 100
+    });
+    expect(out.perWeek).toBe(7);
+  });
+
+  it('يردّ null على مدىً غير صالح', () => {
+    expect(meetingsPerWeek({ totalMeetings: 20 })).toBeNull();
+    expect(meetingsPerWeek({
+      startDate: '2026-09-01', endDate: '2026-08-01', totalMeetings: 20
+    })).toBeNull();
+  });
+});

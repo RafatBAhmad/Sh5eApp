@@ -36,6 +36,12 @@ const itemSchema = new mongoose.Schema({
   },
   score: { type: Number, default: null, min: 0, max: 100 },
   doneAt: { type: Date, default: null },
+  // يومُ الجلسة التي وقع فيها هذا اللقاء.
+  //
+  // به يُربط اللقاء بسجلّ الحضور، وبه يكون تسجيلُ الحضور **مُعاداً بلا
+  // أثر**: الشيخ يصحّح حضور يومٍ مضى فيُصيب اللقاء نفسه، لا يدفع الجدول
+  // خطوةً أخرى في كل مرة يحفظ فيها.
+  sessionDate: { type: Date, default: null },
   // التسميع الذي سُجّل من هذا اللقاء — به يُربط الجدول بسجلّ التسميع
   recitation: {
     type: mongoose.Schema.Types.ObjectId,

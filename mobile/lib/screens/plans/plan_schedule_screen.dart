@@ -107,9 +107,13 @@ class _PlanScheduleScreenState extends State<PlanScheduleScreen> {
                 leading: const Icon(Icons.event_busy_outlined,
                     color: Colors.orange),
                 title: const Text('تسجيل غياب'),
-                subtitle: const Text(
-                    'المادّة لا تضيع — تتراكم على اللقاء التالي',
-                    style: TextStyle(fontSize: 12)),
+                subtitle: Text(
+                    s.isQuantity
+                        // في الجدول الكمّي عددُ اللقاءات ثابت، فالمادّة
+                        // تُقسَم على ما بقي لا تتراكم على التالي وحده
+                        ? 'المادّة لا تضيع — تُقسَم على اللقاءات المتبقية'
+                        : 'المادّة لا تضيع — تتراكم على اللقاء التالي',
+                    style: const TextStyle(fontSize: 12)),
                 onTap: () {
                   Navigator.pop(sheetCtx);
                   _apply(
@@ -247,7 +251,86 @@ class _PlanScheduleScreenState extends State<PlanScheduleScreen> {
 
   // ===== إعادة توليد ما بقي =====
 
+  /// تعديلُ حدود الجدول الكمّي لطالبٍ بعينه: كميّتُه وعددُ لقاءاته.
+  ///
+  /// وهي «المرونة» التي اشترطتها الدار في الخطة الفردية: ترث الطالبةُ
+  /// كميةَ حلقتها ثم يرفعها الشيخ لها أو يخفضها وحدها، ثم تُقسَم على ما
+  /// بقي من لقاءاتها تلقائياً.
+  Future<void> _editQuantity(PlanProgress s) async {
+    final amountC =
+        TextEditingController(text: s.amount?.toString() ?? '');
+    final meetingsC = TextEditingController(
+        text: (s.meetings ?? s.items.length).toString());
+    var unit = s.amountUnit;
+
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (c, setD) => AlertDialog(
+          title: const Text('كمية الفصل ولقاءاته'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'اللقاءات المنعقدة تبقى كما هي، وتُقسَم البقيّةُ على ما بقي.\n\n'
+                'بقي ${s.pace.pagesLeft} صفحة في ${s.pace.remaining} لقاءً.',
+                style: const TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: amountC,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(
+                    labelText: 'كمية الفصل', isDense: true),
+              ),
+              const SizedBox(height: 8),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'part', label: Text('أجزاء')),
+                  ButtonSegment(value: 'page', label: Text('صفحات')),
+                ],
+                selected: {unit},
+                onSelectionChanged: (v) => setD(() => unit = v.first),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: meetingsC,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(
+                    labelText: 'عدد لقاءات الفصل', isDense: true),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(c), child: const Text('إلغاء')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(c, true),
+                child: const Text('حفظ وأعِد التوزيع')),
+          ],
+        ),
+      ),
+    );
+
+    final amount = int.tryParse(amountC.text.trim());
+    final meetings = int.tryParse(meetingsC.text.trim());
+    amountC.dispose();
+    meetingsC.dispose();
+    if (go != true || !mounted) return;
+
+    final provider = context.read<StudyPlanProvider>();
+    await _apply(
+      () => provider.regenerate(s.id,
+          amount: amount, amountUnit: unit, meetings: meetings),
+      'تعذّرت إعادة التوزيع',
+    );
+  }
+
   Future<void> _regenerate(PlanProgress s) async {
+    if (s.isQuantity) return _editQuantity(s);
     var step = s.pagesPerMeeting;
     final confirmed = await showDialog<int>(
       context: context,
@@ -340,8 +423,10 @@ class _PlanScheduleScreenState extends State<PlanScheduleScreen> {
                 if (_canEdit)
                   TextButton.icon(
                     onPressed: () => _regenerate(s),
-                    icon: const Icon(Icons.speed, size: 18),
-                    label: const Text('السرعة'),
+                    icon: Icon(
+                        s.isQuantity ? Icons.pie_chart_outline : Icons.speed,
+                        size: 18),
+                    label: Text(s.isQuantity ? 'الكمية' : 'السرعة'),
                   ),
               ],
             ),
