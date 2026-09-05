@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  بيئة APNs لبناء الإصدار: production.
+
+	  النسخة الموزَّعة عبر TestFlight أو App Store تُسجَّل في APNs بالبيئة
+	  المكتوبة هنا. وكانت development في كل البناءات، فيأخذ الجهاز رمزاً
+	  من بيئة التجربة (sandbox)، وFCM يُرسل إلى بيئة الإنتاج — فيذهب
+	  الإشعار إلى حيث لا رمز، ولا خطأ يظهر لأحد.
+
+	  وDebug وProfile تبقيان على development في Runner.entitlements:
+	  البناء من Xcode بملفٍ تطويريّ لا يقبل غيرها.
+	-->
+	<key>aps-environment</key>
+	<string>production</string>
+</dict>
+</plist>

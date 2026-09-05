@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -74,8 +75,15 @@ class PushNotificationService {
     try {
       final messaging = FirebaseMessaging.instance;
 
-      // طلب إذن الإشعارات (iOS + Android 13+)
-      await messaging.requestPermission(alert: true, badge: true, sound: true);
+      // طلب إذن الإشعارات (iOS + Android 13+).
+      // ونقرأ الجواب: المنع على iOS يمنع رمز APNs، فيُقال «لا تصل
+      // الإشعارات» والسبب إذنٌ رُفض لا عطبٌ في الخادم
+      final settings =
+          await messaging.requestPermission(alert: true, badge: true, sound: true);
+      if (kDebugMode &&
+          settings.authorizationStatus == AuthorizationStatus.denied) {
+        debugPrint('⚠️ إذن الإشعارات مرفوض — لا إشعارات لهذا الجهاز');
+      }
 
       // إعداد الإشعارات المحلية لعرض إشعارات foreground
       const androidSettings =
@@ -207,30 +215,68 @@ class PushNotificationService {
     } catch (_) {}
   }
 
+  /// هل رُكِّب مستمع تجديد الرمز؟ — لا يُركَّب مرّتين فيُرسل الرمز مرّتين
+  bool _refreshHooked = false;
+
+  Future<void> _sendToken(String token) async {
+    await ApiService().post(
+      '/auth/fcm-token',
+      {'fcmToken': token},
+      requiresAuth: true,
+    );
+  }
+
+  /// انتظار رمز APNs — على iOS وحده.
+  ///
+  /// آبل تمنح رمزها بعد الإقلاع بلحظات، وقبل وصوله يردّ `getToken()`
+  /// خطأً أو فراغاً. فكان الرمز لا يُطلب إلا مرّةً واحدة عند الدخول،
+  /// فيسقط الطلب صامتاً ولا يصل الخادمَ رمزُ الآيفون أصلاً — ثم يُقال
+  /// «الإشعارات تصل أندرويد ولا تصل آيفون».
+  Future<bool> _awaitApnsToken() async {
+    if (kIsWeb || !Platform.isIOS) return true;
+    for (var i = 0; i < 12; i++) {
+      try {
+        final apns = await FirebaseMessaging.instance.getAPNSToken();
+        if (apns != null) return true;
+      } catch (_) {
+        // ما زال يُسجَّل — نُعيد المحاولة
+      }
+      await Future.delayed(const Duration(milliseconds: 500));
+    }
+    if (kDebugMode) {
+      debugPrint('⚠️ لم يصل رمز APNs — تحقّق من الإذن ومن مفتاح APNs في Firebase');
+    }
+    return false;
+  }
+
   /// تسجيل token الجهاز في الخادم بعد تسجيل الدخول
   Future<void> registerDeviceToken() async {
     // ننتظر التهيئة المؤجَّلة إن كانت جارية (أو نبدأها) قبل قراءة الرمز
     await init();
     if (!_initialized) return;
+
+    // المستمع **أوّلاً**: كان يُركَّب بعد `getToken()` وفي `try` واحدة،
+    // فإن تعثّر الطلب لم يُركَّب أصلاً — فلا يصل الخادمَ رمزٌ لا الآن
+    // ولا حين يصدر بعد ثوانٍ. وتركيبه أوّلاً يجعل التعثّر مؤقّتاً لا
+    // نهائياً.
+    if (!_refreshHooked) {
+      _refreshHooked = true;
+      FirebaseMessaging.instance.onTokenRefresh.listen((newToken) {
+        _sendToken(newToken).catchError((_) {});
+      });
+    }
+
     try {
+      // iOS: لا رمز لـFCM قبل رمز APNs
+      await _awaitApnsToken();
+
       final token = await FirebaseMessaging.instance.getToken();
       if (token != null) {
-        await ApiService().post(
-          '/auth/fcm-token',
-          {'fcmToken': token},
-          requiresAuth: true,
-        );
+        await _sendToken(token);
         if (kDebugMode) debugPrint('✅ FCM token registered');
+      } else if (kDebugMode) {
+        debugPrint('⚠️ لا رمز FCM بعد — سيُرسل عند صدوره');
       }
-
-      // تحديث الـ token تلقائياً عند تغيّره
-      FirebaseMessaging.instance.onTokenRefresh.listen((newToken) {
-        ApiService().post(
-          '/auth/fcm-token',
-          {'fcmToken': newToken},
-          requiresAuth: true,
-        );
-      });
     } catch (e) {
       if (kDebugMode) debugPrint('❌ Failed to register FCM token: $e');
     }
