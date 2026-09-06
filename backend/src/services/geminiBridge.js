@@ -284,10 +284,21 @@ function claimSession(live, key, client, capacity = Infinity) {
   return true;
 }
 
-/** رسالةٌ إلى العميل بصيغةٍ واحدة */
+/**
+ * رسالةٌ من الجسر إلى العميل — **موسومةٌ بـ`bridge`**.
+ *
+ * وتمرّ في القناة نفسِها التي تمرّ فيها إطاراتُ Gemini، فلا بدّ من
+ * فاصلٍ بينهما. وكان الفاصلُ وجودَ حقل `type`: ما فيه `type` فمن
+ * الجسر. وذاك اتّكالٌ على أن Google لن تُضيف هذا الاسمَ إلى صيغتها —
+ * ولو أضافته لَابتلع العميلُ إطاراتِها في معالج الجسر فسكت الصوتُ بلا
+ * خطأٍ ولا سبب.
+ *
+ * فصار الفاصلُ اسماً نملكه نحن. والطرفان يُنشَران معاً فلا مسألةَ
+ * توافقٍ بينهما.
+ */
 const say = (socket, type, data = {}) => {
   if (socket.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ type, ...data }));
+    socket.send(JSON.stringify({ bridge: true, type, ...data }));
   }
 };
 

@@ -258,10 +258,8 @@ class LiveSession with ChangeNotifier {
       return;
     }
 
-    // إطاراتُ الجسر نفسِه تُعرَف بـ`type`، وما سواها من Gemini
-    final type = msg['type'];
-    if (type is String) {
-      _onBridgeFrame(type, msg);
+    if (isBridgeFrame(msg)) {
+      _onBridgeFrame('${msg['type'] ?? ''}', msg);
       return;
     }
 
@@ -273,6 +271,15 @@ class LiveSession with ChangeNotifier {
     final content = msg['serverContent'];
     if (content is Map) _onServerContent(Map<String, dynamic>.from(content));
   }
+
+  /// أهذا إطارٌ من الجسر أم من Gemini؟
+  ///
+  /// والقناةُ واحدة يمرّ فيها الاثنان، والعلامةُ اسمٌ نملكه نحن
+  /// (`bridge`) لا مجرّدُ وجودِ `type` — فلو أضافت Google هذا الاسمَ
+  /// إلى صيغتها يوماً لَابتُلعت إطاراتُها هنا فسكت الصوتُ بلا خطأ.
+  @visibleForTesting
+  static bool isBridgeFrame(Map<String, dynamic> msg) =>
+      msg['bridge'] == true && msg['type'] is String;
 
   void _onBridgeFrame(String type, Map<String, dynamic> msg) {
     switch (type) {

@@ -80,6 +80,28 @@ void main() {
     });
   });
 
+  group('فصلُ إطارات الجسر عن إطارات Gemini', () {
+    test('ما وُسم بـ`bridge` فمن الجسر', () {
+      expect(LiveSession.isBridgeFrame({'bridge': true, 'type': 'denied'}),
+          isTrue);
+    });
+
+    test('وما لم يُوسَم فمن Gemini ولو حمل `type`', () {
+      // الحارسُ الحقيقيّ: لو أضافت Google `type` إلى صيغتها لَابتُلعت
+      // إطاراتُها في معالج الجسر، فسكت الصوتُ بلا خطأٍ ولا سبب
+      expect(
+        LiveSession.isBridgeFrame({'type': 'audio', 'serverContent': {}}),
+        isFalse,
+      );
+      expect(LiveSession.isBridgeFrame({'setupComplete': {}}), isFalse);
+      expect(LiveSession.isBridgeFrame({'serverContent': {}}), isFalse);
+    });
+
+    test('ووسمٌ بلا نوعٍ لا يُقبَل', () {
+      expect(LiveSession.isBridgeFrame({'bridge': true}), isFalse);
+    });
+  });
+
   group('طابورُ عيّنات التشغيل', () {
     /// عيّناتٌ بترميز PCM ١٦ بت صغيرِ النهاية — كما تصل من الجسر
     Uint8List pcm(List<int> samples) {

@@ -159,7 +159,10 @@ describe('حجزُ الجلسة الوحيدة', () => {
     claimSession(live, 'عضو', second);
 
     expect(first.closed).toBe(4002);
-    expect(first.sent[0]).toEqual({ type: 'denied', code: 'replaced' });
+    // و`bridge` علامةُ الجسر: بها يُفرَّق كلامُه عن كلام Gemini في
+    // القناة الواحدة
+    expect(first.sent[0])
+      .toEqual({ bridge: true, type: 'denied', code: 'replaced' });
     expect(live.get('عضو')).toBe(second);
     expect(live.size).toBe(1);
   });
