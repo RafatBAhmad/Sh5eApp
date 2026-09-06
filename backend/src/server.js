@@ -118,6 +118,8 @@ app.use('/api/', apiLimiter);
 // Routes
 // نسخة التطبيق المنشورة — مفتوحٌ بلا توثيق (يُسأل قبل الدخول أيضاً)
 app.use('/api/app', require('./routes/appRoutes'));
+// الأذكار — مفتوحةٌ للناس كافّة: لا توثيق ولا انتساب لدار
+app.use('/api/public/dhikr', require('./routes/dhikrRoutes'));
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/institutes', require('./routes/instituteRoutes'));
 app.use('/api/recitations', require('./routes/recitationRoutes'));
@@ -201,6 +203,16 @@ if (require.main === module) {
   require('./jobs/subscriptionJob').startSubscriptionJob();
   // تذكير طلاب الحلقات قبل مواعيدها (نصف ساعة، ثم عشر دقائق)
   require('./jobs/sessionReminderJob').startSessionReminderJob();
+
+  // زرعُ الأذكار: التطبيق يحمل نصوصَها مرفقةً فيه، وهذه لتحديثها من
+  // الخادم. تُزرع مرّةً لكل نسخةٍ من البذرة، وتعثّرُها لا يُفشل الإقلاع.
+  // و`catch` هنا تأمينٌ لا زينة: البذرة تبتلع أخطاءها اليوم، ولو رُفع
+  // خطأٌ منها غداً لأسقط `unhandledRejection` أدناه الخادمَ كلَّه
+  require('./services/dhikrSeeder')
+    .seedDhikr()
+    .catch((error) =>
+      logger.error('Dhikr seed failed', { error: error.message })
+    );
 
   // استدراك دروع السرد: الجلسات التي سُجّلت نتائجها قبل هذه الميزة لم
   // يُصدر لها درع وأصحابها يستحقّونه. مرّةٌ واحدة في عمر المنصّة (تُعلَّم

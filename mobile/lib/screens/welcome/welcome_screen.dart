@@ -109,6 +109,14 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                             fontSize: 16, color: AppTheme.primaryColor)),
                   ),
                 ),
+                const SizedBox(height: 6),
+                // الأذكار مفتوحةٌ للناس كافّة — تُقرأ قبل الحساب وقبل
+                // الانتساب إلى دار، فمدخلُها هنا حيث يقف من لم يدخل بعد
+                TextButton.icon(
+                  onPressed: () => context.push('/dhikr'),
+                  icon: const Icon(Icons.auto_awesome, size: 18),
+                  label: const Text('الأذكار والأدعية — بلا تسجيل'),
+                ),
               ],
             ),
           ),

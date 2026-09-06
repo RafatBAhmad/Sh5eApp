@@ -599,6 +599,20 @@ class _ProfileTabState extends State<ProfileTab> {
           ),
         ),
 
+        // الأذكار — بابٌ عامّ لا يخصّ داراً، ولذلك جاء قبل بطاقتها
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.auto_awesome,
+                color: AppTheme.secondaryColor),
+            title: const Text('الأذكار والأدعية',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: const Text(
+                'أذكار الصباح والمساء والنوم والاستخارة — تعمل بلا إنترنت'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => context.push('/dhikr'),
+          ),
+        ),
+
         // بطاقة الدار
         if (_institute != null)
           Card(

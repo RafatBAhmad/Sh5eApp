@@ -1,0 +1,155 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sh5eapp/models/dhikr.dart';
+
+/// الأذكار: قراءةُ الأصل المرفق، ودمجُ ما يأتي من الخادم.
+///
+/// والدمجُ هو موضع الخطر: المزامنة ناقصة — الخادم يردّ ما تغيّر وحده —
+/// فمن استبدل المجموعةَ بما جاء محا كلَّ الأذكار بردٍّ فارغ.
+void main() {
+  Map<String, dynamic> item(String key, {
+    String category = 'morning',
+    int repeat = 1,
+    String text = 'ذكر',
+    bool active = true,
+    int order = 1,
+  }) =>
+      {
+        'key': key,
+        'category': category,
+        'text': text,
+        'repeat': repeat,
+        'isActive': active,
+        'order': order,
+      };
+
+  group('الدمج بعد المزامنة', () {
+    final base = DhikrBundle(
+      version: 1,
+      categories: [
+        DhikrCategory.fromJson({'key': 'morning', 'title': 'الصباح'}),
+      ],
+      items: [
+        Dhikr.fromJson(item('a1')),
+        Dhikr.fromJson(item('a2')),
+      ],
+      syncedAt: '2026-01-01T00:00:00.000Z',
+    );
+
+    test('ردٌّ فارغ لا يمحو شيئاً', () {
+      final merged = base.mergedWith();
+      expect(merged.items, hasLength(2));
+      expect(merged.categories, hasLength(1));
+      expect(merged.syncedAt, base.syncedAt);
+    });
+
+    test('الجديد يُضاف والمُطابق يُستبدَل بمفتاحه', () {
+      final merged = base.mergedWith(
+        items: [
+          Dhikr.fromJson(item('a1', text: 'ذكرٌ مُصحَّح')),
+          Dhikr.fromJson(item('a3')),
+        ],
+        syncedAt: '2026-02-01T00:00:00.000Z',
+      );
+
+      expect(merged.items, hasLength(3));
+      expect(merged.items.firstWhere((i) => i.key == 'a1').text,
+          'ذكرٌ مُصحَّح');
+      expect(merged.syncedAt, '2026-02-01T00:00:00.000Z');
+    });
+
+    test('وختمُ المزامنة لا يُمحى إن لم يأتِ جديد', () {
+      final merged = base.mergedWith(items: [Dhikr.fromJson(item('a3'))]);
+      expect(merged.syncedAt, base.syncedAt);
+    });
+  });
+
+  group('العرض', () {
+    final bundle = DhikrBundle(
+      categories: [
+        DhikrCategory.fromJson({'key': 'evening', 'title': 'المساء', 'order': 20}),
+        DhikrCategory.fromJson({'key': 'morning', 'title': 'الصباح', 'order': 10}),
+        DhikrCategory.fromJson({'key': 'empty', 'title': 'بابٌ خالٍ', 'order': 5}),
+        DhikrCategory.fromJson(
+            {'key': 'off', 'title': 'مُطفأ', 'isActive': false, 'order': 1}),
+      ],
+      items: [
+        Dhikr.fromJson(item('m1', category: 'morning', order: 2)),
+        Dhikr.fromJson(item('m0', category: 'morning', order: 1)),
+        Dhikr.fromJson(item('e1', category: 'evening')),
+        Dhikr.fromJson(item('o1', category: 'off')),
+        Dhikr.fromJson(item('x1', category: 'morning', active: false)),
+      ],
+    );
+
+    test('الأبواب بترتيبها، والخالي والمُطفأ لا يُعرَضان', () {
+      final keys = bundle.visibleCategories.map((c) => c.key).toList();
+      expect(keys, ['morning', 'evening']);
+    });
+
+    test('أذكارُ الباب بترتيبها، والمُطفأ منها لا يُعدّ', () {
+      final items = bundle.itemsOf('morning');
+      expect(items.map((i) => i.key).toList(), ['m0', 'm1']);
+      expect(bundle.countOf('morning'), 2);
+    });
+  });
+
+  group('الذكر', () {
+    test('عددٌ صفريّ أو سالب يعود إلى واحد — مسبحةٌ حدُّها صفر لا تُكبَس', () {
+      expect(Dhikr.fromJson(item('a', repeat: 0)).repeat, 1);
+      expect(Dhikr.fromJson(item('a', repeat: -5)).repeat, 1);
+    });
+
+    test('عبارةُ التكرار عربيّةٌ صحيحة', () {
+      expect(Dhikr.fromJson(item('a', repeat: 1)).repeatLabel, '');
+      expect(Dhikr.fromJson(item('a', repeat: 2)).repeatLabel, 'مرّتان');
+      expect(Dhikr.fromJson(item('a', repeat: 3)).repeatLabel, '3 مرّات');
+      expect(Dhikr.fromJson(item('a', repeat: 100)).repeatLabel, '100 مرّة');
+    });
+
+    test('استجابةٌ ناقصة لا تُسقط الشاشة', () {
+      final d = Dhikr.fromJson(const {'key': 'a', 'category': 'x'});
+      expect(d.text, '');
+      expect(d.repeat, 1);
+      expect(d.hasAudio, isFalse);
+    });
+  });
+
+  group('الأصل المرفق', () {
+    test('يُقرأ ويطابق ما في الخادم', () {
+      // يُقرأ من القرص لا عبر rootBundle: الاختبار يتحقّق من الملف
+      // المولَّد نفسه، وهو ما يُرفَق في البناء
+      final file = File('assets/dhikr.json');
+      expect(file.existsSync(), isTrue,
+          reason: 'شغّل scripts/build-dhikr-asset.js');
+
+      final bundle = DhikrBundle.fromJson(
+          Map<String, dynamic>.from(jsonDecode(file.readAsStringSync()) as Map));
+
+      expect(bundle.version, greaterThan(0));
+      expect(bundle.categories, isNotEmpty);
+      expect(bundle.items, isNotEmpty);
+
+      // كلُّ ذكرٍ في بابٍ موجود، وله نصٌّ ومرجع
+      final keys = bundle.categories.map((c) => c.key).toSet();
+      for (final d in bundle.items) {
+        expect(keys, contains(d.category), reason: 'ذكرٌ بلا باب: ${d.key}');
+        expect(d.text.trim(), isNotEmpty, reason: 'ذكرٌ بلا نصّ: ${d.key}');
+        expect(d.source.trim(), isNotEmpty, reason: 'ذكرٌ بلا مرجع: ${d.key}');
+      }
+
+      // ولا مفتاحَ مكرَّر
+      final itemKeys = bundle.items.map((i) => i.key).toList();
+      expect(itemKeys.toSet().length, itemKeys.length);
+    });
+
+    test('وأذكارُ الاستخارة فيه', () {
+      final file = File('assets/dhikr.json');
+      final bundle = DhikrBundle.fromJson(
+          Map<String, dynamic>.from(jsonDecode(file.readAsStringSync()) as Map));
+      expect(bundle.itemsOf('istikhara'), isNotEmpty);
+    });
+  });
+}

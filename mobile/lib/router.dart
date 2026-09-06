@@ -35,11 +35,23 @@ import 'screens/chat/chat_info_screen.dart';
 import 'screens/admin/study_plans_screen.dart';
 import 'screens/admin/subscription_screen.dart';
 import 'screens/members/student_plan_screen.dart';
+import 'screens/dhikr/dhikr_categories_screen.dart';
+import 'screens/dhikr/dhikr_items_screen.dart';
 import 'screens/plans/meetings_screen.dart';
 import 'screens/plans/plan_schedule_screen.dart';
 import 'screens/chat/new_chat_screen.dart';
 import 'screens/awards/awards_screen.dart';
 import 'screens/competitions/competitions_screen.dart';
+
+/// المسارات المفتوحة للناس كافّة — بلا تسجيل دخولٍ ولا انتساب دار.
+///
+/// وهي قائمةٌ مقصورةٌ على ما لا خصوصية فيه: نصوصُ الأذكار منشورةٌ في كل
+/// كتاب. ومن زاد فيها مساراً يقرأ بيانات أحدٍ فقد فتح ما لا يُفتح.
+const _publicPrefixes = ['/dhikr'];
+
+/// هل هذا المسار من المفتوحة؟ — يُطابَق البادئةَ ليشمل `/dhikr/morning`
+bool isPublicRoute(String location) =>
+    _publicPrefixes.any((p) => location == p || location.startsWith('$p/'));
 
 /// إنشاء الـ router مع حراسة المسارات حسب حالة المصادقة والـ onboarding
 GoRouter createRouter(AuthProvider authProvider) {
@@ -57,6 +69,11 @@ GoRouter createRouter(AuthProvider authProvider) {
       if (!initialized) {
         return location == '/splash' ? null : '/splash';
       }
+
+      // **الأذكار مفتوحةٌ للناس كافّة** — تمرّ من فوق الحرّاس كلِّهم:
+      // لا تسجيلَ دخولٍ يُشترط، ولا انتسابَ دار، ولا انتظارَ موافقة.
+      // ولذلك وُضع هذا الفحص قبلها جميعاً لا بينها.
+      if (isPublicRoute(location)) return null;
 
       // غير مسجل دخول → شاشة الترحيب (وضع الضيف)، والدخول متاح منها
       if (!isAuth) {
@@ -110,6 +127,18 @@ GoRouter createRouter(AuthProvider authProvider) {
       GoRoute(
         path: '/pending',
         builder: (context, state) => const PendingApprovalScreen(),
+      ),
+      // الأذكار والأدعية — مفتوحةٌ للناس كافّة (انظر `isPublicRoute`)
+      GoRoute(
+        path: '/dhikr',
+        builder: (context, state) => const DhikrCategoriesScreen(),
+      ),
+      GoRoute(
+        path: '/dhikr/:category',
+        builder: (context, state) => DhikrItemsScreen(
+          categoryKey: state.pathParameters['category']!,
+          categoryName: state.uri.queryParameters['name'] ?? '',
+        ),
       ),
       GoRoute(
         path: '/',
