@@ -1,0 +1,175 @@
+const PlanProgress = require('../models/PlanProgress');
+const { redistribute } = require('../utils/planDistribution');
+const logger = require('../utils/logger');
+
+/**
+ * ربطُ سجلّ الحضور بجدول الخطة.
+ *
+ * الشيخ لا يفتح شاشتين: يسجّل الحضور والعلامات في شاشةٍ واحدة، فيجب أن
+ * يمضي الجدولُ بمضيّها. وهذا هو الموضع الذي تُقفَل به الحلقة التي
+ * وصفتها الدار: لقاءٌ انعقد ← يُعلَّم منجزاً؛ لقاءٌ غاب عنه ← يُعلَّم
+ * غياباً وتعود صفحاتُه إلى الوعاء ← وتُقسَم على ما بقي من لقاءات.
+ *
+ * ولكلّ مسارٍ حكمُه على حدة: «إن سمّع الحفظ ولم يسمّع المراجعة» فمسارُ
+ * المراجعة وحده هو الذي يُعاد توزيعه، ومسارُ الحفظ يمضي. والدليل على
+ * أنه سمّع مسارًا: علامةٌ وُضعت فيه أو مقدارٌ كُتب — وإلا فلم يُسمّعه.
+ *
+ * وكلُّ هذا **بأفضل جهد**: الحضور سُجّل فعلاً في قاعدة البيانات، فتعثّرُ
+ * الجدول بعده لا يجوز أن يُفشل تسجيلَ الحضور — كما في إشعارات الغياب.
+ */
+
+/** هل سُمّع هذا المسار في الجلسة؟ علامةٌ أو مقدارٌ يدلّ عليه */
+const recited = (portion) => {
+  if (!portion) return false;
+  if (typeof portion.grade === 'number') return true;
+  return String(portion.amount || '').trim().length > 0;
+};
+
+/** نفس اليوم؟ — السجلّات تُخزَّن بتاريخٍ مُطبَّع فتكفي المطابقة باليوم */
+const sameDay = (a, b) => {
+  if (!a || !b) return false;
+  const x = new Date(a);
+  const y = new Date(b);
+  return x.getUTCFullYear() === y.getUTCFullYear() &&
+    x.getUTCMonth() === y.getUTCMonth() &&
+    x.getUTCDate() === y.getUTCDate();
+};
+
+/**
+ * تقديمُ جدول طالبٍ واحد بحسب ما جرى في جلسةٍ واحدة.
+ *
+ * @param {Object} args
+ * @param {ObjectId} args.institute
+ * @param {ObjectId|string} args.student
+ * @param {Date} args.date يوم الجلسة
+ * @param {string} args.status present|absent|late|excused
+ * @param {Object} args.session ما سُجّل في الجلسة: { memorization, review }
+ * @returns {Promise<{advanced:number, redistributed:number}>}
+ */
+async function applySessionToPlan({
+  institute,
+  student,
+  date,
+  status,
+  session
+} = {}) {
+  const docs = await PlanProgress.find({
+    institute,
+    student,
+    isActive: true
+  });
+  return advanceDocs(docs, { date, status, session });
+}
+
+/** تقديمُ جداولَ جاهزةٍ في اليد — قلبُ العمل، مجرّداً عن جلبها */
+async function advanceDocs(docs, { date, status, session } = {}) {
+  if (docs.length === 0) return { advanced: 0, redistributed: 0 };
+
+  const present = status === 'present' || status === 'late';
+  let advanced = 0;
+  let redistributed = 0;
+
+  for (const doc of docs) {
+    const track = doc.track === 'review' ? 'review' : 'memorize';
+    const portion = track === 'review'
+      ? session?.review
+      : session?.memorization;
+
+    // لقاءُ هذا اليوم إن كان قد سُجّل قبلُ، وإلا فأوّلُ لقاءٍ لم يقع بعد.
+    // والبحثُ باليوم أوّلاً هو ما يجعل التصحيح تصحيحاً لا خطوةً جديدة.
+    let item = doc.items.find((i) => sameDay(i.sessionDate, date));
+    if (!item) item = doc.items.find((i) => i.status === 'pending');
+    if (!item) continue;
+
+    const before = item.status;
+    item.sessionDate = date;
+    // حاضرٌ سمّع هذا المسار ← منجَز. وغائبٌ، أو حاضرٌ لم يُسمّعه ← غياب
+    // في هذا المسار وحده، فتعود صفحاتُه إلى ما بقي من لقاءات.
+    item.status = present && recited(portion) ? 'done' : 'absent';
+    if (item.status === 'absent') {
+      item.score = null;
+    } else if (typeof portion?.grade === 'number') {
+      // والعلامةُ تُنقَل إلى اللقاء: بطاقاتُ اللقاءات تعرضها، وكانت
+      // تبقى خاليةً لأن الطريق الوحيد إليها كان تعديلَ اللقاء يدوياً —
+      // فيضع الشيخ العلامة في كشف الحضور ولا يراها في بطاقتها
+      item.score = portion.grade;
+    }
+    item.doneAt = new Date();
+    if (before !== item.status) advanced += 1;
+
+    // ولا يُعاد التوزيع إلا في الجدول الكمّي: الجدول المدَويّ عددُ
+    // لقاءاته تابعٌ للمادّة، فمن غاب فيه انزاح ولم تُرفع كميّته
+    if ((doc.config || {}).mode === 'quantity') {
+      const { changed } = redistribute(doc.items, {
+        firstPage: Number(doc.config.firstPage),
+        lastPage: Number(doc.config.lastPage)
+      });
+      redistributed += changed;
+    }
+
+    await doc.save();
+  }
+
+  return { advanced, redistributed };
+}
+
+/**
+ * تقديمُ جداول جلسةٍ كاملة.
+ *
+ * الجداول تُجلَب دفعةً واحدة بـ`$in` لا طالباً طالباً: هذا يجري في
+ * المسار المنتظَر لتسجيل الحضور، والحلقةُ ثلاثون طالباً — فثلاثون
+ * استعلاماً تُبطئ كلَّ حفظٍ بقدر عدد أهلها. والحفظ يبقى لكل وثيقةٍ على
+ * حدة (كلٌّ تغيّرت وحدها)، وتعثّرُ طالبٍ لا يُفشل البقيّة.
+ *
+ * @param {Array} records سجلّات الحضور كما وصلت من الشاشة
+ */
+async function applySessionToPlans({ institute, date, records = [] } = {}) {
+  if (records.length === 0) return { advanced: 0, redistributed: 0 };
+
+  const docs = await PlanProgress.find({
+    institute,
+    student: { $in: records.map((r) => r.studentId) },
+    isActive: true
+  });
+
+  const byStudent = new Map();
+  for (const doc of docs) {
+    const key = String(doc.student);
+    if (!byStudent.has(key)) byStudent.set(key, []);
+    byStudent.get(key).push(doc);
+  }
+
+  // ثم يمضي الطلاب معاً لا واحداً بعد واحد: لكلٍّ وثائقُه فلا يتزاحمون،
+  // والحفظُ المتسلسل يجعل زمنَ حفظ الحضور بقدر عدد أهل الحلقة. وكلُّ
+  // طالبٍ في `try` خاصّته فلا يُفشل تعثّرُه البقيّة.
+  const outcomes = await Promise.all(records.map(async (record) => {
+    const mine = byStudent.get(String(record.studentId));
+    if (!mine || mine.length === 0) return { advanced: 0, redistributed: 0 };
+    try {
+      return await advanceDocs(mine, {
+        date,
+        status: record.status,
+        session: {
+          memorization: record.memorization,
+          review: record.review
+        }
+      });
+    } catch (error) {
+      logger.error('Plan advance failed for a student', {
+        student: String(record.studentId),
+        error: error.message
+      });
+      return { advanced: 0, redistributed: 0 };
+    }
+  }));
+
+  return outcomes.reduce(
+    (sum, o) => ({
+      advanced: sum.advanced + o.advanced,
+      redistributed: sum.redistributed + o.redistributed
+    }),
+    { advanced: 0, redistributed: 0 }
+  );
+}
+
+module.exports = { applySessionToPlan, applySessionToPlans, sameDay };

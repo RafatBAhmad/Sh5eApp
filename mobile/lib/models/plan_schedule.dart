@@ -23,6 +23,15 @@ class PlanTrack {
   /// 'plan' من نقطة الخطة، 'student' من آخر ما أتمّه كلُّ طالب
   final String startFrom;
 
+  /// كيف يُبنى الجدول:
+  ///   'range'    المدى يقود، والجدول يطول أو يقصر بحسبه (الأصل)
+  ///   'quantity' عددُ اللقاءات يقود، والكميةُ تُقسَم عليه (الفصلية)
+  final String mode;
+
+  /// كمية الفصل في النمط الكمّي، ووحدتُها: 'page' أو 'part'
+  final int? amount;
+  final String amountUnit;
+
   const PlanTrack({
     this.enabled = false,
     this.unit = 'page',
@@ -32,7 +41,13 @@ class PlanTrack {
     this.testsPerPart = 4,
     this.meetings,
     this.startFrom = 'plan',
+    this.mode = 'range',
+    this.amount,
+    this.amountUnit = 'part',
   });
+
+  bool get isQuantity => mode == 'quantity';
+  String get amountUnitLabel => amountUnit == 'page' ? 'صفحة' : 'جزء';
 
   static int? _int(dynamic v) {
     if (v == null) return null;
@@ -51,6 +66,9 @@ class PlanTrack {
       testsPerPart: _int(m['testsPerPart']) ?? 4,
       meetings: _int(m['meetings']),
       startFrom: m['startFrom'] == 'student' ? 'student' : 'plan',
+      mode: m['mode'] == 'quantity' ? 'quantity' : 'range',
+      amount: _int(m['amount']),
+      amountUnit: m['amountUnit'] == 'page' ? 'page' : 'part',
     );
   }
 
@@ -63,6 +81,9 @@ class PlanTrack {
         'testsPerPart': testsPerPart,
         'meetings': meetings,
         'startFrom': startFrom,
+        'mode': mode,
+        'amount': amount,
+        'amountUnit': amountUnit,
       };
 
   PlanTrack copyWith({
@@ -74,6 +95,9 @@ class PlanTrack {
     int? testsPerPart,
     int? meetings,
     String? startFrom,
+    String? mode,
+    int? amount,
+    String? amountUnit,
   }) =>
       PlanTrack(
         enabled: enabled ?? this.enabled,
@@ -84,6 +108,9 @@ class PlanTrack {
         testsPerPart: testsPerPart ?? this.testsPerPart,
         meetings: meetings ?? this.meetings,
         startFrom: startFrom ?? this.startFrom,
+        mode: mode ?? this.mode,
+        amount: amount ?? this.amount,
+        amountUnit: amountUnit ?? this.amountUnit,
       );
 
   /// أعلى حدٍّ للإدخال بحسب الوحدة — ٦٠٤ صفحة أو ٣٠ جزءاً
@@ -235,6 +262,15 @@ class PlanProgress {
   final DateTime? endDate;
   final int pagesPerMeeting;
 
+  /// نمطُ الجدول من إعداداته: 'quantity' عددُ لقاءاته مُلزِم والكميةُ
+  /// تُقسَم عليه، و'range' المدى يقود
+  final String mode;
+
+  /// حدودُ الجدول الكمّي — بها يُعدَّل بدل السرعة
+  final int? amount;
+  final String amountUnit;
+  final int? meetings;
+
   const PlanProgress({
     required this.id,
     required this.track,
@@ -244,7 +280,14 @@ class PlanProgress {
     this.startDate,
     this.endDate,
     this.pagesPerMeeting = 1,
+    this.mode = 'range',
+    this.amount,
+    this.amountUnit = 'part',
+    this.meetings,
   });
+
+  bool get isQuantity => mode == 'quantity';
+  String get amountUnitLabel => amountUnit == 'page' ? 'صفحة' : 'جزء';
 
   factory PlanProgress.fromJson(Map<String, dynamic> j) {
     final plan = j['plan'];
@@ -266,6 +309,11 @@ class PlanProgress {
       pagesPerMeeting: cfg['pagesPerMeeting'] is num
           ? (cfg['pagesPerMeeting'] as num).toInt()
           : 1,
+      mode: cfg['mode'] == 'quantity' ? 'quantity' : 'range',
+      amount: cfg['amount'] is num ? (cfg['amount'] as num).toInt() : null,
+      amountUnit: cfg['amountUnit'] == 'page' ? 'page' : 'part',
+      meetings:
+          cfg['meetings'] is num ? (cfg['meetings'] as num).toInt() : null,
     );
   }
 

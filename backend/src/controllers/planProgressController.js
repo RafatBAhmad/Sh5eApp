@@ -9,10 +9,41 @@ const { canViewStudent } = require('../utils/studentScope');
 const {
   generateSchedule,
   partOfPage,
+  partFirstPage,
   partLastPage
 } = require('../utils/planSchedule');
+const {
+  buildMeetings,
+  redistribute,
+  // `lastPageFor` هنا آخرُ صفحةٍ في كمية الفصل — وفي هذا الملف دالّةٌ
+  // بالاسم نفسه تعني آخرَ ما أتمّه الطالب، فيُفرَّق بينهما بالتسمية
+  lastPageFor: termLastPage
+} = require('../utils/planDistribution');
 
 const TRACKS = ['memorize', 'review'];
+
+/** الجدول كمّيٌّ (عددُ لقاءاته مُلزِم) لا مدَويّ */
+const isQuantity = (cfg) => (cfg || {}).mode === 'quantity';
+
+/**
+ * إعادةُ توزيع ما بقي على ما بقي — بعد كل تغيّرٍ في حال لقاء.
+ *
+ * هذا هو ما طلبته الدار: من غاب في لقاء، أو سمّع أقلّ ممّا قُرّر عليه،
+ * تُقسَم بقيّتُه على لقاءاته الباقية «لنحافظ على الخطة». ولا يُفعل ذلك
+ * إلا في الجداول الكمّية: الجدول المدَويّ عددُ لقاءاته تابعٌ للمادّة لا
+ * قائدٌ لها، فمن غاب فيه انزاح جدولُه ولم تُرفع كميّته.
+ *
+ * @returns {number} كم لقاءً تغيّر مداه
+ */
+function rebalance(progress) {
+  const cfg = progress.config || {};
+  if (!isQuantity(cfg)) return 0;
+  const { changed } = redistribute(progress.items, {
+    firstPage: Number(cfg.firstPage),
+    lastPage: Number(cfg.lastPage)
+  });
+  return changed;
+}
 
 /**
  * من يملك تعديل جدول طالب؟
@@ -70,10 +101,81 @@ const lastPageFor = async (institute, studentId) => {
   return last > 0 ? last : null;
 };
 
+/**
+ * أول صفحةٍ في جدول طالبٍ بعينه.
+ *
+ * إمّا نقطةُ الخطة (فصلٌ يبدأ الجميع فيه معاً)، وإمّا ما بعد آخر ما
+ * أتمّه هو (فمن دخل متأخّراً لا يُرمى في الوسط ولا يُعاد إلى ما حفظ).
+ */
+/**
+ * موضعُ الطالب مقروءاً مرّةً واحدة في الإسناد الواحد.
+ *
+ * المساران يسألان عنه سؤالاً واحداً بجوابٍ واحد، فيُحفظ في خريطةٍ
+ * تُمرَّر من `assignPlan` — وموضعٌ واحدٌ للحفظ لئلّا يُصلَح في موضعين.
+ */
+const cachedLastPage = async (institute, studentId, cache) => {
+  const key = String(studentId);
+  if (cache && cache.has(key)) return cache.get(key);
+  const last = await lastPageFor(institute, studentId);
+  if (cache) cache.set(key, last);
+  return last;
+};
+
+const firstPageFor = async (plan, cfg, studentId, cache) => {
+  if (cfg.startFrom === 'student') {
+    const last = await cachedLastPage(plan.institute, studentId, cache);
+    if (last && last < 604) return last + 1;
+  }
+  const from = Number(cfg.from);
+  if (!Number.isFinite(from) || from < 1) return 1;
+  return cfg.unit === 'part'
+    ? partFirstPage(Math.min(30, Math.max(1, Math.trunc(from))))
+    : Math.min(604, Math.trunc(from));
+};
+
+/** توليد اللقاءات من إعداداتٍ جاهزة — كمّيةً كانت أم مدَويّة */
+const itemsFor = (cfg) => (isQuantity(cfg)
+  ? buildMeetings(cfg)
+  : generateSchedule(cfg));
+
 /** بناء إعدادات التوليد لطالبٍ بعينه من إعدادات المسار */
-const configFor = async (plan, track, studentId) => {
+const configFor = async (plan, track, studentId, cache) => {
   const cfg = (plan.tracks && plan.tracks[track]) || {};
   if (!cfg.enabled) return null;
+
+  // النمط الكمّي: عددُ اللقاءات مُلزِم والكميةُ تُقسَم عليه. وهو نمط
+  // الخطة الفصلية — الفصل يبدأ في يومٍ وينتهي في يوم، فلا يُمدّ الجدول
+  // لأجل المادّة، بل تُوزَّع المادّة على الجدول.
+  if (cfg.mode === 'quantity') {
+    // مسارٌ مُفعَّلٌ بإعدادٍ ناقص ليس كمسارٍ مُطفأ: الأول خطأٌ يُخبَر به
+    // صاحبُه، والثاني اختيار. وتسويتُهما بـnull كانت تُسقط الطالبَ من
+    // الإسناد بلا سطرٍ في `created` ولا في `skipped` — فيظنّ الشيخ أنه
+    // أسند وقد أسند لا شيء.
+    const meetings = Math.trunc(
+      Number(plan.term?.totalMeetings) || Number(cfg.meetings) || 0
+    );
+    if (meetings < 1) {
+      return { invalid: 'لم يُحدَّد عدد لقاءات الفصل في الخطة' };
+    }
+
+    const firstPage = await firstPageFor(plan, cfg, studentId, cache);
+    const last = termLastPage({
+      firstPage,
+      amount: cfg.amount,
+      amountUnit: cfg.amountUnit === 'page' ? 'page' : 'part'
+    });
+    if (!last) return { invalid: 'كمية الفصل غير محدَّدة أو غير صالحة' };
+
+    return {
+      mode: 'quantity',
+      firstPage,
+      lastPage: last,
+      meetings,
+      amount: Number(cfg.amount),
+      amountUnit: cfg.amountUnit === 'page' ? 'page' : 'part',
+      startFrom: cfg.startFrom === 'student' ? 'student' : 'plan'
+    };
+  }
 
   const out = {
     unit: cfg.unit || 'page',
@@ -87,7 +189,7 @@ const configFor = async (plan, track, studentId) => {
   // «من موضع كل طالب»: يُستأنف من بعد آخر ما أتمّه، فمن دخل متأخراً لا
   // يُرمى في وسط الجدول ولا يُعاد إلى ما حفظه
   if (cfg.startFrom === 'student') {
-    const last = await lastPageFor(plan.institute, studentId);
+    const last = await cachedLastPage(plan.institute, studentId, cache);
     if (last && last < 604) {
       out.unit = 'page';
       out.from = last + 1;
@@ -107,6 +209,47 @@ const configFor = async (plan, track, studentId) => {
 exports.previewSchedule = async (req, res) => {
   try {
     const b = req.body || {};
+
+    // معاينة النمط الكمّي: كم يقع في كل لقاءٍ لو وُزّعت هذه الكمية على
+    // هذا العدد من اللقاءات — يجرّبها الشيخ قبل أن يُلزم بها طلابه
+    if (b.mode === 'quantity') {
+      // نقطةُ البداية تُدخَل بالصفحة أو بالجزء — كما في الإسناد سواءً
+      // بسواء. وبلا هذا التحويل كانت المعاينةُ تُري «يبدأ بالجزء ٢» من
+      // الصفحة الثانية، ثم يبدأ الجدولُ الحقيقي من الثانية والعشرين:
+      // معاينةٌ تُخالف ما تُعاين.
+      const unit = b.unit === 'part' ? 'part' : 'page';
+      const raw = Math.trunc(Number(b.firstPage) || Number(b.from) || 1);
+      const firstPage = unit === 'part'
+        ? partFirstPage(Math.min(30, Math.max(1, raw)))
+        : Math.min(604, Math.max(1, raw));
+      const last = termLastPage({
+        firstPage,
+        amount: b.amount,
+        amountUnit: b.amountUnit === 'page' ? 'page' : 'part'
+      });
+      if (!last) {
+        return res.status(400).json({
+          success: false,
+          message: 'حدّد كميةَ الفصل — صفحاتٍ أو أجزاءً (١ فأكثر)'
+        });
+      }
+      const out = buildMeetings({
+        firstPage,
+        lastPage: last,
+        meetings: Number(b.meetings)
+      });
+      if (out.items.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'حدّد عدد لقاءات الفصل (١ فأكثر)'
+        });
+      }
+      return res.status(200).json({
+        success: true,
+        data: { ...out, firstPage, lastPage: last, truncated: false }
+      });
+    }
+
     const result = generateSchedule({
       unit: b.unit === 'part' ? 'part' : 'page',
       from: Number(b.from),
@@ -190,11 +333,18 @@ exports.assignPlan = async (req, res) => {
 
     const created = [];
     const skipped = [];
+    // موضعُ الطالب لا يختلف بين المسارين، فيُقرأ مرّةً في الإسناد الواحد
+    // بدل مرّتين لكل طالب
+    const lastPageCache = new Map();
     for (const track of TRACKS) {
       for (const studentId of targets) {
-        const cfg = await configFor(plan, track, studentId);
+        const cfg = await configFor(plan, track, studentId, lastPageCache);
         if (!cfg) continue;
-        const { items } = generateSchedule(cfg);
+        if (cfg.invalid) {
+          skipped.push({ studentId, track, reason: cfg.invalid });
+          continue;
+        }
+        const { items } = itemsFor(cfg);
         if (items.length === 0) {
           skipped.push({ studentId, track, reason: 'مدى غير صالح' });
           continue;
@@ -284,6 +434,113 @@ exports.getStudentProgress = async (req, res) => {
   }
 };
 
+/** ما يُعرَض من لقاءٍ داخل بطاقته */
+const cardSide = (progress, item) => ({
+  progressId: progress._id,
+  index: item.index,
+  type: item.type,
+  fromPage: item.fromPage,
+  toPage: item.toPage,
+  newFromPage: item.newFromPage,
+  newToPage: item.newToPage,
+  pages: item.pages,
+  part: item.part,
+  testNumber: item.testNumber,
+  status: item.status,
+  score: item.score,
+  doneAt: item.doneAt,
+  edited: item.edited,
+  note: item.note
+});
+
+// @desc    لقاءات الطالب مجموعةً — بطاقةٌ لكل لقاء فيها حفظُه ومراجعتُه
+// @route   GET /api/plan-progress/meetings/:studentId
+// @access  Private (الطالب لنفسه، وشيخه وأولياء أمره والإدارة)
+//
+// الجدولان مستقلّان في الحفظ (لكلّ مسارٍ وثيقتُه) ومجموعان في العرض:
+// الطالب لا يحضر لقاءَ حفظٍ ولقاءَ مراجعةٍ، بل يحضر لقاءً واحداً فيه
+// الاثنان. فيُجمعان هنا برقم اللقاء لا في الهاتف، لئلّا يختلف جمعُ
+// شاشةٍ عن جمع أخرى.
+exports.getMeetings = async (req, res) => {
+  try {
+    if (!(await canViewStudent(req, req.params.studentId))) {
+      return res.status(403).json({ success: false, message: 'غير مصرّح' });
+    }
+
+    const docs = await PlanProgress.find({
+      institute: req.user.institute,
+      student: req.params.studentId,
+      isActive: true
+    }).populate('plan', 'title period scope term startDate endDate');
+
+    const byIndex = new Map();
+    for (const doc of docs) {
+      const track = doc.track === 'review' ? 'review' : 'memorize';
+      for (const item of doc.items) {
+        if (!byIndex.has(item.index)) {
+          byIndex.set(item.index, { index: item.index });
+        }
+        byIndex.get(item.index)[track] = cardSide(doc, item);
+      }
+    }
+
+    const meetings = [...byIndex.values()].sort((a, b) => a.index - b.index);
+    for (const m of meetings) {
+      const sides = [m.memorize, m.review].filter(Boolean);
+      const done = sides.filter((s) => s.status === 'done').length;
+      const absent = sides.filter((s) => s.status === 'absent').length;
+      // «سمّع الحفظ ولم يسمّع المراجعة» حالٌ قائمةٌ بنفسها لا تُخلط
+      // بالغياب ولا بالإتمام: بطاقةٌ نصفُها منجَز
+      if (absent === sides.length) m.status = 'absent';
+      else if (done === sides.length) m.status = 'done';
+      else if (done > 0 || absent > 0) m.status = 'partial';
+      else m.status = 'pending';
+
+      const scores = sides
+        .map((s) => s.score)
+        .filter((s) => typeof s === 'number');
+      m.score = scores.length
+        ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 100) / 100
+        : null;
+    }
+
+    // اللقاء القادم: أوّل ما لم يُنفَّذ بعدُ — عليه تُوضع الإشارة
+    const next = meetings.find((m) => m.status === 'pending');
+    if (next) next.isNext = true;
+
+    const plan = docs[0]?.plan || null;
+    res.status(200).json({
+      success: true,
+      data: {
+        meetings,
+        nextIndex: next ? next.index : null,
+        summary: {
+          total: meetings.length,
+          done: meetings.filter((m) => m.status === 'done').length,
+          partial: meetings.filter((m) => m.status === 'partial').length,
+          absent: meetings.filter((m) => m.status === 'absent').length,
+          pending: meetings.filter((m) => m.status === 'pending').length
+        },
+        tracks: docs.map((d) => ({
+          progressId: d._id,
+          track: d.track,
+          config: d.config || {},
+          pace: d.pace()
+        })),
+        term: {
+          title: plan?.title || '',
+          startDate: docs[0]?.startDate || plan?.startDate || null,
+          endDate: docs[0]?.endDate || plan?.endDate || null,
+          totalMeetings: plan?.term?.totalMeetings ?? null
+        }
+      }
+    });
+  } catch (error) {
+    logger.error('Error in getMeetings:', { error: error.message });
+    res.status(500).json({ success: false, message: 'حدث خطأ في جلب اللقاءات' });
+  }
+};
+
 // @desc    لقاء اليوم لطالب — ما يُعرَض على الشيخ في شاشة التسميع
 // @route   GET /api/plan-progress/next/:studentId
 // @access  Private (super_admin, admin, teacher)
@@ -304,11 +561,17 @@ exports.getNextItems = async (req, res) => {
       .map((d) => {
         const item = d.nextItem();
         if (!item) return null;
+        // ومعه لقاءُ المرّة القادمة: «واجب الحلقة القادمة يُعبَّأ تلقائياً»
+        // — يُقرأ منه ما يُملى على الطالب قبل أن ينصرف
+        const following = d.items.find(
+          (i) => i.status === 'pending' && i.index > item.index
+        );
         return {
           progressId: d._id,
           track: d.track,
           planTitle: d.plan?.title || '',
           item: item.toObject(),
+          next: following ? following.toObject() : null,
           pace: d.pace()
         };
       })
@@ -400,11 +663,24 @@ exports.updateItem = async (req, res) => {
     if (b.note !== undefined) item.note = String(b.note).slice(0, 300);
     if (touchedRange) item.edited = true;
 
+    // ثم تُعاد قسمة ما بقي على ما بقي — تلقائياً، فهذا لبّ الخطة الفصلية:
+    // «لو غاب في الحادي عشر تُقسَّم الكميةُ المتبقية على اللقاءات
+    // المتبقية لنحافظ على الخطة». وهي لا تمسّ إلا اللقاءات المعلَّقة.
+    const moved = rebalance(progress);
+
     await progress.save();
     res.status(200).json({
       success: true,
-      message: 'تم الحفظ',
-      data: { item: item.toObject(), pace: progress.pace() }
+      message: moved > 0
+        ? `تم الحفظ، وأُعيد توزيع ${moved} لقاءً`
+        : 'تم الحفظ',
+      data: {
+        item: item.toObject(),
+        pace: progress.pace(),
+        // الجدول كلّه يعود حين يتزحزح: العميل لا يخمّن ما تغيّر
+        items: moved > 0 ? progress.items.map((i) => i.toObject()) : undefined,
+        redistributed: moved
+      }
     });
   } catch (error) {
     logger.error('Error in updateItem:', { error: error.message });
@@ -430,6 +706,92 @@ exports.regenerate = async (req, res) => {
     }
     if (!(await canEdit(req.user, progress))) {
       return res.status(403).json({ success: false, message: 'يعدّل الجدولَ شيخُ الحلقة أو إدارة الدار' });
+    }
+
+    // الجدول الكمّي لا يُعاد توليده بل تُعدَّل حدوده: كميةُ الفصل أو عددُ
+    // لقاءاته، ثم تُقسَم البقيّةُ على البقيّة. والمنفَّذ محفوظٌ بحاله،
+    // وأرقامُ اللقاءات لا تُعاد — التسميعُ المحجوز يُشير إليها.
+    if (isQuantity(progress.config)) {
+      const cfg = { ...progress.config };
+      const b = req.body || {};
+
+      if (b.amount != null && b.amount !== '') {
+        const unit = b.amountUnit === 'page'
+          ? 'page'
+          : (b.amountUnit === 'part' ? 'part' : cfg.amountUnit);
+        const last = termLastPage({
+          firstPage: cfg.firstPage,
+          amount: b.amount,
+          amountUnit: unit
+        });
+        if (!last) {
+          return res.status(400).json({
+            success: false,
+            message: 'كميةُ الفصل رقمٌ صحيح (١ فأكثر)'
+          });
+        }
+        cfg.amount = Number(b.amount);
+        cfg.amountUnit = unit;
+        cfg.lastPage = last;
+      }
+
+      if (b.meetings != null && b.meetings !== '') {
+        const want = Math.trunc(Number(b.meetings));
+        if (!Number.isInteger(want) || want < 1 || want > 500) {
+          return res.status(400).json({
+            success: false,
+            message: 'عدد اللقاءات من ١ إلى ٥٠٠'
+          });
+        }
+        const held = progress.items.filter((i) => i.status !== 'pending');
+        if (want < held.length) {
+          return res.status(400).json({
+            success: false,
+            message: `لا يقلّ العدد عن ${held.length} — وهي لقاءاتٌ انعقدت`
+          });
+        }
+        const pendingNow = progress.items.filter((i) => i.status === 'pending');
+        let maxUsed = progress.items.reduce(
+          (m, i) => (i.index > m ? i.index : m), 0
+        );
+        const want2 = want - held.length;
+        if (want2 < pendingNow.length) {
+          // يُقصّ من الآخر: اللقاءات الأولى أقربُ إلى الوقوع
+          const keep = new Set(
+            pendingNow.slice(0, want2).map((i) => i.index)
+          );
+          // toObject قبل الإسناد: إسنادُ وثائقٍ فرعيةٍ لها أبٌ إلى مصفوفةٍ
+          // من جديد يُربك mongoose — كما في المسار المدَويّ أدناه
+          progress.items = progress.items
+            .filter((i) => i.status !== 'pending' || keep.has(i.index))
+            .map((i) => i.toObject());
+        } else {
+          for (let n = pendingNow.length; n < want2; n += 1) {
+            maxUsed += 1;
+            progress.items.push({
+              index: maxUsed,
+              type: 'new',
+              fromPage: cfg.firstPage,
+              toPage: cfg.firstPage,
+              newFromPage: cfg.firstPage,
+              newToPage: cfg.firstPage,
+              pages: 0,
+              part: partOfPage(cfg.firstPage),
+              status: 'pending'
+            });
+          }
+        }
+        cfg.meetings = want;
+      }
+
+      progress.config = cfg;
+      const moved = rebalance(progress);
+      await progress.save();
+      return res.status(200).json({
+        success: true,
+        message: `أُعيد توزيع ${moved} لقاءً على ${cfg.meetings} لقاءً`,
+        data: { items: progress.items, pace: progress.pace(), config: cfg }
+      });
     }
 
     const kept = progress.items.filter((i) => i.status !== 'pending');

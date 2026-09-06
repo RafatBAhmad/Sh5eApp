@@ -6,7 +6,9 @@ const logger = require('../utils/logger');
 const { scoreFromErrors, cleanErrors, rulesOf } = require('../utils/grading');
 const { notify } = require('../utils/notify');
 const SessionExcuse = require('../models/SessionExcuse');
+const PlanProgress = require('../models/PlanProgress');
 const { formatDateArabic } = require('../utils/dateFormat');
+const { applySessionToPlans, sameDay } = require('../services/planAttendance');
 
 // مقدار الحفظ/المراجعة وعلامته كما يرسلهما التطبيق — نص مقتضب وعلامة من 100.
 //
@@ -348,6 +350,33 @@ exports.markAttendance = async (req, res) => {
       logger.error('Attendance notifications failed:', { error: error.message });
     });
 
+    // ويمضي جدولُ الخطة بمضيّ الجلسة: من حضر وسمّع عُلّم لقاؤه منجزاً،
+    // ومن غاب — أو حضر ولم يُسمّع مسارًا — عادت صفحاتُه إلى ما بقي من
+    // لقاءات فقُسّمت عليها.
+    //
+    // ويُنتظَر خلافاً للإشعارات: الشيخ يحفظ الحضور ثم يفتح بطاقات
+    // اللقاءات في الحال، فلو مضى الجدولُ بعد ردّ الخادم لرآها كما كانت
+    // وظنّ أن شيئاً لم يقع. وتعثّرُه لا يُفشل الحضور — قد سُجّل فعلاً.
+    try {
+      await applySessionToPlans({
+        institute: req.user.institute,
+        date: sessionDate,
+        // بالمقادير المُنقّاة لا الخام: العلامة قد تُحتسب من عدد
+        // الأخطاء بأوزان الدار، فمن عدّ الأخطاء ولم يكتب رقماً كانت
+        // علامتُه تصل السجلَّ ولا تصل بطاقةَ لقائه
+        records: records
+          .filter((r) => validIds.has(r.studentId))
+          .map((r) => ({
+            studentId: r.studentId,
+            status: r.status,
+            memorization: cleanPortion(r.memorization, rules),
+            review: cleanPortion(r.review, rules)
+          }))
+      });
+    } catch (error) {
+      logger.error('Plan advance failed:', { error: error.message });
+    }
+
     res.status(200).json({
       success: true,
       message: 'تم تسجيل الحضور بنجاح',
@@ -417,6 +446,68 @@ exports.getAttendance = async (req, res) => {
   }
 };
 
+/** مدى اللقاء كما يُكتب في خانة المقدار: «الصفحات ٢٢-٢٥» أو «الصفحة ٢٢» */
+const rangeLabel = (item) => {
+  if (!item) return '';
+  const from = item.newFromPage || item.fromPage;
+  const to = item.newToPage || item.toPage;
+  if (!from || !to || item.pages === 0) return '';
+  return from === to ? `الصفحة ${from}` : `الصفحات ${from}-${to}`;
+};
+
+/** ما يُعرَض من لقاءٍ في كشف الحضور */
+const plannedItem = (item) => (item
+  ? {
+      index: item.index,
+      type: item.type,
+      fromPage: item.fromPage,
+      toPage: item.toPage,
+      newFromPage: item.newFromPage,
+      newToPage: item.newToPage,
+      pages: item.pages,
+      part: item.part,
+      testNumber: item.testNumber,
+      label: rangeLabel(item)
+    }
+  : null);
+
+/**
+ * مقرّرُ اليوم من الخطة لكل طالبٍ في الكشف، ومعه واجبُ ما بعده.
+ *
+ * ولقاءُ اليوم هو لقاءُ يومه إن كان قد سُجّل حضورُه قبلُ، وإلا فأوّلُ ما
+ * لم يقع — كما في `planAttendance` سواءً بسواء، حتى لا يعرض الكشفُ
+ * لقاءً ويُقدّم الحفظُ غيرَه.
+ */
+async function plannedForStudents(institute, studentIds, date) {
+  const docs = await PlanProgress.find({
+    institute,
+    student: { $in: studentIds },
+    isActive: true
+  }).select('student track items').lean();
+
+  const out = {};
+  for (const doc of docs) {
+    const track = doc.track === 'review' ? 'review' : 'memorize';
+    const items = doc.items || [];
+    // `sameDay` نفسها التي يقيس بها التقديم — لئلّا يعرض الكشفُ لقاءً
+    // ويُعلّم الحفظُ غيرَه لاختلافٍ في حساب اليوم
+    let current = items.find((i) => sameDay(i.sessionDate, date));
+    if (!current) current = items.find((i) => i.status === 'pending');
+    if (!current) continue;
+    const following = items.find(
+      (i) => i.status === 'pending' && i.index > current.index
+    );
+
+    const key = doc.student.toString();
+    if (!out[key]) out[key] = {};
+    out[key][track] = {
+      due: plannedItem(current),
+      next: plannedItem(following)
+    };
+  }
+  return out;
+}
+
 // @desc    Get a group's attendance sheet for a specific date
 // @route   GET /api/attendance/sheet?groupId=&date=
 // @access  Private (super_admin, admin, teacher)
@@ -477,11 +568,24 @@ exports.getAttendanceSheet = async (req, res) => {
       previous.map((p) => [p._id.toString(), p])
     );
 
+    // ما تقوله الخطة إنه مستحقٌّ اليوم لكل طالب، وما يليه.
+    //
+    // يُقرأ في الكشف نفسه لا في طلبٍ لكل طالب: الشاشة تفتح على عشرين
+    // اسماً، فعشرون طلباً تجعل التعبئة التلقائية أبطأ من الكتابة باليد.
+    const planned = await plannedForStudents(
+      req.user.institute,
+      students.map((s) => s._id),
+      sessionDate
+    );
+
     const sheet = students.map((s) => {
       const record = recordMap[s._id.toString()];
       const last = previousMap[s._id.toString()];
       const excuse = excuseMap[s._id.toString()];
       return {
+        // مقرّرُ اليوم من الخطة وواجبُ ما بعده — منه تُعبّأ الحقول
+        // تلقائياً، ويبقى للشيخ أن يكتب غيره
+        plan: planned[s._id.toString()] || null,
         student: s,
         // اعتذارُ الطالب إن قدّمه — إخبارٌ للشيخ لا حالةَ حضورٍ مسبقة
         excuse: excuse

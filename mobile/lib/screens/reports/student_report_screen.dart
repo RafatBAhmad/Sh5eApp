@@ -58,6 +58,16 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
               subject: NudgeSubject.student,
               id: widget.studentId,
             ),
+          // لقاءات الفصل: عشرون بطاقةً فيها ما أُنجز وما بقي — وهي
+          // المدخل الذي طلبته الدار: «زرٌّ للقاءات، لما أكبس عليه تظهر
+          // اللقاءات ومقدارُ الحفظ والمراجعة»
+          IconButton(
+            tooltip: 'لقاءات الفصل',
+            icon: const Icon(Icons.event_note_outlined),
+            onPressed: () => context.push(
+                '/reports/student/${widget.studentId}/meetings'
+                '?name=${Uri.encodeComponent(widget.studentName ?? '')}'),
+          ),
           // شهادة آخر الفصل — يفتحها الشيخ والوليّ والطالب نفسه
           IconButton(
             tooltip: 'شهادة نهاية الفصل',

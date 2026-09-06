@@ -6,6 +6,7 @@ const {
   previewSchedule,
   assignPlan,
   getStudentProgress,
+  getMeetings,
   getNextItems,
   updateItem,
   regenerate,
@@ -21,8 +22,20 @@ router.post(
   '/preview',
   authorize('super_admin', 'admin', 'teacher'),
   [
-    body('from').isInt({ min: 1 }).withMessage('البداية مطلوبة'),
-    body('to').isInt({ min: 1 }).withMessage('النهاية مطلوبة'),
+    // النمط الكمّي لا مدى له يُدخَل: بدايةٌ وكميةٌ وعددُ لقاءات، والنهاية
+    // تُحسَب — فلا يُطلب `to` إلا في النمط المدَويّ
+    body('mode').optional().isIn(['range', 'quantity'])
+      .withMessage('نمط غير معروف'),
+    body('from').if(body('mode').not().equals('quantity'))
+      .isInt({ min: 1 }).withMessage('البداية مطلوبة'),
+    body('to').if(body('mode').not().equals('quantity'))
+      .isInt({ min: 1 }).withMessage('النهاية مطلوبة'),
+    body('firstPage').optional().isInt({ min: 1, max: 604 })
+      .withMessage('الصفحة من ١ إلى ٦٠٤'),
+    body('amount').optional().isInt({ min: 1 })
+      .withMessage('الكمية رقمٌ صحيح (١ فأكثر)'),
+    body('amountUnit').optional().isIn(['page', 'part'])
+      .withMessage('وحدة الكمية غير معروفة'),
     // isInt لا isFloat: كتلة الاختبار تُقاس بالصفحات فلا تُقبل الكسور
     body('pagesPerMeeting').optional().isInt({ min: 1, max: 20 })
       .withMessage('الكمية صفحاتٌ صحيحة من ١ إلى ٢٠'),
@@ -53,6 +66,14 @@ router.get(
   [param('id').isMongoId().withMessage('معرف غير صحيح')],
   validate,
   getStudentProgress
+);
+
+// لقاءات الطالب بطاقاتٍ — الحفظ والمراجعة مجموعان في كل لقاء
+router.get(
+  '/meetings/:studentId',
+  [param('studentId').isMongoId().withMessage('معرف غير صحيح')],
+  validate,
+  getMeetings
 );
 
 // لقاء اليوم — تقرؤه شاشة التسميع فتملأ المادّة ويضع الشيخ العلامة
@@ -96,7 +117,12 @@ router.post(
     body('testsPerPart').optional().isInt({ min: 0, max: 10 })
       .withMessage('اختبارات الجزء من صفر إلى عشرة'),
     body('to').optional().isInt({ min: 1, max: 604 })
-      .withMessage('الصفحة من ١ إلى ٦٠٤')
+      .withMessage('الصفحة من ١ إلى ٦٠٤'),
+    // في الجدول الكمّي تُعدَّل الكميةُ وعددُ اللقاءات بدل السرعة والمدى
+    body('amount').optional().isInt({ min: 1 })
+      .withMessage('الكمية رقمٌ صحيح (١ فأكثر)'),
+    body('amountUnit').optional().isIn(['page', 'part'])
+      .withMessage('وحدة الكمية غير معروفة')
   ],
   validate,
   regenerate

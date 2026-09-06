@@ -7,7 +7,8 @@ const {
   createPlan,
   updatePlan,
   deletePlan,
-  getStudentPlan
+  getStudentPlan,
+  getPlanKpis
 } = require('../controllers/studyPlanController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
@@ -24,6 +25,15 @@ router.get(
   getStudentPlan
 );
 
+// مؤشرات أداء خطة — يقرؤها المدير والمشرف، والشيخ لخطة حلقته
+router.get(
+  '/:id/kpis',
+  authorize('super_admin', 'admin', 'teacher'),
+  [param('id').isMongoId().withMessage('معرف غير صحيح')],
+  validate,
+  getPlanKpis
+);
+
 // إنشاء/تعديل: المدير والمشرف والشيخ.
 // الشيخ يضع خطة حلقته وخططاً فردية لطلابه — يتحقّق منه الـ controller.
 router.post(
@@ -36,7 +46,8 @@ router.post(
     body('scope').optional().isIn(['institute', 'group', 'student'])
       .withMessage('نطاق الخطة غير صحيح'),
     body('group').optional().isMongoId().withMessage('معرف الحلقة غير صحيح'),
-    body('student').optional().isMongoId().withMessage('معرف الطالب غير صحيح')
+    body('student').optional().isMongoId().withMessage('معرف الطالب غير صحيح'),
+    body('parent').optional().isMongoId().withMessage('معرف الخطة الأمّ غير صحيح')
   ],
   validate,
   createPlan
