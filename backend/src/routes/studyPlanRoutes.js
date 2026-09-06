@@ -61,10 +61,11 @@ router.put(
   updatePlan
 );
 
-// الحذف للمدير والمشرف فقط
+// الحذف: المدير والمشرف لكل خطة، والشيخ لخطة حلقته وخطط طلابه —
+// يتحقّق منه الـcontroller بالحارس نفسه الذي يحرس التعديل
 router.delete(
   '/:id',
-  authorize('super_admin', 'admin'),
+  authorize('super_admin', 'admin', 'teacher'),
   [param('id').isMongoId().withMessage('معرف غير صحيح')],
   validate,
   deletePlan

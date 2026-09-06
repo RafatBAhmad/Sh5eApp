@@ -237,6 +237,48 @@ describe('الخطة الفصلية', () => {
       expect(res.statusCode).toBe(403);
     });
 
+    it('ومن ملك إنشاءها ملك حذفها', async () => {
+      const term = await makeTermPlan();
+      const plan = (await makeCirclePlan(term._id)).body.data;
+
+      const res = await auth(
+        request(app).delete(`/api/study-plans/${plan._id}`), fx.teacher
+      );
+      expect(res.statusCode).toBe(200);
+    });
+
+    it('ولا يحذف الشيخ خطة الدار', async () => {
+      const term = await makeTermPlan();
+      const res = await auth(
+        request(app).delete(`/api/study-plans/${term._id}`), fx.teacher
+      );
+      expect(res.statusCode).toBe(403);
+    });
+
+    it('ولا خطة حلقةٍ ليست له', async () => {
+      const term = await makeTermPlan();
+      const other = await Group.create({
+        name: 'حلقة ثالثة',
+        institute: fx.institute._id || fx.institute.id,
+        teacher: fx.owner.id
+      });
+      const plan = await auth(
+        request(app).post('/api/study-plans'), fx.owner
+      ).send({
+        title: 'خطة حلقةٍ أخرى',
+        period: 'term',
+        scope: 'group',
+        group: other._id.toString(),
+        parent: term._id
+      });
+
+      const res = await auth(
+        request(app).delete(`/api/study-plans/${plan.body.data._id}`),
+        fx.teacher
+      );
+      expect(res.statusCode).toBe(403);
+    });
+
     it('ترفض خطةً أمّاً من دارٍ أخرى', async () => {
       const res = await makeCirclePlan('64b7f1c2c2c2c2c2c2c2c2c2');
       expect(res.statusCode).toBe(404);
