@@ -232,6 +232,10 @@ class LiveSession with ChangeNotifier {
         return 'فُتحت جلسةٌ في جهازٍ آخر — الصوتُ هناك الآن';
       case 'session_limit':
         return 'بلغت الجلسةُ حدَّها — ابدأ جلسةً جديدة';
+      case 'busy':
+        return 'الجلسات ممتلئة الآن — أعِدْ المحاولة بعد قليل';
+      case 'rate_limited':
+        return 'محاولاتٌ كثيرة — تمهّلْ قليلاً ثم أعِدْ';
       default:
         return 'هذه ميزةٌ مدفوعة — اشترك أو اشحن رصيدك';
     }

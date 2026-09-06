@@ -27,8 +27,8 @@ describe('بابُ الجسر الحيّ', () => {
     process.env.JWT_SECRET);
 
   /** يفتح قناةً وينتظر أوّلَ ما يصله منها، ثم يُغلقها */
-  const knock = (auth) => new Promise((resolve, reject) => {
-    const client = new WebSocket(`ws://127.0.0.1:${port}/ws/ai/live`, {
+  const knock = (auth, at = null) => new Promise((resolve, reject) => {
+    const client = new WebSocket(`ws://127.0.0.1:${at || port}/ws/ai/live`, {
       headers: auth ? { Authorization: `Bearer ${auth}` } : {}
     });
     const timer = setTimeout(() => {
@@ -84,6 +84,42 @@ describe('بابُ الجسر الحيّ', () => {
     const message = await knock(token());
     expect(message.type).toBe('denied');
     expect(message.code).toBe('insufficient');
+  });
+
+  /**
+   * المصافحةُ لا تمرّ بـExpress، فحدُّ الطلبات العامّ لا يحرسها.
+   *
+   * وكلُّ محاولةٍ رحلةٌ إلى القاعدة، فرمزٌ صالحٌ يفتح ويغلق بلا انقطاع
+   * يُتعب القاعدةَ بلا أن يتكلّم صاحبُه كلمة.
+   */
+  it('ويُوقِف من أكثر الطَّرق قبل أن يمسّ القاعدة', async () => {
+    // خادمٌ خاصٌّ بهذا الاختبار: عدّادُ الطَّرقات يخصّ كلَّ خادمٍ على
+    // حدة، ولو استُهلك على المشترك لَرُدّت اختباراتٌ أخرى بلا ذنب
+    const own = http.createServer();
+    const ownWss = attachGeminiBridge(own);
+    await new Promise((resolve) => own.listen(0, '127.0.0.1', resolve));
+    const ownPort = own.address().port;
+
+    entitlement.checkEntitlement.mockResolvedValue({
+      ok: false, code: 'no_access'
+    });
+
+    try {
+      let limited = null;
+      // الحدُّ عشرون في الدقيقة، فالحادية والعشرون تُردّ
+      for (let i = 0; i < 25 && limited === null; i += 1) {
+        const message = await knock(token(), ownPort);
+        if (message.code === 'rate_limited') limited = i;
+      }
+
+      expect(limited).toBe(20);
+      // ولا تُسأل القاعدةُ عن المردودين — وهو المقصودُ من الحارس
+      expect(entitlement.checkEntitlement).toHaveBeenCalledTimes(20);
+    } finally {
+      for (const c of ownWss.clients) c.terminate();
+      await new Promise((resolve) => ownWss.close(resolve));
+      await new Promise((resolve) => own.close(resolve));
+    }
   });
 
   /**

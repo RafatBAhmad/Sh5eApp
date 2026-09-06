@@ -198,6 +198,37 @@ describe('حدودُ ما يُقابَل', () => {
     const r = matchRecitation(words, words);
     expect(r.score).toBe(100);
   });
+
+  /**
+   * وهذا هو الحدُّ الذي يُهمّ حقاً.
+   *
+   * الحارسُ الأوّل يمنع الانفجار — كلمةٌ واحدةٌ بثمانية آلاف حرف — ولا
+   * يمنع البطء. وأسوأُ حالٍ **مشروعة** هي نصّان في حدّ الطول أكثرُ
+   * كلماتهما مختلف: عندها تسقط كلُّ خانةٍ في الجدول إلى مقارنةٍ ضبابية،
+   * وذاك أغلى ما في الحساب. وبألفٍ وخمسمئة كلمةً كانت تستغرق ثانيتين
+   * ونصفاً يقف فيهما الخادمُ كلُّه.
+   */
+  it('وأسوأُ حالٍ مشروعةٍ تُحسَب في جزءٍ من الثانية', () => {
+    const LETTERS = 'ابتثجحخدذرزسشصضطظعغفقكلمنهوي'.split('');
+    let seed = 12345;
+    const rnd = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    // كلماتٌ من سبعة أحرفٍ عشوائية: لا تتشابه فتسقط كلُّها إلى
+    // `levenshtein`، ولا تقصر فتُردّ بحدّ الأحرف الثلاثة
+    const text = () => Array.from({ length: MAX_WORDS - 1 }, () =>
+      Array.from({ length: 7 }, () =>
+        LETTERS[Math.floor(rnd() * LETTERS.length)]).join('')).join(' ');
+
+    const started = Date.now();
+    const r = matchRecitation(text(), text());
+    const took = Date.now() - started;
+
+    expect(r.total).toBe(MAX_WORDS - 1);
+    // سعةٌ واسعة على أبطأ آلة CI — والمقيسُ محلّياً تسعون ومئة
+    expect(took).toBeLessThan(1500);
+  });
 });
 
 /**

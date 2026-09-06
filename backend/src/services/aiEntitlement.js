@@ -19,7 +19,7 @@ const User = require('../models/User');
  * @returns {Promise<{ok:boolean, code?:string, user?:object, access?:object}>}
  */
 async function checkEntitlement(userId) {
-  const user = await User.findById(userId).select('ai isActive name');
+  const user = await User.findById(userId).select('ai isActive');
   if (!user || user.isActive === false) {
     return { ok: false, code: 'inactive' };
   }

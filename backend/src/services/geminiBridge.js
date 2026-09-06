@@ -146,6 +146,43 @@ const TICK_SECONDS = 30;
 const maxSessionSeconds = () =>
   (parseInt(process.env.GEMINI_MAX_SESSION_MINUTES, 10) || 60) * 60;
 
+/**
+ * سقفٌ عامّ لعدد الجلسات المفتوحة في الخادم كلِّه.
+ *
+ * وقيدُ «جلسةٍ لكل عضو» يمنع الواحدَ أن يُكثر، ولا يمنع الكثيرين. وكلُّ
+ * جلسةٍ وصلةٌ حقيقية إلى Gemini تُنفق مالاً — فعطبٌ في تسجيل الحسابات أو
+ * حملةٌ على الرموز يصير فاتورةً لا سقفَ لها. وهذا يجعلها فاتورةً معلومة:
+ * من جاء بعد السقف يُقال له «عُدْ بعد قليل» ولا يُفتَح له.
+ */
+const maxLiveSessions = () =>
+  parseInt(process.env.GEMINI_MAX_LIVE_SESSIONS, 10) || 50;
+
+/**
+ * حارسُ الطَّرق على الباب.
+ *
+ * والمصافحةُ لا تمرّ بـExpress أصلاً — الخادمُ مركّبٌ على HTTP الخام —
+ * فحدُّ الطلبات في `server.js` لا يحرسها. وكلُّ محاولةٍ رحلةٌ إلى
+ * القاعدة في `checkEntitlement`، فرمزٌ واحدٌ صالحٌ يفتح ويغلق ألفَ مرّةٍ
+ * في الدقيقة يُتعب القاعدةَ بلا أن يتكلّم.
+ */
+const KNOCK_WINDOW_MS = 60 * 1000;
+const KNOCK_LIMIT = 20;
+
+function tooManyKnocks(knocks, ip, now = Date.now()) {
+  // تنظيفٌ كسولٌ في كل طرقة: بلا هذا تنمو الخريطةُ بعدد من زار
+  for (const [key, times] of knocks) {
+    const kept = times.filter((t) => now - t < KNOCK_WINDOW_MS);
+    if (kept.length === 0) knocks.delete(key);
+    else knocks.set(key, kept);
+  }
+
+  const times = knocks.get(ip) || [];
+  if (times.length >= KNOCK_LIMIT) return true;
+  times.push(now);
+  knocks.set(ip, times);
+  return false;
+}
+
 /** رسالةٌ إلى العميل بصيغةٍ واحدة */
 const say = (socket, type, data = {}) => {
   if (socket.readyState === WebSocket.OPEN) {
@@ -188,6 +225,9 @@ function attachGeminiBridge(server) {
    */
   const live = new Map();
 
+  /** آخرُ الطَّرقات لكل عنوان — يُحرَس بها البابُ من الإلحاح */
+  const knocks = new Map();
+
   /**
    * كلُّ ما يُرمى في فتح القناة يُلتقَط هنا.
    *
@@ -213,18 +253,30 @@ function attachGeminiBridge(server) {
   async function openSession(client, req, live) {
     const url = new URL(req.url, 'http://localhost');
 
+    const ip = req.headers['x-forwarded-for']?.split(',')[0].trim()
+      || req.socket.remoteAddress || 'unknown';
+    if (tooManyKnocks(knocks, ip)) {
+      say(client, 'denied', { code: 'rate_limited' });
+      client.close(4003, 'rate_limited');
+      return;
+    }
+
     /**
-     * الرمزُ من الترويسة أوّلاً ثم من المسار.
+     * الرمزُ من الترويسة وحدها.
      *
-     * والترويسةُ أولى: ما في المسار يُكتب في سجلّات الوسيط وفي سجلّ
-     * الوصول كما هو، فيبقى رمزُ دخولٍ صالحاً مكتوباً في ملفٍّ نصّي. ولا
-     * يُمنع الآخرُ لأن متصفّحاً لا يستطيع وضعَ ترويسةٍ على WebSocket —
-     * ولو فُتحت الميزةُ للويب يوماً لاحتاجه.
+     * وكان يُقبَل من المسار أيضاً احتياطاً لعميل ويبٍ لم يأتِ بعد —
+     * والمتصفّح لا يستطيع وضعَ ترويسةٍ على WebSocket. ثم تركتُه: ما في
+     * المسار يُكتب في سجلّ الوصول كما هو (صيغةُ nginx المعتادة تكتب
+     * العنوان كلَّه)، فيبقى رمزُ دخولٍ حيٌّ مكتوباً في ملفٍّ نصّي — خطرٌ
+     * قائمٌ اليوم في مقابل راحةٍ لا تُطلَب اليوم.
+     *
+     * فإذا جاء الويب فلا يُعَد الرمزُ الأصليّ إلى المسار: تُصرَف تذكرةٌ
+     * قصيرةُ العمر لا تصلح إلا لفتح قناةٍ واحدة.
      */
     const header = req.headers.authorization || '';
     const token = header.startsWith('Bearer ')
       ? header.slice(7).trim()
-      : url.searchParams.get('token');
+      : null;
 
     const auth = await authorize(token);
     if (!auth.ok) {
@@ -235,6 +287,16 @@ function attachGeminiBridge(server) {
 
     const { user, access } = auth;
     const key = String(user._id);
+
+    // السقفُ العامّ — ويُفحَص بعد الإذن ليُعرَف من يُردّ، وقبل فتح
+    // الوصلة إلى Gemini لأنها هي التي تُنفق. ولا يُحسَب على من له
+    // جلسةٌ قائمة: هذه تحلّ محلَّها فلا تزيد العدد
+    if (!live.has(key) && live.size >= maxLiveSessions()) {
+      logger.warn('Gemini live sessions at capacity', { open: live.size });
+      say(client, 'denied', { code: 'busy' });
+      client.close(4004, 'busy');
+      return;
+    }
 
     // الجلسةُ السابقة لهذا العضو تُغلَق قبل أن تُفتح هذه — وتُحاسَب
     // في إغلاقها كما تُحاسَب أيّ جلسةٍ تنتهي
