@@ -518,7 +518,9 @@ function attachGeminiBridge(server) {
     meter.unref?.();
 
     try {
-      upstream = new WebSocket(geminiUrl());
+      // وسقفُ الإطار على الصاعدة كما على النازلة: Gemini مأمونٌ،
+      // ولكنّ التناظرَ أرخصُ من الثقة
+      upstream = new WebSocket(geminiUrl(), { maxPayload: 256 * 1024 });
     } catch (error) {
       logger.error('Gemini connect failed', { error: scrub(error.message) });
       say(client, 'error', { message: 'تعذّر الاتصال بالمساعد' });

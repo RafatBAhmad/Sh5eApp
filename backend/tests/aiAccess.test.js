@@ -201,7 +201,7 @@ describe('شيخي AI — الاشتراك والرصيد', () => {
    * يُختبَر هنا يحرسهما معاً — وذاك سببُ جمعهما في ملفٍّ واحد.
    */
   describe('الإذن والخصم — `aiEntitlement`', () => {
-    const { checkEntitlement, chargeSeconds } =
+    const { checkEntitlement, chargeSeconds, resolveActiveProfile } =
       require('../src/services/aiEntitlement');
 
     it('يأذن لصاحب الرصيد ويردّ من لا رصيدَ له بسببه', async () => {
@@ -253,9 +253,6 @@ describe('شيخي AI — الاشتراك والرصيد', () => {
      * له رصيد، ويَنقُص رصيدُ أبيه في جلسةٍ ليست له.
      */
     it('ويُحاسَب الملفُّ النشط لا مالكُ الحساب', async () => {
-      const { resolveActiveProfile } =
-        require('../src/services/aiEntitlement');
-
       const child = await User.create({
         name: 'ابن صاحب الحساب للتجربة',
         phoneNumber: '+966500000077',
@@ -273,6 +270,35 @@ describe('شيخي AI — الاشتراك والرصيد', () => {
       // ومعرّفٌ فاسدٌ لا يرمي `CastError` بل يعود إلى صاحبه
       const broken = await resolveActiveProfile(fx.owner.id, 'ليس-معرّفاً');
       expect(String(broken)).toBe(String(fx.owner.id));
+    });
+
+    /**
+     * ومن جُمّد حسابُه لا يدخل بملفٍّ فرعيٍّ بقي نشطاً.
+     *
+     * و`protect` تفحص حالَ المالك قبل أن تنظر في الملفّ أصلاً، وهذا
+     * يوافقها. واليوم يُجمَّد الأبناءُ مع الأب في لوحة المطوّر فلا تقع
+     * هذه الحال — ولكنّ الاتّكال على ذلك اتّكالٌ على أن كلّ طريقٍ
+     * يُكتب غداً لتجميد حسابٍ سيتذكّر الأبناء.
+     */
+    it('ومن جُمّد حسابُه لا يدخل بملفٍّ فرعيٍّ نشط', async () => {
+      const child = await User.create({
+        name: 'ابن صاحب الحساب المجمَّد',
+        phoneNumber: '+966500000078',
+        accountOwner: fx.owner.id,
+        isActive: true,
+        ai: { creditSeconds: 600 }
+      });
+
+      // الابنُ نشطٌ وله رصيد، والأبُ مجمَّد
+      await User.findByIdAndUpdate(fx.owner.id, { isActive: false });
+
+      const resolved = await resolveActiveProfile(fx.owner.id, child._id);
+      expect(String(resolved)).toBe(String(fx.owner.id));
+
+      // فيُردّ بحال الأب لا بحال الابن
+      const access = await checkEntitlement(fx.owner.id);
+      expect(access.ok).toBe(false);
+      expect(access.code).toBe('inactive');
     });
 
     it('ولا يُخصَم من المشترك — اشتراكُه مدّةٌ لا عدد', async () => {

@@ -42,6 +42,11 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
     }
     setState(() => _result = null);
 
+    // جلسةُ المحاولة السابقة تُصرَف قبل أن تُفتح هذه: مواردُها أُطلقت
+    // في `_finish`، ولكنّ الكائنَ ومستمعَه يبقيان معلّقين بعدد ما أعاد
+    _session?.removeListener(_onSession);
+    _session?.dispose();
+
     final session = LiveSession(mode: LiveMode.recite);
     setState(() => _session = session);
     session.addListener(_onSession);

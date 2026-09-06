@@ -26,12 +26,30 @@ const User = require('../models/User');
  */
 async function resolveActiveProfile(ownerId, activeProfileId) {
   const owner = String(ownerId);
+  // ولا يُقرأ المالكُ هنا في هذه الحال: `checkEntitlement` تقرؤه وتفحص
+  // حالَه بعد قليل، فتكفي
   if (!activeProfileId || String(activeProfileId) === owner) return owner;
   // معرّفٌ فاسدٌ يرمي `CastError` لو مُرّر كما هو
   if (!mongoose.isValidObjectId(activeProfileId)) return owner;
 
-  const profile = await User.findById(activeProfileId)
-    .select('accountOwner isActive');
+  const [account, profile] = await Promise.all([
+    User.findById(owner).select('isActive'),
+    User.findById(activeProfileId).select('accountOwner isActive')
+  ]);
+
+  /**
+   * حالُ **مالك الحساب** تُفحَص قبل ملفّه — كما يفعل `protect`.
+   *
+   * فمن جُمّد حسابُه لا يستعمله بملفٍّ فرعيٍّ بقي نشطاً. واليوم يُجمَّد
+   * الأبناءُ مع الأب في `adminController`، فلا تقع هذه الحال — ولكنّ
+   * الاتّكالَ على ذلك اتّكالٌ على أن كلّ طريقٍ يُكتب غداً لتجميد حسابٍ
+   * سيتذكّر الأبناء. و`protect` لا تتّكل، فلا نتّكل.
+   *
+   * ويُعاد المالكُ لا يُرفَع خطأ: `checkEntitlement` تقرؤه فتردّه
+   * بـ`inactive` — وهو الجوابُ الصحيح، ومن موضعٍ واحد.
+   */
+  if (!account || account.isActive === false) return owner;
+
   const belongs = profile && profile.isActive !== false
     && profile.accountOwner && String(profile.accountOwner) === owner;
 
