@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/ai_access.dart';
+import '../models/recitation_check.dart';
 import '../models/wake_call.dart';
 import '../services/api_service.dart';
 import '../utils/exceptions.dart';
@@ -197,10 +198,44 @@ class AiProvider with ChangeNotifier {
     }
   }
 
-  /// تسجيلُ ما استُهلك في جلسة — يُستدعى عند انتهائها.
+  /// مقابلةُ ما تلاه الطالب بما كان مطلوباً منه.
   ///
-  /// والخصمُ في الخادم لا هنا: الثواني مالٌ، ومن حسبها في الهاتف حسبها
-  /// من شاء كيف شاء. وهذا يُخبِر الخادمَ بالمدّة ويأخذ منه الرصيد بعدها.
+  /// **والحسابُ في الخادم لا في النموذج**: النموذجُ يُهلوس فيُصحّح آيةً
+  /// بما ليس منها، ويختلف جوابُه في المرّتين على التلاوة الواحدة. وهذه
+  /// مسافةُ تحريرٍ على مستوى الكلمات: جوابُها واحدٌ لا يتغيّر.
+  Future<RecitationCheck?> checkRecitation({
+    required String expected,
+    required String actual,
+  }) async {
+    _error = null;
+    try {
+      final res = await _api.post(
+        '/ai/check-recitation',
+        {'expected': expected, 'actual': actual},
+        requiresAuth: true,
+      );
+      if (res['success'] == true) {
+        return RecitationCheck.fromJson(
+            Map<String, dynamic>.from(res['data'] as Map));
+      }
+      _error = res['message']?.toString() ?? 'تعذّرت المقابلة';
+    } on AppException catch (e) {
+      _error = e.message;
+    } catch (_) {
+      _error = 'تعذّرت مقابلة التلاوة';
+    }
+    notifyListeners();
+    return null;
+  }
+
+  /// تسجيلُ ما استُهلك في جلسة.
+  ///
+  /// **ولا تستدعيه جلسةُ الصوت الحيّ**، ولا يجوز أن تستدعيه: الجسرُ في
+  /// الخادم يخصم بالمدّة التي قاسها بنفسه عند إغلاق القناة، فلو خُصم
+  /// هنا أيضاً لَدفع الطالبُ ثمنَ دقيقته مرّتين.
+  ///
+  /// ويبقى موجوداً لما قد يأتي من استعمالٍ للذكاء خارج الجسر — وحينها
+  /// يُخصَم بما يقوله العميل، وهو أضعفُ من قياس الخادم.
   Future<bool> consume(int seconds) async {
     if (seconds <= 0) return true;
     try {

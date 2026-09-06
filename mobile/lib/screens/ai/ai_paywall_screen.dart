@@ -63,6 +63,37 @@ class _AiPaywallScreenState extends State<AiPaywallScreen> {
               children: [
                 _StatusCard(access: provider.access),
                 const SizedBox(height: 16),
+                // أبوابُ الجلسات تُعرض لمن دفع فقط: من لا رصيدَ له لو
+                // ضغطها لَفُتحت قناةٌ يردّها الجسرُ بعد لحظة — وذاك
+                // وعدٌ يُخلَف، وأسوأُ من بابٍ مغلق
+                if (provider.access.allowed) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: () => context.push('/ai/talk'),
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.all(16),
+                      ),
+                      icon: const Icon(Icons.graphic_eq),
+                      label: const Text('ابدأ محادثةً صوتية',
+                          style: TextStyle(fontSize: 16)),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => context.push('/ai/recite'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.all(14),
+                      ),
+                      icon: const Icon(Icons.record_voice_over_outlined),
+                      label: const Text('سمّعْ وصحّحْ فوراً',
+                          style: TextStyle(fontSize: 15)),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                ],
                 const _FeatureList(),
                 const SizedBox(height: 20),
                 if (!provider.access.subscribed)
