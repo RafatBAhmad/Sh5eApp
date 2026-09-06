@@ -199,6 +199,29 @@ describe('حجزُ الجلسة الوحيدة', () => {
     expect(live.get('عضو')).toBe(next);
   });
 
+  it('ويردّ حين يبلغ العددُ سقفَه', () => {
+    const live = new Map();
+    expect(claimSession(live, 'أ', socket(), 2)).toBe(true);
+    expect(claimSession(live, 'ب', socket(), 2)).toBe(true);
+
+    // الثالثُ يُردّ ولا يُكتَب
+    expect(claimSession(live, 'ج', socket(), 2)).toBe(false);
+    expect(live.size).toBe(2);
+    expect(live.has('ج')).toBe(false);
+  });
+
+  it('ومن له جلسةٌ قائمة لا يُردّ بالسقف — يحلّ محلَّ نفسه', () => {
+    const live = new Map();
+    const first = socket();
+    claimSession(live, 'أ', first, 1);
+
+    // السقفُ واحد، وهو داخلَه بالفعل: لا يُعدّ زائداً عليه
+    const again = socket();
+    expect(claimSession(live, 'أ', again, 1)).toBe(true);
+    expect(first.closed).toBe(4002);
+    expect(live.size).toBe(1);
+  });
+
   /**
    * الحارسُ الحقيقيّ: أن تبقى متزامنة.
    *

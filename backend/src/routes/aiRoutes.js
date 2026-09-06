@@ -1,4 +1,5 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const { body, param } = require('express-validator');
 const validate = require('../middlewares/validate');
@@ -64,9 +65,36 @@ router.post(
   grant
 );
 
+/**
+ * حدُّ المقابلة — لكلِّ عضوٍ على حدة.
+ *
+ * **والمقابلةُ لا تُخصَم عليها، فليس فيها ما يوقف المُلحّ.** وكلفتُها
+ * حاصلُ ضربِ الطولين: أسوأُ نصٍّ مشروع يستغرق نحوَ خُمس ثانية، وNode
+ * خيطٌ واحد — فعشرةُ طلباتٍ متلاحقة (تطبيقٌ عالق يُعيد المحاولة، أو
+ * مشتركٌ يكتب حلقةً) تصطفّ فيقف من ينتظر خلفها.
+ *
+ * وحارسُ القناة الحيّة كان لهذا بعينه، ونسيتُ هذا الطريق.
+ *
+ * والعدُّ بالعضو لا بالعنوان: الدارُ كلُّها قد تخرج من عنوانٍ واحد،
+ * فالحدُّ بالعنوان يُحرم حلقةً لأن واحداً فيها أكثر.
+ */
+const recitationLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: parseInt(process.env.RECITATION_RATE_LIMIT_MAX, 10) || 20,
+  keyGenerator: (req) => String(req.user?._id || req.ip),
+  message: {
+    success: false,
+    message: 'تمهّلْ قليلاً — أكثرتَ من المقابلة في دقيقة'
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'test'
+});
+
 // مقابلةُ التلاوة بنصّها — حسابٌ قاطع لا نموذجَ فيه
 router.post(
   '/check-recitation',
+  recitationLimiter,
   requireAiAccess,
   [
     body('expected').isString().isLength({ min: 1, max: 8000 })

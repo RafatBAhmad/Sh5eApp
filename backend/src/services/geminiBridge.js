@@ -48,11 +48,19 @@ const MODEL = () =>
  * من بابٍ آخر.
  *
  * ولا يُستثنى شيءٌ يُسجَّل: ما ليس فيه مفتاحٌ يمرّ كما هو.
+ *
+ * وتُحجَب صورتُه المرمَّزة كما تُحجَب صورتُه الخام: هو يدخل العنوانَ
+ * بـ`encodeURIComponent`، فمفتاحٌ فيه حرفٌ يُرمَّز يخرج في السجلّ بصورةٍ
+ * لا تطابق الأصلَ حرفاً بحرف — فيمرّ من منقٍّ يقابل الأصلَ وحده.
  */
 const scrub = (text) => {
   const key = process.env.GEMINI_API_KEY;
-  const message = String(text || '');
-  return key ? message.split(key).join('[مفتاح محجوب]') : message;
+  let message = String(text || '');
+  if (!key) return message;
+  for (const form of new Set([key, encodeURIComponent(key)])) {
+    message = message.split(form).join('[مفتاح محجوب]');
+  }
+  return message;
 };
 
 /**
@@ -140,7 +148,10 @@ async function authorize(token, activeProfileId = null) {
   if (!token) return { ok: false, code: 'unauthorized' };
   let payload;
   try {
-    payload = jwt.verify(token, process.env.JWT_SECRET);
+    // تقييدُ الخوارزمية: لا يُقبَل رمزٌ يُملي على المتحقّق كيف يتحقّق
+    payload = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: ['HS256']
+    });
   } catch (_) {
     return { ok: false, code: 'unauthorized' };
   }
@@ -250,8 +261,18 @@ function tooManyKnocks(knocks, ip, now = Date.now()) {
  * الأخرى، فتُكتَب الثانيةُ فوق الأولى — وتبقى الأولى قناةً حيّةً إلى
  * Gemini **تُنفق** ولا أحدَ يعرف بها، إذ خرجت من الخريطة فلا تُغلقها
  * مصافحةٌ تالية. ولذلك أُفردت: ما لا `await` فيه لا يُقطَع.
+ *
+ * **وفحصُ السقف معها لا قبلها.** كان خارجَها فوقها، وكان يصحّ — لا
+ * انتظارَ بينهما — ولكنه كان يصحّ بالموضع كما كان الحجزُ قبل إفراده.
+ * فجُمعا: القرارُ والحجزُ وحدةٌ واحدة لا تُقطَع، فلا يتجاوز العددُ سقفَه
+ * ولو تزاحمت المصافحات.
+ *
+ * @returns {boolean} أحُجزت؟ فإن لم تُحجَز فالسقفُ بلغ مبلغه
  */
-function claimSession(live, key, client) {
+function claimSession(live, key, client, capacity = Infinity) {
+  // ولا يُحسَب على من له جلسةٌ قائمة: هذه تحلّ محلَّها فلا تزيد العدد
+  if (!live.has(key) && live.size >= capacity) return false;
+
   const previous = live.get(key);
   if (previous && previous !== client) {
     try {
@@ -260,6 +281,7 @@ function claimSession(live, key, client) {
     } catch (_) { /* أُغلقت قبلُ */ }
   }
   live.set(key, client);
+  return true;
 }
 
 /** رسالةٌ إلى العميل بصيغةٍ واحدة */
@@ -392,17 +414,14 @@ function attachGeminiBridge(server) {
     const { user, access } = auth;
     const key = String(user._id);
 
-    // السقفُ العامّ — ويُفحَص بعد الإذن ليُعرَف من يُردّ، وقبل فتح
-    // الوصلة إلى Gemini لأنها هي التي تُنفق. ولا يُحسَب على من له
-    // جلسةٌ قائمة: هذه تحلّ محلَّها فلا تزيد العدد
-    if (!live.has(key) && live.size >= maxLiveSessions()) {
+    // الحجزُ بعد الإذن ليُعرَف من يُردّ، وقبل فتح الوصلة إلى Gemini
+    // لأنها هي التي تُنفق
+    if (!claimSession(live, key, client, maxLiveSessions())) {
       logger.warn('Gemini live sessions at capacity', { open: live.size });
       say(client, 'denied', { code: 'busy' });
       client.close(4004, 'busy');
       return;
     }
-
-    claimSession(live, key, client);
 
     const mode = url.searchParams.get('mode') === 'recite' ? 'recite' : 'talk';
     const startedAt = Date.now();
