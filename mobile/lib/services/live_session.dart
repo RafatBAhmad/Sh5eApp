@@ -4,7 +4,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_pcm_sound/flutter_pcm_sound.dart';
+// ببادئةٍ لا بلا: `record` و`flutter_pcm_sound` كلتاهما تُصدّر اسمَ
+// `IosAudioCategory`، فيلتبس على المحلّل ويقف عنده
+import 'package:flutter_pcm_sound/flutter_pcm_sound.dart' as pcm;
 import 'package:record/record.dart';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -290,14 +292,14 @@ class LiveSession with ChangeNotifier {
     });
 
     try {
-      await FlutterPcmSound.setup(
+      await pcm.FlutterPcmSound.setup(
         sampleRate: speakerRate,
         channelCount: 1,
         // التشغيلُ والالتقاط معاً: لولا هذه لَخَرَس أحدُهما على iOS
-        iosAudioCategory: IosAudioCategory.playAndRecord,
+        iosAudioCategory: pcm.IosAudioCategory.playAndRecord,
       );
-      await FlutterPcmSound.setFeedThreshold(_feedFrames);
-      FlutterPcmSound.setFeedCallback(_onFeed);
+      await pcm.FlutterPcmSound.setFeedThreshold(_feedFrames);
+      pcm.FlutterPcmSound.setFeedCallback(_onFeed);
       _audioReady = true;
     } catch (_) {
       // بلا سمّاعةٍ تبقى الجلسةُ نافعةً في التسميع (نصٌّ لا صوت)،
@@ -406,7 +408,9 @@ class LiveSession with ChangeNotifier {
     _pumpIdle = false;
     // بلا `catchError` يصير تعثّرُ الدفعِ استثناءً بلا مُلتقِط يُسقط
     // التطبيق كلَّه — والجلسةُ تحتمل قطعةً ضائعة ولا تحتمل ذلك
-    FlutterPcmSound.feed(PcmArrayInt16.fromList(batch)).catchError((_) {});
+    pcm.FlutterPcmSound
+        .feed(pcm.PcmArrayInt16.fromList(batch))
+        .catchError((_) {});
   }
 
   List<int> _takeFrames(int wanted) {
@@ -472,9 +476,9 @@ class LiveSession with ChangeNotifier {
     _recorder = null;
 
     if (_audioReady) {
-      FlutterPcmSound.setFeedCallback(null);
+      pcm.FlutterPcmSound.setFeedCallback(null);
       try {
-        await FlutterPcmSound.release();
+        await pcm.FlutterPcmSound.release();
       } catch (_) {
         // لم تُهيّأ أصلاً
       }
