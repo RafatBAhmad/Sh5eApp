@@ -613,6 +613,20 @@ class _ProfileTabState extends State<ProfileTab> {
           ),
         ),
 
+        // شيخي AI — يخصّ الشخص لا الدار، فهو هنا لا في إدارة الدار
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.auto_awesome_motion_outlined,
+                color: AppTheme.accentColor),
+            title: const Text('شيخي AI',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: const Text(
+                'تسميعٌ وتصحيحٌ فوريّ، ومحادثةٌ صوتية، ومنبّه صلاة'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => context.push('/ai'),
+          ),
+        ),
+
         // بطاقة الدار
         if (_institute != null)
           Card(

@@ -18,6 +18,7 @@ import 'providers/settings_provider.dart';
 import 'providers/competition_provider.dart';
 import 'providers/study_plan_provider.dart';
 import 'providers/dhikr_provider.dart';
+import 'providers/ai_provider.dart';
 import 'router.dart';
 import 'services/push_notification_service.dart';
 import 'services/secure_storage_service.dart';
@@ -214,6 +215,8 @@ class _Sh5eAppState extends State<Sh5eApp> {
         ChangeNotifierProvider(create: (_) => CompetitionProvider()),
         // الأذكار — يُنشأ لكل من فتح التطبيق ولو لم يسجّل دخولاً
         ChangeNotifierProvider(create: (_) => DhikrProvider()),
+        // شيخي AI — اشتراكٌ يخصّ الشخص لا الدار
+        ChangeNotifierProvider(create: (_) => AiProvider()),
       ],
       // الوضع (نهاري/ليلي) يتبدّل من زرّ الصفحة الرئيسية، فيُبنى التطبيق
       // من جديد عند تغيّره

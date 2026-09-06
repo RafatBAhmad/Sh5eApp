@@ -35,6 +35,7 @@ import 'screens/chat/chat_info_screen.dart';
 import 'screens/admin/study_plans_screen.dart';
 import 'screens/admin/subscription_screen.dart';
 import 'screens/members/student_plan_screen.dart';
+import 'screens/ai/ai_paywall_screen.dart';
 import 'screens/dhikr/dhikr_categories_screen.dart';
 import 'screens/dhikr/dhikr_items_screen.dart';
 import 'screens/plans/meetings_screen.dart';
@@ -90,6 +91,10 @@ GoRouter createRouter(AuthProvider authProvider) {
       // مسجل لكن بلا دار → onboarding
       // (مطوّر المنصة يستطيع فتح لوحة المطوّر حتى بدون دار)
       if (needsOnboarding) {
+        // **وشيخي AI يخصّ الشخص لا الدار** — فمن لا دارَ له يشترك
+        // ويستعمل. ولولا هذا الاستثناء لَرُدّ إلى الانتساب قبل أن يرى
+        // البوّابة، والخادمُ يفتحها له صراحةً: تناقضٌ بين الطرفين.
+        if (location == '/ai') return null;
         final isDevRoute = location == '/developer';
         if (isDevRoute && authProvider.user?.isPlatformAdmin == true) {
           return null;
@@ -127,6 +132,12 @@ GoRouter createRouter(AuthProvider authProvider) {
       GoRoute(
         path: '/pending',
         builder: (context, state) => const PendingApprovalScreen(),
+      ),
+      // شيخي AI — مدفوعٌ ويخصّ الشخص لا الدار، فبوّابتُه تُفتح لكل
+      // مسجَّلٍ ولو لم ينتسب إلى دار
+      GoRoute(
+        path: '/ai',
+        builder: (context, state) => const AiPaywallScreen(),
       ),
       // الأذكار والأدعية — مفتوحةٌ للناس كافّة (انظر `isPublicRoute`)
       GoRoute(
