@@ -107,17 +107,23 @@ const lastPageFor = async (institute, studentId) => {
  * إمّا نقطةُ الخطة (فصلٌ يبدأ الجميع فيه معاً)، وإمّا ما بعد آخر ما
  * أتمّه هو (فمن دخل متأخّراً لا يُرمى في الوسط ولا يُعاد إلى ما حفظ).
  */
+/**
+ * موضعُ الطالب مقروءاً مرّةً واحدة في الإسناد الواحد.
+ *
+ * المساران يسألان عنه سؤالاً واحداً بجوابٍ واحد، فيُحفظ في خريطةٍ
+ * تُمرَّر من `assignPlan` — وموضعٌ واحدٌ للحفظ لئلّا يُصلَح في موضعين.
+ */
+const cachedLastPage = async (institute, studentId, cache) => {
+  const key = String(studentId);
+  if (cache && cache.has(key)) return cache.get(key);
+  const last = await lastPageFor(institute, studentId);
+  if (cache) cache.set(key, last);
+  return last;
+};
+
 const firstPageFor = async (plan, cfg, studentId, cache) => {
   if (cfg.startFrom === 'student') {
-    // موضعُ الطالب واحدٌ في المسارين، فيُسأل عنه مرّةً في الإسناد الواحد
-    const key = String(studentId);
-    let last;
-    if (cache && cache.has(key)) {
-      last = cache.get(key);
-    } else {
-      last = await lastPageFor(plan.institute, studentId);
-      if (cache) cache.set(key, last);
-    }
+    const last = await cachedLastPage(plan.institute, studentId, cache);
     if (last && last < 604) return last + 1;
   }
   const from = Number(cfg.from);
@@ -183,14 +189,7 @@ const configFor = async (plan, track, studentId, cache) => {
   // «من موضع كل طالب»: يُستأنف من بعد آخر ما أتمّه، فمن دخل متأخراً لا
   // يُرمى في وسط الجدول ولا يُعاد إلى ما حفظه
   if (cfg.startFrom === 'student') {
-    const key = String(studentId);
-    let last;
-    if (cache && cache.has(key)) {
-      last = cache.get(key);
-    } else {
-      last = await lastPageFor(plan.institute, studentId);
-      if (cache) cache.set(key, last);
-    }
+    const last = await cachedLastPage(plan.institute, studentId, cache);
     if (last && last < 604) {
       out.unit = 'page';
       out.from = last + 1;

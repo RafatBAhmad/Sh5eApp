@@ -86,7 +86,14 @@ async function advanceDocs(docs, { date, status, session } = {}) {
     // حاضرٌ سمّع هذا المسار ← منجَز. وغائبٌ، أو حاضرٌ لم يُسمّعه ← غياب
     // في هذا المسار وحده، فتعود صفحاتُه إلى ما بقي من لقاءات.
     item.status = present && recited(portion) ? 'done' : 'absent';
-    if (item.status === 'absent') item.score = null;
+    if (item.status === 'absent') {
+      item.score = null;
+    } else if (typeof portion?.grade === 'number') {
+      // والعلامةُ تُنقَل إلى اللقاء: بطاقاتُ اللقاءات تعرضها، وكانت
+      // تبقى خاليةً لأن الطريق الوحيد إليها كان تعديلَ اللقاء يدوياً —
+      // فيضع الشيخ العلامة في كشف الحضور ولا يراها في بطاقتها
+      item.score = portion.grade;
+    }
     item.doneAt = new Date();
     if (before !== item.status) advanced += 1;
 
@@ -132,13 +139,14 @@ async function applySessionToPlans({ institute, date, records = [] } = {}) {
     byStudent.get(key).push(doc);
   }
 
-  let advanced = 0;
-  let redistributed = 0;
-  for (const record of records) {
+  // ثم يمضي الطلاب معاً لا واحداً بعد واحد: لكلٍّ وثائقُه فلا يتزاحمون،
+  // والحفظُ المتسلسل يجعل زمنَ حفظ الحضور بقدر عدد أهل الحلقة. وكلُّ
+  // طالبٍ في `try` خاصّته فلا يُفشل تعثّرُه البقيّة.
+  const outcomes = await Promise.all(records.map(async (record) => {
     const mine = byStudent.get(String(record.studentId));
-    if (!mine || mine.length === 0) continue;
+    if (!mine || mine.length === 0) return { advanced: 0, redistributed: 0 };
     try {
-      const out = await advanceDocs(mine, {
+      return await advanceDocs(mine, {
         date,
         status: record.status,
         session: {
@@ -146,16 +154,22 @@ async function applySessionToPlans({ institute, date, records = [] } = {}) {
           review: record.review
         }
       });
-      advanced += out.advanced;
-      redistributed += out.redistributed;
     } catch (error) {
       logger.error('Plan advance failed for a student', {
         student: String(record.studentId),
         error: error.message
       });
+      return { advanced: 0, redistributed: 0 };
     }
-  }
-  return { advanced, redistributed };
+  }));
+
+  return outcomes.reduce(
+    (sum, o) => ({
+      advanced: sum.advanced + o.advanced,
+      redistributed: sum.redistributed + o.redistributed
+    }),
+    { advanced: 0, redistributed: 0 }
+  );
 }
 
 module.exports = { applySessionToPlan, applySessionToPlans, sameDay };

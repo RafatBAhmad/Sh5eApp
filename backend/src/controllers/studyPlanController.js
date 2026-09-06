@@ -29,7 +29,12 @@ const pickPlanFields = (body) => {
         : []
     };
   }
-  // الإطار الزمني والأهداف الكلية — رقمٌ فرقمٌ، لا كائنٌ يُمرَّر كما جاء
+  // الإطار الزمني والأهداف الكلية — رقمٌ فرقمٌ، لا كائنٌ يُمرَّر كما جاء.
+  //
+  // **ولا يُذكر إلا ما أُرسل**: من رفع عدد اللقاءات وحده لا يقصد محو
+  // أهداف داره. وبناءُ الكائن كاملاً كان يجعل كلَّ حقلٍ غائبٍ عن الطلب
+  // يعود إلى الصفر، ثم يُستبدَل به المحفوظُ كلُّه — فتذهب «تخريج دفعة
+  // جديدة» و«٢٠٠ جزء» في تعديلٍ لا يقصدهما. والدمجُ في `updatePlan`.
   if (body.term !== undefined) {
     const t = body.term || {};
     const n = (v, min, max) => {
@@ -37,13 +42,23 @@ const pickPlanFields = (body) => {
       const x = Math.trunc(Number(v));
       return Number.isFinite(x) && x >= min && x <= max ? x : null;
     };
-    out.term = {
-      totalMeetings: n(t.totalMeetings, 1, 500),
-      meetingsPerWeek: n(t.meetingsPerWeek, 1, 7),
-      goalNote: String(t.goalNote || '').trim().slice(0, 500),
-      memorizeParts: n(t.memorizeParts, 0, 100000),
-      reviewParts: n(t.reviewParts, 0, 100000)
-    };
+    const term = {};
+    if (t.totalMeetings !== undefined) {
+      term.totalMeetings = n(t.totalMeetings, 1, 500);
+    }
+    if (t.meetingsPerWeek !== undefined) {
+      term.meetingsPerWeek = n(t.meetingsPerWeek, 1, 7);
+    }
+    if (t.goalNote !== undefined) {
+      term.goalNote = String(t.goalNote || '').trim().slice(0, 500);
+    }
+    if (t.memorizeParts !== undefined) {
+      term.memorizeParts = n(t.memorizeParts, 0, 100000);
+    }
+    if (t.reviewParts !== undefined) {
+      term.reviewParts = n(t.reviewParts, 0, 100000);
+    }
+    out.term = term;
   }
 
   // مسارا الجدول — كلٌّ يُنقّى حقلاً حقلاً ولا يُمرَّر كما جاء: العميل
@@ -315,7 +330,25 @@ exports.updatePlan = async (req, res) => {
       }
     }
 
-    Object.assign(plan, pickPlanFields(req.body));
+    const fields = pickPlanFields(req.body);
+
+    // النطاق يُقرَّر عند الإنشاء ولا يُبدَّل بعده.
+    //
+    // والفحصُ أعلاه يجري على النطاق **المحفوظ**، فلو قُبل تبديلُه لجاز
+    // لشيخٍ أن يرفع خطة حلقته إلى خطة دار: يجتاز الحارسَ بوصفها خطةَ
+    // حلقته، ثم تُحفَظ عامّةً — وهو ما يمنعه الإنشاء صراحةً. ولا حاجةَ
+    // إليه أصلاً: تبديلُ النطاق يُيتّم جداولَ الطلاب المسنَدة إليها.
+    delete fields.scope;
+
+    // و`term` تُدمَج ولا تُستبدَل — انظر `pickPlanFields`
+    if (fields.term) {
+      const current = plan.term && typeof plan.term.toObject === 'function'
+        ? plan.term.toObject()
+        : { ...(plan.term || {}) };
+      fields.term = { ...current, ...fields.term };
+    }
+
+    Object.assign(plan, fields);
     if (plan.startDate && plan.endDate && plan.endDate <= plan.startDate) {
       return res.status(400).json({
         success: false,

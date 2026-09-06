@@ -138,6 +138,21 @@ describe('الخطة الفصلية', () => {
       expect(res.body.data.term.meetingsPerWeek).toBe(1);
     });
 
+    it('تعديلُ العدد وحده لا يمحو الأهداف الكليّة', async () => {
+      const plan = await makeTermPlan();
+
+      const res = await auth(
+        request(app).put(`/api/study-plans/${plan._id}`), fx.owner
+      ).send({ term: { totalMeetings: 45 } });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.term.totalMeetings).toBe(45);
+      // «تخريج دفعة جديدة» و«٢٠٠ جزء» لم يُذكرا في الطلب فيبقيان
+      expect(res.body.data.term.goalNote).toBe('تخريج دفعة جديدة من الحفظة');
+      expect(res.body.data.term.memorizeParts).toBe(200);
+      expect(res.body.data.term.reviewParts).toBe(350);
+    });
+
     it('لا يضعها الشيخ — الخطط العامة للإدارة', async () => {
       const res = await auth(request(app).post('/api/study-plans'), fx.teacher)
         .send({ title: 'خطتي', period: 'term', scope: 'institute' });
@@ -182,6 +197,21 @@ describe('الخطة الفصلية', () => {
 
       expect(res.statusCode).toBe(200);
       expect(res.body.data.term.totalMeetings).toBe(24);
+    });
+
+    it('لا يرفعها الشيخ إلى خطة دارٍ عبر تعديل النطاق', async () => {
+      const term = await makeTermPlan();
+      const plan = (await makeCirclePlan(term._id)).body.data;
+
+      // الحارس يفحص النطاق المحفوظ، فلو قُبل تبديلُه لاجتازه بوصفها
+      // خطةَ حلقته ثم حُفظت عامّةً — وهو ما يمنعه الإنشاء صراحةً
+      const res = await auth(
+        request(app).put(`/api/study-plans/${plan._id}`), fx.teacher
+      ).send({ scope: 'institute', title: 'خطة الدار' });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.scope).toBe('group');
+      expect(res.body.data.title).toBe('خطة الدار');
     });
 
     it('ولا يعدّل خطة حلقةٍ ليست له', async () => {
@@ -440,6 +470,30 @@ describe('الخطة الفصلية', () => {
       });
       const after = await items('memorize');
       expect(after[0].sessionDate).toBeTruthy();
+    });
+
+    it('العلامةُ تصل بطاقةَ اللقاء لا سجلَّ الحضور وحده', async () => {
+      await mark('present', {
+        memorization: { amount: 'الصفحات ١-٤', grade: 92.5 }
+      });
+
+      const after = await items('memorize');
+      expect(after[0].score).toBe(92.5);
+
+      // ومن غاب لا علامة له
+      const review = await items('review');
+      expect(review[0].score).toBeNull();
+    });
+
+    it('وتصلها العلامةُ المحتسَبة من عدد الأخطاء', async () => {
+      await mark('present', {
+        memorization: { amount: 'الصفحات ١-٤', errors: { open: 1 } }
+      });
+
+      const after = await items('memorize');
+      expect(after[0].status).toBe('done');
+      expect(typeof after[0].score).toBe('number');
+      expect(after[0].score).toBeLessThan(100);
     });
   });
 

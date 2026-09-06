@@ -361,7 +361,17 @@ exports.markAttendance = async (req, res) => {
       await applySessionToPlans({
         institute: req.user.institute,
         date: sessionDate,
-        records: records.filter((r) => validIds.has(r.studentId))
+        // بالمقادير المُنقّاة لا الخام: العلامة قد تُحتسب من عدد
+        // الأخطاء بأوزان الدار، فمن عدّ الأخطاء ولم يكتب رقماً كانت
+        // علامتُه تصل السجلَّ ولا تصل بطاقةَ لقائه
+        records: records
+          .filter((r) => validIds.has(r.studentId))
+          .map((r) => ({
+            studentId: r.studentId,
+            status: r.status,
+            memorization: cleanPortion(r.memorization, rules),
+            review: cleanPortion(r.review, rules)
+          }))
       });
     } catch (error) {
       logger.error('Plan advance failed:', { error: error.message });
