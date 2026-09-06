@@ -63,20 +63,12 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
   }
 
   Future<void> _loadTermNeed() async {
-    final provider = context.read<StudyPlanProvider>();
-    provider.setGroup(widget.groupId);
-    await provider.fetchPlans();
-    if (!mounted) return;
-    int? need;
-    for (final plan in provider.plans) {
-      if (plan['isActive'] == false) continue;
-      final term = plan['term'];
-      if (term is Map && term['meetingsPerWeek'] != null) {
-        need = int.tryParse('${term['meetingsPerWeek']}');
-        break;
-      }
-    }
-    if (need != null) setState(() => _perWeekNeeded = need);
+    // قراءةٌ مجرّدة لا تبدّل نطاق المزوّد المشترك
+    final need = await context
+        .read<StudyPlanProvider>()
+        .groupMeetingsPerWeek(widget.groupId);
+    if (!mounted || need == null) return;
+    setState(() => _perWeekNeeded = need);
   }
 
   /// فتح محادثة خاصة مع عضو في الحلقة (كما في واتساب: اضغط الاسم فتُفتح)

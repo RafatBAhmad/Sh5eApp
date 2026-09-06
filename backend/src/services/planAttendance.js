@@ -58,6 +58,11 @@ async function applySessionToPlan({
     student,
     isActive: true
   });
+  return advanceDocs(docs, { date, status, session });
+}
+
+/** تقديمُ جداولَ جاهزةٍ في اليد — قلبُ العمل، مجرّداً عن جلبها */
+async function advanceDocs(docs, { date, status, session } = {}) {
   if (docs.length === 0) return { advanced: 0, redistributed: 0 };
 
   const present = status === 'present' || status === 'late';
@@ -102,17 +107,38 @@ async function applySessionToPlan({
 }
 
 /**
- * تقديمُ جداول جلسةٍ كاملة — طالباً طالباً، ولا يُفشل أحدُهم البقيّة.
+ * تقديمُ جداول جلسةٍ كاملة.
+ *
+ * الجداول تُجلَب دفعةً واحدة بـ`$in` لا طالباً طالباً: هذا يجري في
+ * المسار المنتظَر لتسجيل الحضور، والحلقةُ ثلاثون طالباً — فثلاثون
+ * استعلاماً تُبطئ كلَّ حفظٍ بقدر عدد أهلها. والحفظ يبقى لكل وثيقةٍ على
+ * حدة (كلٌّ تغيّرت وحدها)، وتعثّرُ طالبٍ لا يُفشل البقيّة.
+ *
  * @param {Array} records سجلّات الحضور كما وصلت من الشاشة
  */
 async function applySessionToPlans({ institute, date, records = [] } = {}) {
+  if (records.length === 0) return { advanced: 0, redistributed: 0 };
+
+  const docs = await PlanProgress.find({
+    institute,
+    student: { $in: records.map((r) => r.studentId) },
+    isActive: true
+  });
+
+  const byStudent = new Map();
+  for (const doc of docs) {
+    const key = String(doc.student);
+    if (!byStudent.has(key)) byStudent.set(key, []);
+    byStudent.get(key).push(doc);
+  }
+
   let advanced = 0;
   let redistributed = 0;
   for (const record of records) {
+    const mine = byStudent.get(String(record.studentId));
+    if (!mine || mine.length === 0) continue;
     try {
-      const out = await applySessionToPlan({
-        institute,
-        student: record.studentId,
+      const out = await advanceDocs(mine, {
         date,
         status: record.status,
         session: {

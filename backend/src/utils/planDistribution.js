@@ -95,12 +95,30 @@ function redistribute(items, { firstPage, lastPage } = {}) {
     return { changed: 0, covered: first - 1, pagesLeft: 0 };
   }
 
-  // ما غُطّي فعلاً: آخر صفحةٍ في لقاءٍ نُفِّذ. والغياب لا يُغطّي شيئاً —
-  // وهذا هو موضع الحكم كلِّه: صفحاتُ اللقاء الفائت تعود إلى الوعاء.
-  const done = items.filter((i) => i.status === 'done');
-  const covered = done.length
-    ? Math.max(first - 1, ...done.map((i) => Number(i.newToPage || i.toPage) || 0))
-    : first - 1;
+  // ما غُطّي فعلاً: **أطولُ متتابعٍ من أول الكمية** غطّته لقاءاتٌ نُفِّذت.
+  // والغياب لا يُغطّي شيئاً — وهذا هو موضع الحكم كلِّه: صفحاتُ اللقاء
+  // الفائت تعود إلى الوعاء.
+  //
+  // ولمَ المتتابع لا أبعدُ صفحةٍ بلغها؟ لأن اللقاءات قد تُعلَّم منجزةً في
+  // غير ترتيبها — يصحّح الشيخ لقاءً متأخّراً قبل ما قبله — فلو أخذنا
+  // أبعدَها لعُدّ ما دونها مغطّى وهو لم يُسمَّع، **فتسقط الصفحاتُ من
+  // الخطة سقوطاً لا يظهر**. والمتتابعُ يقف عند الفجوة فتعود ما وراءها
+  // إلى الوعاء: غايتُه أن يُعاد توزيع صفحاتٍ سُمّعت، وذاك أهونُ من ألّا
+  // تُسمَّع أصلاً.
+  const doneRanges = items
+    .filter((i) => i.status === 'done' && Number(i.pages) !== 0)
+    .map((i) => [
+      Number(i.newFromPage || i.fromPage),
+      Number(i.newToPage || i.toPage)
+    ])
+    .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b >= a)
+    .sort((x, y) => x[0] - y[0]);
+
+  let covered = first - 1;
+  for (const [from, to] of doneRanges) {
+    if (from > covered + 1) break;
+    if (to > covered) covered = to;
+  }
 
   const pending = items
     .filter((i) => i.status === 'pending')

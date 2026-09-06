@@ -169,6 +169,22 @@ describe('إعادة التوزيع بعد الغياب', () => {
     expect(items.slice(1).every((i) => i.pages === 0)).toBe(true);
   });
 
+  it('لقاءٌ عُلّم منجزاً في غير ترتيبه لا يُسقط ما قبله', () => {
+    const items = buildMeetings({
+      firstPage: 1, lastPage: 20, meetings: 5
+    }).items;
+    // الشيخ صحّح اللقاء الثالث (٩-١٢) وما قبله لم يُسمَّع بعد
+    items[2].status = 'done';
+
+    redistribute(items, { firstPage: 1, lastPage: 20 });
+
+    // الصفحات ١-٨ لا تسقط من الخطة: الوعاء يقف عند الفجوة
+    const pending = items.filter((i) => i.status === 'pending');
+    expect(pending[0].fromPage).toBe(1);
+    expect(pending[pending.length - 1].toPage).toBe(20);
+    expect(pending.reduce((s, i) => s + i.pages, 0)).toBe(20);
+  });
+
   it('جدولٌ لا لقاء فيه معلَّق لا يتغيّر', () => {
     const items = buildMeetings({ firstPage: 1, lastPage: 20, meetings: 3 }).items;
     items.forEach((i) => { i.status = 'done'; });

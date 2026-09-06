@@ -107,9 +107,17 @@ const lastPageFor = async (institute, studentId) => {
  * إمّا نقطةُ الخطة (فصلٌ يبدأ الجميع فيه معاً)، وإمّا ما بعد آخر ما
  * أتمّه هو (فمن دخل متأخّراً لا يُرمى في الوسط ولا يُعاد إلى ما حفظ).
  */
-const firstPageFor = async (plan, cfg, studentId) => {
+const firstPageFor = async (plan, cfg, studentId, cache) => {
   if (cfg.startFrom === 'student') {
-    const last = await lastPageFor(plan.institute, studentId);
+    // موضعُ الطالب واحدٌ في المسارين، فيُسأل عنه مرّةً في الإسناد الواحد
+    const key = String(studentId);
+    let last;
+    if (cache && cache.has(key)) {
+      last = cache.get(key);
+    } else {
+      last = await lastPageFor(plan.institute, studentId);
+      if (cache) cache.set(key, last);
+    }
     if (last && last < 604) return last + 1;
   }
   const from = Number(cfg.from);
@@ -125,7 +133,7 @@ const itemsFor = (cfg) => (isQuantity(cfg)
   : generateSchedule(cfg));
 
 /** بناء إعدادات التوليد لطالبٍ بعينه من إعدادات المسار */
-const configFor = async (plan, track, studentId) => {
+const configFor = async (plan, track, studentId, cache) => {
   const cfg = (plan.tracks && plan.tracks[track]) || {};
   if (!cfg.enabled) return null;
 
@@ -133,18 +141,24 @@ const configFor = async (plan, track, studentId) => {
   // الخطة الفصلية — الفصل يبدأ في يومٍ وينتهي في يوم، فلا يُمدّ الجدول
   // لأجل المادّة، بل تُوزَّع المادّة على الجدول.
   if (cfg.mode === 'quantity') {
+    // مسارٌ مُفعَّلٌ بإعدادٍ ناقص ليس كمسارٍ مُطفأ: الأول خطأٌ يُخبَر به
+    // صاحبُه، والثاني اختيار. وتسويتُهما بـnull كانت تُسقط الطالبَ من
+    // الإسناد بلا سطرٍ في `created` ولا في `skipped` — فيظنّ الشيخ أنه
+    // أسند وقد أسند لا شيء.
     const meetings = Math.trunc(
       Number(plan.term?.totalMeetings) || Number(cfg.meetings) || 0
     );
-    if (meetings < 1) return null;
+    if (meetings < 1) {
+      return { invalid: 'لم يُحدَّد عدد لقاءات الفصل في الخطة' };
+    }
 
-    const firstPage = await firstPageFor(plan, cfg, studentId);
+    const firstPage = await firstPageFor(plan, cfg, studentId, cache);
     const last = termLastPage({
       firstPage,
       amount: cfg.amount,
       amountUnit: cfg.amountUnit === 'page' ? 'page' : 'part'
     });
-    if (!last) return null;
+    if (!last) return { invalid: 'كمية الفصل غير محدَّدة أو غير صالحة' };
 
     return {
       mode: 'quantity',
@@ -169,7 +183,14 @@ const configFor = async (plan, track, studentId) => {
   // «من موضع كل طالب»: يُستأنف من بعد آخر ما أتمّه، فمن دخل متأخراً لا
   // يُرمى في وسط الجدول ولا يُعاد إلى ما حفظه
   if (cfg.startFrom === 'student') {
-    const last = await lastPageFor(plan.institute, studentId);
+    const key = String(studentId);
+    let last;
+    if (cache && cache.has(key)) {
+      last = cache.get(key);
+    } else {
+      last = await lastPageFor(plan.institute, studentId);
+      if (cache) cache.set(key, last);
+    }
     if (last && last < 604) {
       out.unit = 'page';
       out.from = last + 1;
@@ -193,7 +214,15 @@ exports.previewSchedule = async (req, res) => {
     // معاينة النمط الكمّي: كم يقع في كل لقاءٍ لو وُزّعت هذه الكمية على
     // هذا العدد من اللقاءات — يجرّبها الشيخ قبل أن يُلزم بها طلابه
     if (b.mode === 'quantity') {
-      const firstPage = Math.trunc(Number(b.firstPage) || Number(b.from) || 1);
+      // نقطةُ البداية تُدخَل بالصفحة أو بالجزء — كما في الإسناد سواءً
+      // بسواء. وبلا هذا التحويل كانت المعاينةُ تُري «يبدأ بالجزء ٢» من
+      // الصفحة الثانية، ثم يبدأ الجدولُ الحقيقي من الثانية والعشرين:
+      // معاينةٌ تُخالف ما تُعاين.
+      const unit = b.unit === 'part' ? 'part' : 'page';
+      const raw = Math.trunc(Number(b.firstPage) || Number(b.from) || 1);
+      const firstPage = unit === 'part'
+        ? partFirstPage(Math.min(30, Math.max(1, raw)))
+        : Math.min(604, Math.max(1, raw));
       const last = termLastPage({
         firstPage,
         amount: b.amount,
@@ -305,10 +334,17 @@ exports.assignPlan = async (req, res) => {
 
     const created = [];
     const skipped = [];
+    // موضعُ الطالب لا يختلف بين المسارين، فيُقرأ مرّةً في الإسناد الواحد
+    // بدل مرّتين لكل طالب
+    const lastPageCache = new Map();
     for (const track of TRACKS) {
       for (const studentId of targets) {
-        const cfg = await configFor(plan, track, studentId);
+        const cfg = await configFor(plan, track, studentId, lastPageCache);
         if (!cfg) continue;
+        if (cfg.invalid) {
+          skipped.push({ studentId, track, reason: cfg.invalid });
+          continue;
+        }
         const { items } = itemsFor(cfg);
         if (items.length === 0) {
           skipped.push({ studentId, track, reason: 'مدى غير صالح' });

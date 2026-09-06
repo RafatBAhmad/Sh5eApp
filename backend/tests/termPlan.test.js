@@ -111,6 +111,33 @@ describe('الخطة الفصلية', () => {
       expect(plan.term.meetingsPerWeek).toBe(5);
     });
 
+    it('تعديلٌ لا يمسّ العدد ولا التواريخ لا يمحو نصيباً وُضع بيد', async () => {
+      const plan = await makeTermPlan({
+        term: { totalMeetings: 40, meetingsPerWeek: 5 }
+      });
+
+      const res = await auth(
+        request(app).put(`/api/study-plans/${plan._id}`), fx.owner
+      ).send({ title: 'الفصل الأول (معدّل)' });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.term.meetingsPerWeek).toBe(5);
+    });
+
+    it('وتغييرُ العدد يُعيد حسابه', async () => {
+      const plan = await makeTermPlan({
+        term: { totalMeetings: 40, meetingsPerWeek: 5 }
+      });
+
+      const res = await auth(
+        request(app).put(`/api/study-plans/${plan._id}`), fx.owner
+      ).send({ term: { totalMeetings: 16 } });
+
+      expect(res.statusCode).toBe(200);
+      // ستة عشر لقاءً في ست عشرة أسبوعاً ← لقاءٌ واحد أسبوعياً
+      expect(res.body.data.term.meetingsPerWeek).toBe(1);
+    });
+
     it('لا يضعها الشيخ — الخطط العامة للإدارة', async () => {
       const res = await auth(request(app).post('/api/study-plans'), fx.teacher)
         .send({ title: 'خطتي', period: 'term', scope: 'institute' });
@@ -184,6 +211,17 @@ describe('الخطة الفصلية', () => {
       const res = await makeCirclePlan('64b7f1c2c2c2c2c2c2c2c2c2');
       expect(res.statusCode).toBe(404);
     });
+
+    it('لا تُشتقّ خطةُ حلقةٍ من خطة حلقةٍ أخرى', async () => {
+      const term = await makeTermPlan();
+      const sister = (await makeCirclePlan(term._id)).body.data;
+
+      // الأمّ أوسعُ نطاقاً من ابنتها، وإلا حُسب طلابُ حلقةٍ في مؤشرات
+      // حلقةٍ ليست لهم
+      const res = await makeCirclePlan(sister._id);
+      expect(res.statusCode).toBe(400);
+      expect(res.body.message).toContain('خطة الدار');
+    });
   });
 
   describe('معاينة التوزيع', () => {
@@ -210,6 +248,24 @@ describe('الخطة الفصلية', () => {
         request(app).post('/api/plan-progress/preview'), fx.teacher
       ).send({ mode: 'quantity', firstPage: 1, meetings: 20 });
       expect(res.statusCode).toBe(400);
+    });
+
+    it('«يبدأ بالجزء ٢» يُعاين من الصفحة ٢٢ لا من الثانية', async () => {
+      // وإلا خالفت المعاينةُ ما تُعاين: الإسناد يحوّل الجزءَ صفحةً
+      const res = await auth(
+        request(app).post('/api/plan-progress/preview'), fx.teacher
+      ).send({
+        mode: 'quantity',
+        unit: 'part',
+        firstPage: 2,
+        amount: 1,
+        amountUnit: 'part',
+        meetings: 10
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.firstPage).toBe(22);
+      expect(res.body.data.lastPage).toBe(41);
     });
   });
 
@@ -238,6 +294,30 @@ describe('الخطة الفصلية', () => {
         expect(doc.items[0].pages).toBe(2);
         expect(doc.items[19].toPage).toBe(21);
       }
+    });
+
+    it('مسارٌ مُفعَّلٌ بكميةٍ ناقصة يُخبَر به لا يُسقَط صامتاً', async () => {
+      const term = await makeTermPlan();
+      const broken = (await makeCirclePlan(term._id, {
+        term: { totalMeetings: 10 },
+        tracks: {
+          // مُفعَّلٌ وبلا كمية — خطأٌ يُخبَر به صاحبُه، لا اختيارٌ يُحترم
+          memorize: {
+            enabled: true, mode: 'quantity', unit: 'page',
+            from: 1, startFrom: 'plan'
+          },
+          review: { enabled: false }
+        }
+      })).body.data._id;
+
+      const res = await auth(
+        request(app).post('/api/plan-progress/assign'), fx.teacher
+      ).send({ planId: broken, groupId });
+
+      expect(res.statusCode).toBe(201);
+      expect(res.body.data.created).toBe(0);
+      expect(res.body.data.skipped).toHaveLength(1);
+      expect(res.body.data.skipped[0].reason).toContain('كمية الفصل');
     });
 
     it('تُعرَض بطاقاتٍ يجمع كلٌّ منها حفظَ اللقاء ومراجعتَه', async () => {

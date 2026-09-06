@@ -87,13 +87,22 @@ const pickPlanFields = (body) => {
  * هنا لا في العميل، لئلّا يختلف رقمُ الهاتف عن رقم الخادم.
  *
  * ويُحسب فقط إن لم يضعه صاحبُ الخطة بيده: الحساب اقتراحٌ لا إلزام.
+ *
+ * ولا يُعاد حسابُه في التعديل إلا إن مسّ الطلبُ ما يُبنى عليه — العددَ
+ * الكلي أو تاريخَي الفصل. وبلا هذا الشرط كان كلُّ تعديلٍ عابر (تغييرُ
+ * عنوانٍ أو تعطيلُ خطة) يمحو رقماً وضعه الشيخ بيده: `plan.term` في
+ * وثيقة mongoose لا تكون فارغةً أبداً، فالحارس الأول وحده لا يكفي.
  */
-function applyWeeklyCount(fields, body = {}) {
+function applyWeeklyCount(fields, body = {}, { always = false } = {}) {
   if (!fields.term) return;
   if (body.term && body.term.meetingsPerWeek != null &&
       body.term.meetingsPerWeek !== '') {
     return;
   }
+  const touched = (body.term && body.term.totalMeetings !== undefined) ||
+    body.startDate !== undefined || body.endDate !== undefined;
+  if (!always && !touched) return;
+
   const derived = meetingsPerWeek({
     startDate: fields.startDate,
     endDate: fields.endDate,
@@ -212,11 +221,23 @@ exports.createPlan = async (req, res) => {
       const parent = await StudyPlan.findOne({
         _id: req.body.parent,
         institute: req.user.institute
-      }).select('startDate endDate term').lean();
+      }).select('startDate endDate term scope').lean();
       if (!parent) {
         return res.status(404).json({
           success: false,
           message: 'الخطة الأمّ غير موجودة'
+        });
+      }
+      // الأمّ أوسعُ نطاقاً من ابنتها: الدار تُشتقّ منها الحلقة، والحلقة
+      // يُشتقّ منها الطالب. ولولا هذا الشرط لأمكن أن تشتقّ خطةُ حلقةٍ
+      // من خطة حلقةٍ أخرى، فتُحسب طلابُها في مؤشرات ليست لها.
+      const rank = { institute: 3, group: 2, student: 1 };
+      // النطاق غير المُرسَل تُعيده الوثيقةُ إلى «الدار» بحكم الافتراض
+      const mine = rank[fields.scope || 'institute'] || 0;
+      if ((rank[parent.scope] || 0) <= mine) {
+        return res.status(400).json({
+          success: false,
+          message: 'تُشتقّ خطةُ الحلقة من خطة الدار، وخطةُ الطالب من خطة حلقته'
         });
       }
       fields.parent = parent._id;
@@ -235,7 +256,7 @@ exports.createPlan = async (req, res) => {
       });
     }
 
-    applyWeeklyCount(fields, req.body);
+    applyWeeklyCount(fields, req.body, { always: true });
 
     const plan = await StudyPlan.create({
       ...fields,
@@ -270,6 +291,11 @@ exports.updatePlan = async (req, res) => {
     // يجعلها بابًا يُفتح مرةً ولا يُغلق.
     if (!['super_admin', 'admin'].includes(req.user.role)) {
       if (plan.scope === 'group') {
+        // `plan.group` الفارغ يُسقط المفتاح من الاستعلام فيُطابق أيَّ
+        // حلقةٍ في الدار — فيُفحَص قبل السؤال لا بعده
+        if (!plan.group) {
+          return res.status(403).json({ success: false, message: 'غير مصرح لك' });
+        }
         const group = await Group.findOne({
           _id: plan.group,
           institute: req.user.institute

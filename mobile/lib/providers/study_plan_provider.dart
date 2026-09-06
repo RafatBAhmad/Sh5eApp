@@ -85,6 +85,32 @@ class StudyPlanProvider with ChangeNotifier {
     return const [];
   }
 
+  /// نصيبُ الأسبوع الذي تقتضيه خطةُ حلقةٍ بعينها.
+  ///
+  /// قراءةٌ مجرّدة لا تمسّ `plans` ولا `_groupId`: شاشةُ الحلقة تحتاج
+  /// الرقمَ لتعرضه عند اختيار الأيام، فلو استعملت `fetchPlans` لبدّلت
+  /// نطاقَ المزوّد المشترك — فتجد شاشةُ خطط الدار خططَ حلقةٍ مكانها.
+  Future<int?> groupMeetingsPerWeek(String groupId) async {
+    try {
+      final res = await _api.get(
+        '/study-plans',
+        requiresAuth: true,
+        queryParams: {'scope': 'group', 'group': groupId, 'active': 'true'},
+      );
+      if (res['success'] != true) return null;
+      for (final raw in res['data'] as List? ?? const []) {
+        final plan = Map<String, dynamic>.from(raw as Map);
+        final term = plan['term'];
+        if (term is Map && term['meetingsPerWeek'] != null) {
+          return int.tryParse('${term['meetingsPerWeek']}');
+        }
+      }
+    } catch (_) {
+      // إرشادٌ لا أكثر: تعذّرُه لا يمنع اختيار المواعيد
+    }
+    return null;
+  }
+
   /// خطة طالب الفعّالة (فردية إن وُجدت، وإلا العامة حسب نوع فصله)
   Future<Map<String, dynamic>?> fetchStudentPlan(String studentId) async {
     try {
@@ -299,6 +325,9 @@ class StudyPlanProvider with ChangeNotifier {
       final body = track.isQuantity
           ? {
               'mode': 'quantity',
+              // الوحدة تُرسَل: «يبدأ بالجزء ٢» غير «يبدأ بالصفحة ٢»،
+              // والخادم يحوّلها كما يحوّلها عند الإسناد
+              'unit': track.unit,
               'firstPage': track.from,
               'amount': track.amount,
               'amountUnit': track.amountUnit,
