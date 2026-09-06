@@ -202,6 +202,39 @@ class DeveloperProvider with ChangeNotifier {
     }
   }
 
+  /// منحُ رصيدِ «شيخي AI» أو اشتراكه لعضو.
+  ///
+  /// **وهذا هو البابُ الوحيد الذي يدخل منه الرصيد.** وكان المسارُ في
+  /// الخادم بلا زرٍّ يفتحه، فيبقى كلُّ حسابٍ على صفره ولا تُجرَّب الميزةُ
+  /// أصلاً — وهي العلّة التي تتكرّر في هذا المستودع: ميزةٌ تُبنى ولا
+  /// يُفتَح لها باب.
+  ///
+  /// والسالبُ يسحب: `minutes: -30` تُنقص نصفَ ساعة، ولا ينزل الرصيد
+  /// تحت الصفر.
+  Future<String?> grantAi(String userId, {int? minutes, int? months}) async {
+    try {
+      final response = await _apiService.post(
+        '/ai/grant',
+        {
+          'userId': userId,
+          if (minutes != null && minutes != 0) 'minutes': minutes,
+          if (months != null && months != 0) 'months': months,
+        },
+        requiresAuth: true,
+      );
+      if (response['success'] == true) {
+        // تُعاد القراءةُ ليُرى أثرُ المنح في القائمة فوراً
+        await fetchAccounts();
+        return null;
+      }
+      return response['message'] ?? 'تعذّر المنح';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'تعذّر منح الرصيد';
+    }
+  }
+
   Future<String?> freezeAccount(String id) => _accountAction(id, 'freeze');
   Future<String?> unfreezeAccount(String id) => _accountAction(id, 'unfreeze');
   Future<String?> scheduleAccountDeletion(String id) =>

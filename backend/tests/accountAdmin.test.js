@@ -58,6 +58,48 @@ describe('Platform admin account management', () => {
 
       expect(res.statusCode).toBe(403);
     });
+
+    /**
+     * حالُ «شيخي AI» في القائمة — وبها يرى المطوّرُ أثرَ منحه.
+     *
+     * وبلا هذا يمنح رصيداً ولا يدري أوقع المنحُ أم لا، فيمنح مرّةً بعد
+     * مرّة. وهي القطعةُ التي تُغلق آخرَ بابٍ كان مفتوحاً في الخادم بلا
+     * زرٍّ يفتحه.
+     */
+    it('تُظهر رصيدَ شيخي AI واشتراكَه', async () => {
+      const User = require('../src/models/User');
+
+      const before = await auth(request(app).get('/api/admin/accounts'));
+      const empty = before.body.data.find((u) => u._id === target.user.id);
+      expect(empty.ai).toEqual(expect.objectContaining({
+        allowed: false, creditMinutes: 0, subscribed: false
+      }));
+
+      await User.findByIdAndUpdate(target.user.id,
+        { ai: { creditSeconds: 605 } });
+
+      const after = await auth(request(app).get('/api/admin/accounts'));
+      const rich = after.body.data.find((u) => u._id === target.user.id);
+      expect(rich.ai.allowed).toBe(true);
+      expect(rich.ai.creditMinutes).toBe(10);
+    });
+
+    it('واشتراكٌ انقضت مدّتُه لا يُعرَض اشتراكاً', async () => {
+      const User = require('../src/models/User');
+      await User.findByIdAndUpdate(target.user.id, {
+        ai: {
+          subscription: {
+            status: 'active',
+            expiresAt: new Date(Date.now() - 1000)
+          }
+        }
+      });
+
+      const res = await auth(request(app).get('/api/admin/accounts'));
+      const me = res.body.data.find((u) => u._id === target.user.id);
+      expect(me.ai.subscribed).toBe(false);
+      expect(me.ai.expiresAt).toBeNull();
+    });
   });
 
   describe('التجميد', () => {
