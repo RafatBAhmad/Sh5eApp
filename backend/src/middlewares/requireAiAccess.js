@@ -13,10 +13,10 @@ const { checkEntitlement } = require('../services/aiEntitlement');
  * الاشتراك، والثانية تقول لصاحبها إنه ليس أهلاً. ومعها `code` يقرؤه
  * التطبيق فيعرف أيّ رسالةٍ يعرض.
  */
-const requireAiAccess = async (req, res, next) => {
+const build = (graceMs) => async (req, res, next) => {
   try {
     // القاعدةُ نفسُها التي تحرس القناة الحيّة — انظر `aiEntitlement`
-    const result = await checkEntitlement(req.user._id);
+    const result = await checkEntitlement(req.user._id, { graceMs });
 
     if (!result.ok && result.code === 'inactive') {
       return res.status(403).json({
@@ -51,5 +51,15 @@ const requireAiAccess = async (req, res, next) => {
     res.status(500).json({ success: false, message: 'تعذّر التحقّق من الاشتراك' });
   }
 };
+
+const requireAiAccess = build(0);
+
+/**
+ * حارسٌ بمهلةٍ بعد آخر جلسة.
+ *
+ * ولا يُستعمل إلا حيث يكون المطلوبُ **ثمرةَ** جلسةٍ دُفع ثمنُها لا
+ * جلسةً جديدة — ومقابلةُ التلاوة وحدها كذلك اليوم.
+ */
+requireAiAccess.withGrace = (graceMs) => build(graceMs);
 
 module.exports = requireAiAccess;

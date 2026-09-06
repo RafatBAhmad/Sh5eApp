@@ -215,19 +215,28 @@ describe('حدودُ ما يُقابَل', () => {
       seed = (seed * 1103515245 + 12345) % 2147483648;
       return seed / 2147483648;
     };
-    // كلماتٌ من سبعة أحرفٍ عشوائية: لا تتشابه فتسقط كلُّها إلى
-    // `levenshtein`، ولا تقصر فتُردّ بحدّ الأحرف الثلاثة
-    const text = () => Array.from({ length: MAX_WORDS - 1 }, () =>
-      Array.from({ length: 7 }, () =>
+    /**
+     * تسعةَ عشرَ حرفاً — **وهو الأسوأ لا السبعة**.
+     *
+     * قِستُ أوّلاً بسبعة فخرج تسعون ومئة، ثم قِستُ الطولَ نفسَه فإذا
+     * الحدّان يلتقيان هنا: أربعمئة كلمةٍ × عشرون حرفاً = ثمانية آلاف،
+     * وهو حدُّ المسار بعينه. فما دونه تُقيّده الكلماتُ وما فوقه تُقيّده
+     * الأحرف، وعنده يبلغان حدَّيهما معاً — أربعُ مئةِ جزءٍ من الألف
+     * وثلاثةٌ وثلاثون، أي ضِعفا ما قِستُه أوّلاً.
+     */
+    const text = () => Array.from({ length: MAX_WORDS }, () =>
+      Array.from({ length: 19 }, () =>
         LETTERS[Math.floor(rnd() * LETTERS.length)]).join('')).join(' ');
 
     const started = Date.now();
     const r = matchRecitation(text(), text());
     const took = Date.now() - started;
 
-    expect(r.total).toBe(MAX_WORDS - 1);
-    // سعةٌ واسعة على أبطأ آلة CI — والمقيسُ محلّياً تسعون ومئة
-    expect(took).toBeLessThan(1500);
+    expect(r.total).toBe(MAX_WORDS);
+    // ونصُّ الحدّ لا يتجاوز ثمانيةَ آلاف حرفٍ فيُقبَل في المسار أصلاً
+    expect(r.total * 20).toBeLessThanOrEqual(8000);
+    // سعةٌ واسعة على أبطأ آلة CI — والمقيسُ محلّياً أربعُ مئةٍ وثلاثٌ وثلاثون
+    expect(took).toBeLessThan(3000);
   });
 });
 

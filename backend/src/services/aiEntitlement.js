@@ -65,14 +65,35 @@ async function resolveActiveProfile(ownerId, activeProfileId) {
  *
  * @returns {Promise<{ok:boolean, code?:string, user?:object, access?:object}>}
  */
-async function checkEntitlement(userId) {
+async function checkEntitlement(userId, { graceMs = 0 } = {}) {
   const user = await User.findById(userId).select('ai isActive');
   if (!user || user.isActive === false) {
     return { ok: false, code: 'inactive' };
   }
   const access = user.aiAccess();
-  if (!access.allowed) return { ok: false, code: access.reason, access };
-  return { ok: true, user, access };
+  if (access.allowed) return { ok: true, user, access };
+
+  /**
+   * مهلةُ ما بعد الجلسة.
+   *
+   * **ومن أنفق آخرَ رصيده في تسميعٍ يجب أن يرى نتيجته.** فالتسميع
+   * جلسةٌ صوتية تُحوّل تلاوته نصّاً — وهي المدفوعة — ثم مقابلةٌ محلّية
+   * لا تُنفق على أحد. فلو نزل رصيدُه إلى الصفر بالتسوية الأخيرة (وذاك
+   * ما يقع لمن استعمل رصيدَه كلَّه، وهو الاستعمالُ الطبيعيّ لا الشاذّ)
+   * لَرُدّ عن المقابلة بعد لحظةٍ من دفعه ثمنَها — فيرى شاشةَ الاشتراك
+   * مكانَ نتيجته.
+   *
+   * ولا تُمنَح هذه المهلةُ إلا لمن يطلبها من المسارات: القناةُ الحيّة
+   * لا تأخذها، فليس فيها شيءٌ «دُفع ثمنُه سلفاً» — كلُّ ثانيةٍ فيها
+   * تُنفق من جديد.
+   */
+  const lastUsedAt = user.ai?.lastUsedAt;
+  if (graceMs > 0 && lastUsedAt
+      && Date.now() - new Date(lastUsedAt).getTime() <= graceMs) {
+    return { ok: true, user, access, grace: true };
+  }
+
+  return { ok: false, code: access.reason, access };
 }
 
 /**

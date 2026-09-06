@@ -91,11 +91,18 @@ const recitationLimiter = rateLimit({
   skip: () => process.env.NODE_ENV === 'test'
 });
 
-// مقابلةُ التلاوة بنصّها — حسابٌ قاطع لا نموذجَ فيه
+/**
+ * مقابلةُ التلاوة بنصّها — حسابٌ قاطع لا نموذجَ فيه.
+ *
+ * **وبمهلةِ خمس دقائق بعد آخر جلسة**: من أنفق آخرَ رصيده في تسميعٍ
+ * يجب أن يرى نتيجته. الجلسةُ الصوتية هي المدفوعة، وهذه المقابلةُ
+ * ثمرتُها ولا تُنفق على أحد — فردُّه عنها بعد لحظةٍ من دفعه ثمنَها
+ * يُريه شاشةَ الاشتراك مكانَ نتيجته.
+ */
 router.post(
   '/check-recitation',
   recitationLimiter,
-  requireAiAccess,
+  requireAiAccess.withGrace(5 * 60 * 1000),
   [
     body('expected').isString().isLength({ min: 1, max: 8000 })
       .withMessage('النصّ المطلوب مطلوب'),

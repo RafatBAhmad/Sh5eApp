@@ -280,6 +280,51 @@ describe('شيخي AI — الاشتراك والرصيد', () => {
      * هذه الحال — ولكنّ الاتّكال على ذلك اتّكالٌ على أن كلّ طريقٍ
      * يُكتب غداً لتجميد حسابٍ سيتذكّر الأبناء.
      */
+    /**
+     * من أنفق آخرَ رصيده في تسميعٍ يرى نتيجته.
+     *
+     * والتسميعُ جلسةٌ صوتية مدفوعة تُحوّل التلاوةَ نصّاً، ثم مقابلةٌ
+     * محلّية لا تُنفق على أحد. فمن نزل رصيدُه إلى الصفر بالتسوية
+     * الأخيرة — وهو الاستعمالُ الطبيعيّ للرصيد لا الشاذّ — كان يُردّ
+     * عن نتيجته بعد لحظةٍ من دفعه ثمنَها.
+     */
+    it('ومن نفد رصيدُه للتوّ يرى ثمرةَ ما دفع', async () => {
+      await setAi(fx.student.id, {
+        creditSeconds: 0,
+        usedSeconds: 600,
+        lastUsedAt: new Date()
+      });
+
+      // بلا مهلة: يُردّ — وهو الصواب لكلّ ما يُنفق من جديد
+      const strict = await checkEntitlement(fx.student.id);
+      expect(strict.ok).toBe(false);
+      expect(strict.code).toBe('no_access');
+
+      // وبمهلةٍ: يمرّ، ويُعلَّم أنه مرّ بها
+      const lenient = await checkEntitlement(fx.student.id,
+        { graceMs: 5 * 60 * 1000 });
+      expect(lenient.ok).toBe(true);
+      expect(lenient.grace).toBe(true);
+    });
+
+    it('ولا تُفتَح المهلةُ لمن انقطع عن الجلسة زماناً', async () => {
+      await setAi(fx.student.id, {
+        creditSeconds: 0,
+        lastUsedAt: new Date(Date.now() - 60 * 60 * 1000)
+      });
+
+      const res = await checkEntitlement(fx.student.id,
+        { graceMs: 5 * 60 * 1000 });
+      expect(res.ok).toBe(false);
+    });
+
+    it('ولا لمن لم يستعملها قطّ', async () => {
+      const res = await checkEntitlement(fx.student.id,
+        { graceMs: 5 * 60 * 1000 });
+      expect(res.ok).toBe(false);
+      expect(res.code).toBe('no_access');
+    });
+
     it('ومن جُمّد حسابُه لا يدخل بملفٍّ فرعيٍّ نشط', async () => {
       const child = await User.create({
         name: 'ابن صاحب الحساب المجمَّد',
