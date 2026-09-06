@@ -164,7 +164,29 @@ function attachGeminiBridge(server) {
     return null;
   }
 
-  const wss = new WebSocket.Server({ server, path: '/ws/ai/live' });
+  /**
+   * سقفُ الإطار الواحد.
+   *
+   * قطعةُ الصوت عُشرُ ثانيةٍ بترميز base64: نحوُ أربعةِ كيلوبايت. ومئتان
+   * وستّةٌ وخمسون سعةٌ واسعة لها. وبلا سقفٍ يبقى سقفُ `ws` مئةَ ميغابايت،
+   * فيرسل عميلٌ معطوبٌ أو معبوثٌ به إطاراتٍ ضخمةً متتابعة تُملأ بها
+   * ذاكرةُ الخادم قبل أن تُقرأ.
+   */
+  const wss = new WebSocket.Server({
+    server,
+    path: '/ws/ai/live',
+    maxPayload: 256 * 1024
+  });
+
+  /**
+   * جلسةٌ واحدة لكل عضو.
+   *
+   * ورمزٌ واحدٌ يفتح قنواتٍ بعددِ ما يُفتَح من نوافذ، وكلُّ قناةٍ تفتح
+   * وصلةً إلى Gemini تُنفق — والرصيدُ يُخصَم من موضعٍ واحد. وتُغلَق
+   * القديمةُ لا تُردّ الجديدة: من انتقل إلى جهازٍ آخر يريد أن يتكلّم
+   * فيه، لا أن يُقال له «أنت متّصلٌ في مكانٍ آخر» وهو لا يدري أين.
+   */
+  const live = new Map();
 
   wss.on('connection', async (client, req) => {
     const url = new URL(req.url, 'http://localhost');
@@ -190,6 +212,19 @@ function attachGeminiBridge(server) {
     }
 
     const { user, access } = auth;
+    const key = String(user._id);
+
+    // الجلسةُ السابقة لهذا العضو تُغلَق قبل أن تُفتح هذه — وتُحاسَب
+    // في إغلاقها كما تُحاسَب أيّ جلسةٍ تنتهي
+    const previous = live.get(key);
+    if (previous) {
+      try {
+        say(previous, 'denied', { code: 'replaced' });
+        previous.close(4002, 'replaced');
+      } catch (_) { /* أُغلقت قبلُ */ }
+    }
+    live.set(key, client);
+
     const mode = url.searchParams.get('mode') === 'recite' ? 'recite' : 'talk';
     const startedAt = Date.now();
     let upstream = null;
@@ -224,6 +259,9 @@ function attachGeminiBridge(server) {
       if (closed) return;
       closed = true;
       if (meter) clearInterval(meter);
+      // لا تُحذَف إلا إن كانت هي هذه: جلسةٌ أحدثُ حلّت محلَّها، وحذفُها
+      // هنا يترك الجديدةَ بلا قيدٍ فتُفتح ثالثةٌ إلى جانبها
+      if (live.get(key) === client) live.delete(key);
       const seconds = (Date.now() - startedAt) / 1000;
       try {
         await settle();

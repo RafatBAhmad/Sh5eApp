@@ -71,7 +71,11 @@ router.post(
   [
     body('expected').isString().isLength({ min: 1, max: 8000 })
       .withMessage('النصّ المطلوب مطلوب'),
-    body('actual').optional().isString().isLength({ max: 8000 })
+    // `values: 'null'` تجعل `actual: null` غياباً لا قيمةً خاطئة. ولولاها
+    // لَردّ الخادمُ على من أرسلها «النصّ المتلوّ طويلٌ جداً» وهو فارغ —
+    // ورسالةٌ تقول غيرَ ما وقع أسوأُ من رسالةٍ لا تقول شيئاً
+    body('actual').optional({ values: 'null' })
+      .isString().isLength({ max: 8000 })
       .withMessage('النصّ المتلوّ طويلٌ جداً')
   ],
   validate,

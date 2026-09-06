@@ -225,6 +225,11 @@ class LiveSession with ChangeNotifier {
         return 'حسابك موقوف';
       case 'unauthorized':
         return 'انتهت جلستُك — سجّل الدخول من جديد';
+      case 'replaced':
+        // فُتحت جلسةٌ أحدثُ في جهازٍ آخر بالحساب نفسه
+        return 'فُتحت جلسةٌ في جهازٍ آخر — الصوتُ هناك الآن';
+      case 'session_limit':
+        return 'بلغت الجلسةُ حدَّها — ابدأ جلسةً جديدة';
       default:
         return 'هذه ميزةٌ مدفوعة — اشترك أو اشحن رصيدك';
     }
