@@ -80,7 +80,12 @@ router.post(
  */
 const recitationLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: parseInt(process.env.RECITATION_RATE_LIMIT_MAX, 10) || 20,
+  // والصفرُ عددٌ لا غياب: من ضبطه صفراً أراد إغلاقَ المسار، فلا
+  // يُبتلَع صفرُه ويُعطى عشرين
+  max: (() => {
+    const raw = parseInt(process.env.RECITATION_RATE_LIMIT_MAX, 10);
+    return Number.isFinite(raw) ? Math.max(0, raw) : 20;
+  })(),
   keyGenerator: (req) => String(req.user?._id || req.ip),
   message: {
     success: false,

@@ -1,5 +1,5 @@
 const {
-  buildSetup, claimSession, clientIp, SYSTEM_PROMPT, RECITE_PROMPT
+  buildSetup, claimSession, clientIp, envInt, SYSTEM_PROMPT, RECITE_PROMPT
 } = require('../src/services/geminiBridge');
 
 /**
@@ -235,5 +235,49 @@ describe('حجزُ الجلسة الوحيدة', () => {
   it('وتبقى متزامنةً — فيها أمانُها', () => {
     expect(claimSession.constructor.name).toBe('Function');
     expect(claimSession.constructor.name).not.toBe('AsyncFunction');
+  });
+});
+
+/**
+ * أعدادُ البيئة — والصفرُ فيها عددٌ لا غياب.
+ *
+ * وكان يُكتب `parseInt(...) || الافتراضيّ`، فيبتلع الصفرَ لأنه كاذبٌ في
+ * جافاسكربت. فمن كتب `GEMINI_MAX_LIVE_SESSIONS=0` يريد إغلاقَ الميزة
+ * وجد خمسين مفتوحة ولا شيءَ يقول له إن ضبطَه أُهمل — وإعدادٌ لا أثرَ
+ * له أسوأُ من إعدادٍ لا وجودَ له. **وأظهره اختبارُ حلقة المحاسبة**: كنتُ
+ * أضبط السقفَ صفراً لأرى القطع، فلم يُقطَع.
+ */
+describe('أعدادُ البيئة', () => {
+  const withEnv = (value, fn) => {
+    const before = process.env.SH5E_TEST_NUMBER;
+    if (value === undefined) delete process.env.SH5E_TEST_NUMBER;
+    else process.env.SH5E_TEST_NUMBER = value;
+    try {
+      return fn();
+    } finally {
+      if (before === undefined) delete process.env.SH5E_TEST_NUMBER;
+      else process.env.SH5E_TEST_NUMBER = before;
+    }
+  };
+
+  const read = (value) =>
+    withEnv(value, () => envInt('SH5E_TEST_NUMBER', 50));
+
+  it('الصفرُ صفر لا افتراضيّ', () => {
+    expect(read('0')).toBe(0);
+  });
+
+  it('والعددُ كما هو', () => {
+    expect(read('7')).toBe(7);
+  });
+
+  it('وما ليس عدداً يعود إلى الافتراضيّ', () => {
+    expect(read(undefined)).toBe(50);
+    expect(read('')).toBe(50);
+    expect(read('ليس عدداً')).toBe(50);
+  });
+
+  it('والسالبُ يُقصّ عند الصفر ولا يُقلَب معنىً', () => {
+    expect(read('-3')).toBe(0);
   });
 });

@@ -39,6 +39,21 @@ const MODEL = () =>
   process.env.GEMINI_LIVE_MODEL || 'models/gemini-live-2.5-flash-preview';
 
 /**
+ * عددٌ من البيئة — **والصفرُ فيه عددٌ لا غياب.**
+ *
+ * وكان يُكتب `parseInt(...) || الافتراضيّ`، وذاك يبتلع الصفرَ لأنه
+ * كاذبٌ في جافاسكربت: فمن كتب `GEMINI_MAX_LIVE_SESSIONS=0` يريد إغلاقَ
+ * الميزة وجد خمسين مفتوحة، ولا شيءَ يقول له إن ما ضبطه أُهمل. وضبطُ
+ * إعدادٍ لا أثرَ له أسوأُ من إعدادٍ لا وجودَ له.
+ *
+ * وما لم يُفهَم عدداً يعود إلى الافتراضيّ، وما كان سالباً يُقصّ عند الصفر.
+ */
+const envInt = (name, fallback) => {
+  const raw = parseInt(process.env[name], 10);
+  return Number.isFinite(raw) ? Math.max(0, raw) : fallback;
+};
+
+/**
  * تنقيةُ المفتاح من كل ما يُكتب في السجلّ.
  *
  * والمفتاحُ في العنوان — هكذا تطلبه الواجهةُ الحيّة، لا خياراً لنا فيه.
@@ -178,7 +193,7 @@ const TICK_SECONDS = 30;
  * نُسيت مفتوحةً في جيبٍ تُنفق كما تُنفق قناةٌ يتكلّم فيها صاحبُها.
  */
 const maxSessionSeconds = () =>
-  (parseInt(process.env.GEMINI_MAX_SESSION_MINUTES, 10) || 60) * 60;
+  envInt('GEMINI_MAX_SESSION_MINUTES', 60) * 60;
 
 /**
  * سقفٌ عامّ لعدد الجلسات المفتوحة في الخادم كلِّه.
@@ -195,8 +210,7 @@ const maxSessionSeconds = () =>
  * حينئذٍ نقلُ الثلاثة إلى مخزنٍ مشترك — يُذكَر هنا كي لا يُكتشَف
  * بالفاتورة.
  */
-const maxLiveSessions = () =>
-  parseInt(process.env.GEMINI_MAX_LIVE_SESSIONS, 10) || 50;
+const maxLiveSessions = () => envInt('GEMINI_MAX_LIVE_SESSIONS', 50);
 
 /**
  * حارسُ الطَّرق على الباب.
@@ -307,11 +321,25 @@ const say = (socket, type, data = {}) => {
  *
  * @param {import('http').Server} server
  */
-function attachGeminiBridge(server) {
+function attachGeminiBridge(server, options = {}) {
   if (!process.env.GEMINI_API_KEY) {
     logger.warn('Gemini live bridge disabled — GEMINI_API_KEY is not set');
     return null;
   }
+
+  /**
+   * عنوانُ Gemini ونبضةُ المحاسبة — يُحقنان ولا يُقرآن من البيئة وحدها.
+   *
+   * وهذا ما يجعل حلقةَ المحاسبة قابلةً للاختبار: يُنصَب خادمُ WebSocket
+   * محلّيٌّ مكانَ Gemini، وتُقصَّر النبضةُ إلى جزءٍ من الثانية، فيُرى
+   * الخصمُ يقع والقناةُ تُقطَع عند النفاد. وهي أكثفُ ما في هذا الملفّ
+   * وأمسُّه بالمال، وكانت بلا اختبارٍ بحجّة أنه «لا مفتاحَ هنا» — ولا
+   * يلزمها مفتاح.
+   *
+   * و`server.js` تُناديها بلا خيارات، فتعمل من البيئة كما كانت.
+   */
+  const upstreamUrl = options.url || geminiUrl;
+  const tickMs = (options.tickSeconds || TICK_SECONDS) * 1000;
 
   /**
    * سقفُ الإطار الواحد.
@@ -453,13 +481,19 @@ function attachGeminiBridge(server) {
     }
 
     const mode = url.searchParams.get('mode') === 'recite' ? 'recite' : 'talk';
-    const startedAt = Date.now();
+    /**
+     * ولا يبدأ العدّادُ إلا حين تُفتح وصلةُ Gemini فعلاً.
+     *
+     * وكان يبدأ عند قبول المصافحة — قبل أن تُبنى الوصلةُ أصلاً — فيدفع
+     * الطالبُ ثمنَ مصافحةٍ بطيئة، ويدفع ثمنَ وصلةٍ **لم تُفتح قطّ** إن
+     * تعثّرت: `finish` تُسوّي ما مضى ولو لم يُقدَّم له شيء. وهي ثوانٍ
+     * قليلة، ولكنّها ثوانٍ لا مقابلَ لها — والحسابُ حسابٌ.
+     */
+    let startedAt = null;
+    let settledAt = null;
     let upstream = null;
     let closed = false;
     let meter = null;
-
-    /** حتى أيّ لحظةٍ حوسبت الجلسة — وما بعدها دَينٌ لم يُخصَم بعد */
-    let settledAt = startedAt;
     let subscribed = access.subscribed === true;
     /** آخرُ سببٍ قالته القاعدة — به يُقال للطالب لماذا انقطع */
     let lastReason = null;
@@ -472,6 +506,8 @@ function attachGeminiBridge(server) {
      * التالية. ولولا ذلك لَخسر الطالبُ في كل تسويةٍ كسراً، أو خسرناه.
      */
     const settle = async () => {
+      // ما لم يبدأ العدّادُ فلا شيءَ يُحاسَب: الوصلةُ لم تُفتح بعد
+      if (settledAt === null) return true;
       const seconds = Math.floor((Date.now() - settledAt) / 1000);
       if (seconds <= 0) return true;
       settledAt += seconds * 1000;
@@ -492,7 +528,7 @@ function attachGeminiBridge(server) {
       // لا تُحذَف إلا إن كانت هي هذه: جلسةٌ أحدثُ حلّت محلَّها، وحذفُها
       // هنا يترك الجديدةَ بلا قيدٍ فتُفتح ثالثةٌ إلى جانبها
       if (live.get(key) === client) live.delete(key);
-      const seconds = (Date.now() - startedAt) / 1000;
+      const seconds = startedAt === null ? 0 : (Date.now() - startedAt) / 1000;
       try {
         await settle();
       } catch (error) {
@@ -534,7 +570,8 @@ function attachGeminiBridge(server) {
     meter = setInterval(async () => {
       if (closed) return;
       try {
-        if ((Date.now() - startedAt) / 1000 >= maxSessionSeconds()) {
+        if (startedAt !== null
+            && (Date.now() - startedAt) / 1000 >= maxSessionSeconds()) {
           say(client, 'denied', { code: 'session_limit' });
           await finish('session_limit');
           return;
@@ -562,13 +599,13 @@ function attachGeminiBridge(server) {
           user: String(user._id), error: scrub(error.message)
         });
       }
-    }, TICK_SECONDS * 1000);
+    }, tickMs);
     meter.unref?.();
 
     try {
       // وسقفُ الإطار على الصاعدة كما على النازلة: Gemini مأمونٌ،
       // ولكنّ التناظرَ أرخصُ من الثقة
-      upstream = new WebSocket(geminiUrl(), { maxPayload: 256 * 1024 });
+      upstream = new WebSocket(upstreamUrl(), { maxPayload: 256 * 1024 });
     } catch (error) {
       logger.error('Gemini connect failed', { error: scrub(error.message) });
       say(client, 'error', { message: 'تعذّر الاتصال بالمساعد' });
@@ -577,6 +614,10 @@ function attachGeminiBridge(server) {
     }
 
     upstream.on('open', () => {
+      // هنا يبدأ ما يُحاسَب عليه: قبل هذه اللحظة لم يُفتَح شيء
+      startedAt = Date.now();
+      settledAt = startedAt;
+
       // الإعداد أوّلَ ما يُرسَل: النموذجُ وصوتُه ووصفُ دوره
       upstream.send(JSON.stringify(buildSetup(mode)));
       say(client, 'ready', { mode });
@@ -627,6 +668,7 @@ function attachGeminiBridge(server) {
 module.exports = {
   attachGeminiBridge,
   claimSession,
+  envInt,
   clientIp,
   authorize,
   buildSetup,
