@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/plan_schedule.dart';
 import '../../models/term_plan.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../providers/study_plan_provider.dart';
 import '../../utils/theme.dart';
@@ -23,6 +24,20 @@ class StudyPlansScreen extends StatefulWidget {
 }
 
 class _StudyPlansScreenState extends State<StudyPlansScreen> {
+  /// هل يملك القارئُ هذه الخطط إنشاءً وتعديلاً وحذفاً؟
+  ///
+  ///   خطط الدار   — مالكُها ومشرفُها
+  ///   خطط الحلقة  — هما وشيخُ الحلقة التي فُتحت خططُها
+  ///
+  /// والشاشةُ تُفتح للشيخ من إعدادات حلقته وحدها، فوجودُه هنا مع
+  /// `groupId` كافٍ — وحارسُ الخادم هو الفيصل على كل حال.
+  bool get _canManage {
+    final user = context.read<AuthProvider>().user;
+    if (user == null) return false;
+    if (user.canManage) return true;
+    return user.isTeacher && widget.groupId != null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -190,11 +205,13 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
             ? 'الخطط الدراسية'
             : 'خطة ${widget.groupName ?? 'الحلقة'}'),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _createPlan,
-        icon: const Icon(Icons.add),
-        label: const Text('خطة جديدة'),
-      ),
+      floatingActionButton: _canManage
+          ? FloatingActionButton.extended(
+              onPressed: _createPlan,
+              icon: const Icon(Icons.add),
+              label: const Text('خطة جديدة'),
+            )
+          : null,
       body: Consumer<StudyPlanProvider>(
         builder: (context, provider, _) {
           if (provider.isLoading && provider.plans.isEmpty) {
@@ -220,6 +237,7 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
                     onAssign: _assign,
                     onEdit: _editPlan,
                     onKpis: _showKpis,
+                    canManage: _canManage,
                   ),
             ),
           );
@@ -245,12 +263,19 @@ class _PlanCard extends StatelessWidget {
   final Future<void> Function(Map<String, dynamic>) onAssign;
   final Future<void> Function(Map<String, dynamic>) onEdit;
   final Future<void> Function(Map<String, dynamic>) onKpis;
+
+  /// هل يملك القارئُ هذه الخطة؟ خطةُ الدار لمالكها ومشرفها، وخطةُ
+  /// الحلقة لهما ولشيخها — والأزرارُ تتبع ذلك، فلا يُعرَض زرٌّ يردّه
+  /// الخادمُ بـ«غير مصرح لك» كلّما كُبس
+  final bool canManage;
+
   const _PlanCard({
     required this.plan,
     required this.onDelete,
     required this.onAssign,
     required this.onEdit,
     required this.onKpis,
+    required this.canManage,
   });
 
   /// «١ أيلول ← ٢٢ كانون الأول» — مدّة الفصل كما تُقرأ
@@ -297,7 +322,7 @@ class _PlanCard extends StatelessWidget {
                 ),
                 // الإسناد هو ما يُنشئ جدول كل طالب — وبلا زرّه تبقى
                 // الخطة ورقةً لا أثر لها في شاشة التسميع
-                if (_hasSchedule(plan))
+                if (canManage && _hasSchedule(plan))
                   IconButton(
                     icon: const Icon(Icons.person_add_alt,
                         color: AppTheme.primaryColor),
@@ -311,16 +336,18 @@ class _PlanCard extends StatelessWidget {
                   tooltip: 'مؤشرات الإنجاز',
                   onPressed: () => onKpis(plan),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined),
-                  tooltip: 'تعديل',
-                  onPressed: () => onEdit(plan),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline, color: Colors.red),
-                  tooltip: 'حذف',
-                  onPressed: () => onDelete(plan),
-                ),
+                if (canManage) ...[
+                  IconButton(
+                    icon: const Icon(Icons.edit_outlined),
+                    tooltip: 'تعديل',
+                    onPressed: () => onEdit(plan),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    tooltip: 'حذف',
+                    onPressed: () => onDelete(plan),
+                  ),
+                ],
               ],
             ),
             if (span.isNotEmpty) ...[

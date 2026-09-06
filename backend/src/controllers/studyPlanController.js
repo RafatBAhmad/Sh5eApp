@@ -126,6 +126,45 @@ function applyWeeklyCount(fields, body = {}, { always = false } = {}) {
   fields.term.meetingsPerWeek = derived ? derived.perWeek : null;
 }
 
+/**
+ * من يملك خطةً قائمة — تعديلاً وحذفاً؟
+ *
+ *   خطة الدار    — مالك الدار والمشرف
+ *   خطة الحلقة   — هما وشيخُ تلك الحلقة
+ *   خطة الطالب   — هما والشيخُ المسؤول عن ذلك الطالب
+ *
+ * وموضعٌ واحد للحكم يخدم التعديل والحذف: بابان بحارسين يفترقان بمرور
+ * الوقت، فيُمنع من التعديل من يُؤذن له بالحذف أو العكس.
+ *
+ * @returns {Promise<string|null>} سببُ المنع، أو null إن جاز
+ */
+async function planDenialReason(req, plan) {
+  if (['super_admin', 'admin'].includes(req.user.role)) return null;
+
+  if (plan.scope === 'group') {
+    // `plan.group` الفارغ يُسقط المفتاح من الاستعلام فيُطابق أيَّ حلقةٍ
+    // في الدار — فيُفحَص قبل السؤال لا بعده
+    if (!plan.group) return 'غير مصرح لك';
+    const group = await Group.findOne({
+      _id: plan.group,
+      institute: req.user.institute
+    }).select('teacher').lean();
+    if (!group || group.teacher.toString() !== req.user._id.toString()) {
+      return 'يمكنك التصرّف في خطة حلقتك أنت فقط';
+    }
+    return null;
+  }
+
+  if (plan.scope === 'student' && plan.student) {
+    return (await canViewStudent(req, plan.student))
+      ? null
+      : 'غير مصرح لك بهذا الطالب';
+  }
+
+  // خطة الدار — لا يمسّها إلا مالكُها ومشرفُها
+  return 'الخطط العامة يديرها المدير أو المشرف';
+}
+
 // @desc    قائمة الخطط العامة للدار
 // @route   GET /api/study-plans
 // @access  Private (institute members — الطلاب يرون العامة أيضاً)
@@ -304,30 +343,9 @@ exports.updatePlan = async (req, res) => {
     // وخطةُ الحلقة داخلةٌ هنا لأنها خطّته هو: يضعها في `createPlan` ثم
     // يعيّن عدد اللقاءات ويقسّم المقرّر — فمنعُه من تعديلها بعد إنشائها
     // يجعلها بابًا يُفتح مرةً ولا يُغلق.
-    if (!['super_admin', 'admin'].includes(req.user.role)) {
-      if (plan.scope === 'group') {
-        // `plan.group` الفارغ يُسقط المفتاح من الاستعلام فيُطابق أيَّ
-        // حلقةٍ في الدار — فيُفحَص قبل السؤال لا بعده
-        if (!plan.group) {
-          return res.status(403).json({ success: false, message: 'غير مصرح لك' });
-        }
-        const group = await Group.findOne({
-          _id: plan.group,
-          institute: req.user.institute
-        }).select('teacher').lean();
-        if (!group || group.teacher.toString() !== req.user._id.toString()) {
-          return res.status(403).json({
-            success: false,
-            message: 'يمكنك تعديل خطة حلقتك أنت فقط'
-          });
-        }
-      } else if (plan.scope === 'student' && plan.student) {
-        if (!(await canViewStudent(req, plan.student))) {
-          return res.status(403).json({ success: false, message: 'غير مصرح لك بهذا الطالب' });
-        }
-      } else {
-        return res.status(403).json({ success: false, message: 'غير مصرح لك' });
-      }
+    const denied = await planDenialReason(req, plan);
+    if (denied) {
+      return res.status(403).json({ success: false, message: denied });
     }
 
     const fields = pickPlanFields(req.body);
@@ -367,17 +385,45 @@ exports.updatePlan = async (req, res) => {
 
 // @desc    حذف خطة
 // @route   DELETE /api/study-plans/:id
-// @access  Private (super_admin, admin)
+// @access  Private (المدير والمشرف، والشيخ لخطة حلقته وخطط طلابه)
+//
+// ومن ملك إنشاءها ملك حذفها: كان الشيخ يضع خطة حلقته ولا يستطيع رفعها
+// إن أخطأ فيها، فتبقى في وجهه إلى أن يفرغ له مشرفٌ — بابٌ يُفتح مرةً
+// ولا يُغلق.
 exports.deletePlan = async (req, res) => {
   try {
-    const plan = await StudyPlan.findOneAndDelete({
+    const plan = await StudyPlan.findOne({
       _id: req.params.id,
       institute: req.user.institute
     });
     if (!plan) {
       return res.status(404).json({ success: false, message: 'الخطة غير موجودة' });
     }
-    res.status(200).json({ success: true, message: 'تم حذف الخطة' });
+
+    const denied = await planDenialReason(req, plan);
+    if (denied) {
+      return res.status(403).json({ success: false, message: denied });
+    }
+
+    await StudyPlan.deleteOne({ _id: plan._id });
+
+    // وجداولُ طلابها تُطفَأ معها.
+    //
+    // كانت تبقى بعدها يتيمةً تُعرَض في بطاقات الطالب بلا خطةٍ تُنسب
+    // إليها. **ولا تُحذف** لأن فيها ما جرى: حالُ كل لقاء وعلامتُه —
+    // فحذفُ ورقةٍ لا يجوز أن يمحو تاريخاً، والإطفاءُ يُخفيها ويُبقيه.
+    const { modifiedCount } = await PlanProgress.updateMany(
+      { plan: plan._id, institute: req.user.institute, isActive: true },
+      { isActive: false }
+    );
+
+    res.status(200).json({
+      success: true,
+      message: modifiedCount > 0
+        ? `تم حذف الخطة وإيقاف ${modifiedCount} جدولاً مبنيّاً عليها`
+        : 'تم حذف الخطة',
+      data: { schedulesStopped: modifiedCount }
+    });
   } catch (error) {
     logger.error('Error in deletePlan:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في حذف الخطة' });

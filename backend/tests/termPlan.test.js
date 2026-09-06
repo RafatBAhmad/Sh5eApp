@@ -1,6 +1,6 @@
 const request = require('supertest');
 const app = require('../src/server');
-const { createInstituteFixture } = require('./helpers');
+const { createInstituteFixture, loginUser } = require('./helpers');
 const Group = require('../src/models/Group');
 const PlanProgress = require('../src/models/PlanProgress');
 
@@ -235,6 +235,107 @@ describe('الخطة الفصلية', () => {
         request(app).put(`/api/study-plans/${plan.body.data._id}`), fx.teacher
       ).send({ term: { totalMeetings: 5 } });
       expect(res.statusCode).toBe(403);
+    });
+
+    it('ومن ملك إنشاءها ملك حذفها', async () => {
+      const term = await makeTermPlan();
+      const plan = (await makeCirclePlan(term._id)).body.data;
+
+      const res = await auth(
+        request(app).delete(`/api/study-plans/${plan._id}`), fx.teacher
+      );
+      expect(res.statusCode).toBe(200);
+    });
+
+    it('ولا يحذف الشيخ خطة الدار', async () => {
+      const term = await makeTermPlan();
+      const res = await auth(
+        request(app).delete(`/api/study-plans/${term._id}`), fx.teacher
+      );
+      expect(res.statusCode).toBe(403);
+    });
+
+    it('ولا خطة حلقةٍ ليست له', async () => {
+      const term = await makeTermPlan();
+      const other = await Group.create({
+        name: 'حلقة ثالثة',
+        institute: fx.institute._id || fx.institute.id,
+        teacher: fx.owner.id
+      });
+      const plan = await auth(
+        request(app).post('/api/study-plans'), fx.owner
+      ).send({
+        title: 'خطة حلقةٍ أخرى',
+        period: 'term',
+        scope: 'group',
+        group: other._id.toString(),
+        parent: term._id
+      });
+
+      const res = await auth(
+        request(app).delete(`/api/study-plans/${plan.body.data._id}`),
+        fx.teacher
+      );
+      expect(res.statusCode).toBe(403);
+    });
+
+    it('وحذفُها يُطفئ جداولَ طلابها ولا يمحو ما جرى فيها', async () => {
+      const term = await makeTermPlan();
+      const plan = (await makeCirclePlan(term._id)).body.data;
+      await auth(request(app).post('/api/plan-progress/assign'), fx.teacher)
+        .send({ planId: plan._id, groupId });
+      expect(await PlanProgress.countDocuments({ isActive: true })).toBe(2);
+
+      const res = await auth(
+        request(app).delete(`/api/study-plans/${plan._id}`), fx.teacher
+      );
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.schedulesStopped).toBe(2);
+      // أُطفئت فلا تُعرَض، وبقيت فلا يضيع ما سُجّل فيها
+      expect(await PlanProgress.countDocuments({ isActive: true })).toBe(0);
+      expect(await PlanProgress.countDocuments()).toBe(2);
+    });
+
+    it('والشيخ يحذف الخطة الفردية لطالبه لا لغيره', async () => {
+      const mine = await auth(
+        request(app).post('/api/study-plans'), fx.teacher
+      ).send({
+        title: 'خطة محمد',
+        period: 'term',
+        scope: 'student',
+        student: fx.student.id
+      });
+      expect(mine.statusCode).toBe(201);
+
+      const ok = await auth(
+        request(app).delete(`/api/study-plans/${mine.body.data._id}`),
+        fx.teacher
+      );
+      expect(ok.statusCode).toBe(200);
+
+      // طالبٌ خارج حلقاته: لا إنشاءً ولا حذفاً
+      const outsider = await loginUser({
+        phoneNumber: '+966500000009',
+        name: 'سالم فؤاد ناصر الغريب'
+      });
+      await auth(request(app).post('/api/institutes/join'), outsider)
+        .send({ inviteCode: fx.institute.inviteCode });
+      const theirs = await auth(
+        request(app).post('/api/study-plans'), fx.owner
+      ).send({
+        title: 'خطة سالم',
+        period: 'term',
+        scope: 'student',
+        student: outsider.user.id
+      });
+      expect(theirs.statusCode).toBe(201);
+
+      const denied = await auth(
+        request(app).delete(`/api/study-plans/${theirs.body.data._id}`),
+        fx.teacher
+      );
+      expect(denied.statusCode).toBe(403);
     });
 
     it('ترفض خطةً أمّاً من دارٍ أخرى', async () => {
