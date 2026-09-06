@@ -16,12 +16,13 @@ const dhikrItemSchema = new mongoose.Schema({
     match: [/^[a-z0-9_-]{2,60}$/, 'مفتاح الذكر حروفٌ لاتينية صغيرة وأرقام']
   },
   // البابُ بمفتاحه لا بمعرّفه: البذرة تُكتب بيدٍ، والمفاتيح تُقرأ
+  // ولا `index: true` هنا: الفهرس المركّب أدناه يبدأ بـ`category` فيخدم
+  // الاستعلامَ عنها وحدها، وفهرسٌ ثانٍ يُصان مع كل كتابةٍ بلا فائدة
   category: {
     type: String,
     required: true,
     trim: true,
-    lowercase: true,
-    index: true
+    lowercase: true
   },
   // عنوانٌ قصير يُعرَض فوق النصّ («آية الكرسي»)، وقد يخلو
   title: { type: String, trim: true, default: '', maxlength: 160 },

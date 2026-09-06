@@ -94,6 +94,21 @@ describe('الأذكار العامة', () => {
       expect(fresh.body.data.items[0].key).toBe('a3');
     });
 
+    it('والمزامنةُ تُرتَّب بالتعديل لا بترتيب العرض', async () => {
+      // لأن الجواب يُقصّ عند حدٍّ: لو قُصَّ وهو مرتَّبٌ بالعرض لكان آخرُ
+      // ما فيه تاريخاً عشوائياً، فيستأنف العميلُ منه ويقفز فوق ما عُدّل
+      // قبله ولم يصله
+      const start = new Date(Date.now() - 60000).toISOString();
+      const res = await request(app)
+        .get(`/api/public/dhikr/items?since=${encodeURIComponent(start)}`);
+
+      expect(res.statusCode).toBe(200);
+      const stamps = res.body.data.items
+        .map((i) => new Date(i.updatedAt).getTime());
+      const sorted = [...stamps].sort((a, b) => a - b);
+      expect(stamps).toEqual(sorted);
+    });
+
     it('وتاريخُ مزامنةٍ فاسد يُردّ لا يُتجاهَل', async () => {
       const res = await request(app)
         .get(`/api/public/dhikr/items?since=${encodeURIComponent('ليس تاريخاً')}`);

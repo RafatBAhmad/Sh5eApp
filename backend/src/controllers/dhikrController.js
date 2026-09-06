@@ -84,9 +84,23 @@ exports.getItems = async (req, res) => {
       filter.category = key;
     }
 
+    /**
+     * الترتيب يختلف بحسب المقصود:
+     *
+     *   بلا `since` — عرضٌ أوّل: بالباب ثم بترتيب العرض.
+     *   مع `since`  — مزامنة: **بالتعديل**، لأن الجواب قد يُقصّ عند
+     *                 `MAX_ITEMS`. ولو قُصَّ وهو مرتَّبٌ بالعرض لكان
+     *                 آخرُ ما فيه تاريخاً عشوائياً، فيستأنف العميل منه
+     *                 ويقفز فوق أذكارٍ عُدّلت قبله ولم تصله — نقصٌ صامت
+     *                 لا يظهر إلا بعد أن تكثر الأذكار.
+     */
+    const sort = since
+      ? { updatedAt: 1, key: 1 }
+      : { category: 1, order: 1, key: 1 };
+
     const items = await DhikrItem.find(filter)
       .select('key category title text repeat source virtue audioUrl order isActive updatedAt')
-      .sort({ category: 1, order: 1, key: 1 })
+      .sort(sort)
       .limit(MAX_ITEMS)
       .lean();
 

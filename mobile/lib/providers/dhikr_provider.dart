@@ -17,6 +17,17 @@ class DhikrProvider with ChangeNotifier {
   bool get isEmpty => _bundle.isEmpty;
   List<DhikrCategory> get categories => _bundle.visibleCategories;
 
+  /// وضعُ أذكارٍ جاهزةٍ بلا أصلٍ مرفق ولا قرص — للاختبار وحده.
+  ///
+  /// قواعدُ المسبحة (الوقوفُ عند العدد، وعدُّ ما تمّ في الباب) تُختبَر
+  /// بها، ولولاها لَلزم تشغيلُ حزم الأصول والملفات في اختبار وحدة.
+  @visibleForTesting
+  void seedForTest(DhikrBundle bundle, {Map<String, int>? counters}) {
+    _bundle = bundle;
+    if (counters != null) _counters = Map.of(counters);
+    _loaded = true;
+  }
+
   /// كم مرّةً كُبس هذا الذكر اليوم
   int countOf(String key) => _counters[key] ?? 0;
 
