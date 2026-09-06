@@ -406,7 +406,24 @@ exports.deletePlan = async (req, res) => {
     }
 
     await StudyPlan.deleteOne({ _id: plan._id });
-    res.status(200).json({ success: true, message: 'تم حذف الخطة' });
+
+    // وجداولُ طلابها تُطفَأ معها.
+    //
+    // كانت تبقى بعدها يتيمةً تُعرَض في بطاقات الطالب بلا خطةٍ تُنسب
+    // إليها. **ولا تُحذف** لأن فيها ما جرى: حالُ كل لقاء وعلامتُه —
+    // فحذفُ ورقةٍ لا يجوز أن يمحو تاريخاً، والإطفاءُ يُخفيها ويُبقيه.
+    const { modifiedCount } = await PlanProgress.updateMany(
+      { plan: plan._id, institute: req.user.institute, isActive: true },
+      { isActive: false }
+    );
+
+    res.status(200).json({
+      success: true,
+      message: modifiedCount > 0
+        ? `تم حذف الخطة وإيقاف ${modifiedCount} جدولاً مبنيّاً عليها`
+        : 'تم حذف الخطة',
+      data: { schedulesStopped: modifiedCount }
+    });
   } catch (error) {
     logger.error('Error in deletePlan:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في حذف الخطة' });
