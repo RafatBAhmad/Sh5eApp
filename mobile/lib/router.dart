@@ -36,6 +36,7 @@ import 'screens/admin/study_plans_screen.dart';
 import 'screens/admin/subscription_screen.dart';
 import 'screens/members/student_plan_screen.dart';
 import 'screens/ai/ai_paywall_screen.dart';
+import 'screens/ai/wake_calls_screen.dart';
 import 'screens/dhikr/dhikr_categories_screen.dart';
 import 'screens/dhikr/dhikr_items_screen.dart';
 import 'screens/plans/meetings_screen.dart';
@@ -94,7 +95,9 @@ GoRouter createRouter(AuthProvider authProvider) {
         // **وشيخي AI يخصّ الشخص لا الدار** — فمن لا دارَ له يشترك
         // ويستعمل. ولولا هذا الاستثناء لَرُدّ إلى الانتساب قبل أن يرى
         // البوّابة، والخادمُ يفتحها له صراحةً: تناقضٌ بين الطرفين.
-        if (location == '/ai') return null;
+        //
+        // وبالبادئة لا بالمساواة، ليشمل شاشاتِه الداخلية كمنبّه الصلاة
+        if (location == '/ai' || location.startsWith('/ai/')) return null;
         final isDevRoute = location == '/developer';
         if (isDevRoute && authProvider.user?.isPlatformAdmin == true) {
           return null;
@@ -138,6 +141,12 @@ GoRouter createRouter(AuthProvider authProvider) {
       GoRoute(
         path: '/ai',
         builder: (context, state) => const AiPaywallScreen(),
+      ),
+      // منبّه الصلاة — يُفتح من بوّابة الذكاء، ويُقرَأ ولو انقضى
+      // الاشتراك: من انقضى اشتراكه يرى منبّهاته ويُطفئها
+      GoRoute(
+        path: '/ai/wake-calls',
+        builder: (context, state) => const WakeCallsScreen(),
       ),
       // الأذكار والأدعية — مفتوحةٌ للناس كافّة (انظر `isPublicRoute`)
       GoRoute(

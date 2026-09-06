@@ -205,6 +205,9 @@ if (require.main === module) {
   require('./jobs/subscriptionJob').startSubscriptionJob();
   // تذكير طلاب الحلقات قبل مواعيدها (نصف ساعة، ثم عشر دقائق)
   require('./jobs/sessionReminderJob').startSessionReminderJob();
+  // منبّه الصلاة بالاتصال — كلَّ دقيقة: هذا منبّهُ فجر، ودقيقةٌ فيه
+  // ليست كدقيقةٍ في تذكير حلقة
+  require('./jobs/wakeCallJob').startWakeCallJob();
 
   // زرعُ الأذكار: التطبيق يحمل نصوصَها مرفقةً فيه، وهذه لتحديثها من
   // الخادم. تُزرع مرّةً لكل نسخةٍ من البذرة، وتعثّرُها لا يُفشل الإقلاع.

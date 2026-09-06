@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/ai_access.dart';
@@ -81,6 +82,14 @@ class _AiPaywallScreenState extends State<AiPaywallScreen> {
                       ),
                     ),
                   ),
+                const SizedBox(height: 14),
+                // منبّه الصلاة يُفتح ولو انقضى الاشتراك: من انقضى اشتراكه
+                // يرى منبّهاته ويُطفئها — ولا يُحبَس عنها لأنه لم يدفع
+                OutlinedButton.icon(
+                  onPressed: () => context.push('/ai/wake-calls'),
+                  icon: const Icon(Icons.phone_in_talk_outlined, size: 18),
+                  label: const Text('منبّه الصلاة بالاتصال'),
+                ),
                 const SizedBox(height: 14),
                 Text(
                   'يُخصَم الرصيد بقدر ما تتكلّم فعلاً — بالثانية لا بالدقيقة.',

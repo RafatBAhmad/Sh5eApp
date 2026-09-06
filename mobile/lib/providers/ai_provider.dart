@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/ai_access.dart';
+import '../models/wake_call.dart';
 import '../services/api_service.dart';
 import '../utils/exceptions.dart';
 
@@ -35,6 +36,164 @@ class AiProvider with ChangeNotifier {
     } finally {
       _loading = false;
       notifyListeners();
+    }
+  }
+
+  // ===== منبّه الصلاة بالاتصال =====
+
+  List<WakeCall> _alarms = const [];
+
+  /// هل تهيّأ الاتصال الصوتي في الخادم؟ — تُعطَّل الميزةُ إن لم يتهيّأ،
+  /// فلا يجدول أحدٌ منبّهاً لا يرنّ
+  bool _voiceReady = false;
+
+  List<WakeCall> get alarms => _alarms;
+  bool get voiceReady => _voiceReady;
+
+  /// هل تعذّر جلبُ المنبّهات؟ — تُفرَّق بها الشاشةُ بين «لا منبّهات» و«لم
+  /// تصل». وبدونها يرى من انقطع اتصالُه شاشةً تقول «لا منبّهات بعد»
+  /// فيظنّ أنها ضاعت.
+  bool _alarmsFailed = false;
+  bool get alarmsFailed => _alarmsFailed;
+
+  Future<void> fetchAlarms() async {
+    try {
+      final res = await _api.get('/ai/wake-calls', requiresAuth: true);
+      if (res['success'] == true) {
+        final data = Map<String, dynamic>.from(res['data'] as Map);
+        _alarms = (data['alarms'] as List? ?? const [])
+            .map((e) => WakeCall.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+        _voiceReady = data['voiceReady'] == true;
+        _alarmsFailed = false;
+        _error = null;
+        _syncOffsets();
+      } else {
+        _alarmsFailed = true;
+        _error = res['message']?.toString() ?? 'تعذّر جلب المنبّهات';
+      }
+    } on AppException catch (e) {
+      _alarmsFailed = true;
+      _error = e.message;
+    } catch (_) {
+      _alarmsFailed = true;
+      _error = 'تعذّر جلب المنبّهات';
+    } finally {
+      // في كل الأحوال: النجاحُ والفشلُ كلاهما يُغيّر ما تعرضه الشاشة
+      notifyListeners();
+    }
+  }
+
+  /// مواءمةُ فارق التوقيت مع ساعة الجهاز.
+  ///
+  /// الفارق يُلتقَط يوم الجدولة، ثم يأتي التوقيت الصيفي فيتغيّر — فيرنّ
+  /// منبّهُ الفجر قبل وقته بساعةٍ أو بعده، ولا يدري صاحبُه لماذا. فيُقاس
+  /// عند كل قراءةٍ ويُصحَّح ما اختلف، بلا سؤالٍ ولا إزعاج.
+  ///
+  /// ومن سافر يجد منبّهه على توقيت بلده الجديد — وذاك المقصود: الساعة
+  /// التي اختارها ساعةُ حائطٍ لا لحظةٌ في الزمن.
+  void _syncOffsets() {
+    final device = DateTime.now().timeZoneOffset.inMinutes;
+    final drifted =
+        _alarms.where((a) => a.utcOffsetMinutes != device).toList();
+    if (drifted.isEmpty) return;
+    for (final alarm in drifted) {
+      _api.patch('/ai/wake-calls/${alarm.id}',
+          {'utcOffsetMinutes': device}, requiresAuth: true).catchError(
+        // مواءمةٌ صامتة: تعذّرُها لا يُعرَض، وتُعاد في القراءة التالية
+        (_) => <String, dynamic>{},
+      );
+    }
+  }
+
+  /// جدولةُ منبّه. وفارقُ التوقيت يُؤخذ من ساعة الجهاز نفسها: الخادم
+  /// قد يكون في قارّةٍ أخرى، فلو قيس عليه لرنّ هاتفُ الفجر ظهراً.
+  Future<bool> addAlarm({
+    required String phoneNumber,
+    required String time,
+    String prayer = 'fajr',
+    List<String> days = const [],
+    int retryMinutes = 10,
+    int retryEveryMinutes = 2,
+  }) async {
+    _error = null;
+    try {
+      final res = await _api.post('/ai/wake-calls', {
+        'phoneNumber': phoneNumber,
+        'time': time,
+        'prayer': prayer,
+        'days': days,
+        'retryMinutes': retryMinutes,
+        'retryEveryMinutes': retryEveryMinutes,
+        'utcOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
+      }, requiresAuth: true);
+      if (res['success'] == true) {
+        await fetchAlarms();
+        return true;
+      }
+      _error = res['message']?.toString();
+      return false;
+    } on AppException catch (e) {
+      _error = e.message;
+      return false;
+    } catch (_) {
+      _error = 'تعذّرت الجدولة';
+      return false;
+    }
+  }
+
+  Future<bool> setAlarmActive(String id, bool active) async {
+    try {
+      final res = await _api.patch(
+          '/ai/wake-calls/$id', {'isActive': active}, requiresAuth: true);
+      if (res['success'] == true) {
+        await fetchAlarms();
+        return true;
+      }
+      _error = res['message']?.toString() ?? 'تعذّر الحفظ';
+    } on AppException catch (e) {
+      _error = e.message;
+    } catch (_) {
+      _error = 'تعذّر الحفظ';
+    }
+    // المفتاحُ يعود إلى ما كان: بلا هذا يبقى معروضاً على حالٍ لم تُحفظ
+    notifyListeners();
+    return false;
+  }
+
+  Future<bool> deleteAlarm(String id) async {
+    try {
+      final res =
+          await _api.delete('/ai/wake-calls/$id', requiresAuth: true);
+      if (res['success'] == true) {
+        _alarms = _alarms.where((a) => a.id != id).toList();
+        notifyListeners();
+        return true;
+      }
+      _error = res['message']?.toString();
+      return false;
+    } catch (_) {
+      _error = 'تعذّر الحذف';
+      return false;
+    }
+  }
+
+  /// «استيقظت» — يُسكت الإلحاح من التطبيق.
+  ///
+  /// ومن استيقظ بالهاتف في يده لا يُعقَل أن يُنتظَر منه أن يردّ على
+  /// مكالمةٍ ليسكت الرنين.
+  Future<bool> markAwake(String id) async {
+    try {
+      final res = await _api.post(
+          '/ai/wake-calls/$id/awake', const {}, requiresAuth: true);
+      if (res['success'] == true) {
+        await fetchAlarms();
+        return true;
+      }
+      return false;
+    } catch (_) {
+      _error = 'تعذّر إيقاف الاتصال';
+      return false;
     }
   }
 
