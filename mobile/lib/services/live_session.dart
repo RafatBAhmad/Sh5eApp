@@ -12,6 +12,7 @@ import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'api_service.dart';
+import 'secure_storage_service.dart';
 
 /// وضعُ الجلسة.
 ///
@@ -149,12 +150,21 @@ class LiveSession with ChangeNotifier {
       return;
     }
 
+    // الملفُّ النشط: الرصيدُ يخصّ الملفَّ لا مالكَ الحساب، فلولا هذه
+    // الترويسة لَجرى في الصوت غيرُ ما يجري في كل طلبٍ آخر — يُحاسَب
+    // المالكُ عن جلسةِ ابنه، ويُمنَع الابنُ وله رصيد
+    final profileId = await SecureStorageService().getActiveProfile();
+
     try {
       // الرمزُ في الترويسة لا في العنوان: ما في العنوان يُكتب في سجلّات
       // الوسيط كما هو، فيبقى رمزُ دخولٍ صالحاً مكتوباً في ملفٍّ نصّي
       _channel = IOWebSocketChannel.connect(
         _bridgeUri(mode),
-        headers: {'Authorization': 'Bearer $token'},
+        headers: {
+          'Authorization': 'Bearer $token',
+          if (profileId != null && profileId.isNotEmpty)
+            'X-Active-Profile': profileId,
+        },
         pingInterval: const Duration(seconds: 20),
       );
     } catch (_) {
@@ -520,6 +530,10 @@ class LiveSession with ChangeNotifier {
 
   @override
   void dispose() {
+    // `stop` غيرُ متزامنة ولا تُنتظَر هنا، والترتيبُ مقصود: ما قبل أوّل
+    // `await` فيها يجري الآن (فتُقطَع الاشتراكات فوراً)، وما بعده يجري
+    // وقد صار `_disposed` صحيحاً — فتصير `notifyListeners` لا شيء. ولو
+    // عُكس السطران لَأخطَرت `stop` بعد `dispose` فرمت.
     stop();
     _disposed = true;
     super.dispose();

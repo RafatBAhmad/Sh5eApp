@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const User = require('../models/User');
 
 /**
@@ -9,6 +10,34 @@ const User = require('../models/User');
  * أحدهما ونُسي الآخر — فيُمنَع من HTTP من يمرّ من القناة، ولا يظهر
  * ذلك إلا لمن وقع فيه.
  */
+
+/**
+ * الملفُّ النشط: الرمزُ يمثّل مالكَ الحساب، والعملُ قد يجري باسم ملفٍّ
+ * فرعيّ من ملفّاته.
+ *
+ * **ورصيدُ الذكاء يخصّ الوثيقة لا الحساب**: لكلّ ملفٍّ فرعيٍّ رصيدُه.
+ * فلو أُخذ المالكُ دائماً لَجرى في الصوت غيرُ ما يجري في النصّ: ابنٌ
+ * له رصيدٌ يُمنَع، ورصيدُ أبيه يَنقُص في جلسةٍ ليست له.
+ *
+ * وهذا يوافق ما يفعله `protect` في مسار HTTP بترويسة `X-Active-Profile`
+ * — وهما موضعان يجب أن يتّفقا، فإن تغيّر أحدهما فليُنظَر في الآخر.
+ *
+ * @returns {Promise<string>} معرّفُ من يُحاسَب فعلاً
+ */
+async function resolveActiveProfile(ownerId, activeProfileId) {
+  const owner = String(ownerId);
+  if (!activeProfileId || String(activeProfileId) === owner) return owner;
+  // معرّفٌ فاسدٌ يرمي `CastError` لو مُرّر كما هو
+  if (!mongoose.isValidObjectId(activeProfileId)) return owner;
+
+  const profile = await User.findById(activeProfileId)
+    .select('accountOwner isActive');
+  const belongs = profile && profile.isActive !== false
+    && profile.accountOwner && String(profile.accountOwner) === owner;
+
+  // ومن ادّعى ملفّاً ليس له عاد إلى نفسه — لا يُردّ ولا يُعطى
+  return belongs ? String(profile._id) : owner;
+}
 
 /**
  * هل يُؤذَن لهذا العضو؟ — يُقرأ من القاعدة لا من الرمز.
@@ -68,4 +97,4 @@ async function chargeSeconds(userId, seconds, subscribed) {
   return updated.aiAccess();
 }
 
-module.exports = { checkEntitlement, chargeSeconds };
+module.exports = { checkEntitlement, chargeSeconds, resolveActiveProfile };

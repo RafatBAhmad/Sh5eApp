@@ -245,6 +245,36 @@ describe('شيخي AI — الاشتراك والرصيد', () => {
       expect(drained.usedSeconds).toBe(530);
     });
 
+    /**
+     * الملفُّ النشط يُحاسَب لا مالكُ الحساب.
+     *
+     * ورصيدُ الذكاء يخصّ الوثيقة: لكلّ ملفٍّ فرعيٍّ رصيدُه. وكان الصوتُ
+     * يأخذ المالكَ دائماً بينما يأخذ النصُّ الملفَّ النشط — فيُمنَع ابنٌ
+     * له رصيد، ويَنقُص رصيدُ أبيه في جلسةٍ ليست له.
+     */
+    it('ويُحاسَب الملفُّ النشط لا مالكُ الحساب', async () => {
+      const { resolveActiveProfile } =
+        require('../src/services/aiEntitlement');
+
+      const child = await User.create({
+        name: 'ابن صاحب الحساب للتجربة',
+        phoneNumber: '+966500000077',
+        accountOwner: fx.owner.id,
+        isActive: true
+      });
+
+      const resolved = await resolveActiveProfile(fx.owner.id, child._id);
+      expect(String(resolved)).toBe(String(child._id));
+
+      // ومن ادّعى ملفّاً ليس له عاد إلى نفسه — لا يُردّ ولا يُعطى
+      const stranger = await resolveActiveProfile(fx.student.id, child._id);
+      expect(String(stranger)).toBe(String(fx.student.id));
+
+      // ومعرّفٌ فاسدٌ لا يرمي `CastError` بل يعود إلى صاحبه
+      const broken = await resolveActiveProfile(fx.owner.id, 'ليس-معرّفاً');
+      expect(String(broken)).toBe(String(fx.owner.id));
+    });
+
     it('ولا يُخصَم من المشترك — اشتراكُه مدّةٌ لا عدد', async () => {
       await setAi(fx.student.id, {
         creditSeconds: 50,

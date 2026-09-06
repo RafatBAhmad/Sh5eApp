@@ -1,7 +1,11 @@
 const WebSocket = require('ws');
 const jwt = require('jsonwebtoken');
 const logger = require('../utils/logger');
-const { checkEntitlement, chargeSeconds } = require('./aiEntitlement');
+const {
+  checkEntitlement,
+  chargeSeconds,
+  resolveActiveProfile
+} = require('./aiEntitlement');
 
 /**
  * جسرُ الصوت الحيّ بين التطبيق و Gemini Live.
@@ -115,7 +119,7 @@ function buildSetup(mode) {
  * ويُقرأ المستخدمُ من القاعدة لا من الرمز وحده — كما في `requireAiAccess`
  * سواءً بسواء: الرمزُ يعيش ربع ساعة والرصيد يُنقَص في الأثناء.
  */
-async function authorize(token) {
+async function authorize(token, activeProfileId = null) {
   if (!token) return { ok: false, code: 'unauthorized' };
   let payload;
   try {
@@ -123,7 +127,9 @@ async function authorize(token) {
   } catch (_) {
     return { ok: false, code: 'unauthorized' };
   }
-  return checkEntitlement(payload.id);
+  // الرصيدُ يخصّ الملفَّ النشط لا مالكَ الحساب — كما في مسار HTTP
+  const target = await resolveActiveProfile(payload.id, activeProfileId);
+  return checkEntitlement(target);
 }
 
 /**
@@ -238,7 +244,33 @@ function attachGeminiBridge(server) {
    * كل مستخدميه. والمقاسُ ليس مقاسَ عطبٍ في مسار: مسارُ HTTP يردّ
    * ٥٠٠ لصاحبه ويمضي، وهذا يُغلق البابَ على الناس جميعاً.
    */
+  /**
+   * خادمٌ بلا مستمعِ خطأ يرمي ما يصله من أخطاءِ المقابس.
+   *
+   * و`server.js` يقتل العمليةَ عند `uncaughtException`.
+   */
+  wss.on('error', (error) =>
+    logger.error('Gemini bridge server error', { error: error.message }));
+
   wss.on('connection', (client, req) => {
+    /**
+     * مستمعُ الخطأ **أوّلَ شيءٍ وقبل كل انتظار**.
+     *
+     * ومقبسُ `ws` باعثُ أحداث: إن بعث `error` ولا مستمعَ له رمى — لا
+     * رفضاً يُلتقَط بـ`catch`، بل استثناءً متزامناً يصعد إلى
+     * `uncaughtException`، و`server.js` يقتل العمليةَ عنده.
+     *
+     * ونافذةُ الخطر هي انتظارُ `authorize`: رحلةٌ إلى قاعدة البيانات
+     * لها زمن. فمن فتح قناةً ثم قطعها في أثنائها — وذاك ما يفعله
+     * الهاتفُ حين ينقطع اتصالُه — أسقط الخادمَ على الناس جميعاً. ولا
+     * يلزمه رصيدٌ ولا اشتراك، فالقطعُ يقع قبل أن يُعرَف من هو.
+     *
+     * ويُسجَّل هنا ولا يُغلَق شيء: `openSession` تُركّب مستمعاً ثانياً
+     * يتولّى التسويةَ والإغلاق، والمستمعان يعملان معاً.
+     */
+    client.on('error', (error) =>
+      logger.warn('Gemini client socket error', { error: error.message }));
+
     openSession(client, req, live).catch((error) => {
       logger.error('Gemini connection failed', { error: error.message });
       try {
@@ -278,7 +310,7 @@ function attachGeminiBridge(server) {
       ? header.slice(7).trim()
       : null;
 
-    const auth = await authorize(token);
+    const auth = await authorize(token, req.headers['x-active-profile']);
     if (!auth.ok) {
       say(client, 'denied', { code: auth.code });
       client.close(4001, auth.code);
@@ -318,6 +350,8 @@ function attachGeminiBridge(server) {
     /** حتى أيّ لحظةٍ حوسبت الجلسة — وما بعدها دَينٌ لم يُخصَم بعد */
     let settledAt = startedAt;
     let subscribed = access.subscribed === true;
+    /** آخرُ سببٍ قالته القاعدة — به يُقال للطالب لماذا انقطع */
+    let lastReason = null;
 
     /**
      * محاسبةُ ما مضى منذ آخر تسوية.
@@ -335,6 +369,7 @@ function attachGeminiBridge(server) {
       // الاشتراكُ قد ينقضي في أثناء الجلسة، فيُعاد النظرُ فيه لا يُؤخذ
       // من لحظة الفتح
       subscribed = after.subscribed === true;
+      lastReason = after.reason;
       return after.allowed === true;
     };
 
@@ -393,8 +428,11 @@ function attachGeminiBridge(server) {
           await finish('session_limit');
           return;
         }
-        if (!(await settle())) {
-          say(client, 'denied', { code: 'insufficient' });
+        const allowed = await settle();
+        if (!allowed) {
+          // السببُ كما هو: من انقضى اشتراكه يُقال له ذلك، لا «نفد
+          // رصيدك» — والشاشةُ تعرض الشحنَ أو التجديد بحسبه
+          say(client, 'denied', { code: lastReason || 'insufficient' });
           await finish('credit_exhausted');
         }
       } catch (error) {
