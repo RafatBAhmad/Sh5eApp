@@ -147,7 +147,7 @@ API_URL=https://api.your-domain.com/api
 | `GEMINI_TRANSCRIBE_MODEL` | لا | نموذجُ التسميع — `models/gemini-3.5-transcribe-live` |
 | `GEMINI_LIVE_HOST` | لا | لا يُغيَّر إلا إن غيّرته Google |
 | `GEMINI_MAX_SESSION_MINUTES` | لا | سقفُ الجلسة (٦٠) — يلزم للمشتركين خاصّة |
-| `GEMINI_MAX_LIVE_SESSIONS` | لا | سقفُ الجلسات معاً في العملية (٥٠) |
+| `GEMINI_MAX_LIVE_SESSIONS` | لا | سقفُ الجلسات معاً في العملية (٥٠) — لا يُرفَع فوق سقف حسابك عند Google |
 | `RECITATION_RATE_LIMIT_MAX` | لا | مقابلات التلاوة لكلّ عضو في الدقيقة (٢٠) |
 
 ### حرّاسٌ في الذاكرة لا في قاعدة البيانات
