@@ -265,8 +265,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   }
 
   Future<void> _sendImage({ImageSource source = ImageSource.gallery}) async {
-    final picked =
-        await ImagePicker().pickImage(source: source, imageQuality: 70);
+    // حدُّ الأبعاد لا الجودةُ وحدها: بلا حدٍّ يُفكّ ترميزُ الصورة بكامل
+    // دقّتها في الذاكرة قبل ضغطها — وكاميرا هاتفٍ حديثة تعطي خمسين
+    // ميغابكسل، أي مئتا ميغابايت في الذاكرة لصورةٍ واحدة. وبالحدّ
+    // تُفكّ مصغَّرةً من أوّلها. ولا يضرّ العرضَ: ١٩٢٠ فوق دقّة أيّ شاشة
+    // تُعرَض عليها الرسالة
+    final picked = await ImagePicker().pickImage(
+      source: source,
+      imageQuality: 70,
+      maxWidth: 1920,
+      maxHeight: 1920,
+    );
     if (picked == null) return;
     // الردّ يشمل الصورة والصوت أيضاً — كان يُهمَل فيهما فيبقى شريط الردّ
     // معلّقاً ويُرسَل المرفق بلا صلة بما رُدّ عليه
@@ -560,8 +569,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                   : null,
               onTap: () async {
                 Navigator.pop(sheetCtx);
-                final picked = await ImagePicker()
-                    .pickImage(source: ImageSource.gallery, imageQuality: 70);
+                // خلفيةٌ تُرسَم خلف كل رسالة: تبقى في الذاكرة ما دامت
+                // الشاشةُ مفتوحة، فحدُّها آكدُ من حدّ صورةٍ تمرّ
+                final picked = await ImagePicker().pickImage(
+                  source: ImageSource.gallery,
+                  imageQuality: 70,
+                  maxWidth: 1440,
+                  maxHeight: 2560,
+                );
                 if (picked == null) return;
                 await settings.setChatBackground(picked.path);
               },

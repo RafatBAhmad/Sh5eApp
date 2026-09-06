@@ -1,6 +1,35 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class AppTheme {
+  /// حالُ أشرطة النظام فوق الواجهة — **ولا تُترَك للصدفة.**
+  ///
+  /// فمن Android 15 يُرسَم كلُّ تطبيقٍ يستهدف SDK 35 فما فوق **تحت**
+  /// شريط الحالة وشريط التنقّل، ولا انسحابَ من ذلك. فإن لم يُقَل للنظام
+  /// أيَّ لونٍ يجعل أيقوناتِه اختارها هو، فتظهر ساعةٌ بيضاء على شريطٍ
+  /// أبيضَ في أحد الوضعين — لا تُرى.
+  ///
+  /// وأيقوناتُ شريط الحالة تُقاس على لون شريط التطبيق (وهو غامقٌ في
+  /// الوضعين هنا فتكون فاتحة)، وأيقوناتُ شريط التنقّل تُقاس على خلفية
+  /// الصفحة (وهي تختلف بينهما).
+  static const SystemUiOverlayStyle _lightBars = SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.light,
+    statusBarBrightness: Brightness.dark, // iOS يقلبها
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarIconBrightness: Brightness.dark,
+    systemNavigationBarDividerColor: Colors.transparent,
+  );
+
+  static const SystemUiOverlayStyle _darkBars = SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.light,
+    statusBarBrightness: Brightness.dark,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarIconBrightness: Brightness.light,
+    systemNavigationBarDividerColor: Colors.transparent,
+  );
+
   // ألوان "Modern Islamic Minimalist" — أخضر زمردي دافئ + ذهبي + خلفية رملية
   static const Color primaryColor = Color(0xFF1F6E5C); // أخضر زمردي دافئ
   static const Color primaryDark = Color(0xFF124C40);
@@ -43,6 +72,7 @@ class AppTheme {
       backgroundColor: primaryColor,
       elevation: 0,
       centerTitle: true,
+      systemOverlayStyle: _lightBars,
       iconTheme: IconThemeData(color: Colors.white),
       titleTextStyle: TextStyle(
         color: Colors.white,
@@ -153,6 +183,7 @@ class AppTheme {
       foregroundColor: darkText,
       elevation: 0,
       centerTitle: true,
+      systemOverlayStyle: _darkBars,
       iconTheme: IconThemeData(color: darkText),
       titleTextStyle: TextStyle(
         color: darkText,
