@@ -1628,6 +1628,28 @@ class _AccountsTabState extends State<_AccountsTab> {
     return d == null ? '—' : intl.DateFormat('yyyy/MM/dd').format(d);
   }
 
+  /// حالُ «شيخي AI» في سطرٍ — أو `null` لمن لا شيءَ عنده.
+  ///
+  /// وبها يرى المطوّرُ أثرَ منحه فوراً: بلا هذا يمنح ولا يدري أوقع
+  /// المنحُ أم لا، فيمنح مرّةً بعد مرّة.
+  String? _aiLabel(dynamic raw) {
+    if (raw is! Map) return null;
+    final ai = Map<String, dynamic>.from(raw);
+    if (ai['subscribed'] == true) {
+      final until = ai['expiresAt'];
+      return until == null
+          ? '✦ شيخي AI: مشترك'
+          : '✦ شيخي AI: مشترك حتى ${_fmt(until)}';
+    }
+    final minutes = (ai['creditMinutes'] as num?)?.toInt() ?? 0;
+    final seconds = (ai['creditSeconds'] as num?)?.toInt() ?? 0;
+    if (seconds <= 0) return null;
+    // من بقيت له ثوانٍ لا يُقال له «صفر دقيقة»
+    return minutes > 0
+        ? '✦ شيخي AI: $minutes دقيقة'
+        : '✦ شيخي AI: $seconds ثانية';
+  }
+
   Future<void> _act(
       Map<String, dynamic> user, String action) async {
     final provider = context.read<DeveloperProvider>();
@@ -1682,12 +1704,34 @@ class _AccountsTabState extends State<_AccountsTab> {
         err = await provider.deleteAccountNow(id);
         break;
 
+      case 'grant-ai':
+        // لا سؤالَ قبله: المنحُ لا يُتلف شيئاً، والحوارُ نفسُه يسأل
+        await _grantAi(user);
+        return;
+
       default:
         return;
     }
 
     if (!mounted) return;
     showAppSnackBar(context, err ?? 'تم تنفيذ الإجراء', isError: err != null);
+  }
+
+  /// منحُ رصيد «شيخي AI» أو اشتراكه — أو سحبُه بالسالب.
+  Future<void> _grantAi(Map<String, dynamic> user) async {
+    final choice = await showDialog<({int? minutes, int? months})>(
+      context: context,
+      builder: (_) => _GrantAiDialog(name: '${user['name'] ?? ''}'),
+    );
+    if (choice == null || !mounted) return;
+
+    final err = await context.read<DeveloperProvider>().grantAi(
+          '${user['_id']}',
+          minutes: choice.minutes,
+          months: choice.months,
+        );
+    if (!mounted) return;
+    showAppSnackBar(context, err ?? 'تم المنح', isError: err != null);
   }
 
   Future<bool> _ask(String title, String message) => showConfirmDialog(
@@ -1817,6 +1861,12 @@ class _AccountsTabState extends State<_AccountsTab> {
                                   style: const TextStyle(
                                       fontSize: 11,
                                       color: AppTheme.secondaryColor)),
+                            if (_aiLabel(u['ai']) != null)
+                              Text(_aiLabel(u['ai'])!,
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      color: AppTheme.accentColor,
+                                      fontWeight: FontWeight.bold)),
                             if (scheduled != null)
                               Text('⚠️ حذف نهائي بتاريخ ${_fmt(scheduled)}',
                                   style: const TextStyle(
@@ -1829,13 +1879,25 @@ class _AccountsTabState extends State<_AccountsTab> {
                                       fontSize: 12, color: Colors.orange)),
                           ],
                         ),
-                        trailing: isDev
-                            ? null
-                            : PopupMenuButton<String>(
+                        trailing: PopupMenuButton<String>(
                                 tooltip: 'إجراءات الحساب',
                                 onSelected: (v) => _act(u, v),
                                 itemBuilder: (_) => [
-                                  if (scheduled == null)
+                                  // المنحُ يُعرض للجميع — والمطوّرُ أوّلُ
+                                  // من يمنح نفسَه ليجرّب الميزة
+                                  const PopupMenuItem(
+                                    value: 'grant-ai',
+                                    child: Row(children: [
+                                      Icon(Icons.auto_awesome,
+                                          size: 20,
+                                          color: AppTheme.accentColor),
+                                      SizedBox(width: 8),
+                                      Text('منح رصيد شيخي AI'),
+                                    ]),
+                                  ),
+                                  // وما سواه لا يُوجَّه إلى مطوّرٍ: لا
+                                  // يُجمّد نفسَه ولا يحذفها
+                                  if (!isDev && scheduled == null)
                                     PopupMenuItem(
                                       value: active ? 'freeze' : 'unfreeze',
                                       child: Row(children: [
@@ -1853,7 +1915,7 @@ class _AccountsTabState extends State<_AccountsTab> {
                                             : 'فك التجميد'),
                                       ]),
                                     ),
-                                  if (scheduled == null)
+                                  if (!isDev && scheduled == null)
                                     const PopupMenuItem(
                                       value: 'schedule-delete',
                                       child: Row(children: [
@@ -1863,7 +1925,7 @@ class _AccountsTabState extends State<_AccountsTab> {
                                         Text('حذف بعد 30 يوماً'),
                                       ]),
                                     )
-                                  else
+                                  else if (!isDev)
                                     const PopupMenuItem(
                                       value: 'cancel-delete',
                                       child: Row(children: [
@@ -1873,17 +1935,18 @@ class _AccountsTabState extends State<_AccountsTab> {
                                         Text('إلغاء طلب الحذف'),
                                       ]),
                                     ),
-                                  const PopupMenuItem(
-                                    value: 'delete-now',
-                                    child: Row(children: [
-                                      Icon(Icons.delete_forever,
-                                          size: 20, color: Colors.red),
-                                      SizedBox(width: 8),
-                                      Text('حذف نهائي الآن',
-                                          style:
-                                              TextStyle(color: Colors.red)),
-                                    ]),
-                                  ),
+                                  if (!isDev)
+                                    const PopupMenuItem(
+                                      value: 'delete-now',
+                                      child: Row(children: [
+                                        Icon(Icons.delete_forever,
+                                            size: 20, color: Colors.red),
+                                        SizedBox(width: 8),
+                                        Text('حذف نهائي الآن',
+                                            style:
+                                                TextStyle(color: Colors.red)),
+                                      ]),
+                                    ),
                                 ],
                               ),
                       ),
@@ -1976,6 +2039,130 @@ class _BillingBreakdown extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// حوارُ منح رصيد «شيخي AI».
+///
+/// ودقائقُ أو أشهر، لا الاثنان معاً في الغالب: الدقائقُ رصيدٌ يُستهلك،
+/// والأشهرُ مدّةٌ لا يُخصَم فيها شيء. وتُعرَض مقاديرُ جاهزة لأنّ المطوّر
+/// يمنح الشيءَ نفسَه في الغالب، ويبقى الحقلُ لمن أراد غيرَها.
+class _GrantAiDialog extends StatefulWidget {
+  final String name;
+  const _GrantAiDialog({required this.name});
+
+  @override
+  State<_GrantAiDialog> createState() => _GrantAiDialogState();
+}
+
+class _GrantAiDialogState extends State<_GrantAiDialog> {
+  /// أدقائقَ نمنح أم أشهراً؟
+  bool _byMinutes = true;
+  final _controller = TextEditingController(text: '30');
+
+  static const _minutePresets = [10, 30, 60, 120];
+  static const _monthPresets = [1, 3, 6, 12];
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  int? get _value => int.tryParse(_controller.text.trim());
+
+  @override
+  Widget build(BuildContext context) {
+    final presets = _byMinutes ? _minutePresets : _monthPresets;
+    final unit = _byMinutes ? 'دقيقة' : 'شهر';
+    final value = _value;
+
+    return AlertDialog(
+      title: const Text('منح رصيد شيخي AI'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('لـ«${widget.name}»',
+                style: const TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 14),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(
+                    value: true,
+                    label: Text('رصيد بالدقائق'),
+                    icon: Icon(Icons.timer_outlined, size: 18)),
+                ButtonSegment(
+                    value: false,
+                    label: Text('اشتراك بالأشهر'),
+                    icon: Icon(Icons.event_repeat, size: 18)),
+              ],
+              selected: {_byMinutes},
+              onSelectionChanged: (s) => setState(() {
+                _byMinutes = s.first;
+                _controller.text = _byMinutes ? '30' : '1';
+              }),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final p in presets)
+                  ActionChip(
+                    label: Text('$p'),
+                    onPressed: () =>
+                        setState(() => _controller.text = '$p'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _controller,
+              keyboardType:
+                  const TextInputType.numberWithOptions(signed: true),
+              textDirection: TextDirection.ltr,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: unit,
+                border: const OutlineInputBorder(),
+                isDense: true,
+                helperText: 'بالسالب يُسحَب — ولا ينزل الرصيد تحت الصفر',
+                helperMaxLines: 2,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              _byMinutes
+                  ? 'الرصيدُ يُخصَم بقدر ما يتكلّم، بالثانية.'
+                  : 'الاشتراكُ مدّةٌ لا يُخصَم فيها شيء. والتجديدُ قبل '
+                      'انقضائه يبني على ما بقي لا يهدمه.',
+              style: TextStyle(fontSize: 11, color: Colors.grey[600], height: 1.5),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('إلغاء'),
+        ),
+        ElevatedButton(
+          // لا يُمنَح صفرٌ ولا فراغ: الخادمُ يردّهما، والردُّ هنا أوضح
+          onPressed: (value == null || value == 0)
+              ? null
+              : () => Navigator.pop(
+                    context,
+                    _byMinutes
+                        ? (minutes: value, months: null)
+                        : (minutes: null, months: value),
+                  ),
+          child: Text(value == null || value == 0
+              ? 'حدّد مقداراً'
+              : 'منح $value $unit'),
+        ),
+      ],
     );
   }
 }

@@ -466,6 +466,27 @@ const guardTarget = (req, target) => {
 };
 
 // @desc    قائمة الحسابات مع بحث (اسم أو رقم)
+/**
+ * تلخيصُ حال الذكاء من وثيقةٍ خام.
+ *
+ * و`lean()` تُعيد كائناً بلا طرائق، فلا تُستدعى `aiAccess` عليه. والقواعدُ
+ * هي هي: اشتراكٌ انقضت مدّتُه ليس اشتراكاً وإن بقيت حالتُه `active`.
+ */
+const aiSummary = (ai) => {
+  const expiresAt = ai?.subscription?.expiresAt || null;
+  const subscribed = ai?.subscription?.status === 'active'
+    && (!expiresAt || new Date(expiresAt) > new Date());
+  const creditSeconds = Math.max(0, Number(ai?.creditSeconds) || 0);
+  return {
+    subscribed,
+    expiresAt: subscribed ? expiresAt : null,
+    creditSeconds,
+    creditMinutes: Math.floor(creditSeconds / 60),
+    usedMinutes: Math.floor(Math.max(0, Number(ai?.usedSeconds) || 0) / 60),
+    allowed: subscribed || creditSeconds > 0
+  };
+};
+
 // @route   GET /api/admin/accounts?search=&page=&limit=
 exports.listAccounts = async (req, res) => {
   try {
@@ -486,7 +507,7 @@ exports.listAccounts = async (req, res) => {
     const [total, users] = await Promise.all([
       User.countDocuments(query),
       User.find(query)
-        .select('name phoneNumber isActive deletion memberships createdAt lastLogin')
+        .select('name phoneNumber isActive deletion memberships createdAt lastLogin ai')
         .populate('memberships.institute', 'name')
         .sort({ createdAt: -1 })
         .skip((pageNumber - 1) * limitNumber)
@@ -522,6 +543,14 @@ exports.listAccounts = async (req, res) => {
       institutes: (u.memberships || [])
         .map((m) => ({ name: m.institute?.name || '—', role: m.role })),
       deletionScheduledFor: u.deletion?.scheduledFor || null,
+      /**
+       * حالُ «شيخي AI» — تُعرَض في لوحة المطوّر بجوار كل حساب.
+       *
+       * وبدونها يمنح المطوّرُ رصيداً ولا يرى أثرَه، فلا يدري أوقع المنحُ
+       * أم لا. و`aiAccess` طريقةُ الوثيقة، و`lean()` تُعيد كائناً خاماً
+       * بلا طرائق — فيُحسب هنا بالقواعد نفسِها.
+       */
+      ai: aiSummary(u.ai),
       createdAt: u.createdAt,
       lastLogin: u.lastLogin || null
     }));

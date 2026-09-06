@@ -61,11 +61,26 @@ describe('إعدادُ جلسة Gemini', () => {
     process.env.GEMINI_LIVE_MODEL = 'models/شيء-آخر';
     expect(buildSetup('talk').setup.model).toBe('models/شيء-آخر');
 
-    delete process.env.GEMINI_LIVE_MODEL;
-    expect(buildSetup('talk').setup.model).toContain('live');
-
     if (before === undefined) delete process.env.GEMINI_LIVE_MODEL;
     else process.env.GEMINI_LIVE_MODEL = before;
+  });
+
+  /**
+   * ولكلِّ وضعٍ نموذجُه — **وهذا ثمنُ درسٍ دُفع على السلك.**
+   *
+   * نماذجُ المحادثة لا تُخرج نصّاً (`1007: response modalities (TEXT) is
+   * not supported`)، ووضعُ التسميع كلُّه نصّ. فلو جُمعا في نموذجٍ واحدٍ
+   * لسقط أحدُهما دائماً — وقد كان يسقط.
+   */
+  it('ولكلِّ وضعٍ نموذجُه: الكلامُ غيرُ التفريغ', () => {
+    const talk = buildSetup('talk').setup;
+    const recite = buildSetup('recite').setup;
+
+    expect(talk.model).not.toBe(recite.model);
+    // والتسميعُ إلى نموذج تفريغٍ يقبل النصّ
+    expect(recite.model).toContain('transcribe');
+    expect(recite.generationConfig.responseModalities).toEqual(['TEXT']);
+    expect(talk.generationConfig.responseModalities).toEqual(['AUDIO']);
   });
 });
 
