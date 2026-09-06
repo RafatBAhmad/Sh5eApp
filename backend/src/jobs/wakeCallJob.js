@@ -59,7 +59,8 @@ async function startDueAlarms(now = new Date(), windowMinutes = 2) {
     if (at == null) continue;
 
     const local = localNow(now, alarm.utcOffsetMinutes || 0);
-    if (alarm.days?.length && !alarm.days.includes(local.day)) continue;
+    // القاعدةُ في النموذج لا هنا — «الفارغة تعني كل يوم» تُكتب مرّةً
+    if (!WakeCall.runsOn(alarm.days, local.day)) continue;
 
     // داخل النافذة؟ ولا تُطلَق قبل وقتها
     const late = local.minutes - at;

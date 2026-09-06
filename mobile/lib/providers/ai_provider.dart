@@ -50,6 +50,12 @@ class AiProvider with ChangeNotifier {
   List<WakeCall> get alarms => _alarms;
   bool get voiceReady => _voiceReady;
 
+  /// هل تعذّر جلبُ المنبّهات؟ — تُفرَّق بها الشاشةُ بين «لا منبّهات» و«لم
+  /// تصل». وبدونها يرى من انقطع اتصالُه شاشةً تقول «لا منبّهات بعد»
+  /// فيظنّ أنها ضاعت.
+  bool _alarmsFailed = false;
+  bool get alarmsFailed => _alarmsFailed;
+
   Future<void> fetchAlarms() async {
     try {
       final res = await _api.get('/ai/wake-calls', requiresAuth: true);
@@ -59,12 +65,44 @@ class AiProvider with ChangeNotifier {
             .map((e) => WakeCall.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList();
         _voiceReady = data['voiceReady'] == true;
-        notifyListeners();
+        _alarmsFailed = false;
+        _error = null;
+        _syncOffsets();
+      } else {
+        _alarmsFailed = true;
+        _error = res['message']?.toString() ?? 'تعذّر جلب المنبّهات';
       }
     } on AppException catch (e) {
+      _alarmsFailed = true;
       _error = e.message;
     } catch (_) {
+      _alarmsFailed = true;
       _error = 'تعذّر جلب المنبّهات';
+    } finally {
+      // في كل الأحوال: النجاحُ والفشلُ كلاهما يُغيّر ما تعرضه الشاشة
+      notifyListeners();
+    }
+  }
+
+  /// مواءمةُ فارق التوقيت مع ساعة الجهاز.
+  ///
+  /// الفارق يُلتقَط يوم الجدولة، ثم يأتي التوقيت الصيفي فيتغيّر — فيرنّ
+  /// منبّهُ الفجر قبل وقته بساعةٍ أو بعده، ولا يدري صاحبُه لماذا. فيُقاس
+  /// عند كل قراءةٍ ويُصحَّح ما اختلف، بلا سؤالٍ ولا إزعاج.
+  ///
+  /// ومن سافر يجد منبّهه على توقيت بلده الجديد — وذاك المقصود: الساعة
+  /// التي اختارها ساعةُ حائطٍ لا لحظةٌ في الزمن.
+  void _syncOffsets() {
+    final device = DateTime.now().timeZoneOffset.inMinutes;
+    final drifted =
+        _alarms.where((a) => a.utcOffsetMinutes != device).toList();
+    if (drifted.isEmpty) return;
+    for (final alarm in drifted) {
+      _api.patch('/ai/wake-calls/${alarm.id}',
+          {'utcOffsetMinutes': device}, requiresAuth: true).catchError(
+        // مواءمةٌ صامتة: تعذّرُها لا يُعرَض، وتُعاد في القراءة التالية
+        (_) => <String, dynamic>{},
+      );
     }
   }
 
@@ -112,12 +150,15 @@ class AiProvider with ChangeNotifier {
         await fetchAlarms();
         return true;
       }
-      _error = res['message']?.toString();
-      return false;
+      _error = res['message']?.toString() ?? 'تعذّر الحفظ';
+    } on AppException catch (e) {
+      _error = e.message;
     } catch (_) {
       _error = 'تعذّر الحفظ';
-      return false;
     }
+    // المفتاحُ يعود إلى ما كان: بلا هذا يبقى معروضاً على حالٍ لم تُحفظ
+    notifyListeners();
+    return false;
   }
 
   Future<bool> deleteAlarm(String id) async {

@@ -44,6 +44,24 @@ class _WakeCallsScreenState extends State<WakeCallsScreen> {
     }
   }
 
+  /// كلُّ فعلٍ يُخبِر بنتيجته: مفتاحٌ يعود إلى مكانه بلا كلمةٍ يبدو
+  /// كأنّ شيئاً لم يقع، فيظنّ صاحبُه أنّ منبّهه أُطفئ وهو يرنّ
+  Future<void> _toggle(WakeCall alarm, bool active) async {
+    final provider = context.read<AiProvider>();
+    final ok = await provider.setAlarmActive(alarm.id, active);
+    if (!mounted || ok) return;
+    showAppSnackBar(context, provider.error ?? 'تعذّر الحفظ', isError: true);
+  }
+
+  Future<void> _awake(WakeCall alarm) async {
+    final provider = context.read<AiProvider>();
+    final ok = await provider.markAwake(alarm.id);
+    if (!mounted) return;
+    showAppSnackBar(
+        context, ok ? 'أُوقف الاتصال' : provider.error ?? 'تعذّر الإيقاف',
+        isError: !ok);
+  }
+
   Future<void> _delete(WakeCall alarm) async {
     final ok = await showConfirmDialog(
       context,
@@ -81,6 +99,33 @@ class _WakeCallsScreenState extends State<WakeCallsScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
               children: [
+                // تعذّر الجلب ≠ لا منبّهات: بلا هذا يرى من انقطع اتصالُه
+                // «لا منبّهات بعد» فيظنّ أنها ضاعت
+                if (provider.alarmsFailed)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.errorColor.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.cloud_off_outlined, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            provider.error ?? 'تعذّر جلب المنبّهات',
+                            style: const TextStyle(fontSize: 12, height: 1.6),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: provider.fetchAlarms,
+                          child: const Text('إعادة'),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (!provider.voiceReady)
                   Container(
                     margin: const EdgeInsets.only(bottom: 12),
@@ -107,10 +152,8 @@ class _WakeCallsScreenState extends State<WakeCallsScreen> {
                 else
                   ...provider.alarms.map((a) => _AlarmCard(
                         alarm: a,
-                        onToggle: (v) =>
-                            context.read<AiProvider>().setAlarmActive(a.id, v),
-                        onAwake: () =>
-                            context.read<AiProvider>().markAwake(a.id),
+                        onToggle: (v) => _toggle(a, v),
+                        onAwake: () => _awake(a),
                         onDelete: () => _delete(a),
                       )),
                 const SizedBox(height: 12),

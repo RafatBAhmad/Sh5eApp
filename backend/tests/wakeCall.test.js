@@ -85,6 +85,20 @@ describe('منبّه الصلاة بالاتصال', () => {
       const res = await schedule(fx.student, { time: '25:99' });
       expect(res.statusCode).toBe(400);
     });
+
+    it('ولا يتجاوز الحدَّ ولو جُدولت المنبّهات معاً', async () => {
+      await giveAccess(fx.student.id);
+      // عشرةٌ حدُّه، فتُطلَق اثنتا عشرة دفعةً واحدة
+      const results = await Promise.all(
+        Array.from({ length: 12 }, (_, n) =>
+          schedule(fx.student, { time: `0${n % 8}:15` }))
+      );
+
+      const created = results.filter((r) => r.statusCode === 201).length;
+      expect(created).toBeLessThanOrEqual(10);
+      expect(await WakeCall.countDocuments({ user: fx.student.id }))
+        .toBeLessThanOrEqual(10);
+    });
   });
 
   describe('الملكية', () => {
@@ -284,6 +298,28 @@ describe('منبّه الصلاة بالاتصال', () => {
       // وتُعاد المحاولة في موعدها
       const later = new Date(fire.getTime() + 2 * 60000);
       expect((await runPendingCalls(later)).called).toBe(1);
+    });
+  });
+
+  describe('التهيئة', () => {
+    it('العنوانُ العامّ شرطٌ كالمفاتيح — بدونه لا تُعدّ الخدمةُ مهيّأة', () => {
+      const actual = jest.requireActual('../src/services/voiceCall');
+      const saved = { ...process.env };
+      try {
+        process.env.TWILIO_ACCOUNT_SID = 'AC-test';
+        process.env.TWILIO_AUTH_TOKEN = 'token';
+        process.env.TWILIO_VOICE_NUMBER = '+15550001111';
+        delete process.env.API_PUBLIC_URL;
+        delete process.env.PUBLIC_URL;
+        // بلا عنوانٍ عامّ ترمي كلُّ مكالمة، فلو قيل «مهيّأ» لجدول
+        // صاحبُه منبّهاً لا يرنّ أبداً ولا يدري لماذا
+        expect(actual.isConfigured()).toBe(false);
+
+        process.env.API_PUBLIC_URL = 'https://api.example.com';
+        expect(actual.isConfigured()).toBe(true);
+      } finally {
+        process.env = saved;
+      }
     });
   });
 

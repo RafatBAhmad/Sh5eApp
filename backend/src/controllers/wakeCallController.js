@@ -1,4 +1,3 @@
-const mongoose = require('mongoose');
 const WakeCall = require('../models/WakeCall');
 const User = require('../models/User');
 const logger = require('../utils/logger');
@@ -62,6 +61,18 @@ exports.create = async (req, res) => {
       retryEveryMinutes:
         Math.max(1, Math.min(15, Number(b.retryEveryMinutes) || 2))
     });
+
+    // الفحصُ قبل الإنشاء ليس ذرّياً مع الإنشاء: طلبان متزامنان يجتازانه
+    // معاً فيتجاوزان الحدّ. فيُعاد العدُّ بعده، ويُرفع الزائدُ الذي
+    // أنشأناه للتوّ — تعويضٌ أهونُ من فهرسٍ يُصان لأجل حدٍّ مجاملة.
+    const after = await WakeCall.countDocuments({ user: req.user._id });
+    if (after > MAX_PER_USER) {
+      await WakeCall.deleteOne({ _id: alarm._id });
+      return res.status(400).json({
+        success: false,
+        message: `لا يزيد عدد المنبّهات على ${MAX_PER_USER}`
+      });
+    }
 
     res.status(201).json({ success: true, message: 'تمّت الجدولة', data: alarm });
   } catch (error) {
@@ -132,9 +143,7 @@ exports.update = async (req, res) => {
 // @access  Private (صاحبُه وحده)
 exports.remove = async (req, res) => {
   try {
-    if (!mongoose.isValidObjectId(req.params.id)) {
-      return res.status(400).json({ success: false, message: 'معرف غير صحيح' });
-    }
+    // ولا فحصَ للمعرّف هنا: الموجّه يفحصه بـ`isMongoId` قبل الوصول
     const alarm = await WakeCall.findOneAndDelete({
       _id: req.params.id,
       user: req.user._id

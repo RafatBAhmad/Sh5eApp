@@ -11,17 +11,25 @@ const logger = require('../utils/logger');
 const voiceFrom = () =>
   process.env.TWILIO_VOICE_NUMBER || process.env.TWILIO_PHONE_NUMBER || '';
 
-/** هل تهيّأ الاتصال الصوتي؟ — يُسأل قبل عرض الميزة لا بعد فشلها */
-const isConfigured = () => Boolean(
-  process.env.TWILIO_ACCOUNT_SID
-  && process.env.TWILIO_AUTH_TOKEN
-  && voiceFrom()
-);
-
 /** العنوان العامّ الذي يبلغه Twilio — بلا شرطةٍ في آخره */
 const publicBase = () =>
   String(process.env.API_PUBLIC_URL || process.env.PUBLIC_URL || '')
     .replace(/\/+$/, '');
+
+/**
+ * هل تهيّأ الاتصال الصوتي؟ — يُسأل قبل عرض الميزة لا بعد فشلها.
+ *
+ * **والعنوانُ العامّ شرطٌ كالمفاتيح**: بدونه لا يستطيع Twilio أن يسأل
+ * عمّا يقول، فترمي كلُّ مكالمةٍ خطأً. ولو اكتفينا بالمفاتيح لَقال
+ * الخادمُ «مهيّأ» ولم تظهر لصاحبه رسالةُ التعطيل، فيجدول منبّهاً لا
+ * يرنّ أبداً ولا يدري لماذا — وهذا أسوأ من تعطيلٍ معلَن.
+ */
+const isConfigured = () => Boolean(
+  process.env.TWILIO_ACCOUNT_SID
+  && process.env.TWILIO_AUTH_TOKEN
+  && voiceFrom()
+  && publicBase()
+);
 
 /**
  * إجراءُ مكالمة إيقاظ.

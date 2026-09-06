@@ -91,10 +91,16 @@ wakeCallSchema.index({ isActive: 1, time: 1 });
 // «محاولاتٌ جارية تنتظر إعادة اتصال»
 wakeCallSchema.index({ 'current.nextAttemptAt': 1 });
 
-/** هل يعمل هذا المنبّه في هذا اليوم؟ الفارغة تعني كل يوم */
-wakeCallSchema.methods.runsOn = function runsOn(dayName) {
-  if (!this.days || this.days.length === 0) return true;
-  return this.days.includes(dayName);
+/**
+ * هل يعمل منبّهٌ بهذه الأيام في هذا اليوم؟ الفارغة تعني كل يوم.
+ *
+ * ودالّةٌ ساكنة تأخذ القائمةَ لا طريقةٌ على الوثيقة: الدورةُ تقرأ
+ * بـ`lean` فلا طرائقَ عندها، فكانت القاعدةُ تُعاد كتابتُها هناك —
+ * وقاعدةٌ في موضعين تفترق.
+ */
+wakeCallSchema.statics.runsOn = function runsOn(days, dayName) {
+  if (!days || days.length === 0) return true;
+  return days.includes(dayName);
 };
 
 wakeCallSchema.statics.PRAYERS = PRAYERS;
