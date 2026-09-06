@@ -36,6 +36,8 @@ import 'screens/admin/study_plans_screen.dart';
 import 'screens/admin/subscription_screen.dart';
 import 'screens/members/student_plan_screen.dart';
 import 'screens/ai/ai_paywall_screen.dart';
+import 'screens/ai/live_talk_screen.dart';
+import 'screens/ai/recite_check_screen.dart';
 import 'screens/ai/wake_calls_screen.dart';
 import 'screens/dhikr/dhikr_categories_screen.dart';
 import 'screens/dhikr/dhikr_items_screen.dart';
@@ -141,6 +143,17 @@ GoRouter createRouter(AuthProvider authProvider) {
       GoRoute(
         path: '/ai',
         builder: (context, state) => const AiPaywallScreen(),
+      ),
+      // محادثةٌ صوتية حيّة — تُفتح من البوّابة بعد التحقّق من الرصيد،
+      // والجسرُ في الخادم يردّها بـ«denied» إن نفد في الأثناء
+      GoRoute(
+        path: '/ai/talk',
+        builder: (context, state) => const LiveTalkScreen(),
+      ),
+      // التسميع الفوري — تلاوةٌ تُحوَّل نصّاً ثم تُقابَل بنصّها
+      GoRoute(
+        path: '/ai/recite',
+        builder: (context, state) => const ReciteCheckScreen(),
       ),
       // منبّه الصلاة — يُفتح من بوّابة الذكاء، ويُقرَأ ولو انقضى
       // الاشتراك: من انقضى اشتراكه يرى منبّهاته ويُطفئها

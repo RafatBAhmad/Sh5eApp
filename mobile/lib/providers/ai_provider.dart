@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/ai_access.dart';
+import '../models/recitation_check.dart';
 import '../models/wake_call.dart';
 import '../services/api_service.dart';
 import '../utils/exceptions.dart';
@@ -197,30 +198,34 @@ class AiProvider with ChangeNotifier {
     }
   }
 
-  /// تسجيلُ ما استُهلك في جلسة — يُستدعى عند انتهائها.
+  /// مقابلةُ ما تلاه الطالب بما كان مطلوباً منه.
   ///
-  /// والخصمُ في الخادم لا هنا: الثواني مالٌ، ومن حسبها في الهاتف حسبها
-  /// من شاء كيف شاء. وهذا يُخبِر الخادمَ بالمدّة ويأخذ منه الرصيد بعدها.
-  Future<bool> consume(int seconds) async {
-    if (seconds <= 0) return true;
+  /// **والحسابُ في الخادم لا في النموذج**: النموذجُ يُهلوس فيُصحّح آيةً
+  /// بما ليس منها، ويختلف جوابُه في المرّتين على التلاوة الواحدة. وهذه
+  /// مسافةُ تحريرٍ على مستوى الكلمات: جوابُها واحدٌ لا يتغيّر.
+  Future<RecitationCheck?> checkRecitation({
+    required String expected,
+    required String actual,
+  }) async {
+    _error = null;
     try {
       final res = await _api.post(
-          '/ai/consume', {'seconds': seconds}, requiresAuth: true);
+        '/ai/check-recitation',
+        {'expected': expected, 'actual': actual},
+        requiresAuth: true,
+      );
       if (res['success'] == true) {
-        _access = AiAccess.fromJson(Map<String, dynamic>.from(res['data'] as Map));
-        notifyListeners();
-        return true;
+        return RecitationCheck.fromJson(
+            Map<String, dynamic>.from(res['data'] as Map));
       }
-      _error = res['message']?.toString();
-      // نفد الرصيد في الأثناء — تُعاد قراءةُ الحال لتُعرَض على صاحبها
-      await fetchStatus();
-      return false;
+      _error = res['message']?.toString() ?? 'تعذّرت المقابلة';
     } on AppException catch (e) {
       _error = e.message;
-      return false;
     } catch (_) {
-      _error = 'تعذّر تسجيل الجلسة';
-      return false;
+      _error = 'تعذّرت مقابلة التلاوة';
     }
+    notifyListeners();
+    return null;
   }
+
 }

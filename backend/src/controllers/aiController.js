@@ -2,6 +2,11 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const PlatformSettings = require('../models/PlatformSettings');
 const logger = require('../utils/logger');
+const {
+  matchRecitation,
+  RecitationTooLong,
+  MAX_WORDS
+} = require('../utils/recitationMatch');
 
 /**
  * اشتراك «شيخي AI» ورصيدُه.
@@ -9,9 +14,6 @@ const logger = require('../utils/logger');
  * والرصيدُ يُنقَص هنا لا في العميل: الثواني مالٌ، ومن حسبها في الهاتف
  * حسبها من شاء كيف شاء.
  */
-
-/** أقصى ما تُنقَص جلسةٌ واحدة — حارسٌ من طلبٍ يفرّغ رصيداً بخطأ */
-const MAX_SESSION_SECONDS = 3 * 60 * 60;
 
 // @desc    حالُ اشتراكي ورصيدي — تقرؤها شاشة الاشتراك
 // @route   GET /api/ai/status
@@ -42,62 +44,43 @@ exports.getStatus = async (req, res) => {
   }
 };
 
-// @desc    خصمُ ما استُهلك من رصيد جلسة
-// @route   POST /api/ai/consume
+// @desc    مقابلةُ تلاوةٍ بنصّها — كلمةً بكلمة
+// @route   POST /api/ai/check-recitation
 // @access  Private + requireAiAccess
 //
-// ولا يُخصَم من المشترك: اشتراكُه مدّةٌ لا عدد. وإنما يُسجَّل ما استعمل
-// ليراه في شاشته وليُحاسَب عليه إن لزم.
+// **ولا نموذجَ لغوياً في هذا الطريق.** التعرّفُ على الصوت يُحوّل التلاوة
+// نصّاً، ثم تُقابَل هنا بحسابٍ قاطع: يُعطي الجوابَ نفسه في كل مرّة ولا
+// يُهلوس. والنموذجُ يُصحّح آيةً بما ليس منها أو يتساهل مع خطأ — والمصحفُ
+// لا يُصحَّح بالظنّ.
 //
-// **والمدّة هنا يقولها العميل**، وهذا مقبولٌ اليوم ولا يبقى مقبولاً:
-// من عدّل التطبيق أنقص ما يُبلّغ به فمدّ رصيدَه. والعلاج ليس تشديداً
-// هنا بل نقلُ العدّ إلى حيث تُقاس المدّةُ حقاً — جسرُ الصوت في الخادم
-// حين يُبنى: هو الذي يفتح القناة ويغلقها، فيعرف طولها بلا سؤال. فإذا
-// جاء ذلك اليوم، أُغلق هذا المسار في وجه العميل ولم يبقَ إلا للجسر.
-exports.consume = async (req, res) => {
+// **ولا يُخصَم على هذا المسار شيء، وذلك مقصود.** المدفوعُ هو الصوت:
+// جلسةُ الجسر التي حوّلت التلاوةَ نصّاً، وقد حوسبت هناك بالثانية. وهذه
+// مقابلةٌ محلّية لا تُنفق على أحد، فلو خُصم عليها لَدفع الطالبُ ثمنَ
+// الدقيقة مرّتين. والحارسُ باقٍ مع ذلك: يدخلها من دخل البوّابة لا كلُّ أحد.
+exports.checkRecitation = async (req, res) => {
   try {
-    const seconds = Math.trunc(Number(req.body.seconds));
-    if (!Number.isFinite(seconds) || seconds <= 0 ||
-        seconds > MAX_SESSION_SECONDS) {
+    const expected = String(req.body.expected || '');
+    const actual = String(req.body.actual || '');
+    if (expected.trim().length === 0) {
       return res.status(400).json({
         success: false,
-        message: 'مدّة الجلسة غير صحيحة'
+        message: 'حدّد النصّ المطلوب تلاوتُه'
       });
     }
 
-    const subscribed = req.aiAccess?.subscribed === true;
-
-    /**
-     * الخصمُ في استعلامٍ واحد ذرّي (`$inc` مع شرطٍ على الرصيد) لا
-     * بقراءةٍ ثم كتابة: جلستان متزامنتان تقرآن الرصيد نفسه فتخصم كلٌّ
-     * منهما منه، فيُنفَق ضعفُ ما عنده. والشرطُ يجعل الثانيةَ تفشل.
-     */
-    const filter = { _id: req.user._id };
-    const update = {
-      $inc: { 'ai.usedSeconds': seconds },
-      $set: { 'ai.lastUsedAt': new Date() }
-    };
-    if (!subscribed) {
-      filter['ai.creditSeconds'] = { $gte: seconds };
-      update.$inc['ai.creditSeconds'] = -seconds;
-    }
-
-    const updated = await User.findOneAndUpdate(filter, update, { new: true })
-      .select('ai');
-
-    if (!updated) {
-      // لم يعد الرصيد يكفي بين الحارس وهذه اللحظة
-      return res.status(402).json({
-        success: false,
-        code: 'insufficient',
-        message: 'لم يعد الرصيد يكفي — اشحن لتُكمل'
-      });
-    }
-
-    res.status(200).json({ success: true, data: updated.aiAccess() });
+    const result = matchRecitation(expected, actual);
+    res.status(200).json({ success: true, data: result });
   } catch (error) {
-    logger.error('Error in consume:', { error: error.message });
-    res.status(500).json({ success: false, message: 'تعذّر تسجيل الاستهلاك' });
+    // نصٌّ أطولُ ممّا يُقابَل: خطأُ الطالب لا خطأُ الخادم
+    if (error instanceof RecitationTooLong) {
+      return res.status(400).json({
+        success: false,
+        code: 'too_long',
+        message: `سمّعْ مقطعاً أقصر — حدُّ المقابلة ${MAX_WORDS} كلمة`
+      });
+    }
+    logger.error('Error in checkRecitation:', { error: error.message });
+    res.status(500).json({ success: false, message: 'تعذّرت مقابلة التلاوة' });
   }
 };
 

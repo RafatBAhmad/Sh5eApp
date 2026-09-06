@@ -1,10 +1,15 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const { body, param } = require('express-validator');
 const validate = require('../middlewares/validate');
 const { protect, requirePlatformAdmin } = require('../middlewares/auth');
 const requireAiAccess = require('../middlewares/requireAiAccess');
-const { getStatus, consume, grant } = require('../controllers/aiController');
+const {
+  getStatus,
+  grant,
+  checkRecitation
+} = require('../controllers/aiController');
 const wakeCalls = require('../controllers/wakeCallController');
 const WakeCall = require('../models/WakeCall');
 
@@ -32,17 +37,16 @@ router.use(protect);
 // حالُ اشتراكي — تُقرأ بلا حارسِ الاشتراك، فهي التي تُخبر أنه لا اشتراك
 router.get('/status', getStatus);
 
-// تسجيلُ ما استُهلك — خلف الحارس: من لا إذنَ له لا جلسةَ له أصلاً
-router.post(
-  '/consume',
-  requireAiAccess,
-  [
-    body('seconds').isInt({ min: 1, max: 10800 })
-      .withMessage('مدّة الجلسة بالثواني (١ فأكثر)')
-  ],
-  validate,
-  consume
-);
+/**
+ * ولا مسارَ `/consume` بعد اليوم.
+ *
+ * كان يُبلّغ العميلُ فيه بمدّة جلسته فتُخصَم، وكتبتُ في شيفرته حينها:
+ * «العلاجُ نقلُ العدّ إلى الجسر حين يُبنى، فإذا جاء ذلك اليوم أُغلق
+ * هذا المسار في وجه العميل». **وقد جاء اليوم في هذا الطلب نفسِه** —
+ * فالجسرُ يقيس ويخصم بنفسه، ولم يبقَ لهذا المسار نداءٌ واحد في
+ * التطبيق. فأُغلق كما وُعد، ولا يُترك مفتوحاً يُملي فيه العميلُ كم
+ * يُخصَم منه.
+ */
 
 // منحُ رصيدٍ أو اشتراك — لمطوّر المنصة وحده، وهو بابُ الدخول الوحيد
 router.post(
@@ -57,6 +61,63 @@ router.post(
   ],
   validate,
   grant
+);
+
+/**
+ * حدُّ المقابلة — لكلِّ عضوٍ على حدة.
+ *
+ * **والمقابلةُ لا تُخصَم عليها، فليس فيها ما يوقف المُلحّ.** وكلفتُها
+ * حاصلُ ضربِ الطولين: أسوأُ نصٍّ مشروع يستغرق نحوَ خُمس ثانية، وNode
+ * خيطٌ واحد — فعشرةُ طلباتٍ متلاحقة (تطبيقٌ عالق يُعيد المحاولة، أو
+ * مشتركٌ يكتب حلقةً) تصطفّ فيقف من ينتظر خلفها.
+ *
+ * وحارسُ القناة الحيّة كان لهذا بعينه، ونسيتُ هذا الطريق.
+ *
+ * والعدُّ بالعضو لا بالعنوان: الدارُ كلُّها قد تخرج من عنوانٍ واحد،
+ * فالحدُّ بالعنوان يُحرم حلقةً لأن واحداً فيها أكثر.
+ */
+const recitationLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  // والصفرُ عددٌ لا غياب: من ضبطه صفراً أراد إغلاقَ المسار، فلا
+  // يُبتلَع صفرُه ويُعطى عشرين
+  max: (() => {
+    const raw = parseInt(process.env.RECITATION_RATE_LIMIT_MAX, 10);
+    return Number.isFinite(raw) ? Math.max(0, raw) : 20;
+  })(),
+  keyGenerator: (req) => String(req.user?._id || req.ip),
+  message: {
+    success: false,
+    message: 'تمهّلْ قليلاً — أكثرتَ من المقابلة في دقيقة'
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'test'
+});
+
+/**
+ * مقابلةُ التلاوة بنصّها — حسابٌ قاطع لا نموذجَ فيه.
+ *
+ * **وبمهلةِ خمس دقائق بعد آخر جلسة**: من أنفق آخرَ رصيده في تسميعٍ
+ * يجب أن يرى نتيجته. الجلسةُ الصوتية هي المدفوعة، وهذه المقابلةُ
+ * ثمرتُها ولا تُنفق على أحد — فردُّه عنها بعد لحظةٍ من دفعه ثمنَها
+ * يُريه شاشةَ الاشتراك مكانَ نتيجته.
+ */
+router.post(
+  '/check-recitation',
+  recitationLimiter,
+  requireAiAccess.withGrace(5 * 60 * 1000),
+  [
+    body('expected').isString().isLength({ min: 1, max: 8000 })
+      .withMessage('النصّ المطلوب مطلوب'),
+    // `values: 'null'` تجعل `actual: null` غياباً لا قيمةً خاطئة. ولولاها
+    // لَردّ الخادمُ على من أرسلها «النصّ المتلوّ طويلٌ جداً» وهو فارغ —
+    // ورسالةٌ تقول غيرَ ما وقع أسوأُ من رسالةٍ لا تقول شيئاً
+    body('actual').optional({ values: 'null' })
+      .isString().isLength({ max: 8000 })
+      .withMessage('النصّ المتلوّ طويلٌ جداً')
+  ],
+  validate,
+  checkRecitation
 );
 
 // ===== منبّه الصلاة بالاتصال =====

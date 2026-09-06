@@ -26,7 +26,8 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.0.0",
     "twilio": "^4.19.0",
-    "winston": "^3.11.0"
+    "winston": "^3.11.0",
+    "ws": "^8.21.3"
   },
   "devDependencies": {
     "cross-env": "^7.0.3",

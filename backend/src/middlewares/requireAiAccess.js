@@ -1,5 +1,5 @@
-const User = require('../models/User');
 const logger = require('../utils/logger');
+const { checkEntitlement } = require('../services/aiEntitlement');
 
 /**
  * حارسُ «شيخي AI»: لا يمرّ إلا مشتركٌ أو صاحبُ رصيد.
@@ -13,11 +13,12 @@ const logger = require('../utils/logger');
  * الاشتراك، والثانية تقول لصاحبها إنه ليس أهلاً. ومعها `code` يقرؤه
  * التطبيق فيعرف أيّ رسالةٍ يعرض.
  */
-const requireAiAccess = async (req, res, next) => {
+const build = (graceMs) => async (req, res, next) => {
   try {
-    const user = await User.findById(req.user._id)
-      .select('ai isActive');
-    if (!user || user.isActive === false) {
+    // القاعدةُ نفسُها التي تحرس القناة الحيّة — انظر `aiEntitlement`
+    const result = await checkEntitlement(req.user._id, { graceMs });
+
+    if (!result.ok && result.code === 'inactive') {
       return res.status(403).json({
         success: false,
         code: 'inactive',
@@ -25,12 +26,12 @@ const requireAiAccess = async (req, res, next) => {
       });
     }
 
-    const access = user.aiAccess();
-    if (!access.allowed) {
+    if (!result.ok) {
+      const access = result.access || {};
       return res.status(402).json({
         success: false,
-        code: access.reason,
-        message: access.reason === 'expired'
+        code: result.code,
+        message: result.code === 'expired'
           ? 'انتهت مدّة اشتراكك في شيخي AI — جدّده لتُكمل'
           : 'شيخي AI ميزةٌ مدفوعة — اشترك أو اشحن رصيدك لتبدأ',
         data: {
@@ -42,13 +43,23 @@ const requireAiAccess = async (req, res, next) => {
     }
 
     // يُمرَّر للمسار ما حُسب هنا فلا يُحسب مرّتين
-    req.aiAccess = access;
-    req.aiUser = user;
+    req.aiAccess = result.access;
+    req.aiUser = result.user;
     next();
   } catch (error) {
     logger.error('Error in requireAiAccess:', { error: error.message });
     res.status(500).json({ success: false, message: 'تعذّر التحقّق من الاشتراك' });
   }
 };
+
+const requireAiAccess = build(0);
+
+/**
+ * حارسٌ بمهلةٍ بعد آخر جلسة.
+ *
+ * ولا يُستعمل إلا حيث يكون المطلوبُ **ثمرةَ** جلسةٍ دُفع ثمنُها لا
+ * جلسةً جديدة — ومقابلةُ التلاوة وحدها كذلك اليوم.
+ */
+requireAiAccess.withGrace = (graceMs) => build(graceMs);
 
 module.exports = requireAiAccess;
