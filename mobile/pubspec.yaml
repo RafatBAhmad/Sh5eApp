@@ -103,6 +103,9 @@ flutter:
   assets:
     - assets/images/
     - assets/icons/
+    # الأذكار مرفقةٌ في التطبيق ليعمل الباب بلا شبكةٍ من أول تشغيل —
+    # يُولَّد من بذرة الخادم: scripts/build-dhikr-asset.js
+    - assets/dhikr.json
     - .env
 
   fonts:

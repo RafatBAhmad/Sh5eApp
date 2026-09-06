@@ -1,0 +1,46 @@
+const mongoose = require('mongoose');
+
+/**
+ * ذكرٌ واحد داخل بابه: نصُّه، وكم يُقال، ومرجعُه، وفضلُه.
+ *
+ * ولا انتساب لدارٍ هنا كذلك — انظر `DhikrCategory`.
+ */
+const dhikrItemSchema = new mongoose.Schema({
+  // مفتاحٌ ثابت تُطابَق به البذرة فتُحدَّث ولا تُكرَّر
+  key: {
+    type: String,
+    required: true,
+    unique: true,
+    trim: true,
+    lowercase: true,
+    match: [/^[a-z0-9_-]{2,60}$/, 'مفتاح الذكر حروفٌ لاتينية صغيرة وأرقام']
+  },
+  // البابُ بمفتاحه لا بمعرّفه: البذرة تُكتب بيدٍ، والمفاتيح تُقرأ
+  category: {
+    type: String,
+    required: true,
+    trim: true,
+    lowercase: true,
+    index: true
+  },
+  // عنوانٌ قصير يُعرَض فوق النصّ («آية الكرسي»)، وقد يخلو
+  title: { type: String, trim: true, default: '', maxlength: 160 },
+  // نصُّ الذكر كاملاً مشكولاً
+  text: { type: String, required: true, trim: true, maxlength: 4000 },
+  // كم مرّةً يُقال — عليه تدور المسبحة في الشاشة
+  repeat: { type: Number, default: 1, min: 1, max: 1000 },
+  // مرجعُه: «رواه البخاري»، «البقرة: ٢٥٥» — ليتحقّق منه أهلُ العلم
+  source: { type: String, trim: true, default: '', maxlength: 200 },
+  // فضلُه إن ورد فيه شيء
+  virtue: { type: String, trim: true, default: '', maxlength: 600 },
+  // تلاوةٌ مسجّلة إن وُجدت (رابط مطلق) — والذكر يعمل بدونها
+  audioUrl: { type: String, trim: true, default: '' },
+  order: { type: Number, default: 100 },
+  isActive: { type: Boolean, default: true }
+}, { timestamps: true });
+
+// «أذكار هذا الباب بترتيبها» — استعلام الشاشة
+dhikrItemSchema.index({ category: 1, isActive: 1, order: 1 });
+dhikrItemSchema.index({ updatedAt: 1 });
+
+module.exports = mongoose.model('DhikrItem', dhikrItemSchema);
