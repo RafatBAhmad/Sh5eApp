@@ -7,6 +7,9 @@ import '../../providers/auth_provider.dart';
 import '../../providers/study_plan_provider.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
+// نموذجُ الخطة نفسُه الذي تُكتب به خطةُ الحلقة — بمساراته وجدوله.
+// وكان هنا نموذجٌ مبتورٌ لا يضبط المسارات، فلا يُولَّد منه جدول.
+import '../admin/study_plans_screen.dart' show PlanForm;
 
 /// الخطة الدراسية لطالب: تعرض خطته الفعّالة (فردية إن وُجدت، وإلا خطط الدار
 /// العامة حسب نوع فصله) وتتيح للإدارة/الشيخ تخصيص خطة فردية له.
@@ -46,15 +49,25 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
     });
   }
 
-  Future<void> _addIndividualPlan() async {
-    final created = await showModalBottomSheet<bool>(
+  /// إنشاءُ خطةٍ فردية أو تعديلُ قائمة — بالنموذج الكامل بمساراته.
+  ///
+  /// و[existing] تصل كاملةً من `getStudentPlan` (بلا `select`)، فتُفتح
+  /// في المحرّر كما تُفتح خطةُ الحلقة تماماً.
+  Future<void> _editIndividualPlan([Map<String, dynamic>? existing]) async {
+    final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _IndividualPlanForm(studentId: widget.studentId),
+      builder: (_) => PlanForm(
+        studentId: widget.studentId,
+        existing: existing,
+      ),
     );
-    if (created == true) {
+    if (saved == true) {
       await _load();
-      if (mounted) showAppSnackBar(context, 'تم إنشاء الخطة الفردية');
+      if (mounted) {
+        showAppSnackBar(context,
+            existing == null ? 'تم إنشاء الخطة الفردية' : 'تم حفظ الخطة');
+      }
     }
   }
 
@@ -142,7 +155,7 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
       ),
       floatingActionButton: canEdit
           ? FloatingActionButton.extended(
-              onPressed: _addIndividualPlan,
+              onPressed: () => _editIndividualPlan(),
               icon: const Icon(Icons.add),
               label: const Text('خطة فردية'),
             )
@@ -161,8 +174,16 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
 
   Widget _body() {
     final d = _data!;
+    final user = context.read<AuthProvider>().user;
+    final canEdit = user?.canManage == true || user?.isTeacher == true;
     final individual =
         List<Map<String, dynamic>>.from(d['individualPlans'] ?? const []);
+    // خططُ حلقته — **كانت تصل من الخادم وتُرمى هنا.**
+    //
+    // فيرى الشيخُ سجلَّ طالبٍ في حلقةٍ لها خطة، فلا يجد لها ذكراً،
+    // ويقرأ فوقها «يتبع خطة الدار العامة» — وهو خبرٌ كاذب.
+    final group =
+        List<Map<String, dynamic>>.from(d['groupPlans'] ?? const []);
     final general =
         List<Map<String, dynamic>>.from(d['generalPlans'] ?? const []);
     final effective = '${d['effective']}';
@@ -208,16 +229,22 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
                       backgroundColor:
                           AppTheme.secondaryColor.withValues(alpha: 0.15),
                     ),
+                    // والشارةُ تسمّي الثلاثةَ لا اثنين: من يتبع حلقتَه
+                    // كان يُقال له إنه يتبع الدار
                     Chip(
                       avatar: Icon(
-                        effective == 'individual'
-                            ? Icons.star
-                            : Icons.public,
+                        switch (effective) {
+                          'individual' => Icons.star,
+                          'group' => Icons.groups,
+                          _ => Icons.public,
+                        },
                         size: 16,
                       ),
-                      label: Text(effective == 'individual'
-                          ? 'يتبع خطة فردية'
-                          : 'يتبع خطة الدار العامة'),
+                      label: Text(switch (effective) {
+                        'individual' => 'يتبع خطة فردية',
+                        'group' => 'يتبع خطة حلقته',
+                        _ => 'يتبع خطة الدار العامة',
+                      }),
                       backgroundColor:
                           AppTheme.primaryColor.withValues(alpha: 0.12),
                     ),
@@ -228,11 +255,27 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
           ),
         ),
 
-        // الخطط الفردية
+        // الخطط الفردية — وهي أعلى الثلاث أولويةً، فتُعرَض أولاً
         if (individual.isNotEmpty) ...[
           const _SectionHeader(
               icon: Icons.star_outline, title: 'الخطة الفردية'),
-          ...individual.map((p) => _PlanTile(plan: p, highlight: true)),
+          ...individual.map((p) => _PlanTile(
+                plan: p,
+                highlight: true,
+                // الضغطُ يفتحها في المحرّر نفسِه الذي أنشأها
+                onTap: canEdit ? () => _editIndividualPlan(p) : null,
+              )),
+        ],
+
+        // خطط حلقته — الوسطى في الأولوية: تتجاوز خطةَ الدار وتُتجاوَز
+        // بالفردية
+        if (group.isNotEmpty) ...[
+          const _SectionHeader(
+              icon: Icons.groups_outlined, title: 'خطة حلقته'),
+          ...group.map((p) => _PlanTile(
+                plan: p,
+                highlight: effective == 'group',
+              )),
         ],
 
         // خطط الدار العامة المنطبقة
@@ -276,7 +319,15 @@ class _SectionHeader extends StatelessWidget {
 class _PlanTile extends StatelessWidget {
   final Map<String, dynamic> plan;
   final bool highlight;
-  const _PlanTile({required this.plan, required this.highlight});
+
+  /// للخطط الفردية وحدها: تُفتح في المحرّر. وخطةُ الحلقة والدار تُعدَّل
+  /// من شاشتها هي، فلا يُفتح لها بابٌ ثانٍ هنا
+  final VoidCallback? onTap;
+  const _PlanTile({
+    required this.plan,
+    required this.highlight,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -295,6 +346,10 @@ class _PlanTile extends StatelessWidget {
           ? AppTheme.primaryColor.withValues(alpha: 0.06)
           : null,
       child: ListTile(
+        onTap: onTap,
+        trailing: onTap == null
+            ? null
+            : const Icon(Icons.edit_outlined, size: 20),
         leading: Icon(
           highlight ? Icons.star : Icons.assignment_outlined,
           color: highlight ? AppTheme.secondaryColor : AppTheme.primaryColor,
@@ -315,212 +370,6 @@ class _PlanTile extends StatelessWidget {
               Text('${plan['notes']}',
                   style: TextStyle(fontSize: 11, color: Colors.grey[700])),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// نموذج خطة فردية لطالب واحد
-class _IndividualPlanForm extends StatefulWidget {
-  final String studentId;
-  const _IndividualPlanForm({required this.studentId});
-
-  @override
-  State<_IndividualPlanForm> createState() => _IndividualPlanFormState();
-}
-
-class _IndividualPlanFormState extends State<_IndividualPlanForm> {
-  final _titleC = TextEditingController();
-  final _pagesC = TextEditingController();
-  final _partsC = TextEditingController();
-  final _surahsC = TextEditingController();
-  final _notesC = TextEditingController();
-  String _period = 'weekly';
-  DateTime? _start;
-  DateTime? _end;
-  bool _saving = false;
-
-  @override
-  void dispose() {
-    for (final c in [_titleC, _pagesC, _partsC, _surahsC, _notesC]) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  Future<void> _pick(bool isStart) async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: isStart ? (_start ?? now) : (_end ?? _start ?? now),
-      firstDate: DateTime(now.year - 1),
-      lastDate: DateTime(now.year + 3),
-    );
-    if (picked == null) return;
-    setState(() {
-      if (isStart) {
-        _start = picked;
-        if (_end != null && !_end!.isAfter(picked)) _end = null;
-      } else {
-        _end = picked;
-      }
-    });
-  }
-
-  String _fmt(DateTime? d) => d == null
-      ? 'غير محدّد'
-      : '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
-
-  Future<void> _save() async {
-    if (_titleC.text.trim().isEmpty) {
-      showAppSnackBar(context, 'أدخل عنوان الخطة', isError: true);
-      return;
-    }
-    if (_start != null && _end != null && !_end!.isAfter(_start!)) {
-      showAppSnackBar(context, 'تاريخ النهاية يجب أن يكون بعد البداية',
-          isError: true);
-      return;
-    }
-    setState(() => _saving = true);
-    final provider = context.read<StudyPlanProvider>();
-    final ok = await provider.createPlan(
-      title: _titleC.text.trim(),
-      period: _period,
-      scope: 'student',
-      studentId: widget.studentId,
-      pages: int.tryParse(_pagesC.text.trim()),
-      parts: int.tryParse(_partsC.text.trim()),
-      surahs: _surahsC.text
-          .split(RegExp(r'[،,]'))
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty)
-          .toList(),
-      notes: _notesC.text.trim(),
-      startDate: _start,
-      endDate: _end,
-    );
-    if (!mounted) return;
-    setState(() => _saving = false);
-    if (ok) {
-      Navigator.pop(context, true);
-    } else {
-      showAppSnackBar(context, provider.error ?? 'تعذّر الإنشاء', isError: true);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding:
-          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('خطة فردية للطالب',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 4),
-              const Text('تتجاوز خطة الدار العامة لهذا الطالب',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: Colors.grey)),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _titleC,
-                decoration: const InputDecoration(
-                    labelText: 'عنوان الخطة', prefixIcon: Icon(Icons.title)),
-              ),
-              const SizedBox(height: 12),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'weekly', label: Text('أسبوعية')),
-                  ButtonSegment(value: 'monthly', label: Text('شهرية')),
-                  ButtonSegment(value: 'term', label: Text('فصلية')),
-                ],
-                selected: {_period},
-                onSelectionChanged: (s) => setState(() => _period = s.first),
-              ),
-              const Divider(height: 28),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _pagesC,
-                      keyboardType: TextInputType.number,
-                      textAlign: TextAlign.center,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: const InputDecoration(
-                          labelText: 'صفحات', isDense: true),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _partsC,
-                      keyboardType: TextInputType.number,
-                      textAlign: TextAlign.center,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: const InputDecoration(
-                          labelText: 'أجزاء', isDense: true),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _surahsC,
-                decoration: const InputDecoration(
-                  labelText: 'سور محدّدة (افصل بينها بفاصلة)',
-                  prefixIcon: Icon(Icons.menu_book_outlined),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.event, size: 18),
-                      label: Text('من: ${_fmt(_start)}'),
-                      onPressed: () => _pick(true),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.event_available, size: 18),
-                      label: Text('إلى: ${_fmt(_end)}'),
-                      onPressed: () => _pick(false),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _notesC,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                    labelText: 'ملاحظات', alignLabelWithHint: true),
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: _saving ? null : _save,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: _saving
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Text('حفظ الخطة الفردية',
-                          style: TextStyle(fontSize: 16)),
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

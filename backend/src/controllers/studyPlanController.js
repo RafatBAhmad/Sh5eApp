@@ -170,8 +170,20 @@ async function planDenialReason(req, plan) {
 // @access  Private (institute members — الطلاب يرون العامة أيضاً)
 exports.listPlans = async (req, res) => {
   try {
-    // scope=group&group=<id> لخطط حلقة بعينها، وإلا خطط الدار العامة
-    const scope = req.query.scope === 'group' ? 'group' : 'institute';
+    /**
+     * `scope=group&group=<id>` لخطط حلقة، و`scope=student&student=<id>`
+     * لخطط طالب، وإلا خطط الدار العامة.
+     *
+     * **ونطاقُ الطالب كان محجوباً هنا**، فكانت الخطة الفردية تُنشأ ولا
+     * تُقرأ أبداً: `getStudentPlan` تعرضها للنظر ولا تفتحها للتعديل،
+     * وهذه لا تُرجعها البتّة. فلا سبيل إلى فتحها في محرّر المسارات —
+     * وبلا مسارٍ مُفعَّل لا جدولَ لها، فيردّ الإسنادُ «لا مسار مُفعَّل».
+     * أي أنّ الخطة الفردية كانت تُكتب ولا تعمل، ولا شيءَ يقول ذلك.
+     */
+    const allowed = ['institute', 'group', 'student'];
+    const scope = allowed.includes(req.query.scope)
+      ? req.query.scope
+      : 'institute';
     const filter = { institute: req.user.institute, scope };
     if (scope === 'group') {
       if (!req.query.group) {
@@ -181,6 +193,20 @@ exports.listPlans = async (req, res) => {
         });
       }
       filter.group = req.query.group;
+    }
+    if (scope === 'student') {
+      if (!req.query.student) {
+        return res.status(400).json({
+          success: false,
+          message: 'حدد الطالب (student) لعرض خططه'
+        });
+      }
+      // الحارسُ نفسه الذي يحرس الإنشاء: الشيخ لطلاب حلقاته وحدهم، وإلا
+      // لَقرأ خططَ كل طالبٍ في الدار بتبديل رقمٍ في العنوان
+      if (!(await canViewStudent(req, req.query.student))) {
+        return res.status(403).json({ success: false, message: 'غير مصرح لك بهذا الطالب' });
+      }
+      filter.student = req.query.student;
     }
     if (req.query.period) filter.period = req.query.period;
     if (req.query.active !== undefined) filter.isActive = req.query.active === 'true';
