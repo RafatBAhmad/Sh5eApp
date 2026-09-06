@@ -188,7 +188,29 @@ function attachGeminiBridge(server) {
    */
   const live = new Map();
 
-  wss.on('connection', async (client, req) => {
+  /**
+   * كلُّ ما يُرمى في فتح القناة يُلتقَط هنا.
+   *
+   * **ولولا هذا لَأسقط اتصالٌ واحدٌ الخادمَ كلَّه.** المستمعُ دالّةٌ
+   * غيرُ متزامنة، و`ws` لا ينتظر ما تُرجعه — فرفضُها يصير
+   * `unhandledRejection`، و`server.js` يقتل العمليةَ عنده. فاختلاجةٌ
+   * في قاعدة البيانات في أثناء فتح قناةِ صوتٍ واحدة تُنزل التطبيقَ عن
+   * كل مستخدميه. والمقاسُ ليس مقاسَ عطبٍ في مسار: مسارُ HTTP يردّ
+   * ٥٠٠ لصاحبه ويمضي، وهذا يُغلق البابَ على الناس جميعاً.
+   */
+  wss.on('connection', (client, req) => {
+    openSession(client, req, live).catch((error) => {
+      logger.error('Gemini connection failed', { error: error.message });
+      try {
+        say(client, 'error', { message: 'تعذّر فتح الجلسة' });
+        client.close(1011, 'internal');
+      } catch (_) { /* أُغلقت قبلُ */ }
+    });
+  });
+
+  // تصريحُ دالّةٍ لا ثابتاً: يُرفَع إلى أوّل النطاق، فيصحّ تسجيلُ
+  // المستمع أعلاه قبل تعريفها
+  async function openSession(client, req, live) {
     const url = new URL(req.url, 'http://localhost');
 
     /**
@@ -281,6 +303,21 @@ function attachGeminiBridge(server) {
     };
 
     /**
+     * الإغلاقُ من مستمعٍ لا يُنتظَر جوابُه.
+     *
+     * ومستمعاتُ `close` و`error` لا تنتظر ما يُرجَع لها، فرفضٌ من
+     * `finish` فيها يصير `unhandledRejection` — و`server.js` يقتل
+     * العمليةَ عنده. فيُلتقَط هنا ويُسجَّل ولا يُترك يصعد.
+     */
+    const bye = (reason) => {
+      finish(reason).catch((error) =>
+        logger.error('Gemini session finish failed', {
+          user: String(user._id), reason, error: error.message
+        })
+      );
+    };
+
+    /**
      * عدّادُ الجلسة: يُحاسب ويُغلق عند النفاد أو عند بلوغ السقف.
      *
      * ويُقطَع الصوتُ بكلمةٍ تُقال لا بصمت: `denied` تصل العميلَ فيفتح
@@ -338,10 +375,10 @@ function attachGeminiBridge(server) {
     upstream.on('error', (error) => {
       logger.error('Gemini upstream error', { error: error.message });
       say(client, 'error', { message: 'انقطع الاتصال بالمساعد' });
-      finish('upstream_error');
+      bye('upstream_error');
     });
 
-    upstream.on('close', () => finish('upstream_closed'));
+    upstream.on('close', () => bye('upstream_closed'));
 
     /**
      * صوتُ الطالب يمضي إلى Gemini.
@@ -355,9 +392,9 @@ function attachGeminiBridge(server) {
       upstream.send(data, { binary: isBinary });
     });
 
-    client.on('close', () => finish('client_closed'));
-    client.on('error', () => finish('client_error'));
-  });
+    client.on('close', () => bye('client_closed'));
+    client.on('error', () => bye('client_error'));
+  }
 
   logger.info('Gemini live bridge attached at /ws/ai/live');
   return wss;
