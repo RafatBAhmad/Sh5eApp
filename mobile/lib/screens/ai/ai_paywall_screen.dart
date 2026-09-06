@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/ai_access.dart';
 import '../../providers/ai_provider.dart';
 import '../../utils/theme.dart';
+import '../../utils/whatsapp.dart';
 import '../../widgets/common.dart';
 
 /// بوّابةُ «شيخي AI»: تُريه ما عنده، وتفتح له ما دُفع ثمنُه.
@@ -27,20 +27,15 @@ class _AiPaywallScreenState extends State<AiPaywallScreen> {
     });
   }
 
-  /// التواصل للدفع — عبر واتساب كما في اشتراك الدار
+  /// التواصل للدفع — بالمعينة نفسها التي يفتح بها اشتراكُ الدار واتساب،
+  /// فإصلاحُ الرابط أو تغييرُ نصّه يقع في موضعٍ واحد
   Future<void> _contact(String number) async {
-    final digits = number.replaceAll(RegExp(r'[^0-9]'), '');
-    if (digits.isEmpty) {
+    if (number.trim().isEmpty) {
       showAppSnackBar(context, 'رقم التواصل غير متاح الآن', isError: true);
       return;
     }
-    const text = 'السلام عليكم، أريد الاشتراك في شيخي AI';
-    final uri = Uri.parse(
-        'https://wa.me/$digits?text=${Uri.encodeComponent(text)}');
-    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!ok && mounted) {
-      showAppSnackBar(context, 'تعذّر فتح واتساب', isError: true);
-    }
+    await openWhatsApp(context, number,
+        message: 'السلام عليكم، أريد الاشتراك في شيخي AI');
   }
 
   @override

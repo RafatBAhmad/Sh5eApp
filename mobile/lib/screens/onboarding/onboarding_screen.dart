@@ -147,6 +147,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           color: AppTheme.accentColor,
           onTap: () => setState(() => _mode = 'join'),
         ),
+        const SizedBox(height: 16),
+        // بابان لا يشترطان داراً: الأذكار مفتوحةٌ للناس كافّة، وشيخي AI
+        // اشتراكٌ يخصّ الشخص. ولولا مدخلُهما هنا لَحُبس من لا دارَ له في
+        // هذه الشاشة ولم يبلغ واحداً منهما.
+        _ChoiceCard(
+          icon: Icons.auto_awesome,
+          title: 'الأذكار والأدعية',
+          subtitle: 'مفتوحة للجميع — تعمل بلا إنترنت وبلا دار',
+          color: AppTheme.secondaryColor,
+          onTap: () => context.push('/dhikr'),
+        ),
+        const SizedBox(height: 16),
+        _ChoiceCard(
+          icon: Icons.auto_awesome_motion_outlined,
+          title: 'شيخي AI',
+          subtitle: 'تسميعٌ ومحادثةٌ صوتية — اشتراكٌ يخصّك أنت',
+          color: AppTheme.accentColor,
+          onTap: () => context.push('/ai'),
+        ),
         // مطوّر المنصة يستطيع فتح لوحة المطوّر دون دار
         if (auth.user?.isPlatformAdmin == true) ...[
           const SizedBox(height: 16),

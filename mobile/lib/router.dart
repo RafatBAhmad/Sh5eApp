@@ -91,6 +91,10 @@ GoRouter createRouter(AuthProvider authProvider) {
       // مسجل لكن بلا دار → onboarding
       // (مطوّر المنصة يستطيع فتح لوحة المطوّر حتى بدون دار)
       if (needsOnboarding) {
+        // **وشيخي AI يخصّ الشخص لا الدار** — فمن لا دارَ له يشترك
+        // ويستعمل. ولولا هذا الاستثناء لَرُدّ إلى الانتساب قبل أن يرى
+        // البوّابة، والخادمُ يفتحها له صراحةً: تناقضٌ بين الطرفين.
+        if (location == '/ai') return null;
         final isDevRoute = location == '/developer';
         if (isDevRoute && authProvider.user?.isPlatformAdmin == true) {
           return null;

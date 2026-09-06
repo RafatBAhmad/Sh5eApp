@@ -193,6 +193,20 @@ describe('شيخي AI — الاشتراك والرصيد', () => {
         .toBeGreaterThan(future.getTime());
     });
 
+    it('ومنحُ أشهرٍ لمن لا اشتراك له يُفعّله فعلاً', async () => {
+      // حارسٌ على فخّ المرجع: `setMonth` تُعدّل الكائن في مكانه، فلو
+      // أُسنِد `now` نفسُه للأساس لتقدّما معاً وبقيا متساويين — فيصير
+      // «غير مشترك» من مُنح شهراً للتوّ، وهو أوّلُ من يُمنَح
+      const res = await auth(request(app).post('/api/ai/grant'), dev)
+        .send({ userId: fx.student.id, months: 3 });
+
+      expect(res.body.data.subscribed).toBe(true);
+      const after = await User.findById(fx.student.id).select('ai');
+      expect(after.ai.subscription.status).toBe('active');
+      expect(after.ai.subscription.expiresAt).toBeTruthy();
+      expect(after.aiAccess().allowed).toBe(true);
+    });
+
     it('والسحبُ لا ينزل بالرصيد تحت الصفر', async () => {
       await setAi(fx.student.id, { creditSeconds: 120 });
 

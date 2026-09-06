@@ -48,6 +48,12 @@ exports.getStatus = async (req, res) => {
 //
 // ولا يُخصَم من المشترك: اشتراكُه مدّةٌ لا عدد. وإنما يُسجَّل ما استعمل
 // ليراه في شاشته وليُحاسَب عليه إن لزم.
+//
+// **والمدّة هنا يقولها العميل**، وهذا مقبولٌ اليوم ولا يبقى مقبولاً:
+// من عدّل التطبيق أنقص ما يُبلّغ به فمدّ رصيدَه. والعلاج ليس تشديداً
+// هنا بل نقلُ العدّ إلى حيث تُقاس المدّةُ حقاً — جسرُ الصوت في الخادم
+// حين يُبنى: هو الذي يفتح القناة ويغلقها، فيعرف طولها بلا سؤال. فإذا
+// جاء ذلك اليوم، أُغلق هذا المسار في وجه العميل ولم يبقَ إلا للجسر.
 exports.consume = async (req, res) => {
   try {
     const seconds = Math.trunc(Number(req.body.seconds));
@@ -138,7 +144,11 @@ exports.grant = async (req, res) => {
       // فمن جدّد قبل انقضاء مدّته لا تضيع بقيّتُها
       const now = new Date();
       const current = user.ai.subscription?.expiresAt;
-      const base = current && current > now ? new Date(current) : now;
+      // نسخةٌ من `now` لا `now` نفسه: `setMonth` تُعدّل الكائن في مكانه،
+      // فلو أُسنِد المرجعُ نفسه لتقدّم `now` مع `base` وبقيا متساويين —
+      // فيصير «انتهى» من مُنح شهراً للتوّ. ولا يظهر ذلك إلا لمن لا
+      // اشتراك له أصلاً، وهو أوّلُ من يُمنَح.
+      const base = current && current > now ? new Date(current) : new Date(now);
       base.setMonth(base.getMonth() + addMonths);
       user.ai.subscription = {
         status: base > now ? 'active' : 'none',
