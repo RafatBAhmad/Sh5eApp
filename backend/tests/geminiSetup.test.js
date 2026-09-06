@@ -1,4 +1,4 @@
-const { buildSetup, SYSTEM_PROMPT, RECITE_PROMPT } =
+const { buildSetup, clientIp, SYSTEM_PROMPT, RECITE_PROMPT } =
   require('../src/services/geminiBridge');
 
 /**
@@ -65,5 +65,68 @@ describe('إعدادُ جلسة Gemini', () => {
 
     if (before === undefined) delete process.env.GEMINI_LIVE_MODEL;
     else process.env.GEMINI_LIVE_MODEL = before;
+  });
+});
+
+/**
+ * عنوانُ الطالب في المصافحة.
+ *
+ * وأخطأتُ فيه مرّتين: مرّةً صدّقتُ الترويسةَ بلا شرط، ومرّةً أخذتُ
+ * أوّلَها. وأوّلُها هو ما **كتبه العميل** — والعميلُ يكتب ما شاء: يبعث
+ * في كل مصافحةٍ عنواناً جديداً فلا يبلغ الحدَّ أبداً، أو يبعث عنوانَ
+ * غيره فيُحرَم ذاك. وهذه الاختباراتُ تثبّت الصواب فلا يعود الخطأ.
+ */
+describe('عنوانُ الطالب', () => {
+  const req = (xff, socket = '10.0.0.9') => ({
+    headers: xff === null ? {} : { 'x-forwarded-for': xff },
+    socket: { remoteAddress: socket }
+  });
+
+  const withProxy = (value, fn) => {
+    const before = process.env.TRUST_PROXY;
+    process.env.TRUST_PROXY = value;
+    try {
+      return fn();
+    } finally {
+      if (before === undefined) delete process.env.TRUST_PROXY;
+      else process.env.TRUST_PROXY = before;
+    }
+  };
+
+  it('بلا وسيطٍ: المقبسُ وحده، ولا تُقرأ الترويسة', () => {
+    // لا وسيطَ يكتبها، فكلُّ ما فيها من العميل
+    withProxy('false', () => {
+      expect(clientIp(req('1.2.3.4'))).toBe('10.0.0.9');
+    });
+  });
+
+  it('وخلف وسيطٍ: آخرُ السلسلة لا أوّلُها', () => {
+    withProxy('true', () => {
+      // «١.٢.٣.٤» ما زعمه العميل، و«٥.٦.٧.٨» ما ألحقه وسيطُنا
+      expect(clientIp(req('1.2.3.4, 5.6.7.8'))).toBe('5.6.7.8');
+    });
+  });
+
+  it('فلا يتخطّى الحدَّ من زوّر أوّلَها', () => {
+    withProxy('true', () => {
+      const first = clientIp(req('عنوان-مزوّر-١, 5.6.7.8'));
+      const second = clientIp(req('عنوان-مزوّر-٢, 5.6.7.8'));
+      // مصافحتان بترويستين مختلفتين تُنسبان إلى عنوانٍ واحد
+      expect(first).toBe(second);
+    });
+  });
+
+  it('وترويسةٌ فارغةٌ أو غائبة تعود إلى المقبس', () => {
+    withProxy('true', () => {
+      expect(clientIp(req(null))).toBe('10.0.0.9');
+      expect(clientIp(req('   '))).toBe('10.0.0.9');
+      expect(clientIp(req(', ,'))).toBe('10.0.0.9');
+    });
+  });
+
+  it('ومقبسٌ بلا عنوان لا يُسقط الحارس', () => {
+    withProxy('false', () => {
+      expect(clientIp({ headers: {}, socket: {} })).toBe('unknown');
+    });
   });
 });

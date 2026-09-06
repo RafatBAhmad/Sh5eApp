@@ -32,7 +32,7 @@ const geminiUrl = () => {
     || 'generativelanguage.googleapis.com';
   return 'wss://' + host
     + '/ws/google.ai.generativelanguage.v1beta.GenerativeService'
-    + `.BidiGenerateContent?key=${key}`;
+    + `.BidiGenerateContent?key=${encodeURIComponent(key || '')}`;
 };
 
 const MODEL = () =>
@@ -176,6 +176,13 @@ const maxSessionSeconds = () =>
  * جلسةٍ وصلةٌ حقيقية إلى Gemini تُنفق مالاً — فعطبٌ في تسجيل الحسابات أو
  * حملةٌ على الرموز يصير فاتورةً لا سقفَ لها. وهذا يجعلها فاتورةً معلومة:
  * من جاء بعد السقف يُقال له «عُدْ بعد قليل» ولا يُفتَح له.
+ *
+ * **وهو سقفُ العملية الواحدة لا سقفُ المنصّة.** الجلساتُ في خريطةٍ في
+ * الذاكرة، وكذلك عدّادُ الطَّرقات وقيدُ «جلسةٍ لكل عضو». فإن وُزّع
+ * الخادمُ يوماً على أكثر من عملية صار كلُّ واحدةٍ تحرس نفسَها وحدها:
+ * خمسون تصير خمسين في كلٍّ، والعضوُ يفتح جلسةً في كلِّ واحدة. وعلاجُه
+ * حينئذٍ نقلُ الثلاثة إلى مخزنٍ مشترك — يُذكَر هنا كي لا يُكتشَف
+ * بالفاتورة.
  */
 const maxLiveSessions = () =>
   parseInt(process.env.GEMINI_MAX_LIVE_SESSIONS, 10) || 50;
@@ -190,6 +197,31 @@ const maxLiveSessions = () =>
  */
 const KNOCK_WINDOW_MS = 60 * 1000;
 const KNOCK_LIMIT = 20;
+
+/**
+ * عنوانُ الطالب الحقيقيّ — **من يمين السلسلة لا يسارها**.
+ *
+ * و`X-Forwarded-For` سلسلةٌ يُلحِق كلُّ وسيطٍ عنوانَ من كلّمه في آخرها.
+ * فأوّلُها هو ما قاله **العميل**، وآخرُها ما كتبه **وسيطُنا** — والعميلُ
+ * يكتب في الترويسة ما شاء. فمن أخذ أوّلها أخذ ما اختاره الخصم: يبعث في
+ * كل مصافحةٍ عنواناً جديداً فلا يبلغ الحدَّ أبداً، أو يبعث عنوانَ غيره
+ * فيُحرَم ذاك.
+ *
+ * و`app.set('trust proxy', 1)` في `server.js` تعني وسيطاً واحداً موثوقاً،
+ * و`proxy-addr` تأخذ عندها آخرَ ما في السلسلة. فهذا يوافقها — ولا يُقرَأ
+ * شيءٌ منها أصلاً إن لم يُضبَط `TRUST_PROXY`، إذ لا وسيطَ يكتبها حينئذ.
+ */
+function clientIp(req) {
+  const direct = req.socket?.remoteAddress || 'unknown';
+  if (process.env.TRUST_PROXY !== 'true') return direct;
+
+  const chain = String(req.headers['x-forwarded-for'] || '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  return chain.length > 0 ? chain[chain.length - 1] : direct;
+}
 
 function tooManyKnocks(knocks, ip, now = Date.now()) {
   // تنظيفٌ كسولٌ في كل طرقة: بلا هذا تنمو الخريطةُ بعدد من زار
@@ -302,13 +334,7 @@ function attachGeminiBridge(server) {
   async function openSession(client, req, live) {
     const url = new URL(req.url, 'http://localhost');
 
-    // ترويسةُ الوسيط لا تُصدَّق إلا إن كان خلف وسيطٍ فعلاً — وهو ما
-    // يقوله `TRUST_PROXY` نفسُه الذي يُصدّقها به Express. ولولا هذا
-    // لَأرسل كلُّ عميلٍ `X-Forwarded-For` من عنده فتخطّى الحدَّ، أو
-    // نسبه إلى عنوان غيره
-    const ip = (process.env.TRUST_PROXY === 'true'
-      && req.headers['x-forwarded-for']?.split(',')[0].trim())
-      || req.socket.remoteAddress || 'unknown';
+    const ip = clientIp(req);
     if (tooManyKnocks(knocks, ip)) {
       say(client, 'denied', { code: 'rate_limited' });
       client.close(4003, 'rate_limited');
@@ -452,9 +478,20 @@ function attachGeminiBridge(server) {
         }
         const allowed = await settle();
         if (!allowed) {
-          // السببُ كما هو: من انقضى اشتراكه يُقال له ذلك، لا «نفد
-          // رصيدك» — والشاشةُ تعرض الشحنَ أو التجديد بحسبه
-          say(client, 'denied', { code: lastReason || 'insufficient' });
+          /**
+           * السببُ كما هو، بتصحيحٍ واحد.
+           *
+           * `aiAccess` لا تعرف إلا ثلاثةً: `ok` و`expired` و`no_access`.
+           * و`no_access` معناها «لا اشتراكَ ولا رصيد» — وهي في أوّل
+           * الطريق كلامٌ صحيح، وفي وسط الجلسة كلامٌ مضلّل: هذا رجلٌ
+           * **كان** له رصيدٌ قبل نصف دقيقة وأنفقه الآن. فيُقال له «نفد
+           * رصيدك» لا «هذه ميزةٌ مدفوعة»، وهو أدرى بأنها مدفوعة.
+           *
+           * وأما `expired` فتمضي كما هي: انقضاءُ المدّة خبرٌ آخر،
+           * وعلاجُه التجديدُ لا الشحن.
+           */
+          const code = lastReason === 'expired' ? 'expired' : 'insufficient';
+          say(client, 'denied', { code });
           await finish('credit_exhausted');
         }
       } catch (error) {
@@ -524,6 +561,7 @@ function attachGeminiBridge(server) {
 
 module.exports = {
   attachGeminiBridge,
+  clientIp,
   authorize,
   buildSetup,
   TICK_SECONDS,
