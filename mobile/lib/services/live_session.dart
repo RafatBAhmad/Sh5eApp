@@ -118,13 +118,38 @@ class LiveSession with ChangeNotifier {
   static const int micRate = 16000;
   static const int speakerRate = 24000;
 
-  /// عُشرُ ثانية: قدرُ ما يُجمَع من الميكروفون قبل الإرسال، وقدرُ ما
-  /// يُدفَع إلى السمّاعة في المرّة.
-  ///
-  /// وصِغَرُه مقصود في الاتجاهين: كِبَرُه في الإرسال يُبطئ ردَّ المساعد،
-  /// وكِبَرُه في التشغيل يُطيل ذيلَ الصوت بعد المقاطعة (انظر [_clearAudio]).
+  /// عُشرُ ثانية: قدرُ ما يُجمَع من الميكروفون قبل الإرسال. وصِغَرُه
+  /// مقصود: كِبَرُه يُبطئ ردَّ المساعد.
   static const int _micChunkBytes = micRate ~/ 10 * 2;
-  static const int _feedFrames = speakerRate ~/ 10;
+
+  /// حدودُ ما يُحتفَظ به في مخزن السمّاعة — **وهنا كان التقطّع.**
+  ///
+  /// كان يُدفَع عُشرُ ثانيةٍ في المرّة والعتبةُ عُشرٌ كذلك، فيبقى مخزنُ
+  /// السمّاعة عند مئة مليّ ثانيةٍ **دائماً**: كلَّما هبط عنها طُلبت دفعةٌ
+  /// جديدة، فيُنتظَر ردُّ قناة المنصّة، فيُدفَع عُشرٌ آخر. أي أننا كنّا
+  /// نُجوّع السمّاعةَ عمداً — ولو كان في طابورنا ثوانٍ مجموعة.
+  ///
+  /// وأيُّ تأخّرٍ يتجاوز ذلك العُشر يُسمَع فجوةً: تعثُّرُ شبكةٍ، أو جمعُ
+  /// مهملات، أو إعادةُ بناءِ الموجة على الشاشة — وكلُّها تقع في العشر
+  /// مرّاتٍ في الثانية التي يعمل فيها الميكروفون على الخيط نفسِه.
+  ///
+  /// فصار المخزنُ يُملأ إلى [_highWaterFrames] كلَّما هبط دون
+  /// [_lowWaterFrames]، ويُستعمَل `remaining` الذي كان يصلنا ونُهمله.
+  ///
+  /// والثمنُ ذيلُ المقاطعة (انظر [_clearAudio]): ما دخل المخزنَ الأصليّ
+  /// لا سبيل إلى إفراغه — لا `clear` في المكتبة ولا `stop`. فكان الذيلُ
+  /// في حدود عُشر، وصار في حدود نصفِ ثانية. وهذه مقايضةٌ مقصودة: نصفُ
+  /// ثانيةٍ بعد أن يبدأ الطالبُ كلامَه أمرٌ يقع في كل مكالمةٍ هاتفية،
+  /// أمّا الصوتُ المقطَّع فيجعل الميزةَ كلَّها لا تُحتمَل.
+  static const int _lowWaterFrames = speakerRate ~/ 4; // ٢٥٠ms
+  static const int _highWaterFrames = speakerRate ~/ 2; // ٥٠٠ms
+
+  /// ولا يبدأ التشغيلُ على أوّل قطعةٍ تصل.
+  ///
+  /// كان يبدأ، فيسابق الصوتُ الشبكةَ من أوّل نَفَس: تُشغَّل مئةُ مليّ
+  /// ثانيةٍ وصلت، ثم يُنتظَر ما بعدها. وهذا يجمع بين سوأتين — يبدأ
+  /// مبكّراً ثم ينقطع. فيُجمَع هذا القدرُ أوّلاً ثم يُدفَع.
+  static const int _prerollFrames = speakerRate * 3 ~/ 10; // ٣٠٠ms
 
   WebSocketChannel? _channel;
   StreamSubscription? _socketSub;
@@ -137,6 +162,13 @@ class LiveSession with ChangeNotifier {
   bool _pumpIdle = true;
   bool _audioReady = false;
   bool _closed = false;
+
+  /// أانتهى دورُ المساعد؟ — به يُفتَح قفلُ [_prerollFrames].
+  ///
+  /// فردٌّ قصير («نعم» أو «أحسنت») قد لا يبلغ ثلاثَ مئة مليّ ثانيةٍ
+  /// أصلاً، فلو انتُظرت لَما شُغّل شيءٌ البتّة. وانتهاءُ الدور يقول:
+  /// هذا كلُّ ما سيأتي، فادفعْ ما عندك.
+  bool _turnDone = false;
 
   LivePhase _phase = LivePhase.idle;
   String? _error;
@@ -197,6 +229,12 @@ class LiveSession with ChangeNotifier {
     _closed = false;
     _heard.clear();
     _said.clear();
+    // وحالُ المضخّة تُردّ إلى أوّلها: `stop` تُفرغ الطابور ولا تلمس هذين،
+    // فجلسةٌ ثانيةٌ على الكائن نفسِه كانت تبدأ بمضخّةٍ تحسب نفسَها تعمل
+    // فلا تُوقَظ أبداً — ولا يُسمَع في الثانية صوت
+    _pumpIdle = true;
+    _turnDone = false;
+    _playQueue.clear();
     _setPhase(LivePhase.connecting);
 
     final recorder = AudioRecorder();
@@ -366,8 +404,12 @@ class LiveSession with ChangeNotifier {
       _appendSaid(output['text'] as String);
     }
 
-    if (content['turnComplete'] == true && _phase == LivePhase.speaking) {
-      _setPhase(LivePhase.listening);
+    if (content['turnComplete'] == true) {
+      // انتهى ما سيأتي، فيُدفَع الباقي ولو كان دون عتبة التجميع —
+      // وبلا هذا يبقى ردٌّ قصيرٌ في الطابور لا يُسمَع أبداً
+      _turnDone = true;
+      _startPumpIfReady();
+      if (_phase == LivePhase.speaking) _setPhase(LivePhase.listening);
     }
   }
 
@@ -410,7 +452,7 @@ class LiveSession with ChangeNotifier {
           // التشغيلُ والالتقاط معاً: لولا هذه لَخَرَس أحدُهما على iOS
           iosAudioCategory: pcm.IosAudioCategory.playAndRecord,
         );
-        await pcm.FlutterPcmSound.setFeedThreshold(_feedFrames);
+        await pcm.FlutterPcmSound.setFeedThreshold(_lowWaterFrames);
         pcm.FlutterPcmSound.setFeedCallback(_onFeed);
         _audioReady = true;
       }
@@ -494,21 +536,47 @@ class LiveSession with ChangeNotifier {
 
   // ===== السمّاعة =====
 
-  void _enqueueAudio(Uint8List bytes) {
-    _playQueue.add(bytes);
-    if (_playQueue.isEmpty) return;
+  /// كم عيّنةً تُدفَع الآن، وفي المخزن [remaining] وفي الطابور [queued]؟
+  ///
+  /// حسابٌ خالصٌ أُفرد ليُختبَر: هو الفرقُ بين سمّاعةٍ ممتلئةٍ وأخرى
+  /// تُجوَّع، ولا شيءَ في الشاشة يقول أيَّهما جرى.
+  @visibleForTesting
+  static int feedSize(int remaining, int queued) {
+    final room = _highWaterFrames - remaining;
+    if (room <= 0) return 0;
+    return math.min(room, queued);
+  }
 
-    // المضخّةُ تتوقّف حين يفرغ الطابور، فلا تُوقظها إلا وصولُ صوتٍ جديد
-    if (_pumpIdle && _audioReady) {
-      _pumpIdle = false;
-      _onFeed(0);
-    }
+  /// أيبدأ التشغيلُ الآن؟ — إمّا اجتمع ما يكفي، وإمّا انتهى الدورُ فلا
+  /// مزيدَ يُنتظَر.
+  @visibleForTesting
+  static bool shouldStartPump(int queued, bool turnDone) =>
+      queued >= _prerollFrames || (turnDone && queued > 0);
+
+  void _enqueueAudio(Uint8List bytes) {
+    // أوّلُ صوتٍ يصل والمضخّةُ ساكنةٌ بعد دورٍ انتهى: هذا دورٌ جديد،
+    // فيُستأنَف التجميعُ قبل التشغيل
+    if (_turnDone && _pumpIdle) _turnDone = false;
+
+    _playQueue.add(bytes);
+    _startPumpIfReady();
+  }
+
+  /// المضخّةُ تتوقّف حين يفرغ الطابور، فلا تُوقظها إلا هذه
+  void _startPumpIfReady() {
+    if (!_pumpIdle || !_audioReady || _closed) return;
+    if (!shouldStartPump(_playQueue.frames, _turnDone)) return;
+    _pumpIdle = false;
+    _onFeed(0);
   }
 
   void _onFeed(int remaining) {
     if (_closed || !_audioReady) return;
-    final batch = _playQueue.take(_feedFrames);
+    final batch = _playQueue.take(feedSize(remaining, _playQueue.frames));
     if (batch.isEmpty) {
+      // ولا يُعاد نداؤنا بعد هذا: المكتبةُ تُسلّح الحدثَ مع كل `feed`
+      // لا مع كل نداء — فمن لم يدفع لم يُوقَظ، و[_startPumpIfReady] هي
+      // البابُ الوحيد للعودة
       _pumpIdle = true;
       return;
     }
@@ -529,6 +597,8 @@ class LiveSession with ChangeNotifier {
   void _clearAudio() {
     _playQueue.clear();
     _said.clear();
+    // وما يأتي بعد المقاطعة دورٌ جديد يُجمَّع قبل تشغيله كسائر الأدوار
+    _turnDone = false;
     if (_phase == LivePhase.speaking) _setPhase(LivePhase.listening);
   }
 

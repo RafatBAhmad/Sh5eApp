@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
@@ -27,6 +28,13 @@ import 'utils/theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // الرسمُ من حافةٍ إلى حافة — وهو فرضٌ لا اختيار من Android 15 لمن
+  // يستهدف SDK 35 فما فوق. ويُطلَب صراحةً ليكون سلوكُ النسخ الأقدم
+  // كسلوك الأحدث، فلا يختلف الشكلُ باختلاف الجهاز. وحسابُ الحوافّ
+  // تتولّاه `Scaffold` و`SafeArea` في الشاشات، وألوانُ الأيقونات في
+  // `AppTheme`.
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 
   // تحميل إعدادات البيئة (.env) — يتجاهل الخطأ إن لم يوجد الملف
   try {

@@ -183,6 +183,8 @@ void main() {
 
     /// المقاطعة: ما لم يُدفَع بعدُ يُطرَح كلُّه.
     ///
+    /// (يبقى ذيلٌ في المخزن الأصليّ لا سبيل إليه — لا `clear` في المكتبة.)
+    ///
     /// ولو بقي منه شيءٌ لَسُمع بعد أن سكت صاحبُه — وذاك نقضُ المقاطعة
     /// نفسِها، وهي أهمُّ ما في المحادثة.
     test('والتفريغُ لا يُبقي شيئاً ولو كان في وسط قطعة', () {
@@ -198,6 +200,76 @@ void main() {
       // ويُستأنَف بعدها من الصفر
       queue.add(pcm([9, 8]));
       expect(queue.take(5), [9, 8]);
+    });
+  });
+
+  /// ملءُ مخزن السمّاعة — وهو موضعُ التقطّع الذي شُكي منه.
+  ///
+  /// وكلُّ ما فيه حسابٌ بعددين، ولا يظهر خطؤه في الشاشة ولا في سجلّ:
+  /// يُسمَع الصوتُ مقطَّعاً وحسب، فلا يُدرى أمن الشبكة أم من هنا.
+  group('ملءُ مخزن السمّاعة', () {
+    // ٢٤ كيلوهرتز: ٢٤٠٠ إطارٍ عُشرُ ثانية
+    const high = 12000; // ٥٠٠ms
+    const preroll = 7200; // ٣٠٠ms
+
+    test('يُملأ إلى الحدّ الأعلى لا بمقدارٍ ثابت', () {
+      // العطبُ القديم: يُدفَع ٢٤٠٠ مهما كان في المخزن وفي الطابور،
+      // فيبقى المخزنُ عند قاعه أبداً ولو كانت عندنا ثوانٍ مجموعة
+      expect(LiveSession.feedSize(2400, 100000), high - 2400);
+      expect(LiveSession.feedSize(0, 100000), high);
+    });
+
+    test('ولا يُدفَع أكثرُ ممّا في الطابور', () {
+      expect(LiveSession.feedSize(0, 500), 500);
+      expect(LiveSession.feedSize(6000, 1000), 1000);
+    });
+
+    test('وطابورٌ فارغٌ لا يُدفَع منه شيء', () {
+      expect(LiveSession.feedSize(0, 0), 0);
+      expect(LiveSession.feedSize(6000, 0), 0);
+    });
+
+    test('ومخزنٌ بلغ حدَّه لا يُزاد', () {
+      // ولا يعود بسالبٍ يُفسد `take`
+      expect(LiveSession.feedSize(high, 5000), 0);
+      expect(LiveSession.feedSize(high + 3000, 5000), 0);
+    });
+
+    test('والتشغيلُ لا يبدأ على أوّل قطعةٍ تصل', () {
+      // بدؤه عليها يجمع السوأتين: يبدأ مبكّراً ثم ينقطع
+      expect(LiveSession.shouldStartPump(2400, false), isFalse);
+      expect(LiveSession.shouldStartPump(preroll - 1, false), isFalse);
+      expect(LiveSession.shouldStartPump(preroll, false), isTrue);
+    });
+
+    test('وينتهي الدورُ فيُدفَع ما بقي ولو قلّ', () {
+      // «نعم» أو «أحسنت» قد لا تبلغ ثلاثَ مئة مليّ ثانية — ولو انتُظرت
+      // لَما سُمعت أبداً
+      expect(LiveSession.shouldStartPump(800, true), isTrue);
+    });
+
+    test('ولا يُشغَّل فراغٌ ولو انتهى الدور', () {
+      expect(LiveSession.shouldStartPump(0, true), isFalse);
+      expect(LiveSession.shouldStartPump(0, false), isFalse);
+    });
+
+    /// الحارسُ على المقايضة نفسِها.
+    ///
+    /// فذيلُ المقاطعة هو ما دخل المخزنَ الأصليّ، ولا سبيل إلى إفراغه.
+    /// فمن رفع الحدَّ الأعلى إلى ثانيتين طلباً لسلاسةٍ أكثر أطال الذيلَ
+    /// إلى ثانيتين — فيُكمل «شيخي» جملتَه بعد أن قاطعه الطالب، وذاك نقضُ
+    /// المحادثة.
+    test('والحدُّ الأعلى لا يتجاوز نصفَ الثانية', () {
+      // ويُقرأ من الدالّة نفسِها لا من رقمٍ مكتوبٍ هنا: طابورٌ لا ينفد
+      // يُعيد الحدَّ كما هو
+      final actualHigh = LiveSession.feedSize(0, 1 << 30);
+      expect(actualHigh, high);
+      expect(actualHigh, lessThanOrEqualTo(LiveSession.speakerRate ~/ 2));
+    });
+
+    test('والتجميعُ دون الحدّ الأعلى — وإلا لم يُبلَغ أبداً', () {
+      // لو صار التجميعُ فوق ما يسع المخزنَ لَانتُظر ما لا يأتي
+      expect(LiveSession.shouldStartPump(high, false), isTrue);
     });
   });
 }
