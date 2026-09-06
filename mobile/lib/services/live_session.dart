@@ -375,16 +375,28 @@ class LiveSession with ChangeNotifier {
       if (!_closed) notifyListeners();
     });
 
+    /**
+     * ولا تُهيَّأ السمّاعةُ في التسميع.
+     *
+     * فالجسرُ يطلب من Gemini نصّاً لا صوتاً في هذا الوضع
+     * (`responseModalities: ['TEXT']`)، فلا يصل شيءٌ يُشغَّل أصلاً.
+     * وتهيئتُها مع ذلك تأخذ جلسةَ صوتٍ من النظام بلا حاجة —
+     * و`playAndRecord` على iOS تقطع على التطبيقات الأخرى صوتَها. فمن
+     * كان يسمع تلاوةً في تطبيقٍ آخر ثم فتح التسميعَ انقطعت عليه بلا
+     * أن نُشغّل نحن شيئاً.
+     */
     try {
-      await pcm.FlutterPcmSound.setup(
-        sampleRate: speakerRate,
-        channelCount: 1,
-        // التشغيلُ والالتقاط معاً: لولا هذه لَخَرَس أحدُهما على iOS
-        iosAudioCategory: pcm.IosAudioCategory.playAndRecord,
-      );
-      await pcm.FlutterPcmSound.setFeedThreshold(_feedFrames);
-      pcm.FlutterPcmSound.setFeedCallback(_onFeed);
-      _audioReady = true;
+      if (mode == LiveMode.talk) {
+        await pcm.FlutterPcmSound.setup(
+          sampleRate: speakerRate,
+          channelCount: 1,
+          // التشغيلُ والالتقاط معاً: لولا هذه لَخَرَس أحدُهما على iOS
+          iosAudioCategory: pcm.IosAudioCategory.playAndRecord,
+        );
+        await pcm.FlutterPcmSound.setFeedThreshold(_feedFrames);
+        pcm.FlutterPcmSound.setFeedCallback(_onFeed);
+        _audioReady = true;
+      }
     } catch (_) {
       // بلا سمّاعةٍ تبقى الجلسةُ نافعةً في التسميع (نصٌّ لا صوت)،
       // فلا تُقطع — ولكن يُقال للمستخدم إن كان ينتظر جواباً مسموعاً

@@ -282,17 +282,35 @@ class _ResultCard extends StatelessWidget {
             runSpacing: 10,
             children: [
               for (final word in result.diff)
-                Text(
-                  word.display,
-                  style: TextStyle(
-                    fontSize: 19,
-                    height: 1.9,
-                    color: _colorFor(word.type),
-                    fontWeight: word.isOk ? FontWeight.normal : FontWeight.bold,
-                    decoration: word.type == 'extra'
-                        ? TextDecoration.lineThrough
-                        : (word.isOk ? null : TextDecoration.underline),
-                  ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      word.display,
+                      style: TextStyle(
+                        fontSize: 19,
+                        height: 1.9,
+                        color: _colorFor(word.type),
+                        fontWeight:
+                            word.isOk ? FontWeight.normal : FontWeight.bold,
+                        decoration: word.type == 'extra'
+                            ? TextDecoration.lineThrough
+                            : (word.isOk ? null : TextDecoration.underline),
+                      ),
+                    ),
+                    // ما قاله في موضع المبدَلة، تحتها مشطوباً: يرى
+                    // الصوابَ وزلّتَه معاً فيعرف أين وقعت
+                    if (word.saidInstead != null)
+                      Text(
+                        word.saidInstead!,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.2,
+                          color: Colors.grey[600],
+                          decoration: TextDecoration.lineThrough,
+                        ),
+                      ),
+                  ],
                 ),
             ],
           ),

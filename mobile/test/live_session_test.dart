@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sh5eapp/models/recitation_check.dart';
 import 'package:sh5eapp/services/live_session.dart';
 
 /// ما يُختبَر من جلسة الصوت بلا ميكروفونٍ ولا سمّاعةٍ ولا شبكة.
@@ -99,6 +100,29 @@ void main() {
 
     test('ووسمٌ بلا نوعٍ لا يُقبَل', () {
       expect(LiveSession.isBridgeFrame({'bridge': true}), isFalse);
+    });
+  });
+
+  group('عرضُ الكلمة في الفرق', () {
+    RecitationWord word(String type, {String? expected, String? actual}) =>
+        RecitationWord(type: type, index: 0, expected: expected, actual: actual);
+
+    test('المبدَلةُ تُري الصوابَ وما قيل مكانَه', () {
+      // الشيخُ يقول «قلتَ ملك، والصواب ربّ» لا «الصواب ربّ» وحدها
+      final w = word('wrong', expected: 'رب', actual: 'ملك');
+      expect(w.display, 'رب');
+      expect(w.saidInstead, 'ملك');
+    });
+
+    test('وما عداها لا وجهَ ثانٍ له', () {
+      expect(word('missed', expected: 'رب').saidInstead, isNull);
+      expect(word('extra', actual: 'زيادة').saidInstead, isNull);
+      expect(word('ok', expected: 'رب', actual: 'رب').saidInstead, isNull);
+    });
+
+    test('والمتروكةُ تُعرَض بالمطلوب والزائدةُ بما قيل', () {
+      expect(word('missed', expected: 'رب').display, 'رب');
+      expect(word('extra', actual: 'زيادة').display, 'زيادة');
     });
   });
 
