@@ -754,4 +754,79 @@ describe('الخطة الفصلية', () => {
       expect(doc.items.map((i) => i.pages)).toEqual([8, 8, 8, 8, 8]);
     });
   });
+
+  /**
+   * الخطة الفردية — **وكانت تُكتب ولا تعمل.**
+   *
+   * `listPlans` لم تكن تُرجع نطاقَ الطالب البتّة، فلا سبيل إلى فتح خطته
+   * في محرّر المسارات. وبلا مسارٍ مُفعَّل لا يُولَّد جدول، فيردّ الإسنادُ
+   * «لا مسار مُفعَّل في هذه الخطة». أي أنّ الطبقة العليا في الأولوية
+   * كانت أعجزَ الثلاث.
+   */
+  describe('الخطة الفردية', () => {
+    const makeStudentPlan = (who = fx.teacher, over = {}) =>
+      auth(request(app).post('/api/study-plans'), who).send({
+        title: 'خطة أمجد',
+        period: 'term',
+        scope: 'student',
+        student: fx.student.id,
+        startDate: START,
+        endDate: END,
+        term: { totalMeetings: 5 },
+        tracks: {
+          memorize: {
+            enabled: true,
+            mode: 'quantity',
+            amount: 10,
+            amountUnit: 'page',
+            unit: 'page',
+            from: 100,
+            startFrom: 'plan'
+          },
+          review: { enabled: false }
+        },
+        ...over
+      });
+
+    it('تُسرَد بنطاقها فتُفتح للتعديل', async () => {
+      const created = await makeStudentPlan();
+      expect(created.statusCode).toBe(201);
+
+      const res = await auth(
+        request(app).get(
+          `/api/study-plans?scope=student&student=${fx.student.id}`
+        ),
+        fx.teacher
+      );
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data).toHaveLength(1);
+      // ومساراتُها معها: بها وحدها يُفتح المحرّر على ما كُتب
+      expect(res.body.data[0].tracks.memorize.from).toBe(100);
+      expect(res.body.data[0].tracks.memorize.enabled).toBe(true);
+    });
+
+    it('ولا تُسرَد بلا طالبٍ مُحدَّد', async () => {
+      const res = await auth(
+        request(app).get('/api/study-plans?scope=student'), fx.teacher
+      );
+      expect(res.statusCode).toBe(400);
+    });
+
+    it('وتُسنَد فتُولَّد جدولاً — وهو ما لم يكن يقع', async () => {
+      const created = await makeStudentPlan();
+      const res = await auth(
+        request(app).post('/api/plan-progress/assign'), fx.teacher
+      ).send({ planId: created.body.data._id, studentIds: [fx.student.id] });
+
+      expect(res.statusCode).toBe(201);
+      expect(res.body.data.created).toBe(1);
+
+      const doc = await PlanProgress.findOne({
+        plan: created.body.data._id, student: fx.student.id
+      }).lean();
+      expect(doc.config.firstPage).toBe(100);
+      expect(doc.items).toHaveLength(5);
+    });
+  });
 });

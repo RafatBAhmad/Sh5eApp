@@ -52,7 +52,7 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
     final created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _PlanForm(groupId: widget.groupId),
+      builder: (_) => PlanForm(groupId: widget.groupId),
     );
     if (created == true && mounted) {
       showAppSnackBar(context, 'تم إنشاء الخطة');
@@ -63,7 +63,7 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _PlanForm(groupId: widget.groupId, existing: plan),
+      builder: (_) => PlanForm(groupId: widget.groupId, existing: plan),
     );
     if (saved == true && mounted) {
       showAppSnackBar(context, 'تم حفظ الخطة');
@@ -444,20 +444,31 @@ class _PlanCard extends StatelessWidget {
 }
 
 /// نموذج إنشاء خطة أو تعديلها
-class _PlanForm extends StatefulWidget {
+/// نموذجُ الخطة الدراسية — للدار وللحلقة **وللطالب الواحد.**
+///
+/// وكان خاصّاً بهذا الملفّ، فبقيت الخطةُ الفردية بنموذجٍ آخرَ مبتورٍ
+/// يضبط الأهدافَ ولا يضبط المسارات. ومن المسارات وحدها يُولَّد جدولُ
+/// اللقاءات — فكانت الخطة الفردية تُكتب ولا تُنتج جدولاً، ويردّ
+/// إسنادُها «لا مسار مُفعَّل في هذه الخطة».
+///
+/// فصار واحداً: من يضع مدىً لحلقته يضعه لطالبٍ منها بالأداة نفسِها.
+class PlanForm extends StatefulWidget {
   /// عند تمريره تُنشأ الخطة لهذه الحلقة بدل الدار كلها
   final String? groupId;
+
+  /// وعند تمريره تُنشأ لهذا الطالب وحده — وهي أعلى الثلاث أولويةً
+  final String? studentId;
 
   /// خطةٌ قائمة تُعدَّل بدل أن تُنشأ
   final Map<String, dynamic>? existing;
 
-  const _PlanForm({this.groupId, this.existing});
+  const PlanForm({super.key, this.groupId, this.studentId, this.existing});
 
   @override
-  State<_PlanForm> createState() => _PlanFormState();
+  State<PlanForm> createState() => _PlanFormState();
 }
 
-class _PlanFormState extends State<_PlanForm> {
+class _PlanFormState extends State<PlanForm> {
   final _titleC = TextEditingController();
   final _pagesC = TextEditingController();
   final _partsC = TextEditingController();
@@ -487,6 +498,7 @@ class _PlanFormState extends State<_PlanForm> {
 
   bool get _isEdit => widget.existing != null;
   bool get _isGroupPlan => widget.groupId != null;
+  bool get _isStudentPlan => widget.studentId != null;
 
   @override
   void initState() {
@@ -642,7 +654,10 @@ class _PlanFormState extends State<_PlanForm> {
         : await provider.createPlan(
             title: _titleC.text.trim(),
             period: _period,
-            scope: _isGroupPlan ? 'group' : 'institute',
+            scope: _isStudentPlan
+                ? 'student'
+                : (_isGroupPlan ? 'group' : 'institute'),
+            studentId: widget.studentId,
             semesterKind: _kind,
             pages: int.tryParse(_pagesC.text.trim()),
             parts: int.tryParse(_partsC.text.trim()),
@@ -684,7 +699,12 @@ class _PlanFormState extends State<_PlanForm> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(_isEdit ? 'تعديل الخطة' : 'خطة دراسية جديدة',
+              Text(
+                  _isEdit
+                      ? 'تعديل الخطة'
+                      : (_isStudentPlan
+                          ? 'خطة فردية لطالب'
+                          : 'خطة دراسية جديدة'),
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                       fontSize: 17, fontWeight: FontWeight.bold)),
@@ -714,7 +734,9 @@ class _PlanFormState extends State<_PlanForm> {
                       setState(() => _period = s.first),
                 ),
               ],
-              if (!_isEdit && !_isGroupPlan) ...[
+              // «تنطبق على» تخصّ خطط الدار وحدها: الحلقةُ تنطبق على
+              // طلابها، والفرديةُ على صاحبها — والخادم يفرض `any` فيهما
+              if (!_isEdit && !_isGroupPlan && !_isStudentPlan) ...[
                 const SizedBox(height: 12),
                 const Align(
                   alignment: Alignment.centerRight,
@@ -1063,6 +1085,12 @@ class _TrackEditorState extends State<_TrackEditor> {
   @override
   Widget build(BuildContext context) {
     final t = widget.value;
+    /// «من موضعه»: نقطةُ البداية تختلف باختلاف الطلاب، فلا تُكتب هنا.
+    ///
+    /// وكان حقلُ «يبدأ من» يبقى ظاهراً في هذه الحال كأنّه مطلوب،
+    /// **والخادمُ لا يقرؤه البتّة** (`firstPageFor` تعود من موضع الطالب
+    /// قبل أن تنظر إليه). فيملؤه الشيخ ويظنّ أنه فعل شيئاً.
+    final fromStudent = t.startFrom == 'student';
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -1107,29 +1135,69 @@ class _TrackEditorState extends State<_TrackEditor> {
                 ),
               ),
               const SizedBox(height: 10),
+
+              /**
+               * نقطةُ البداية — **فوق الطيّ لا تحته.**
+               *
+               * وكانت في آخر البطاقة بعد الحقول كلِّها، فلا يبلغها من لم
+               * يُمرّر إليها. والسؤالُ الذي تجيب عنه أوّلُ ما يسأله شيخٌ
+               * عن حلقةٍ فيها متقدّمٌ ومبتدئ: «ليس كلُّ الطلاب من صفحةٍ
+               * واحدة». فصارت قبلَ الحقول التي يُغيّر معناها.
+               */
+              const Align(
+                alignment: Alignment.centerRight,
+                child: Text('يبدأ جدول كل طالب:',
+                    style: TextStyle(fontSize: 13)),
+              ),
+              const SizedBox(height: 4),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'plan', label: Text('من نقطة الخطة')),
+                  ButtonSegment(value: 'student', label: Text('من موضعه')),
+                ],
+                selected: {t.startFrom},
+                onSelectionChanged: (s) =>
+                    _emit(_current.copyWith(startFrom: s.first)),
+              ),
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  fromStudent
+                      ? 'يستأنف كلُّ طالبٍ من بعد آخر صفحةٍ أتمّها هو — '
+                          'فلا نقطةَ بدايةٍ واحدة تُكتب هنا.'
+                      : 'يبدأ الطلاب كلُّهم من النقطة المكتوبة أدناه.',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+              const SizedBox(height: 10),
               if (t.isQuantity) ...[
-                // وحدةُ نقطة البداية — بها يُفهم «يبدأ من ٢»: أهو الجزء
-                // الثاني أم الصفحة الثانية؟
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'page', label: Text('يبدأ بصفحة')),
-                    ButtonSegment(value: 'part', label: Text('يبدأ بجزء')),
-                  ],
-                  selected: {t.unit},
-                  onSelectionChanged: (s) {
-                    _fromC.clear();
-                    _emit(_current.copyWith(unit: s.first));
-                  },
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                        child: _num('يبدأ من ${t.unitLabel}', _fromC)),
-                    const SizedBox(width: 8),
-                    Expanded(child: _num('كمية الفصل', _amountC)),
-                  ],
-                ),
+                if (fromStudent)
+                  _num('كمية الفصل', _amountC)
+                else ...[
+                  // وحدةُ نقطة البداية — بها يُفهم «يبدأ من ٢»: أهو الجزء
+                  // الثاني أم الصفحة الثانية؟
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'page', label: Text('يبدأ بصفحة')),
+                      ButtonSegment(value: 'part', label: Text('يبدأ بجزء')),
+                    ],
+                    selected: {t.unit},
+                    onSelectionChanged: (s) {
+                      _fromC.clear();
+                      _emit(_current.copyWith(unit: s.first));
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                          child: _num('يبدأ من ${t.unitLabel}', _fromC)),
+                      const SizedBox(width: 8),
+                      Expanded(child: _num('كمية الفصل', _amountC)),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 8),
                 SegmentedButton<String>(
                   segments: const [
@@ -1149,22 +1217,6 @@ class _TrackEditorState extends State<_TrackEditor> {
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
-                const SizedBox(height: 10),
-                const Align(
-                  alignment: Alignment.centerRight,
-                  child: Text('يبدأ جدول كل طالب:',
-                      style: TextStyle(fontSize: 13)),
-                ),
-                const SizedBox(height: 4),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'plan', label: Text('من نقطة الخطة')),
-                    ButtonSegment(value: 'student', label: Text('من موضعه')),
-                  ],
-                  selected: {t.startFrom},
-                  onSelectionChanged: (s) =>
-                      _emit(_current.copyWith(startFrom: s.first)),
-                ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: _previewing ? null : _showPreview,
@@ -1201,13 +1253,18 @@ class _TrackEditorState extends State<_TrackEditor> {
                 },
               ),
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(child: _num('من ${t.unitLabel}', _fromC)),
-                  const SizedBox(width: 8),
-                  Expanded(child: _num('إلى ${t.unitLabel}', _toC)),
-                ],
-              ),
+              // ونهايةُ المدى تبقى في الحالين: «من موضعه» تُبدّل نقطةَ
+              // البداية وحدها، وسقفُ الخطة سقفٌ للجميع
+              if (fromStudent)
+                _num('إلى ${t.unitLabel}', _toC)
+              else
+                Row(
+                  children: [
+                    Expanded(child: _num('من ${t.unitLabel}', _fromC)),
+                    const SizedBox(width: 8),
+                    Expanded(child: _num('إلى ${t.unitLabel}', _toC)),
+                  ],
+                ),
               const SizedBox(height: 12),
               const Align(
                 alignment: Alignment.centerRight,
@@ -1252,22 +1309,6 @@ class _TrackEditorState extends State<_TrackEditor> {
                   const SizedBox(width: 10),
                   Expanded(child: _num('لقاءات الفصل', _meetingsC)),
                 ],
-              ),
-              const SizedBox(height: 10),
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Text('يبدأ جدول كل طالب:',
-                    style: TextStyle(fontSize: 13)),
-              ),
-              const SizedBox(height: 4),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'plan', label: Text('من نقطة الخطة')),
-                  ButtonSegment(value: 'student', label: Text('من موضعه')),
-                ],
-                selected: {t.startFrom},
-                onSelectionChanged: (s) =>
-                    _emit(t.copyWith(startFrom: s.first)),
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(

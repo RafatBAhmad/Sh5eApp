@@ -6,6 +6,7 @@ const User = require('../models/User');
 const Institute = require('../models/Institute');
 const Group = require('../models/Group');
 const PlanProgress = require('../models/PlanProgress');
+const StudyPlan = require('../models/StudyPlan');
 const logger = require('../utils/logger');
 const {
   sardStatus,
@@ -1215,18 +1216,46 @@ exports.getTermCertificate = async (req, res) => {
       .populate('teacher', 'name')
       .lean();
 
-    // مدى الفصل: ما طُلب، فتواريخ فصل الحلقة، فآخر ستة أشهر
+    /**
+     * مدى الفصل: ما طُلب، **فتواريخ خطة الحلقة**، فتواريخ فصل الحلقة،
+     * فآخر ستة أشهر.
+     *
+     * وكانت الخطة غائبةً عن هذا الترتيب، فتُقرأ تواريخُ الفصل وحدها.
+     * وهما مدَيان يعيشان معاً ولا شيءَ يوفّق بينهما: تُعدَّل الخطةُ
+     * فيبقى الفصل، فتقرأ الشهادةُ مدىً غيرَ الذي يعمل عليه الطالب.
+     * والخطةُ أولى: هي التي تُسنَد إليه، ومنها جدولُ لقاءاته.
+     */
+    const termPlan = group
+      ? await StudyPlan.findOne({
+          institute: req.user.institute,
+          scope: 'group',
+          group: group._id,
+          period: 'term',
+          isActive: true,
+          startDate: { $ne: null },
+          endDate: { $ne: null }
+        }).select('startDate endDate').sort({ createdAt: -1 }).lean()
+      : null;
+
     const now = new Date();
     const halfYearAgo = new Date(now.getTime() - 182 * 24 * 3600 * 1000);
     const from = req.query.from
       ? new Date(req.query.from)
-      : (group?.term?.startDate || halfYearAgo);
+      : (termPlan?.startDate || group?.term?.startDate || halfYearAgo);
     const to = req.query.to
       ? new Date(req.query.to)
-      : (group?.term?.endDate || now);
+      : (termPlan?.endDate || group?.term?.endDate || now);
     if (isNaN(from.getTime()) || isNaN(to.getTime()) || from > to) {
       return res.status(400).json({ success: false, message: 'مدى غير صحيح' });
     }
+    /**
+     * آخرُ اللحظة في اليوم الأخير — **للاستعلام وحده.**
+     *
+     * وكان هو نفسُه ما تعرضه الشهادة، فتُقرأ `23:59:59.999Z` في توقيتٍ
+     * شرقيَّ غرينتش فتصير فجرَ اليوم التالي: فصلٌ ينتهي في ١٥ أيلول
+     * تقول الشهادةُ إنه ينتهي في ١٦. فيُفصَل الحدّان: هذا يستعلم،
+     * و`to` أعلاه هو ما يُعرَض.
+     */
     const toEnd = new Date(to);
     toEnd.setUTCHours(23, 59, 59, 999);
 
@@ -1313,9 +1342,15 @@ exports.getTermCertificate = async (req, res) => {
           : null,
         term: {
           from,
-          to: toEnd,
+          // اليومُ الأخير كما هو، لا آخرُ لحظةٍ فيه — فتلك تُقرأ يوماً
+          // زائداً شرقَ غرينتش
+          to,
           // انقضى الفصل؟ الشهادة تُعرض للطالب ووليّه عند انقضائه
-          ended: toEnd <= now
+          ended: toEnd <= now,
+          // ومن أين جاء هذا المدى — فيُعرف أنّ الشهادة تتبع الخطة
+          source: req.query.from || req.query.to
+            ? 'custom'
+            : (termPlan ? 'plan' : (group?.term?.startDate ? 'group' : 'default'))
         },
         meetings,
         summary: {

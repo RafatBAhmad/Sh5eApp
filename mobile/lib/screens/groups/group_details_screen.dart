@@ -72,6 +72,63 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
   }
 
   /// فتح محادثة خاصة مع عضو في الحلقة (كما في واتساب: اضغط الاسم فتُفتح)
+  /// بابُ الطالب من حلقته: تقريرُه، وخطتُه الفردية، وجدولُ لقاءاته.
+  ///
+  /// وكانت الضغطةُ تذهب إلى التقرير وحده. وشاشةُ الخطة الفردية
+  /// (`/student-plan/:id`) لا يصلها في التطبيق كلِّه إلا **مسارٌ واحد**:
+  /// قائمةُ الأعضاء. فمن دخل من حلقته — وهو المدخل الطبيعيّ للشيخ —
+  /// لم يبلغها أبداً. وهذه علّةٌ تتكرّر هنا: بابٌ يُبنى ولا يُدَلّ عليه.
+  void _openStudent(String studentId, String name) {
+    final encoded = Uri.encodeComponent(name);
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Text(name,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 16)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.assessment_outlined,
+                  color: AppTheme.primaryColor),
+              title: const Text('تقرير الطالب'),
+              subtitle: const Text('حضوره وعلاماته وتقدّمه'),
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                context.push('/reports/student/$studentId?name=$encoded');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.assignment_outlined,
+                  color: AppTheme.primaryColor),
+              title: const Text('خطته الدراسية'),
+              subtitle: const Text('خطة حلقته، وخطةٌ فردية تُنشأ أو تُعدَّل'),
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                context.push('/student-plan/$studentId?name=$encoded');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.checklist_rtl,
+                  color: AppTheme.primaryColor),
+              title: const Text('جدول لقاءاته'),
+              subtitle: const Text('مادّة كل لقاء واختباراته'),
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                context.push('/plan-schedule/$studentId?name=$encoded');
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _openChatWith(String userId, String name) async {
     final chat = ChatService.instance;
     if (!chat.isReady && !await chat.init()) {
@@ -1004,13 +1061,12 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                                 ? null
                                 : const Icon(Icons.chat_bubble_outline,
                                     color: AppTheme.primaryColor, size: 20)),
-                        // الإدارة والشيخ ينتقلون لتقرير الطالب؛ والطالب
+                        // الإدارة والشيخ يفتحون بابَ الطالب كلَّه؛ والطالب
                         // يفتح محادثة خاصة مع زميله بضغطة على اسمه.
                         onTap: student.id == ChatService.instance.myUid
                             ? null
                             : isTeacherOrAdmin
-                                ? () => context.push(
-                                    '/reports/student/${student.id}?name=${Uri.encodeComponent(student.name)}')
+                                ? () => _openStudent(student.id, student.name)
                                 : () => _openChatWith(
                                     student.id, student.name),
                       ),
