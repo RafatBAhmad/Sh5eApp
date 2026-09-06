@@ -1706,7 +1706,7 @@ class _AccountsTabState extends State<_AccountsTab> {
 
       case 'grant-ai':
         // لا سؤالَ قبله: المنحُ لا يُتلف شيئاً، والحوارُ نفسُه يسأل
-        await _grantAi(u);
+        await _grantAi(user);
         return;
 
       default:
