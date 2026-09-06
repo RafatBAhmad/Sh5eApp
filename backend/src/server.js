@@ -120,6 +120,8 @@ app.use('/api/', apiLimiter);
 app.use('/api/app', require('./routes/appRoutes'));
 // الأذكار — مفتوحةٌ للناس كافّة: لا توثيق ولا انتساب لدار
 app.use('/api/public/dhikr', require('./routes/dhikrRoutes'));
+// شيخي AI — مدفوعٌ ويخصّ الشخص لا الدار: توثيقٌ بلا انتساب
+app.use('/api/ai', require('./routes/aiRoutes'));
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/institutes', require('./routes/instituteRoutes'));
 app.use('/api/recitations', require('./routes/recitationRoutes'));

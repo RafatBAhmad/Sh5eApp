@@ -146,6 +146,36 @@ const userSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User'
   },
+  /**
+   * اشتراك «شيخي AI» ورصيدُه — **للشخص لا للدار**.
+   *
+   * وذاك مقصود: الأذكار مفتوحةٌ للناس كافّة، والذكاء مدفوعٌ على من
+   * أراده — ولو لم يكن في دارٍ أصلاً. ولو عُلّق على اشتراك الدار لَحُرم
+   * منه من لا دار له، ولَدفعت الدارُ عن أعضاءٍ لا يستعملونه.
+   *
+   * وبابان للإذن: اشتراكٌ ساري المدّة، أو رصيدُ ثوانٍ يُنقَص بالاستعمال.
+   * فمن اشترك لم يُنقَص رصيدُه، ومن لم يشترك أنفق ممّا عنده.
+   */
+  ai: {
+    subscription: {
+      // active = مشترك، none = لا اشتراك (والرصيد وحده يُغني)
+      status: {
+        type: String,
+        enum: ['none', 'active'],
+        default: 'none'
+      },
+      expiresAt: { type: Date, default: null }
+    },
+    /**
+     * الرصيد بالثواني لا بالدقائق: المحادثة تُحاسَب بما استُهلك فعلاً،
+     * والتقريبُ إلى دقيقةٍ يظلم من تكلّم عشرين ثانية.
+     */
+    creditSeconds: { type: Number, default: 0, min: 0 },
+    // ما أُنفق منذ البداية — للعرض وللمحاسبة، ولا يُنقَص أبداً
+    usedSeconds: { type: Number, default: 0, min: 0 },
+    // آخر جلسة — يراها صاحبُها في شاشة الاشتراك
+    lastUsedAt: { type: Date, default: null }
+  },
   // حذف مؤجَّل من لوحة المطوّر: الحساب يُجمَّد فوراً ويُحذف نهائياً في
   // scheduledFor (مهلة قابلة للإلغاء). null = لا طلب حذف.
   deletion: {
@@ -202,6 +232,41 @@ userSchema.methods.comparePassword = async function(candidatePassword) {
 // معرّف مالك الحساب (نفسه إن كان حساباً رئيسياً) — تُوجَّه إشعاراته لجهاز المالك
 userSchema.methods.ownerId = function() {
   return this.accountOwner || this._id;
+};
+
+/**
+ * حالُ المستخدم من «شيخي AI»: أيؤذَن له؟ وبأيّ سبب؟
+ *
+ * وموضعٌ واحد للحكم يخدم الحارسَ وشاشةَ الاشتراك معاً: لو حسبت كلٌّ
+ * منهما بنفسها لَجاء يومٌ تقول فيه الشاشة «رصيدُك يكفي» ويردّه الحارس.
+ *
+ * @returns {{allowed:boolean, reason:string, subscribed:boolean,
+ *            creditSeconds:number, usedSeconds:number, expiresAt:Date|null}}
+ */
+userSchema.methods.aiAccess = function aiAccess(now = new Date()) {
+  const ai = this.ai || {};
+  const expiresAt = ai.subscription?.expiresAt || null;
+  // اشتراكٌ انقضت مدّتُه ليس اشتراكاً وإن بقيت حالتُه `active`: المدّة
+  // تنقضي بمرور الوقت لا بكتابةِ أحد
+  const subscribed = ai.subscription?.status === 'active'
+    && (!expiresAt || expiresAt > now);
+  const creditSeconds = Math.max(0, Number(ai.creditSeconds) || 0);
+
+  let reason = 'ok';
+  if (!subscribed && creditSeconds <= 0) {
+    // ويُفرَّق بين من لم يشترك قطّ ومن انقضى اشتراكه: لكلٍّ كلامُه في
+    // شاشة الاشتراك
+    reason = expiresAt && expiresAt <= now ? 'expired' : 'no_access';
+  }
+
+  return {
+    allowed: reason === 'ok',
+    reason,
+    subscribed,
+    creditSeconds,
+    usedSeconds: Math.max(0, Number(ai.usedSeconds) || 0),
+    expiresAt
+  };
 };
 
 // العضوية في دار معينة (أو undefined إن لم يكن عضواً)
