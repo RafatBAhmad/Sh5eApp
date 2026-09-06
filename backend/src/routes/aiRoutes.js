@@ -4,7 +4,12 @@ const { body, param } = require('express-validator');
 const validate = require('../middlewares/validate');
 const { protect, requirePlatformAdmin } = require('../middlewares/auth');
 const requireAiAccess = require('../middlewares/requireAiAccess');
-const { getStatus, consume, grant } = require('../controllers/aiController');
+const {
+  getStatus,
+  consume,
+  grant,
+  checkRecitation
+} = require('../controllers/aiController');
 const wakeCalls = require('../controllers/wakeCallController');
 const WakeCall = require('../models/WakeCall');
 
@@ -57,6 +62,20 @@ router.post(
   ],
   validate,
   grant
+);
+
+// مقابلةُ التلاوة بنصّها — حسابٌ قاطع لا نموذجَ فيه
+router.post(
+  '/check-recitation',
+  requireAiAccess,
+  [
+    body('expected').isString().isLength({ min: 1, max: 8000 })
+      .withMessage('النصّ المطلوب مطلوب'),
+    body('actual').optional().isString().isLength({ max: 8000 })
+      .withMessage('النصّ المتلوّ طويلٌ جداً')
+  ],
+  validate,
+  checkRecitation
 );
 
 // ===== منبّه الصلاة بالاتصال =====

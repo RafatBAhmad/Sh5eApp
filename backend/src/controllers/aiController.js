@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const PlatformSettings = require('../models/PlatformSettings');
 const logger = require('../utils/logger');
+const { matchRecitation } = require('../utils/recitationMatch');
 
 /**
  * اشتراك «شيخي AI» ورصيدُه.
@@ -98,6 +99,33 @@ exports.consume = async (req, res) => {
   } catch (error) {
     logger.error('Error in consume:', { error: error.message });
     res.status(500).json({ success: false, message: 'تعذّر تسجيل الاستهلاك' });
+  }
+};
+
+// @desc    مقابلةُ تلاوةٍ بنصّها — كلمةً بكلمة
+// @route   POST /api/ai/check-recitation
+// @access  Private + requireAiAccess
+//
+// **ولا نموذجَ لغوياً في هذا الطريق.** التعرّفُ على الصوت يُحوّل التلاوة
+// نصّاً، ثم تُقابَل هنا بحسابٍ قاطع: يُعطي الجوابَ نفسه في كل مرّة ولا
+// يُهلوس. والنموذجُ يُصحّح آيةً بما ليس منها أو يتساهل مع خطأ — والمصحفُ
+// لا يُصحَّح بالظنّ.
+exports.checkRecitation = async (req, res) => {
+  try {
+    const expected = String(req.body.expected || '');
+    const actual = String(req.body.actual || '');
+    if (expected.trim().length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'حدّد النصّ المطلوب تلاوتُه'
+      });
+    }
+
+    const result = matchRecitation(expected, actual);
+    res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    logger.error('Error in checkRecitation:', { error: error.message });
+    res.status(500).json({ success: false, message: 'تعذّرت مقابلة التلاوة' });
   }
 };
 

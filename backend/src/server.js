@@ -200,6 +200,10 @@ if (require.main === module) {
     logger.info(`Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
   });
 
+  // جسرُ الصوت الحيّ — يُركَّب على الخادم نفسه لا على منفذٍ ثانٍ.
+  // ويُعطَّل من تلقائه إن لم يُضبَط `GEMINI_API_KEY`.
+  require('./services/geminiBridge').attachGeminiBridge(server);
+
   // مهمة الاشتراكات الدورية: تنبيه قرب الانتهاء، مهلة السماح، التجميد
   // التلقائي، وحذف الدور المجدولة بعد انقضاء مهلتها.
   require('./jobs/subscriptionJob').startSubscriptionJob();

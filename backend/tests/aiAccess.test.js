@@ -149,6 +149,39 @@ describe('شيخي AI — الاشتراك والرصيد', () => {
     });
   });
 
+  describe('مقابلة التلاوة', () => {
+    it('لا تُفتح إلا لمن له إذن', async () => {
+      const res = await auth(
+        request(app).post('/api/ai/check-recitation'), fx.student
+      ).send({ expected: 'الحمد لله', actual: 'الحمد لله' });
+      expect(res.statusCode).toBe(402);
+    });
+
+    it('وتردّ مواضعَ الخطأ لا عددَه', async () => {
+      await setAi(fx.student.id, { creditSeconds: 600 });
+
+      const res = await auth(
+        request(app).post('/api/ai/check-recitation'), fx.student
+      ).send({
+        expected: 'الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ',
+        actual: 'الحمد لله العالمين'
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.missed).toHaveLength(1);
+      expect(res.body.data.missed[0].expected).toBe('رَبِّ');
+      expect(res.body.data.score).toBe(75);
+    });
+
+    it('ونصٌّ مطلوبٌ فارغ يُردّ', async () => {
+      await setAi(fx.student.id, { creditSeconds: 600 });
+      const res = await auth(
+        request(app).post('/api/ai/check-recitation'), fx.student
+      ).send({ actual: 'شيء' });
+      expect(res.statusCode).toBe(400);
+    });
+  });
+
   describe('المنح', () => {
     let dev;
 
