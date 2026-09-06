@@ -238,6 +238,30 @@ function tooManyKnocks(knocks, ip, now = Date.now()) {
   return false;
 }
 
+/**
+ * حجزُ الجلسة الوحيدة لهذا العضو: تُغلَق السابقةُ وتحلّ هذه محلَّها.
+ *
+ * **ولا بدّ أن تبقى هذه الدالّةُ متزامنةً — وذاك كلُّ أمانها.** فقراءةُ
+ * الخريطة والكتابةُ فيها تجريان في دورةٍ واحدة من حلقة الأحداث، وNode
+ * لا يقطعها. فمصافحتان لعضوٍ واحدٍ تصلان معاً: تُتمّ الأولى حجزَها قبل
+ * أن تبدأ الثانية، فتجدها الثانيةُ وتُغلقها وتحلّ محلَّها.
+ *
+ * ولو أُقحم `await` بينهما لَانكسر هذا: تمرّ الاثنتان فلا ترى إحداهما
+ * الأخرى، فتُكتَب الثانيةُ فوق الأولى — وتبقى الأولى قناةً حيّةً إلى
+ * Gemini **تُنفق** ولا أحدَ يعرف بها، إذ خرجت من الخريطة فلا تُغلقها
+ * مصافحةٌ تالية. ولذلك أُفردت: ما لا `await` فيه لا يُقطَع.
+ */
+function claimSession(live, key, client) {
+  const previous = live.get(key);
+  if (previous && previous !== client) {
+    try {
+      say(previous, 'denied', { code: 'replaced' });
+      previous.close(4002, 'replaced');
+    } catch (_) { /* أُغلقت قبلُ */ }
+  }
+  live.set(key, client);
+}
+
 /** رسالةٌ إلى العميل بصيغةٍ واحدة */
 const say = (socket, type, data = {}) => {
   if (socket.readyState === WebSocket.OPEN) {
@@ -378,16 +402,7 @@ function attachGeminiBridge(server) {
       return;
     }
 
-    // الجلسةُ السابقة لهذا العضو تُغلَق قبل أن تُفتح هذه — وتُحاسَب
-    // في إغلاقها كما تُحاسَب أيّ جلسةٍ تنتهي
-    const previous = live.get(key);
-    if (previous) {
-      try {
-        say(previous, 'denied', { code: 'replaced' });
-        previous.close(4002, 'replaced');
-      } catch (_) { /* أُغلقت قبلُ */ }
-    }
-    live.set(key, client);
+    claimSession(live, key, client);
 
     const mode = url.searchParams.get('mode') === 'recite' ? 'recite' : 'talk';
     const startedAt = Date.now();
@@ -561,6 +576,7 @@ function attachGeminiBridge(server) {
 
 module.exports = {
   attachGeminiBridge,
+  claimSession,
   clientIp,
   authorize,
   buildSetup,

@@ -1,5 +1,6 @@
-const { buildSetup, clientIp, SYSTEM_PROMPT, RECITE_PROMPT } =
-  require('../src/services/geminiBridge');
+const {
+  buildSetup, claimSession, clientIp, SYSTEM_PROMPT, RECITE_PROMPT
+} = require('../src/services/geminiBridge');
 
 /**
  * رسالةُ الإعداد التي تُرسَل إلى Gemini.
@@ -128,5 +129,85 @@ describe('عنوانُ الطالب', () => {
     withProxy('false', () => {
       expect(clientIp({ headers: {}, socket: {} })).toBe('unknown');
     });
+  });
+});
+
+/**
+ * حجزُ الجلسة الوحيدة.
+ *
+ * وقيل لي إنّ مصافحتين متزامنتين قد تمرّان معاً فتُكتَب الثانيةُ فوق
+ * الأولى، وتبقى الأولى قناةً حيّةً تُنفق لا يعرف بها أحد. وتتبّعتُه
+ * فوجدتُه غيرَ واقع: لا `await` بين القراءة والكتابة، وNode لا يقطع
+ * دورةً واحدة. **ولكنّه لم يكن واقعاً بالبناء بل بالموضع** — ومن أقحم
+ * انتظاراً بينهما غداً جعله واقعاً ولا شيءَ ينبّهه.
+ *
+ * فأُفردت الدالّة، وهذه تحرسها.
+ */
+describe('حجزُ الجلسة الوحيدة', () => {
+  const socket = () => ({
+    readyState: 1, sent: [], closed: null,
+    send(text) { this.sent.push(JSON.parse(text)); },
+    close(code) { this.closed = code; }
+  });
+
+  it('يُغلق السابقةَ ويحلّ محلَّها', () => {
+    const live = new Map();
+    const first = socket();
+    const second = socket();
+
+    claimSession(live, 'عضو', first);
+    claimSession(live, 'عضو', second);
+
+    expect(first.closed).toBe(4002);
+    expect(first.sent[0]).toEqual({ type: 'denied', code: 'replaced' });
+    expect(live.get('عضو')).toBe(second);
+    expect(live.size).toBe(1);
+  });
+
+  it('ولا يُغلق العضوُ نفسَه إن أُعيد حجزُه بالمقبس عينه', () => {
+    const live = new Map();
+    const only = socket();
+
+    claimSession(live, 'عضو', only);
+    claimSession(live, 'عضو', only);
+
+    expect(only.closed).toBeNull();
+    expect(live.get('عضو')).toBe(only);
+  });
+
+  it('وأعضاءٌ مختلفون لا يُغلق بعضُهم بعضاً', () => {
+    const live = new Map();
+    const a = socket();
+    const b = socket();
+
+    claimSession(live, 'أ', a);
+    claimSession(live, 'ب', b);
+
+    expect(a.closed).toBeNull();
+    expect(b.closed).toBeNull();
+    expect(live.size).toBe(2);
+  });
+
+  it('ومقبسٌ يرمي عند إغلاقه لا يمنع حلولَ الجديد محلَّه', () => {
+    const live = new Map();
+    const stubborn = socket();
+    stubborn.close = () => { throw new Error('أُغلق قبلُ'); };
+    const next = socket();
+
+    claimSession(live, 'عضو', stubborn);
+    expect(() => claimSession(live, 'عضو', next)).not.toThrow();
+    expect(live.get('عضو')).toBe(next);
+  });
+
+  /**
+   * الحارسُ الحقيقيّ: أن تبقى متزامنة.
+   *
+   * فأمانُها كلُّه في أنها تجري في دورةٍ واحدة لا تُقطَع. ودالّةٌ
+   * `async` تُقطَع عند أوّل انتظارٍ فيها — فهذا يمنع أن تصير كذلك بلا
+   * أن ينتبه أحد.
+   */
+  it('وتبقى متزامنةً — فيها أمانُها', () => {
+    expect(claimSession.constructor.name).toBe('Function');
+    expect(claimSession.constructor.name).not.toBe('AsyncFunction');
   });
 });
