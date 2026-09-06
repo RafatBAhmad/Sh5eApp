@@ -39,6 +39,23 @@ const MODEL = () =>
   process.env.GEMINI_LIVE_MODEL || 'models/gemini-live-2.5-flash-preview';
 
 /**
+ * تنقيةُ المفتاح من كل ما يُكتب في السجلّ.
+ *
+ * والمفتاحُ في العنوان — هكذا تطلبه الواجهةُ الحيّة، لا خياراً لنا فيه.
+ * ورسائلُ الخطأ في `ws` وNode تحمل العنوانَ أحياناً («Invalid URL» وبعضُ
+ * أعطاب TLS)، فيصير المفتاحُ في ملفٍّ نصّي يقرؤه من يقرأ السجلّات. وهذا
+ * هو المفتاحُ الذي بُني الجسرُ كلُّه ليحجبه عن التطبيق — فلا يُترك يخرج
+ * من بابٍ آخر.
+ *
+ * ولا يُستثنى شيءٌ يُسجَّل: ما ليس فيه مفتاحٌ يمرّ كما هو.
+ */
+const scrub = (text) => {
+  const key = process.env.GEMINI_API_KEY;
+  const message = String(text || '');
+  return key ? message.split(key).join('[مفتاح محجوب]') : message;
+};
+
+/**
  * ما يكونه «شيخي AI» في المحادثة.
  *
  * معلّمٌ دافئٌ مشجّع بالفصحى المبسَّطة — لا واعظٌ ولا مفتٍ. **ويُنهى عن
@@ -250,7 +267,7 @@ function attachGeminiBridge(server) {
    * و`server.js` يقتل العمليةَ عند `uncaughtException`.
    */
   wss.on('error', (error) =>
-    logger.error('Gemini bridge server error', { error: error.message }));
+    logger.error('Gemini bridge server error', { error: scrub(error.message) }));
 
   wss.on('connection', (client, req) => {
     /**
@@ -269,10 +286,10 @@ function attachGeminiBridge(server) {
      * يتولّى التسويةَ والإغلاق، والمستمعان يعملان معاً.
      */
     client.on('error', (error) =>
-      logger.warn('Gemini client socket error', { error: error.message }));
+      logger.warn('Gemini client socket error', { error: scrub(error.message) }));
 
     openSession(client, req, live).catch((error) => {
-      logger.error('Gemini connection failed', { error: error.message });
+      logger.error('Gemini connection failed', { error: scrub(error.message) });
       try {
         say(client, 'error', { message: 'تعذّر فتح الجلسة' });
         client.close(1011, 'internal');
@@ -285,7 +302,12 @@ function attachGeminiBridge(server) {
   async function openSession(client, req, live) {
     const url = new URL(req.url, 'http://localhost');
 
-    const ip = req.headers['x-forwarded-for']?.split(',')[0].trim()
+    // ترويسةُ الوسيط لا تُصدَّق إلا إن كان خلف وسيطٍ فعلاً — وهو ما
+    // يقوله `TRUST_PROXY` نفسُه الذي يُصدّقها به Express. ولولا هذا
+    // لَأرسل كلُّ عميلٍ `X-Forwarded-For` من عنده فتخطّى الحدَّ، أو
+    // نسبه إلى عنوان غيره
+    const ip = (process.env.TRUST_PROXY === 'true'
+      && req.headers['x-forwarded-for']?.split(',')[0].trim())
       || req.socket.remoteAddress || 'unknown';
     if (tooManyKnocks(knocks, ip)) {
       say(client, 'denied', { code: 'rate_limited' });
@@ -386,7 +408,7 @@ function attachGeminiBridge(server) {
         await settle();
       } catch (error) {
         logger.error('Gemini session charge failed', {
-          user: String(user._id), error: error.message
+          user: String(user._id), error: scrub(error.message)
         });
       }
       try { upstream?.close(); } catch (_) { /* أُغلق قبلُ */ }
@@ -409,7 +431,7 @@ function attachGeminiBridge(server) {
     const bye = (reason) => {
       finish(reason).catch((error) =>
         logger.error('Gemini session finish failed', {
-          user: String(user._id), reason, error: error.message
+          user: String(user._id), reason, error: scrub(error.message)
         })
       );
     };
@@ -437,7 +459,7 @@ function attachGeminiBridge(server) {
         }
       } catch (error) {
         logger.error('Gemini session meter failed', {
-          user: String(user._id), error: error.message
+          user: String(user._id), error: scrub(error.message)
         });
       }
     }, TICK_SECONDS * 1000);
@@ -446,7 +468,7 @@ function attachGeminiBridge(server) {
     try {
       upstream = new WebSocket(geminiUrl());
     } catch (error) {
-      logger.error('Gemini connect failed', { error: error.message });
+      logger.error('Gemini connect failed', { error: scrub(error.message) });
       say(client, 'error', { message: 'تعذّر الاتصال بالمساعد' });
       await finish('upstream_failed');
       return;
@@ -473,7 +495,7 @@ function attachGeminiBridge(server) {
     });
 
     upstream.on('error', (error) => {
-      logger.error('Gemini upstream error', { error: error.message });
+      logger.error('Gemini upstream error', { error: scrub(error.message) });
       say(client, 'error', { message: 'انقطع الاتصال بالمساعد' });
       bye('upstream_error');
     });

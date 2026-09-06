@@ -26,10 +26,17 @@ class ApiService {
 
   /// Base URL للـ API
 static String get baseUrl {
-    // First check if API_URL is set in environment (dotenv)
-    final envApiUrl = dotenv.env['API_URL'];
-    if (envApiUrl != null && envApiUrl.isNotEmpty) {
-      return envApiUrl;
+    // First check if API_URL is set in environment (dotenv).
+    //
+    // و`dotenv.env` ترمي `NotInitializedError` إن لم يُحمَّل الملفّ —
+    // لا تعود فارغة. فلو تعذّر تحميلُه يوماً (أصلٌ لم يُحزَم في بناء)
+    // لَرمى كلُّ طلبٍ في التطبيق من هنا، والاحتياطيُّ أدناه موضوعٌ
+    // لهذه الحال بعينها فلا يُبلَغ أصلاً.
+    if (dotenv.isInitialized) {
+      final envApiUrl = dotenv.env['API_URL'];
+      if (envApiUrl != null && envApiUrl.isNotEmpty) {
+        return envApiUrl;
+      }
     }
 
     // Default fallback

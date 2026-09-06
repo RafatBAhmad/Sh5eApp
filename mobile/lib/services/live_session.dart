@@ -38,6 +38,68 @@ enum LivePhase {
   ended,
 }
 
+
+/// طابورُ عيّنات التشغيل: يدخله ما يصل من الجسر، ويخرج منه ما يُدفَع
+/// إلى السمّاعة.
+///
+/// وأُفرد لأنه **حسابٌ خالص** لا يلزمه ميكروفونٌ ولا سمّاعة: قِطَعٌ
+/// متلاحقة، وموضعٌ في أوّلها، وأخذٌ يعبر حدودَ القطعة الواحدة. وحسابُ
+/// الموضع هذا هو ما يُخطئ فيه المرء بلا أن يظهر — فيُسمَع تشويشٌ أو
+/// تُبتَر كلمة، ولا يدري أحدٌ من أين جاء.
+@visibleForTesting
+class PcmQueue {
+  final List<Int16List> _chunks = [];
+
+  /// موضعُ ما لم يُؤخَذ بعدُ من القطعة الأولى
+  int _head = 0;
+
+  bool get isEmpty => _chunks.isEmpty;
+
+  int get frames {
+    var total = -_head;
+    for (final chunk in _chunks) {
+      total += chunk.length;
+    }
+    return total < 0 ? 0 : total;
+  }
+
+  /// PCM ١٦ بت صغيرةَ النهاية كما تصل من الواجهة الحيّة.
+  ///
+  /// ولا تُقرأ بـ`buffer.asInt16List`: `base64Decode` قد تُعطي منظاراً
+  /// بإزاحةٍ لا تقبلها المحاذاة، فترمي أو تقرأ من غير موضعها.
+  void add(Uint8List bytes) {
+    final count = bytes.lengthInBytes ~/ 2;
+    if (count == 0) return;
+    final data = ByteData.sublistView(bytes);
+    final samples = Int16List(count);
+    for (var i = 0; i < count; i++) {
+      samples[i] = data.getInt16(i * 2, Endian.little);
+    }
+    _chunks.add(samples);
+  }
+
+  /// يأخذ [wanted] عيّنةً أو ما بقي — عابراً حدودَ القِطَع
+  List<int> take(int wanted) {
+    final out = <int>[];
+    while (out.length < wanted && _chunks.isNotEmpty) {
+      final head = _chunks.first;
+      final size = math.min(wanted - out.length, head.length - _head);
+      out.addAll(head.getRange(_head, _head + size));
+      _head += size;
+      if (_head >= head.length) {
+        _chunks.removeAt(0);
+        _head = 0;
+      }
+    }
+    return out;
+  }
+
+  void clear() {
+    _chunks.clear();
+    _head = 0;
+  }
+}
+
 /// جلسةُ صوتٍ حيّة مع «شيخي AI».
 ///
 /// **ولا تتّصل هذه بـGemini.** تتّصل بجسر الخادم (`/ws/ai/live`)، وهو
@@ -71,8 +133,7 @@ class LiveSession with ChangeNotifier {
   Timer? _ticker;
 
   final BytesBuilder _micBuffer = BytesBuilder(copy: false);
-  final List<Int16List> _playQueue = [];
-  int _playHead = 0;
+  final PcmQueue _playQueue = PcmQueue();
   bool _pumpIdle = true;
   bool _audioReady = false;
   bool _closed = false;
@@ -114,7 +175,8 @@ class LiveSession with ChangeNotifier {
   ///
   /// ولا يُكتب مستقلاًّ: من غيّر `API_URL` في بيئته ثم وجد الصوت يقصد
   /// خادماً آخر لا يدري لماذا — وهذا صنفٌ من العطب لا يُرى إلا في الميدان.
-  static Uri _bridgeUri(LiveMode mode) {
+  @visibleForTesting
+  static Uri bridgeUri(LiveMode mode) {
     final base = Uri.parse(ApiService.baseUrl);
     final segments = List<String>.from(base.pathSegments)
       ..removeWhere((s) => s.isEmpty);
@@ -159,7 +221,7 @@ class LiveSession with ChangeNotifier {
       // الرمزُ في الترويسة لا في العنوان: ما في العنوان يُكتب في سجلّات
       // الوسيط كما هو، فيبقى رمزُ دخولٍ صالحاً مكتوباً في ملفٍّ نصّي
       _channel = IOWebSocketChannel.connect(
-        _bridgeUri(mode),
+        bridgeUri(mode),
         headers: {
           'Authorization': 'Bearer $token',
           if (profileId != null && profileId.isNotEmpty)
@@ -216,7 +278,7 @@ class LiveSession with ChangeNotifier {
     switch (type) {
       case 'denied':
         _deniedCode = '${msg['code'] ?? 'no_access'}';
-        _fail(_deniedMessage(_deniedCode!));
+        _fail(deniedMessage(_deniedCode!));
         break;
       case 'error':
         _fail('${msg['message'] ?? 'تعذّر الاتصال بالمساعد'}');
@@ -227,7 +289,8 @@ class LiveSession with ChangeNotifier {
     }
   }
 
-  static String _deniedMessage(String code) {
+  @visibleForTesting
+  static String deniedMessage(String code) {
     switch (code) {
       case 'expired':
         return 'انتهت مدّة اشتراكك — جدّدها لتُكمل';
@@ -396,14 +459,8 @@ class LiveSession with ChangeNotifier {
   // ===== السمّاعة =====
 
   void _enqueueAudio(Uint8List bytes) {
-    final frames = bytes.lengthInBytes ~/ 2;
-    if (frames == 0) return;
-    final data = ByteData.sublistView(bytes);
-    final samples = Int16List(frames);
-    for (var i = 0; i < frames; i++) {
-      samples[i] = data.getInt16(i * 2, Endian.little);
-    }
-    _playQueue.add(samples);
+    _playQueue.add(bytes);
+    if (_playQueue.isEmpty) return;
 
     // المضخّةُ تتوقّف حين يفرغ الطابور، فلا تُوقظها إلا وصولُ صوتٍ جديد
     if (_pumpIdle && _audioReady) {
@@ -414,7 +471,7 @@ class LiveSession with ChangeNotifier {
 
   void _onFeed(int remaining) {
     if (_closed || !_audioReady) return;
-    final batch = _takeFrames(_feedFrames);
+    final batch = _playQueue.take(_feedFrames);
     if (batch.isEmpty) {
       _pumpIdle = true;
       return;
@@ -427,21 +484,6 @@ class LiveSession with ChangeNotifier {
         .catchError((_) {});
   }
 
-  List<int> _takeFrames(int wanted) {
-    final out = <int>[];
-    while (out.length < wanted && _playQueue.isNotEmpty) {
-      final head = _playQueue.first;
-      final take = math.min(wanted - out.length, head.length - _playHead);
-      out.addAll(head.getRange(_playHead, _playHead + take));
-      _playHead += take;
-      if (_playHead >= head.length) {
-        _playQueue.removeAt(0);
-        _playHead = 0;
-      }
-    }
-    return out;
-  }
-
   /// المقاطعة: يُفرَّغ ما لم يُدفَع بعدُ إلى السمّاعة.
   ///
   /// **ويبقى ذيلٌ لا نملكه**: ما دُفع فعلاً إلى الطبقة الأصلية يُكمل
@@ -450,7 +492,6 @@ class LiveSession with ChangeNotifier {
   /// كلمتَه، لا كمن يُكمل جملتَه بعد أن قوطع.
   void _clearAudio() {
     _playQueue.clear();
-    _playHead = 0;
     _said.clear();
     if (_phase == LivePhase.speaking) _setPhase(LivePhase.listening);
   }
@@ -499,7 +540,6 @@ class LiveSession with ChangeNotifier {
       _audioReady = false;
     }
     _playQueue.clear();
-    _playHead = 0;
 
     await _socketSub?.cancel();
     _socketSub = null;
