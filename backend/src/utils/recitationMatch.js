@@ -14,11 +14,37 @@
 
 /** حروفُ العلّة والهمزات التي تُوحَّد قبل المقارنة */
 const ALEF = /[آأإٱ]/g;      // آ أ إ ٱ ← ا
+const WAW_HAMZA = /ؤ/g;                       // ؤ ← و
+const YEH_HAMZA = /ئ/g;                       // ئ ← ي
+const LONE_HAMZA = /ء/g;                      // ء ← تُسقَط
 const YEH = /[ىی]/g;                     // ى ی ← ي
 const TEH_MARBUTA = /ة/g;                     // ة ← ه
 const DIACRITICS = /[ً-ْٰـۖ-ۭ]/g;
 const TATWEEL = /ـ/g;
 const NON_ARABIC = /[^ء-ي\s]/g;
+
+/**
+ * حدودُ ما يُقابَل في طلبٍ واحد.
+ *
+ * وليست هذه احتياطاً نظرياً: الحسابُ مسافةُ تحريرٍ، وكلفتُها حاصلُ ضربِ
+ * الطولين. فنصّان بلا فراغاتٍ طولُ كلٍّ منهما ثمانيةُ آلاف حرفٍ يصيران
+ * «كلمةً» واحدة، فتُقاس بينهما مسافةٌ في أربعةٍ وستّين مليون خانة —
+ * وNode خيطٌ واحد، فيقف الخادمُ كلُّه لكلّ من ينتظر. وطلبٌ واحدٌ يكفي.
+ *
+ * والحدُّ الأعلى للكلمة أربعون حرفاً: ليس في العربية ما يبلغه، وما جاوزه
+ * فليس كلمةً يُبحَث عن تقاربها.
+ */
+const MAX_WORDS = 1500;
+const MAX_WORD_CHARS = 40;
+
+/** يُرفع حين يتجاوز النصُّ ما يُقابَل — ليردّه المسار ٤٠٠ لا ٥٠٠ */
+class RecitationTooLong extends Error {
+  constructor() {
+    super('النصّ أطول ممّا يُقابَل في مرّةٍ واحدة');
+    this.name = 'RecitationTooLong';
+    this.maxWords = MAX_WORDS;
+  }
+}
 
 /**
  * تطبيعُ كلمةٍ عربية للمقارنة.
@@ -27,12 +53,21 @@ const NON_ARABIC = /[^ء-ي\s]/g;
  * يخلطها. والمقصودُ **موضعُ الخطأ لا رسمُه**: من قال «إنّ» فكُتبت «ان»
  * لم يُخطئ في التلاوة، وإنما أخطأ من كتبَها. ولذلك لا يصلح هذا الحسابُ
  * حَكَماً في الرسم، وإنما في المتروك والمزيد والمبدَل.
+ *
+ * **والهمزاتُ كلُّها لا الممدودةَ وحدها**: ؤ وئ وء تُوحَّد كما تُوحَّد
+ * آ وأ وإ. ولولا ذلك لَعُدّت «جاءت» و«جات» كلمتين — وهما في السمع
+ * واحدة، والقصيرةُ منهما لا يُغتفَر فيها حرفٌ فتُحسَب خطأً لم يقع.
+ * وإسقاطُ الهمزة المفردة يُقارب «سماء» بـ«سما»، وهو تساهلٌ مقصود:
+ * الحَكَمُ في المتروك والمبدَل لا في الرسم.
  */
 function normalizeWord(word) {
   return String(word || '')
     .replace(DIACRITICS, '')
     .replace(TATWEEL, '')
     .replace(ALEF, 'ا')
+    .replace(WAW_HAMZA, 'و')
+    .replace(YEH_HAMZA, 'ي')
+    .replace(LONE_HAMZA, '')
     .replace(YEH, 'ي')
     .replace(TEH_MARBUTA, 'ه')
     .replace(NON_ARABIC, '')
@@ -86,6 +121,9 @@ function levenshtein(a, b, cap = 4) {
 function sameWord(a, b) {
   if (a === b) return true;
   if (a.length <= 3 || b.length <= 3) return false;
+  // ما جاوز الأربعين حرفاً ليس كلمةً يُبحَث عن تقاربها — وهو الطريق
+  // الذي تصير به هذه الدالّةُ مسافةً في ملايين الخانات (انظر MAX_WORD_CHARS)
+  if (a.length > MAX_WORD_CHARS || b.length > MAX_WORD_CHARS) return false;
   const allowed = a.length >= 7 ? 2 : 1;
   return levenshtein(a, b, allowed) <= allowed;
 }
@@ -118,19 +156,33 @@ function matchRecitation(expected, actual) {
     };
   }
 
-  // جدولُ المسافات: d[i][j] أقلُّ تحريرٍ يجعل أوّلَ i من المطلوب
-  // مطابقاً لأوّل j ممّا تُلي
-  const d = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
-  for (let i = 0; i <= n; i += 1) d[i][0] = i;
-  for (let j = 0; j <= m; j += 1) d[0][j] = j;
+  // يُردّ ولا يُقتطَع: من اقتُطع نصُّه رأى كلماتٍ «متروكة» لم يتركها،
+  // فظنّ أنه أخطأ وهو مُصيب — وذاك أسوأُ من أن يُقال له «قصّرْ مقطعك»
+  if (n > MAX_WORDS || m > MAX_WORDS) throw new RecitationTooLong();
+
+  /**
+   * جدولُ المسافات مسطَّحاً في مصفوفةٍ نمطيّة: `d[i * w + j]` أقلُّ
+   * تحريرٍ يجعل أوّلَ i من المطلوب مطابقاً لأوّل j ممّا تُلي.
+   *
+   * ولمَ نمطيّةً مسطَّحة؟ لأن الجدول المُصفوف من مصفوفاتٍ عادية يأخذ
+   * ثماني بايتاتٍ للخانة وترويسةً لكل صفّ: عند الحدّ الأعلى يبلغ نحوَ
+   * مئة وثمانين ميغابايت في الطلب الواحد. وهذه بايتان للخانة —
+   * والمسافةُ لا تتجاوز عددَ الكلمات فتسع في `Uint16`.
+   */
+  const w = m + 1;
+  const d = new Uint16Array((n + 1) * w);
+  for (let i = 0; i <= n; i += 1) d[i * w] = i;
+  for (let j = 0; j <= m; j += 1) d[j] = j;
 
   for (let i = 1; i <= n; i += 1) {
+    const row = i * w;
+    const prev = row - w;
     for (let j = 1; j <= m; j += 1) {
       const same = sameWord(want[i - 1].key, got[j - 1].key);
-      d[i][j] = Math.min(
-        d[i - 1][j] + 1,      // تُركت كلمة
-        d[i][j - 1] + 1,      // زِيدت كلمة
-        d[i - 1][j - 1] + (same ? 0 : 1)
+      d[row + j] = Math.min(
+        d[prev + j] + 1,          // تُركت كلمة
+        d[row + j - 1] + 1,       // زِيدت كلمة
+        d[prev + j - 1] + (same ? 0 : 1)
       );
     }
   }
@@ -142,7 +194,7 @@ function matchRecitation(expected, actual) {
   while (i > 0 || j > 0) {
     if (i > 0 && j > 0) {
       const same = sameWord(want[i - 1].key, got[j - 1].key);
-      if (d[i][j] === d[i - 1][j - 1] + (same ? 0 : 1)) {
+      if (d[i * w + j] === d[(i - 1) * w + j - 1] + (same ? 0 : 1)) {
         diff.push({
           type: same ? 'ok' : 'wrong',
           index: i - 1,
@@ -154,7 +206,7 @@ function matchRecitation(expected, actual) {
         continue;
       }
     }
-    if (i > 0 && d[i][j] === d[i - 1][j] + 1) {
+    if (i > 0 && d[i * w + j] === d[(i - 1) * w + j] + 1) {
       diff.push({
         type: 'missed',
         index: i - 1,
@@ -204,5 +256,8 @@ module.exports = {
   normalizeWord,
   tokenize,
   levenshtein,
-  sameWord
+  sameWord,
+  RecitationTooLong,
+  MAX_WORDS,
+  MAX_WORD_CHARS
 };

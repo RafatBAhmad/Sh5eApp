@@ -1,7 +1,7 @@
 const WebSocket = require('ws');
 const jwt = require('jsonwebtoken');
-const User = require('../models/User');
 const logger = require('../utils/logger');
+const { checkEntitlement, chargeSeconds } = require('./aiEntitlement');
 
 /**
  * جسرُ الصوت الحيّ بين التطبيق و Gemini Live.
@@ -12,9 +12,10 @@ const logger = require('../utils/logger');
  *      دقائق — ملفُّ APK يُفكّ ويُقرأ — فأنفق غيرُك من حسابك.
  *   ٢) **الإذن.** الاشتراكُ يُفحَص هنا قبل أن تُفتح القناة، فلا يتكلّم
  *      من لم يدفع.
- *   ٣) **الحساب.** المدّة تُقاس حيث تُفتح القناةُ وتُغلق — لا حيث يقولها
- *      العميل. وهذا يُغلق البابَ الذي كان مفتوحاً في `/consume`: من
- *      عدّل التطبيق أنقص ما يُبلّغ به فمدّ رصيدَه.
+ *   ٣) **الحساب.** المدّة تُقاس هنا — لا حيث يقولها العميل. وهذا يُغلق
+ *      البابَ الذي كان مفتوحاً في `/consume`: من عدّل التطبيق أنقص ما
+ *      يُبلّغ به فمدّ رصيدَه. وتُقاس على دفعاتٍ في أثناء الجلسة لا عند
+ *      إغلاقها وحده، فتنقطع القناةُ حين ينفد الرصيد (انظر `TICK_SECONDS`).
  *
  * ولم أستطع تجربةَ هذا الملفّ: لا مفتاحَ Gemini في البيئة هنا. فما فيه
  * مكتوبٌ على وصف الواجهة، ويبقى اختبارُه الحقيقيُّ عند أوّل تشغيل.
@@ -30,7 +31,8 @@ const geminiUrl = () => {
     + `.BidiGenerateContent?key=${key}`;
 };
 
-const MODEL = () => process.env.GEMINI_LIVE_MODEL || 'models/gemini-2.0-flash-exp';
+const MODEL = () =>
+  process.env.GEMINI_LIVE_MODEL || 'models/gemini-live-2.5-flash-preview';
 
 /**
  * ما يكونه «شيخي AI» في المحادثة.
@@ -60,6 +62,54 @@ const SYSTEM_PROMPT = `أنت «شيخي»، معلّمُ قرآنٍ عربيّ 
 - لا تدّعي أنك سمعتَ ما لم تسمع، ولا تُخمّن آيةً لم تتبيّنها.`;
 
 /**
+ * وصفُه في وضع التسميع — وهو **صامت**.
+ *
+ * الطالب يتلو، والذي نريده من الواجهة الحيّة هنا شيءٌ واحد: أن تحوّل
+ * صوتَه نصّاً (`inputAudioTranscription`). فأما الحكمُ على التلاوة فإلى
+ * `recitationMatch` وحده. ولذلك يُطلَب النصُّ لا الصوت، ويُنهى النموذجُ
+ * عن الكلام أصلاً: كلمةٌ منه في أثناء التلاوة تقطع على الطالب حفظَه.
+ */
+const RECITE_PROMPT = `أنت مستمعٌ صامت. الطالب يتلو القرآن الآن.
+
+لا تتكلّم، ولا تُصحّح، ولا تُعقّب، ولا تُكمل الآية عنه مهما توقّف.
+إن لزمك ردٌّ فليكن نقطةً واحدة «.» لا غير.
+
+والحكمُ على تلاوته يجري في التطبيق بمقابلة النصّ بالنصّ، لا عندك.`;
+
+/**
+ * رسالةُ الإعداد — أوّلُ ما يُرسَل إلى Gemini، وبها يفترق الوضعان.
+ *
+ * و`inputAudioTranscription` مطلوبةٌ في الوضعين: هي التي تُحوّل تلاوةَ
+ * الطالب نصّاً، وبها وحدها تقوم مقابلةُ `recitationMatch`. فلولاها لَما
+ * كان للحساب القاطع مدخلٌ أصلاً.
+ *
+ * @param {'talk'|'recite'} mode
+ */
+function buildSetup(mode) {
+  const recite = mode === 'recite';
+  return {
+    setup: {
+      model: MODEL(),
+      generationConfig: {
+        // في التسميع نطلب النصّ لا الصوت: لا نريده متكلّماً
+        responseModalities: [recite ? 'TEXT' : 'AUDIO'],
+        ...(recite ? {} : {
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } }
+          }
+        })
+      },
+      systemInstruction: {
+        parts: [{ text: recite ? RECITE_PROMPT : SYSTEM_PROMPT }]
+      },
+      inputAudioTranscription: {},
+      // نصُّ ما يقوله المساعد — تُعرَض به الترجمةُ تحت الموجة في المحادثة
+      ...(recite ? {} : { outputAudioTranscription: {} })
+    }
+  };
+}
+
+/**
  * التحقّق من الرمز والإذن قبل فتح القناة.
  *
  * ويُقرأ المستخدمُ من القاعدة لا من الرمز وحده — كما في `requireAiAccess`
@@ -73,46 +123,28 @@ async function authorize(token) {
   } catch (_) {
     return { ok: false, code: 'unauthorized' };
   }
-
-  const user = await User.findById(payload.id).select('ai isActive name');
-  if (!user || user.isActive === false) {
-    return { ok: false, code: 'inactive' };
-  }
-  const access = user.aiAccess();
-  if (!access.allowed) return { ok: false, code: access.reason };
-  return { ok: true, user, access };
+  return checkEntitlement(payload.id);
 }
 
 /**
- * خصمُ ما استُهلك عند إغلاق القناة — بالمدّة التي قِيست هنا.
+ * كلَّ نصف دقيقةٍ تُحاسَب الجلسةُ على ما مضى منها ويُعاد فحصُ الإذن.
  *
- * والخصمُ ذرّيٌّ بشرطٍ على الرصيد كما في `consume`، ولا يُخصَم من
- * المشترك: اشتراكُه مدّةٌ لا عدد.
+ * **ولا يكفي أن يُحاسَب عند الإغلاق.** الجلسةُ تُنفق من حساب Gemini في
+ * كل ثانية، فمن عنده دقيقةٌ واحدة يفتح القناةَ ويتركها الليلَ كلَّه:
+ * يُخصَم منه ما عنده — دقيقة — ويُنفَق علينا ما لا يُخصَم. والإذنُ
+ * كذلك يُفحَص مرّةً عند الفتح، فمن انقضى اشتراكُه في الأثناء بقي.
+ * فيُقطَع الأمران معاً: يُخصَم على دفعاتٍ ويُغلَق حين ينفد.
  */
-async function chargeSession(userId, seconds, subscribed) {
-  const spent = Math.max(0, Math.ceil(seconds));
-  if (spent === 0) return;
-  const filter = { _id: userId };
-  const update = {
-    $inc: { 'ai.usedSeconds': spent },
-    $set: { 'ai.lastUsedAt': new Date() }
-  };
-  if (!subscribed) {
-    filter['ai.creditSeconds'] = { $gte: spent };
-    update.$inc['ai.creditSeconds'] = -spent;
-  }
-  const updated = await User.findOneAndUpdate(filter, update);
-  if (!updated && !subscribed) {
-    // نفد الرصيد في أثناء الجلسة: يُفرَّغ ما بقي ولا يُترك ديناً
-    await User.updateOne(
-      { _id: userId },
-      {
-        $set: { 'ai.creditSeconds': 0, 'ai.lastUsedAt': new Date() },
-        $inc: { 'ai.usedSeconds': spent }
-      }
-    );
-  }
-}
+const TICK_SECONDS = 30;
+
+/**
+ * وسقفٌ للجلسة مهما كان صاحبُها مشتركاً.
+ *
+ * فالمشترك لا يُخصَم منه شيء، فليس في رصيده ما يقطع جلستَه — وقناةٌ
+ * نُسيت مفتوحةً في جيبٍ تُنفق كما تُنفق قناةٌ يتكلّم فيها صاحبُها.
+ */
+const maxSessionSeconds = () =>
+  (parseInt(process.env.GEMINI_MAX_SESSION_MINUTES, 10) || 60) * 60;
 
 /** رسالةٌ إلى العميل بصيغةٍ واحدة */
 const say = (socket, type, data = {}) => {
@@ -136,7 +168,21 @@ function attachGeminiBridge(server) {
 
   wss.on('connection', async (client, req) => {
     const url = new URL(req.url, 'http://localhost');
-    const auth = await authorize(url.searchParams.get('token'));
+
+    /**
+     * الرمزُ من الترويسة أوّلاً ثم من المسار.
+     *
+     * والترويسةُ أولى: ما في المسار يُكتب في سجلّات الوسيط وفي سجلّ
+     * الوصول كما هو، فيبقى رمزُ دخولٍ صالحاً مكتوباً في ملفٍّ نصّي. ولا
+     * يُمنع الآخرُ لأن متصفّحاً لا يستطيع وضعَ ترويسةٍ على WebSocket —
+     * ولو فُتحت الميزةُ للويب يوماً لاحتاجه.
+     */
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ')
+      ? header.slice(7).trim()
+      : url.searchParams.get('token');
+
+    const auth = await authorize(token);
     if (!auth.ok) {
       say(client, 'denied', { code: auth.code });
       client.close(4001, auth.code);
@@ -144,17 +190,43 @@ function attachGeminiBridge(server) {
     }
 
     const { user, access } = auth;
+    const mode = url.searchParams.get('mode') === 'recite' ? 'recite' : 'talk';
     const startedAt = Date.now();
     let upstream = null;
     let closed = false;
+    let meter = null;
 
-    /** الإغلاق مرّةً واحدة مهما تعدّدت أسبابُه، والخصمُ فيه */
+    /** حتى أيّ لحظةٍ حوسبت الجلسة — وما بعدها دَينٌ لم يُخصَم بعد */
+    let settledAt = startedAt;
+    let subscribed = access.subscribed === true;
+
+    /**
+     * محاسبةُ ما مضى منذ آخر تسوية.
+     *
+     * والكسرُ لا يضيع ولا يُحسَب مرّتين: يُخصَم عددٌ صحيحٌ من الثواني
+     * ويتقدّم `settledAt` بقدره لا إلى الآن — فيبقى ما دونه للتسوية
+     * التالية. ولولا ذلك لَخسر الطالبُ في كل تسويةٍ كسراً، أو خسرناه.
+     */
+    const settle = async () => {
+      const seconds = Math.floor((Date.now() - settledAt) / 1000);
+      if (seconds <= 0) return true;
+      settledAt += seconds * 1000;
+
+      const after = await chargeSeconds(user._id, seconds, subscribed);
+      // الاشتراكُ قد ينقضي في أثناء الجلسة، فيُعاد النظرُ فيه لا يُؤخذ
+      // من لحظة الفتح
+      subscribed = after.subscribed === true;
+      return after.allowed === true;
+    };
+
+    /** الإغلاق مرّةً واحدة مهما تعدّدت أسبابُه، والتسويةُ الأخيرة فيه */
     const finish = async (reason) => {
       if (closed) return;
       closed = true;
+      if (meter) clearInterval(meter);
       const seconds = (Date.now() - startedAt) / 1000;
       try {
-        await chargeSession(user._id, seconds, access.subscribed);
+        await settle();
       } catch (error) {
         logger.error('Gemini session charge failed', {
           user: String(user._id), error: error.message
@@ -165,9 +237,36 @@ function attachGeminiBridge(server) {
       logger.info('Gemini session ended', {
         user: String(user._id),
         seconds: Math.round(seconds),
+        mode,
         reason
       });
     };
+
+    /**
+     * عدّادُ الجلسة: يُحاسب ويُغلق عند النفاد أو عند بلوغ السقف.
+     *
+     * ويُقطَع الصوتُ بكلمةٍ تُقال لا بصمت: `denied` تصل العميلَ فيفتح
+     * شاشةَ الشحن، ولولاها لَانقطع المساعدُ في منتصف جملته بلا سبب.
+     */
+    meter = setInterval(async () => {
+      if (closed) return;
+      try {
+        if ((Date.now() - startedAt) / 1000 >= maxSessionSeconds()) {
+          say(client, 'denied', { code: 'session_limit' });
+          await finish('session_limit');
+          return;
+        }
+        if (!(await settle())) {
+          say(client, 'denied', { code: 'insufficient' });
+          await finish('credit_exhausted');
+        }
+      } catch (error) {
+        logger.error('Gemini session meter failed', {
+          user: String(user._id), error: error.message
+        });
+      }
+    }, TICK_SECONDS * 1000);
+    meter.unref?.();
 
     try {
       upstream = new WebSocket(geminiUrl());
@@ -180,26 +279,22 @@ function attachGeminiBridge(server) {
 
     upstream.on('open', () => {
       // الإعداد أوّلَ ما يُرسَل: النموذجُ وصوتُه ووصفُ دوره
-      upstream.send(JSON.stringify({
-        setup: {
-          model: MODEL(),
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } }
-            }
-          },
-          systemInstruction: {
-            parts: [{ text: SYSTEM_PROMPT }]
-          }
-        }
-      }));
-      say(client, 'ready');
+      upstream.send(JSON.stringify(buildSetup(mode)));
+      say(client, 'ready', { mode });
     });
 
-    // صوتُ المساعد يمضي إلى العميل كما جاء
-    upstream.on('message', (data) => {
-      if (client.readyState === WebSocket.OPEN) client.send(data);
+    /**
+     * ما يأتي من Gemini يمضي إلى العميل **بنوع إطاره كما جاء**.
+     *
+     * ولا يُكتفى بـ`client.send(data)`: ما يصل من `ws` كائنُ Buffer ولو
+     * كان الإطارُ نصّياً، فيُرسَل ثنائياً — وGemini كلُّه إطاراتٌ نصّية
+     * فيها JSON. فيرى العميلُ إطاراتِ الجسر نصّاً وإطاراتِ Gemini
+     * ثنائياً، وهو فرقٌ لا معنى له يُحمَّل كلَّ عميلٍ عبءَ تسويته.
+     */
+    upstream.on('message', (data, isBinary) => {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(data, { binary: isBinary });
+      }
     });
 
     upstream.on('error', (error) => {
@@ -233,6 +328,9 @@ function attachGeminiBridge(server) {
 module.exports = {
   attachGeminiBridge,
   authorize,
-  chargeSession,
-  SYSTEM_PROMPT
+  buildSetup,
+  TICK_SECONDS,
+  maxSessionSeconds,
+  SYSTEM_PROMPT,
+  RECITE_PROMPT
 };

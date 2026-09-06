@@ -2,7 +2,11 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const PlatformSettings = require('../models/PlatformSettings');
 const logger = require('../utils/logger');
-const { matchRecitation } = require('../utils/recitationMatch');
+const {
+  matchRecitation,
+  RecitationTooLong,
+  MAX_WORDS
+} = require('../utils/recitationMatch');
 
 /**
  * اشتراك «شيخي AI» ورصيدُه.
@@ -124,6 +128,14 @@ exports.checkRecitation = async (req, res) => {
     const result = matchRecitation(expected, actual);
     res.status(200).json({ success: true, data: result });
   } catch (error) {
+    // نصٌّ أطولُ ممّا يُقابَل: خطأُ الطالب لا خطأُ الخادم
+    if (error instanceof RecitationTooLong) {
+      return res.status(400).json({
+        success: false,
+        code: 'too_long',
+        message: `سمّعْ مقطعاً أقصر — حدُّ المقابلة ${MAX_WORDS} كلمة`
+      });
+    }
     logger.error('Error in checkRecitation:', { error: error.message });
     res.status(500).json({ success: false, message: 'تعذّرت مقابلة التلاوة' });
   }

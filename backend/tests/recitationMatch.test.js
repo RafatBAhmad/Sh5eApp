@@ -2,7 +2,9 @@ const {
   matchRecitation,
   normalizeWord,
   sameWord,
-  levenshtein
+  levenshtein,
+  RecitationTooLong,
+  MAX_WORDS
 } = require('../src/utils/recitationMatch');
 
 /**
@@ -159,5 +161,71 @@ describe('نصٌّ أطول', () => {
     expect(r.wrong).toHaveLength(1);
     expect(r.wrong[0].actual).toBe('والناس');
     expect(r.correct).toBe(5);
+  });
+});
+
+/**
+ * حدودُ الحساب.
+ *
+ * وهذه ليست اختباراتِ صحّةٍ بل اختباراتُ بقاء: مسافةُ التحرير كلفتُها
+ * حاصلُ ضربِ الطولين، فنصٌّ واحدٌ خبيثٌ يُوقف الخادمَ كلَّه لأن Node
+ * خيطٌ واحد. والذي يحميه حدٌّ لا حُسنُ ظنٍّ بالمُرسِل.
+ */
+describe('حدودُ ما يُقابَل', () => {
+  it('كلمةٌ طويلةٌ بلا فراغاتٍ لا تُشغل الخادم', () => {
+    // ثمانيةُ آلاف حرفٍ في الطرفين، لا فراغ بينها: تصير «كلمةً» واحدة،
+    // فتُقاس بينهما مسافةٌ في أربعةٍ وستّين مليون خانة إن لم يُحَدّ الطول
+    const a = 'ا'.repeat(8000);
+    const b = `${'ا'.repeat(7999)}ب`;
+
+    const started = Date.now();
+    const r = matchRecitation(a, b);
+    const took = Date.now() - started;
+
+    expect(r.total).toBe(1);
+    expect(took).toBeLessThan(200);
+  });
+
+  it('ونصٌّ يتجاوز حدَّ الكلمات يُردّ ولا يُقتطَع', () => {
+    // الاقتطاعُ يُري الطالبَ كلماتٍ «متروكة» لم يتركها
+    const many = 'قل '.repeat(MAX_WORDS + 10);
+    expect(() => matchRecitation(many, 'قل')).toThrow(RecitationTooLong);
+    expect(() => matchRecitation('قل', many)).toThrow(RecitationTooLong);
+  });
+
+  it('وما دون الحدّ يمرّ ولا يُردّ', () => {
+    const words = 'قل '.repeat(MAX_WORDS - 1);
+    const r = matchRecitation(words, words);
+    expect(r.score).toBe(100);
+  });
+});
+
+/**
+ * الهمزات.
+ *
+ * والتعرّفُ على الصوت يخلطها كلَّها أو يُسقطها: «جاءت» تعود «جات»،
+ * و«سيّئة» تعود «سيه». ولو لم تُوحَّد لَحُسبت أخطاءً لم تقع — وأسوأُ
+ * ما في المصحّح أن يقول للمُصيب أخطأت.
+ */
+describe('توحيدُ الهمزات', () => {
+  it('ؤ وئ تُوحَّدان بالواو والياء', () => {
+    expect(normalizeWord('مؤمنون')).toBe(normalizeWord('مومنون'));
+    expect(normalizeWord('خائفين')).toBe(normalizeWord('خايفين'));
+  });
+
+  it('والهمزةُ المفردة تُسقَط', () => {
+    expect(normalizeWord('جاءت')).toBe(normalizeWord('جات'));
+    expect(normalizeWord('السماء')).toBe(normalizeWord('السما'));
+  });
+
+  it('فلا تُحسَب خطأً في التلاوة', () => {
+    const r = matchRecitation('وَجَاءَتْ سَكْرَةُ الْمَوْتِ', 'وجات سكرة الموت');
+    expect(r.score).toBe(100);
+    expect(r.wrong).toHaveLength(0);
+  });
+
+  it('ولا تُقارَب كلمتان مختلفتان بحجّة الهمزة', () => {
+    // «بئر» و«بحر»: الهمزةُ لا تجعلهما واحدة
+    expect(matchRecitation('بئر', 'بحر').wrong).toHaveLength(1);
   });
 });

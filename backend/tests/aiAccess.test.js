@@ -180,6 +180,100 @@ describe('شيخي AI — الاشتراك والرصيد', () => {
       ).send({ actual: 'شيء' });
       expect(res.statusCode).toBe(400);
     });
+
+    it('ونصٌّ يتجاوز حدَّ الكلمات يُردّ ٤٠٠ لا ٥٠٠', async () => {
+      await setAi(fx.student.id, { creditSeconds: 600 });
+      const res = await auth(
+        request(app).post('/api/ai/check-recitation'), fx.student
+      ).send({ expected: 'قل '.repeat(2600), actual: 'قل' });
+
+      // ٤٠٠ لا ٥٠٠: هذا حدٌّ معلوم لا عطبٌ في الخادم، والفرقُ يُقرأ في
+      // الشاشة — «سمّعْ مقطعاً أقصر» لا «حدث خطأ»
+      expect(res.statusCode).toBe(400);
+      expect(res.body.code).toBe('too_long');
+    });
+  });
+
+  /**
+   * الإذنُ والخصم في موضعهما الواحد.
+   *
+   * وهذه هي القطعةُ التي يستعملها البابان: HTTP والقناةُ الحيّة. فما
+   * يُختبَر هنا يحرسهما معاً — وذاك سببُ جمعهما في ملفٍّ واحد.
+   */
+  describe('الإذن والخصم — `aiEntitlement`', () => {
+    const { checkEntitlement, chargeSeconds } =
+      require('../src/services/aiEntitlement');
+
+    it('يأذن لصاحب الرصيد ويردّ من لا رصيدَ له بسببه', async () => {
+      const empty = await checkEntitlement(fx.student.id);
+      expect(empty.ok).toBe(false);
+      expect(empty.code).toBe('no_access');
+
+      await setAi(fx.student.id, { creditSeconds: 120 });
+      const rich = await checkEntitlement(fx.student.id);
+      expect(rich.ok).toBe(true);
+      expect(rich.access.creditSeconds).toBe(120);
+    });
+
+    it('ويردّ الموقوفَ بـ`inactive` لا بـ`no_access`', async () => {
+      await setAi(fx.student.id, { creditSeconds: 600 });
+      await User.findByIdAndUpdate(fx.student.id, { isActive: false });
+
+      const res = await checkEntitlement(fx.student.id);
+      expect(res.ok).toBe(false);
+      expect(res.code).toBe('inactive');
+    });
+
+    it('ومن انقضى اشتراكه يُعرَف انقضاؤه', async () => {
+      await setAi(fx.student.id, {
+        subscription: { status: 'active', expiresAt: new Date(Date.now() - 1000) }
+      });
+      const res = await checkEntitlement(fx.student.id);
+      expect(res.code).toBe('expired');
+    });
+
+    it('والخصمُ يُنقص الرصيد ولا يُنزله تحت الصفر', async () => {
+      await setAi(fx.student.id, { creditSeconds: 100 });
+
+      const after = await chargeSeconds(fx.student.id, 30, false);
+      expect(after.creditSeconds).toBe(70);
+
+      // ما جاوز الرصيد يُفرّغه ولا يجعله ديناً بالسالب
+      const drained = await chargeSeconds(fx.student.id, 500, false);
+      expect(drained.creditSeconds).toBe(0);
+      expect(drained.allowed).toBe(false);
+      expect(drained.usedSeconds).toBe(530);
+    });
+
+    it('ولا يُخصَم من المشترك — اشتراكُه مدّةٌ لا عدد', async () => {
+      await setAi(fx.student.id, {
+        creditSeconds: 50,
+        subscription: {
+          status: 'active',
+          expiresAt: new Date(Date.now() + 86400000)
+        }
+      });
+
+      const after = await chargeSeconds(fx.student.id, 300, true);
+      expect(after.creditSeconds).toBe(50);
+      expect(after.usedSeconds).toBe(300);
+      expect(after.allowed).toBe(true);
+    });
+
+    it('وجلستان متزامنتان لا تُنفقان ضعفَ ما عنده', async () => {
+      await setAi(fx.student.id, { creditSeconds: 100 });
+
+      // الكتابةُ خطُّ تجميعٍ واحد، فالخصمان يتتابعان في القاعدة ولا
+      // يقرأ أحدُهما رصيداً أنقصه الآخرُ بعدُ
+      await Promise.all([
+        chargeSeconds(fx.student.id, 60, false),
+        chargeSeconds(fx.student.id, 60, false)
+      ]);
+
+      const after = await User.findById(fx.student.id).select('ai');
+      expect(after.ai.creditSeconds).toBe(0);
+      expect(after.ai.usedSeconds).toBe(120);
+    });
   });
 
   describe('المنح', () => {
