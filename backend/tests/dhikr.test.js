@@ -44,9 +44,11 @@ describe('الأذكار العامة', () => {
     it('ورمزٌ فاسد لا يمنع القراءة — إذ لا يُنظَر فيه أصلاً', async () => {
       await DhikrCategory.create({ key: 'evening', title: 'أذكار المساء' });
 
+      // ورمزُ الاختبار لاتينيّ: ترويسات HTTP لا تحمل إلا Latin-1،
+      // فرمزٌ عربيٌّ يسقط في العميل قبل أن يبلغ الخادم
       const res = await request(app)
         .get('/api/public/dhikr/categories')
-        .set('Authorization', 'Bearer رمزٌ-لا-معنى-له');
+        .set('Authorization', 'Bearer not-a-real-token');
 
       expect(res.statusCode).toBe(200);
     });
@@ -94,7 +96,7 @@ describe('الأذكار العامة', () => {
 
     it('وتاريخُ مزامنةٍ فاسد يُردّ لا يُتجاهَل', async () => {
       const res = await request(app)
-        .get('/api/public/dhikr/items?since=ليس-تاريخاً');
+        .get(`/api/public/dhikr/items?since=${encodeURIComponent('ليس تاريخاً')}`);
       expect(res.statusCode).toBe(400);
     });
   });
