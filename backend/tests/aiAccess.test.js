@@ -64,8 +64,9 @@ describe('شيخي AI — الاشتراك والرصيد', () => {
 
   describe('الحارس', () => {
     it('يردّ ٤٠٢ لا ٤٠٣ — الدفعُ مطلوب لا الإذنُ ممنوع', async () => {
-      const res = await auth(request(app).post('/api/ai/consume'), fx.student)
-        .send({ seconds: 30 });
+      const res = await auth(
+        request(app).post('/api/ai/check-recitation'), fx.student
+      ).send({ expected: 'الحمد لله', actual: 'الحمد لله' });
 
       expect(res.statusCode).toBe(402);
       expect(res.body.code).toBe('no_access');
@@ -77,77 +78,17 @@ describe('شيخي AI — الاشتراك والرصيد', () => {
     });
   });
 
-  describe('الخصم', () => {
-    it('يُنقِص الرصيد بما استُهلك', async () => {
-      await setAi(fx.student.id, { creditSeconds: 600 });
-
-      const res = await auth(request(app).post('/api/ai/consume'), fx.student)
-        .send({ seconds: 90 });
-
-      expect(res.statusCode).toBe(200);
-      expect(res.body.data.creditSeconds).toBe(510);
-      expect(res.body.data.usedSeconds).toBe(90);
-    });
-
-    it('ولا يُنقِص من المشترك — اشتراكُه مدّةٌ لا عدد', async () => {
-      await setAi(fx.student.id, {
-        creditSeconds: 100,
-        subscription: {
-          status: 'active',
-          expiresAt: new Date(Date.now() + 86400000)
-        }
-      });
-
-      const res = await auth(request(app).post('/api/ai/consume'), fx.student)
-        .send({ seconds: 300 });
-
-      expect(res.statusCode).toBe(200);
-      expect(res.body.data.creditSeconds).toBe(100);
-      expect(res.body.data.usedSeconds).toBe(300);
-    });
-
-    it('ولا يُنفَق ما ليس في الرصيد', async () => {
-      await setAi(fx.student.id, { creditSeconds: 60 });
-
-      const res = await auth(request(app).post('/api/ai/consume'), fx.student)
-        .send({ seconds: 120 });
-
-      expect(res.statusCode).toBe(402);
-      expect(res.body.code).toBe('insufficient');
-
-      const after = await User.findById(fx.student.id).select('ai');
-      expect(after.ai.creditSeconds).toBe(60);
-    });
-
-    it('وجلستان متزامنتان لا تُنفقان ضعفَ ما عنده', async () => {
-      await setAi(fx.student.id, { creditSeconds: 100 });
-
-      // ستّون ثانيةً مرّتين على رصيدِ مئة: تنجح واحدةٌ وتُردّ الأخرى
-      const [a, b] = await Promise.all([
-        auth(request(app).post('/api/ai/consume'), fx.student)
-          .send({ seconds: 60 }),
-        auth(request(app).post('/api/ai/consume'), fx.student)
-          .send({ seconds: 60 })
-      ]);
-
-      const codes = [a.statusCode, b.statusCode].sort();
-      expect(codes).toEqual([200, 402]);
-
-      const after = await User.findById(fx.student.id).select('ai');
-      expect(after.ai.creditSeconds).toBe(40);
-      expect(after.ai.usedSeconds).toBe(60);
-    });
-
-    it('ومدّةٌ غير معقولة تُردّ', async () => {
-      await setAi(fx.student.id, { creditSeconds: 100000 });
-
-      for (const seconds of [0, -5, 999999]) {
-        const res = await auth(request(app).post('/api/ai/consume'), fx.student)
-          .send({ seconds });
-        expect(res.statusCode).toBe(400);
-      }
-    });
-  });
+  /**
+   * ولا `describe('الخصم')` بعد اليوم.
+   *
+   * كان يختبر مسار `/consume` — أن يُنقِص الرصيد، وأن يردّ من لا يكفيه،
+   * وألّا تُنفق جلستان متزامنتان ضعفَ ما عنده. وقد أُغلق المسار في هذا
+   * الطلب: الجسرُ يقيس ويخصم بنفسه فلم يبقَ له نداء.
+   *
+   * **وما كانت تحرسه لم يسقط**: الذرّيّةُ نفسُها وعدمُ النزول تحت الصفر
+   * يحرسهما `chargeSeconds` في «الإذن والخصم» أدناه — وهي التي تخصم
+   * فعلاً اليوم.
+   */
 
   describe('مقابلة التلاوة', () => {
     it('لا تُفتح إلا لمن له إذن', async () => {

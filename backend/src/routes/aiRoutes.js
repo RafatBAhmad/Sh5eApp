@@ -7,7 +7,6 @@ const { protect, requirePlatformAdmin } = require('../middlewares/auth');
 const requireAiAccess = require('../middlewares/requireAiAccess');
 const {
   getStatus,
-  consume,
   grant,
   checkRecitation
 } = require('../controllers/aiController');
@@ -38,17 +37,16 @@ router.use(protect);
 // حالُ اشتراكي — تُقرأ بلا حارسِ الاشتراك، فهي التي تُخبر أنه لا اشتراك
 router.get('/status', getStatus);
 
-// تسجيلُ ما استُهلك — خلف الحارس: من لا إذنَ له لا جلسةَ له أصلاً
-router.post(
-  '/consume',
-  requireAiAccess,
-  [
-    body('seconds').isInt({ min: 1, max: 10800 })
-      .withMessage('مدّة الجلسة بالثواني (١ فأكثر)')
-  ],
-  validate,
-  consume
-);
+/**
+ * ولا مسارَ `/consume` بعد اليوم.
+ *
+ * كان يُبلّغ العميلُ فيه بمدّة جلسته فتُخصَم، وكتبتُ في شيفرته حينها:
+ * «العلاجُ نقلُ العدّ إلى الجسر حين يُبنى، فإذا جاء ذلك اليوم أُغلق
+ * هذا المسار في وجه العميل». **وقد جاء اليوم في هذا الطلب نفسِه** —
+ * فالجسرُ يقيس ويخصم بنفسه، ولم يبقَ لهذا المسار نداءٌ واحد في
+ * التطبيق. فأُغلق كما وُعد، ولا يُترك مفتوحاً يُملي فيه العميلُ كم
+ * يُخصَم منه.
+ */
 
 // منحُ رصيدٍ أو اشتراك — لمطوّر المنصة وحده، وهو بابُ الدخول الوحيد
 router.post(

@@ -15,9 +15,6 @@ const {
  * حسبها من شاء كيف شاء.
  */
 
-/** أقصى ما تُنقَص جلسةٌ واحدة — حارسٌ من طلبٍ يفرّغ رصيداً بخطأ */
-const MAX_SESSION_SECONDS = 3 * 60 * 60;
-
 // @desc    حالُ اشتراكي ورصيدي — تقرؤها شاشة الاشتراك
 // @route   GET /api/ai/status
 // @access  Private (كل عضو — يخصّ نفسه)
@@ -44,65 +41,6 @@ exports.getStatus = async (req, res) => {
   } catch (error) {
     logger.error('Error in getStatus:', { error: error.message });
     res.status(500).json({ success: false, message: 'تعذّر جلب حالة الاشتراك' });
-  }
-};
-
-// @desc    خصمُ ما استُهلك من رصيد جلسة
-// @route   POST /api/ai/consume
-// @access  Private + requireAiAccess
-//
-// ولا يُخصَم من المشترك: اشتراكُه مدّةٌ لا عدد. وإنما يُسجَّل ما استعمل
-// ليراه في شاشته وليُحاسَب عليه إن لزم.
-//
-// **والمدّة هنا يقولها العميل**، وهذا مقبولٌ اليوم ولا يبقى مقبولاً:
-// من عدّل التطبيق أنقص ما يُبلّغ به فمدّ رصيدَه. والعلاج ليس تشديداً
-// هنا بل نقلُ العدّ إلى حيث تُقاس المدّةُ حقاً — جسرُ الصوت في الخادم
-// حين يُبنى: هو الذي يفتح القناة ويغلقها، فيعرف طولها بلا سؤال. فإذا
-// جاء ذلك اليوم، أُغلق هذا المسار في وجه العميل ولم يبقَ إلا للجسر.
-exports.consume = async (req, res) => {
-  try {
-    const seconds = Math.trunc(Number(req.body.seconds));
-    if (!Number.isFinite(seconds) || seconds <= 0 ||
-        seconds > MAX_SESSION_SECONDS) {
-      return res.status(400).json({
-        success: false,
-        message: 'مدّة الجلسة غير صحيحة'
-      });
-    }
-
-    const subscribed = req.aiAccess?.subscribed === true;
-
-    /**
-     * الخصمُ في استعلامٍ واحد ذرّي (`$inc` مع شرطٍ على الرصيد) لا
-     * بقراءةٍ ثم كتابة: جلستان متزامنتان تقرآن الرصيد نفسه فتخصم كلٌّ
-     * منهما منه، فيُنفَق ضعفُ ما عنده. والشرطُ يجعل الثانيةَ تفشل.
-     */
-    const filter = { _id: req.user._id };
-    const update = {
-      $inc: { 'ai.usedSeconds': seconds },
-      $set: { 'ai.lastUsedAt': new Date() }
-    };
-    if (!subscribed) {
-      filter['ai.creditSeconds'] = { $gte: seconds };
-      update.$inc['ai.creditSeconds'] = -seconds;
-    }
-
-    const updated = await User.findOneAndUpdate(filter, update, { new: true })
-      .select('ai');
-
-    if (!updated) {
-      // لم يعد الرصيد يكفي بين الحارس وهذه اللحظة
-      return res.status(402).json({
-        success: false,
-        code: 'insufficient',
-        message: 'لم يعد الرصيد يكفي — اشحن لتُكمل'
-      });
-    }
-
-    res.status(200).json({ success: true, data: updated.aiAccess() });
-  } catch (error) {
-    logger.error('Error in consume:', { error: error.message });
-    res.status(500).json({ success: false, message: 'تعذّر تسجيل الاستهلاك' });
   }
 };
 

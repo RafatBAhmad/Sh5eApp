@@ -228,34 +228,4 @@ class AiProvider with ChangeNotifier {
     return null;
   }
 
-  /// تسجيلُ ما استُهلك في جلسة.
-  ///
-  /// **ولا تستدعيه جلسةُ الصوت الحيّ**، ولا يجوز أن تستدعيه: الجسرُ في
-  /// الخادم يخصم بالمدّة التي قاسها بنفسه عند إغلاق القناة، فلو خُصم
-  /// هنا أيضاً لَدفع الطالبُ ثمنَ دقيقته مرّتين.
-  ///
-  /// ويبقى موجوداً لما قد يأتي من استعمالٍ للذكاء خارج الجسر — وحينها
-  /// يُخصَم بما يقوله العميل، وهو أضعفُ من قياس الخادم.
-  Future<bool> consume(int seconds) async {
-    if (seconds <= 0) return true;
-    try {
-      final res = await _api.post(
-          '/ai/consume', {'seconds': seconds}, requiresAuth: true);
-      if (res['success'] == true) {
-        _access = AiAccess.fromJson(Map<String, dynamic>.from(res['data'] as Map));
-        notifyListeners();
-        return true;
-      }
-      _error = res['message']?.toString();
-      // نفد الرصيد في الأثناء — تُعاد قراءةُ الحال لتُعرَض على صاحبها
-      await fetchStatus();
-      return false;
-    } on AppException catch (e) {
-      _error = e.message;
-      return false;
-    } catch (_) {
-      _error = 'تعذّر تسجيل الجلسة';
-      return false;
-    }
-  }
 }
