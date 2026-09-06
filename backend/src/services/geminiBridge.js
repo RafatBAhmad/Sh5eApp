@@ -416,6 +416,24 @@ function attachGeminiBridge(server) {
       : null;
 
     const auth = await authorize(token, req.headers['x-active-profile']);
+
+    /**
+     * أما زال المقبسُ مفتوحاً بعد رحلة القاعدة؟
+     *
+     * ومستمعُ `close` لا يُركَّب إلا بعد قليل، وباعثُ الأحداث لا يُعيد
+     * ما بعثه قبل أن يُستمَع إليه: فمن أغلق قناتَه في أثناء `authorize`
+     * ضاع خبرُ إغلاقه. ثم نمضي فنفتح له وصلةً إلى Gemini **تُنفق
+     * وتُحاسَب** على مقبسٍ ميّت لا يبعث بعدها شيئاً يُغلقها — فتبقى
+     * إلى سقف الساعة أو نفاد الرصيد. وإن عاد صاحبُها في الأثناء
+     * فُتحت له أخرى، فحُوسب على الزمن نفسِه مرّتين.
+     *
+     * والفحصُ هنا لا قبلَ الانتظار: هنا يقع الضرر.
+     */
+    if (client.readyState !== WebSocket.OPEN) {
+      logger.info('Gemini client vanished during authorize');
+      return;
+    }
+
     if (!auth.ok) {
       say(client, 'denied', { code: auth.code });
       client.close(4001, auth.code);

@@ -48,9 +48,12 @@ async function resolveActiveProfile(ownerId, activeProfileId) {
    * ويُعاد المالكُ لا يُرفَع خطأ: `checkEntitlement` تقرؤه فتردّه
    * بـ`inactive` — وهو الجوابُ الصحيح، ومن موضعٍ واحد.
    */
-  if (!account || account.isActive === false) return owner;
+  // و«نشط» هو الصادقُ وحده — كما في `protect` سواءً بسواء. وكان
+  // `!== false` فيَعُدّ الغائبَ نشطاً، والمعنيان يفترقان لو تغيّر
+  // الافتراضيُّ في المخطَّط يوماً
+  if (!account || !account.isActive) return owner;
 
-  const belongs = profile && profile.isActive !== false
+  const belongs = profile && profile.isActive
     && profile.accountOwner && String(profile.accountOwner) === owner;
 
   // ومن ادّعى ملفّاً ليس له عاد إلى نفسه — لا يُردّ ولا يُعطى
@@ -67,7 +70,7 @@ async function resolveActiveProfile(ownerId, activeProfileId) {
  */
 async function checkEntitlement(userId, { graceMs = 0 } = {}) {
   const user = await User.findById(userId).select('ai isActive');
-  if (!user || user.isActive === false) {
+  if (!user || !user.isActive) {
     return { ok: false, code: 'inactive' };
   }
   const access = user.aiAccess();
