@@ -1,10 +1,25 @@
 const express = require('express');
 const router = express.Router();
-const { body } = require('express-validator');
+const { body, param } = require('express-validator');
 const validate = require('../middlewares/validate');
 const { protect, requirePlatformAdmin } = require('../middlewares/auth');
 const requireAiAccess = require('../middlewares/requireAiAccess');
 const { getStatus, consume, grant } = require('../controllers/aiController');
+const wakeCalls = require('../controllers/wakeCallController');
+const WakeCall = require('../models/WakeCall');
+
+/**
+ * مسارات Twilio — **قبل `protect`**.
+ *
+ * وهي الوحيدة هنا التي لا تمرّ به: Twilio يطلبها لا التطبيق، ولا رمزَ
+ * دخولٍ عنده. ويقوم التحقّقُ من توقيعه مقامَ الرمز (انظر `twilioGuard`).
+ * وتُوضع أوّلاً لأن `router.use(protect)` أدناه يشمل ما بعده لا ما قبله.
+ */
+const idRule = [param('id').isMongoId().withMessage('معرف غير صحيح')];
+
+router.post('/wake-calls/:id/twiml', idRule, validate, wakeCalls.twiml);
+router.post('/wake-calls/:id/confirm', idRule, validate, wakeCalls.confirm);
+router.post('/wake-calls/:id/status', idRule, validate, wakeCalls.status);
 
 /**
  * «شيخي AI» — ميزةٌ مدفوعة تخصّ الشخص لا الدار.
@@ -43,5 +58,38 @@ router.post(
   validate,
   grant
 );
+
+// ===== منبّه الصلاة بالاتصال =====
+
+// القراءةُ والتعطيلُ والحذف بلا حارس الاشتراك: من انقضى اشتراكه يرى
+// منبّهاته ويُطفئها — ولا يُحبَس عنها لأنه لم يدفع
+router.get('/wake-calls', wakeCalls.list);
+
+router.post(
+  '/wake-calls',
+  requireAiAccess,
+  [
+    body('phoneNumber').matches(/^\+[1-9]\d{6,14}$/)
+      .withMessage('الرقم بصيغة دولية تبدأ بـ+'),
+    body('time').matches(/^([01]?\d|2[0-3]):[0-5]\d$/)
+      .withMessage('الوقت بصيغة HH:MM'),
+    body('prayer').optional().isIn(WakeCall.PRAYERS)
+      .withMessage('الصلاة غير معروفة'),
+    body('days').optional().isArray().withMessage('الأيام قائمة'),
+    body('utcOffsetMinutes').optional().isInt({ min: -840, max: 840 })
+      .withMessage('فارق التوقيت غير صحيح'),
+    // عشرُ دقائق حدٌّ أدنى — والإلحاحُ دون ذلك لا يُوقظ نائماً
+    body('retryMinutes').optional().isInt({ min: 10, max: 60 })
+      .withMessage('مدّة الإلحاح من ١٠ إلى ٦٠ دقيقة'),
+    body('retryEveryMinutes').optional().isInt({ min: 1, max: 15 })
+      .withMessage('الفاصل بين المحاولات من ١ إلى ١٥ دقيقة')
+  ],
+  validate,
+  wakeCalls.create
+);
+
+router.patch('/wake-calls/:id', idRule, validate, wakeCalls.update);
+router.post('/wake-calls/:id/awake', idRule, validate, wakeCalls.markAwake);
+router.delete('/wake-calls/:id', idRule, validate, wakeCalls.remove);
 
 module.exports = router;
