@@ -190,8 +190,34 @@ class LiveSession with ChangeNotifier {
   bool get isLive =>
       _phase == LivePhase.listening || _phase == LivePhase.speaking;
 
-  /// ما سمعه الجسرُ من الطالب نصّاً — هو مدخلُ المقابلة في التسميع
-  String get heard => _heard.toString().trim();
+  /// ما سمعه الجسرُ من الطالب نصّاً — هو مدخلُ المقابلة في التسميع.
+  ///
+  /// **وللتفريغ قناتان، لا واحدة — وهذا ما أعطب التسميع.**
+  ///
+  /// بنيتُ الوضعَ على `inputTranscription`: ترجمةُ ما يدخل، مستقلّةً عن
+  /// ردّ النموذج. وهي الصحيحةُ في نموذج محادثةٍ يُنصت ثم يُجيب.
+  ///
+  /// أمّا نموذجُ التفريغ فالتفريغُ **هو ردُّه**: يصل في
+  /// `modelTurn.parts[].text` لا في ترجمة الإدخال. وذاك يمضي إلى
+  /// [said] — فيبقى [heard] فارغاً، ويُقال للطالب «لم يصل شيءٌ من
+  /// تلاوتك» **وقد وصل كلُّه** وهو في الحقل المجاور.
+  ///
+  /// فيُقرأ من القناتين: ترجمةُ الإدخال أولاً إن جاءت، وإلا فردُّ
+  /// النموذج. ولا يُجمعان لئلّا يُحسَب النصُّ مرّتين لو جاءتا معاً،
+  /// فتمتلئ المقابلةُ بكلماتٍ «زائدة» لا وجودَ لها.
+  String get heard => pickTranscript(
+        _heard.toString().trim(),
+        _said.toString().trim(),
+        mode,
+      );
+
+  /// أيُّ القناتين تُقرأ؟ — قاعدةٌ خالصة تُختبَر بلا شبكةٍ ولا ميكروفون.
+  ///
+  /// وهي في دالّةٍ لتُختبَر: خطؤها لا يُرى في شاشةٍ ولا يرمي استثناءً،
+  /// وإنما يُقال للطالب «لم يصل شيءٌ من تلاوتك» وقد وصلت كلُّها.
+  @visibleForTesting
+  static String pickTranscript(String input, String reply, LiveMode mode) =>
+      (input.isNotEmpty || mode != LiveMode.recite) ? input : reply;
 
   /// ما قاله المساعد نصّاً — تُعرَض به الترجمةُ تحت الموجة
   String get said => _said.toString().trim();
@@ -409,9 +435,55 @@ class LiveSession with ChangeNotifier {
       // وبلا هذا يبقى ردٌّ قصيرٌ في الطابور لا يُسمَع أبداً
       _turnDone = true;
       _startPumpIfReady();
+      // ومن ينتظر آخرَ التفريغ يُوقَظ الآن لا بانقضاء المهلة
+      if (_finalWait != null && !_finalWait!.isCompleted) {
+        _finalWait!.complete();
+      }
       if (_phase == LivePhase.speaking) _setPhase(LivePhase.listening);
     }
   }
+
+  /// إنهاءُ الإدخال وانتظارُ ما تبقّى من التفريغ — قبل الإغلاق.
+  ///
+  /// **وكانت القناةُ تُغلق فوراً**، فيُقرأ ما وصل حتى تلك اللحظة ويضيع
+  /// ما بعده. والتفريغُ يتأخّر عن الصوت بطبعه: آخرُ كلمةٍ تُنطق تحتاج
+  /// أن يفرغ منها المحرّك. فمن أنهى تلاوتَه وضغط فوراً فقَدَ آخرَها،
+  /// **ومن تلا في صمتٍ ثم ضغط بسرعةٍ لم يجد شيئاً البتّة.**
+  ///
+  /// و`audioStreamEnd` هو ما يقول للمحرّك: انتهى الصوت، فأخرِجْ ما
+  /// عندك (والوثيقة تشترط له كشفَ النشاط التلقائي، وهو الأصل).
+  Future<void> finishInput({
+    Duration wait = const Duration(seconds: 5),
+  }) async {
+    if (_closed) return;
+
+    // يُقطَع الميكروفون أولاً: ما يُرسَل بعد إعلان انتهاء الصوت يفتح
+    // مجرىً جديداً فينتظر المحرّكُ كلاماً لا يأتي
+    await _micSub?.cancel();
+    _micSub = null;
+    try {
+      await _recorder?.stop();
+    } catch (_) {
+      // مسجّلٌ لم يبدأ
+    }
+
+    _send({
+      'realtimeInput': {'audioStreamEnd': true}
+    });
+
+    final waiter = Completer<void>();
+    _finalWait = waiter;
+    try {
+      await waiter.future.timeout(wait);
+    } catch (_) {
+      // انقضت المهلة ولم يُعلَن انتهاء الدور: يُؤخَذ ما وصل، ولا
+      // تُحبَس الشاشةُ على محرّكٍ لا يردّ
+    }
+    _finalWait = null;
+  }
+
+  /// من ينتظر انتهاء الدور بعد [finishInput]
+  Completer<void>? _finalWait;
 
   void _appendSaid(String text) {
     _said.write(text);
@@ -596,7 +668,9 @@ class LiveSession with ChangeNotifier {
   /// كلمتَه، لا كمن يُكمل جملتَه بعد أن قوطع.
   void _clearAudio() {
     _playQueue.clear();
-    _said.clear();
+    // ولا يُمحى النصُّ في التسميع: هو التلاوةُ نفسُها لا ترجمةُ صوتٍ
+    // قُوطِع. ومحوُه هناك يُتلف ما جُمع من حزب الطالب في لحظة
+    if (mode == LiveMode.talk) _said.clear();
     // وما يأتي بعد المقاطعة دورٌ جديد يُجمَّع قبل تشغيله كسائر الأدوار
     _turnDone = false;
     if (_phase == LivePhase.speaking) _setPhase(LivePhase.listening);
@@ -623,6 +697,12 @@ class LiveSession with ChangeNotifier {
   Future<void> stop() async {
     if (_closed) return;
     _closed = true;
+
+    // من ينتظر آخرَ التفريغ لا يُترك ينتظر قناةً أُغلقت — انقطاعُ
+    // الاتصال جوابٌ كانتهاء الدور، وأسرعُ من المهلة
+    if (_finalWait != null && !_finalWait!.isCompleted) {
+      _finalWait!.complete();
+    }
 
     _ticker?.cancel();
     _ticker = null;

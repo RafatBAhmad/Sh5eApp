@@ -61,21 +61,31 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
   ///
   /// وتُغلَق القناةُ قبل المقابلة عمداً: بإغلاقها يقف عدّادُ الثواني في
   /// الخادم، فلا يُحسَب على الطالب انتظارُه للنتيجة.
+  ///
+  /// ولكنّها تبقى مفتوحةً في أثناء [LiveSession.finishInput] وحدها —
+  /// ثوانٍ معدودةٍ يُخرج فيها المحرّكُ آخرَ ما فرّغ. وذاك يُحسَب عليه،
+  /// وهو ثمنُ ألّا تضيع آخرُ كلماته.
   Future<void> _finish() async {
     final session = _session;
     if (session == null) return;
 
+    // يُعلَن انتهاءُ الصوت ويُنتظَر آخرُ التفريغ قبل قراءته.
+    //
+    // وكان يُقرأ ثم تُغلَق القناةُ في السطر التالي، فيضيع ما لم يكن قد
+    // وصل بعد — وآخرُ الكلام أبطأُ ما يصل.
+    setState(() => _checking = true);
+    await session.finishInput();
     final heard = session.heard;
     await session.stop();
 
     if (!mounted) return;
     if (heard.isEmpty) {
+      setState(() => _checking = false);
       showAppSnackBar(context, 'لم يصل شيءٌ من تلاوتك — أعِدْ المحاولة',
           isError: true);
       return;
     }
 
-    setState(() => _checking = true);
     final provider = context.read<AiProvider>();
     final result = await provider.checkRecitation(
       expected: _expected.text,
@@ -207,10 +217,55 @@ class _SessionStrip extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
+          // مقياسُ الصوت الداخل — **وبه يُفرَّق الصمتُ عن العطب.**
+          //
+          // كان الشريطُ يعرض النصَّ وحده، فإن لم يصل نصٌّ رأى الطالبُ
+          // «…» ولا يدري: أميكروفونُه صامتٌ أم التفريغُ لا يعمل؟ وهما
+          // عطبان مختلفان وعلاجاهما مختلفان. فإن تحرّك المقياسُ فالصوتُ
+          // يخرج، والخللُ فيما بعده.
+          _LevelBar(levels: session.levels),
+          const SizedBox(height: 8),
           Text(
             session.heard.isEmpty ? '…' : session.heard,
             style: const TextStyle(fontSize: 15, height: 1.9),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// موجةُ ما يدخل من الميكروفون — آخرُ ما قِيس من علوّ الصوت.
+class _LevelBar extends StatelessWidget {
+  final List<double> levels;
+  const _LevelBar({required this.levels});
+
+  @override
+  Widget build(BuildContext context) {
+    // آخرُ ثُلثٍ يكفي للعين، وأعرضُ من ذلك يصير خيوطاً لا تُقرأ
+    final shown = levels.length > 24
+        ? levels.sublist(levels.length - 24)
+        : levels;
+    return SizedBox(
+      height: 22,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          for (final level in shown)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 1),
+                child: Container(
+                  // حدٌّ أدنى يُرى: عمودٌ بلا ارتفاعٍ لا يُفرَّق عن غيابه
+                  height: 3 + level * 19,
+                  decoration: BoxDecoration(
+                    color: AppTheme.successColor
+                        .withValues(alpha: 0.25 + level * 0.75),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
