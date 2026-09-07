@@ -7,14 +7,51 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'api_service.dart';
+import 'chat_notifications.dart';
 
 /// معالج رسائل الخلفية/الإغلاق — يجب أن يكون دالة عليا (top-level).
-/// رسائل الـ notification يعرضها النظام تلقائياً في الدرج؛ هذا المعالج
-/// يضمن تهيئة Firebase لمعالجة الرسائل حتى والتطبيق مغلق.
+///
+/// وبقيّةُ التنبيهات يعرضها النظامُ بنفسه من حقل `notification`. أمّا
+/// **رسائلُ المحادثة** فتصل بياناتٍ محضة عمداً (انظر `push.js`) كي
+/// يبنيها التطبيقُ هنا `MessagingStyle`: كلُّ رسالةٍ بصاحبها، مجموعةً
+/// بمحادثتها، وفيها أزرارُها. ولا يعرضها النظامُ إن لم نعرضها نحن.
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   try {
     await Firebase.initializeApp();
+  } catch (_) {}
+  try {
+    final data = Map<String, dynamic>.from(message.data);
+    if (!ChatNotifications.isChatPush(data)) return;
+    final plugin = FlutterLocalNotificationsPlugin();
+    // العزلةُ الخلفية جديدة: لا تُهيّأ فيها الحزمةُ ولا تُنشأ قناتُها
+    // بما مضى في التطبيق — فتُهيّأ هنا من جديد
+    await plugin.initialize(const InitializationSettings(
+      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      iOS: DarwinInitializationSettings(),
+    ));
+    await ChatNotifications.show(plugin, data);
+  } catch (_) {}
+}
+
+/// الردُّ على أزرار الإشعار والتطبيقُ مغلق — دالةٌ عليا كذلك.
+///
+/// و«تمييز كمقروءة» و«كتم» يقعان بلا فتح التطبيق: هما أكثرُ ما يُفعَل
+/// بإشعار المحادثة، ومن اضطُرّ إلى فتح التطبيق ليصرفَ إشعاراً لم يُصرَف
+/// له شيء.
+@pragma('vm:entry-point')
+void notificationActionHandler(NotificationResponse response) async {
+  final id = response.actionId;
+  if (id != 'chat_read' && id != 'chat_mute') return;
+  try {
+    final data = jsonDecode(response.payload ?? '{}') as Map<String, dynamic>;
+    final chatId = '${data['chatId'] ?? ''}';
+    if (chatId.isEmpty) return;
+    final plugin = FlutterLocalNotificationsPlugin();
+    // ويُنتظَر الكتبُ إلى آخره: العزلةُ تُطوى بعد الدالّة، فما لم يُنتظَر
+    // قد لا يبلغ القرصَ — فيُكتم الحوارُ في الظاهر ويعود إشعارُه غداً
+    if (id == 'chat_mute') await ChatNotifications.setMuted(chatId, true);
+    await ChatNotifications.clear(plugin, chatId);
   } catch (_) {}
 }
 
@@ -93,6 +130,12 @@ class PushNotificationService {
         const InitializationSettings(
             android: androidSettings, iOS: iosSettings),
         onDidReceiveNotificationResponse: (response) {
+          // زرٌّ من أزرار الإشعار: يُصرَف في مكانه ولا يفتح شيئاً
+          final action = response.actionId;
+          if (action == 'chat_read' || action == 'chat_mute') {
+            notificationActionHandler(response);
+            return;
+          }
           // الضغط على إشعار محلي (foreground) — نمرر البيانات للراوتر
           final payload = response.payload;
           if (payload != null && payload.isNotEmpty) {
@@ -102,6 +145,10 @@ class PushNotificationService {
             } catch (_) {}
           }
         },
+        // وضغطةُ الزرّ والتطبيقُ مغلق تصل إلى عزلةٍ أخرى، فتلزمها دالّةٌ
+        // عليا موسومةٌ بـ`vm:entry-point` — وبلا هذا يُفتح التطبيق كلُّه
+        // لأجل «تمييز كمقروءة»
+        onDidReceiveBackgroundNotificationResponse: notificationActionHandler,
       );
 
       // معرّف القناة مُرقَّم عمداً: أندرويد يُثبّت إعدادات القناة عند أول
@@ -115,21 +162,39 @@ class PushNotificationService {
         playSound: true,
         enableVibration: true,
       );
-      await _localNotifications
+      // وقناةُ المحادثات مفصولةٌ عنها: صاحبُها يكتم رسائلَه ويُبقي تذكيرَ
+      // حلقته، أو العكس — والقناةُ الواحدة تُلزمه بهما معاً
+      const chatChannel = AndroidNotificationChannel(
+        ChatNotifications.channelId,
+        ChatNotifications.channelName,
+        description: 'رسائل المحادثات — لكل محادثةٍ إشعارُها',
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+      );
+      final android = _localNotifications
           .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>()
-          ?.createNotificationChannel(channel);
+              AndroidFlutterLocalNotificationsPlugin>();
+      await android?.createNotificationChannel(channel);
+      await android?.createNotificationChannel(chatChannel);
 
       // تسجيل معالج رسائل الخلفية/الإغلاق (يجب أن يكون top-level)
       FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
       // إشعارات foreground: نعرضها كإشعار محلي مع تمرير البيانات كـ payload
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+        final data = Map<String, dynamic>.from(message.data);
         // رسالة المحادثة المفتوحة الآن: يراها صاحبها في مكانها، فلا
         // يُعرض لها إشعار — وما سبق عرضه لها يُمحى من الدرج
-        final chat = chatIdOf(message.data);
+        final chat = chatIdOf(data);
         if (chat != null && chat == activeChatId) {
-          clearTray();
+          clearChat(chat);
+          return;
+        }
+        // ورسالةُ المحادثة تُبنى بنمطها لا سطراً مسطَّحاً — كما تُبنى
+        // في الخلفية سواءً بسواء
+        if (ChatNotifications.isChatPush(data)) {
+          ChatNotifications.show(_localNotifications, data);
           return;
         }
         final notification = message.notification;
@@ -202,7 +267,7 @@ class PushNotificationService {
   }
 
 
-  /// إزالة إشعارات الدرج.
+  /// إزالة إشعارات الدرج كلِّها — عند الخروج وتبديل الملفّ.
   ///
   /// كانت تبقى معلّقة بعد قراءتها داخل التطبيق، فيراها المستخدم مرة بعد
   /// مرة ويظنّها إشعاراً جديداً.
@@ -211,7 +276,20 @@ class PushNotificationService {
       // التهيئة مؤجَّلة بعد أول إطار، وقد تُفتح المحادثة قبل تمامها —
       // وإلغاءٌ قبل تهيئة الحزمة لا يبلغ الدرج
       await init();
-      await _localNotifications.cancelAll();
+      await ChatNotifications.clearAll(_localNotifications);
+    } catch (_) {}
+  }
+
+  /// **إزالةُ إشعار محادثةٍ بعينها** — وهي المقصودة عند فتحها.
+  ///
+  /// وكان فتحُ محادثةٍ يمحو الدرجَ كلَّه (`cancelAll`): يُصرَف معها تذكيرُ
+  /// الحلقة ونتيجةُ التسميع ورسائلُ المحادثات الأخرى — لم يقرأها صاحبُها
+  /// ولن يعود إليها. ولم يظهر ذلك حين كان لكل رسالةٍ إشعارُها العشوائي،
+  /// إذ لم يكن ثَمَّ ما يُصرَف انتقاءً.
+  Future<void> clearChat(String chatId) async {
+    try {
+      await init();
+      await ChatNotifications.clear(_localNotifications, chatId);
     } catch (_) {}
   }
 

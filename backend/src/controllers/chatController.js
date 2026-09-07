@@ -435,7 +435,10 @@ exports.syncAllRooms = async (req, res) => {
 // @access  Private (institute members)
 exports.notifyMessage = async (req, res) => {
   try {
-    const { recipientIds, title, body, chatId } = req.body;
+    const {
+      recipientIds, title, body, chatId,
+      senderName, senderAvatar, chatTitle, isGroup, text
+    } = req.body;
     if (!Array.isArray(recipientIds) || recipientIds.length === 0) {
       return res.status(200).json({ success: true }); // لا مستلمين
     }
@@ -452,11 +455,33 @@ exports.notifyMessage = async (req, res) => {
       .map((m) => m._id.toString())
       .filter((id) => id !== req.user._id.toString());
 
-    // إرسال في الخلفية — لا نُبطئ استجابة العميل
+    /**
+     * ورسائلُ المحادثة تُرسَل **بياناتٍ محضة** لا إشعاراً جاهزاً.
+     *
+     * فأندرويد يعرض حقلَ `notification` بنفسه سطراً واحداً مسطَّحاً،
+     * ولا تعمل شيفرةُ التطبيق أصلاً — فلا `MessagingStyle` ولا تجميعَ
+     * محادثاتٍ ولا أزرارَ ردّ. وببياناتٍ محضة يُوقَظ التطبيقُ فيبني
+     * الإشعارَ بنفسه كما تبنيه تطبيقاتُ المحادثة.
+     *
+     * وهذا لرسائل المحادثة وحدها: بقيّةُ التنبيهات (تذكيرُ الحلقة،
+     * النتيجة، الغياب) تبقى على `notification` — تصل أوثقَ ولا تحتاج
+     * بناءً على الجهاز.
+     */
+    const preview = (text || body || '').toString().slice(0, 200);
     pushToRecipients(targets, {
       title: (title || 'رسالة جديدة').toString().slice(0, 80),
       body: (body || '').toString().slice(0, 120),
-      data: chatId ? { deepLink: `/chat/${chatId}` } : {}
+      silent: true,
+      data: {
+        ...(chatId ? { deepLink: `/chat/${chatId}`, chatId } : {}),
+        kind: 'chat',
+        senderName: (senderName || '').toString().slice(0, 60),
+        senderAvatar: (senderAvatar || '').toString(),
+        chatTitle: (chatTitle || title || '').toString().slice(0, 80),
+        isGroup: isGroup === true || isGroup === 'true' ? '1' : '0',
+        text: preview,
+        sentAt: Date.now()
+      }
     }).catch(() => {});
 
     res.status(200).json({ success: true, data: { sent: targets.length } });

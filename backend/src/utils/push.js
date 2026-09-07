@@ -48,7 +48,7 @@ const initFirebase = () => {
  * Send a push notification to a list of device tokens.
  * Returns the list of invalid tokens so the caller can prune them.
  */
-exports.sendPush = async ({ tokens, title, body, data = {} }) => {
+exports.sendPush = async ({ tokens, title, body, data = {}, silent = false }) => {
   const fcm = initFirebase();
   if (!fcm || !tokens || tokens.length === 0) {
     return { sent: 0, invalidTokens: [] };
@@ -62,10 +62,21 @@ exports.sendPush = async ({ tokens, title, body, data = {} }) => {
       Object.entries(data).map(([k, v]) => [k, String(v)])
     );
 
+    /**
+     * `silent` = بياناتٌ محضة بلا `notification`.
+     *
+     * فحقلُ `notification` يجعل أندرويد يعرض الإشعارَ بنفسه سطراً
+     * مسطَّحاً ولا تعمل شيفرةُ التطبيق أصلاً — وهو المطلوب في التذكير
+     * والنتيجة والغياب: يصل أوثقَ ولا يحتاج بناءً على الجهاز.
+     *
+     * أمّا رسائلُ المحادثة فتحتاج أن يبنيها التطبيقُ بنفسه
+     * (`MessagingStyle`: كلُّ رسالةٍ بصاحبها وصورتها، مجموعةً بمحادثتها،
+     * وفيها أزرار) — ولا يكون ذلك إلا ببياناتٍ محضة تُوقظه.
+     */
     const message = {
       tokens,
       // notification يجعل النظام يعرض الإشعار في الدرج تلقائياً حتى والتطبيق مغلق
-      notification: { title, body },
+      ...(silent ? {} : { notification: { title, body } }),
       // FCM data payload values must be strings
       data: dataPayload,
       android: {
@@ -80,12 +91,14 @@ exports.sendPush = async ({ tokens, title, body, data = {} }) => {
         // يُسقط الإشعار بصمت ولا يفتح شيئاً. وبحذفه يعود الضغط إلى نيّة
         // الإقلاع الافتراضية، فتصل الرسالة إلى onMessageOpenedApp
         // وgetInitialMessage كما ينبغي.
-        notification: {
-          channelId: 'sh5e_alerts_v2',
-          sound: 'default',
-          defaultSound: true,
-          priority: 'high'
-        }
+        ...(silent ? {} : {
+          notification: {
+            channelId: 'sh5e_alerts_v2',
+            sound: 'default',
+            defaultSound: true,
+            priority: 'high'
+          }
+        })
       },
       apns: {
         headers: {
@@ -93,11 +106,15 @@ exports.sendPush = async ({ tokens, title, body, data = {} }) => {
           'apns-priority': '10'
         },
         payload: {
+          // وiOS لا يبني إشعاراته على الجهاز كما يبنيها أندرويد، فيبقى
+          // له `alert` صريحٌ حتى في الصامت — وإلّا لم يرَ صاحبُ الآيفون
+          // رسائلَ المحادثة أصلاً. و`content-available` معه ليُوقَظ
+          // التطبيقُ فيُحدّث عدّاده.
           aps: {
             sound: 'default',
-            // alert صريح ليضمن ظهور الإشعار في الدرج على iOS
             alert: { title, body },
-            'mutable-content': 1
+            'mutable-content': 1,
+            ...(silent ? { 'content-available': 1 } : {})
           }
         }
       }

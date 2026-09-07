@@ -116,7 +116,10 @@ exports.notify = async ({
  * إرسال Push فقط لعدة مستلمين دون إنشاء سجلّات إشعارات (للمحادثات — خفيف).
  * يحلّ مالك كل حساب ويرسل لأجهزته، ويُنظّف الرموز غير الصالحة.
  */
-exports.pushToRecipients = async (recipientIds, { title, body, data = {} }) => {
+exports.pushToRecipients = async (
+  recipientIds,
+  { title, body, data = {}, silent = false } = {}
+) => {
   const ids = [...new Set((recipientIds || []).map((r) => r.toString()))];
   if (ids.length === 0) return;
   try {
@@ -139,7 +142,8 @@ exports.pushToRecipients = async (recipientIds, { title, body, data = {} }) => {
         tokens,
         title: tagged,
         body,
-        data: { ...data, profileId: u._id.toString() }
+        silent,
+        data: { ...data, profileId: u._id.toString(), title: tagged, body }
       });
       allInvalid.push(...invalidTokens);
     }

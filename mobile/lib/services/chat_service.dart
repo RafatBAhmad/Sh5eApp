@@ -537,11 +537,24 @@ class ChatService {
           room.members.where((m) => m != myUid).toList();
       if (recipients.isEmpty) return;
       final isPrivate = room.type == 'private';
+      // ويُرسَل المرسِلُ باسمه وصورته مفصولَين عن النصّ.
+      //
+      // فإشعارُ المحادثة في أندرويد ليس سطراً واحداً: هو `MessagingStyle`
+      // — كلُّ رسالةٍ بصاحبها وصورته وساعتها، تتراكم في إشعارٍ واحدٍ
+      // للمحادثة. ولا يُبنى هذا من «فلان: كذا» ملصوقةً في نصٍّ واحد:
+      // لا يُعرَف أين ينتهي الاسمُ ويبدأ الكلام، ولا صورةَ تُعلَّق على
+      // ما لا اسمَ له.
       await _api.post('/chat/notify', {
         'chatId': room.id,
         'recipientIds': recipients,
         'title': isPrivate ? (myName ?? 'رسالة') : room.name,
         'body': isPrivate ? preview : '${myName ?? ''}: $preview',
+        // وهذه لبنائه على الجهاز
+        'senderName': myName ?? '',
+        'senderAvatar': myAvatar ?? '',
+        'chatTitle': isPrivate ? (myName ?? 'رسالة') : room.name,
+        'isGroup': !isPrivate,
+        'text': preview,
       }, requiresAuth: true);
     } catch (_) {}
   }
