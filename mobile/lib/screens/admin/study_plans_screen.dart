@@ -7,6 +7,7 @@ import '../../models/term_plan.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../providers/study_plan_provider.dart';
+import '../../utils/arabic_plural.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
