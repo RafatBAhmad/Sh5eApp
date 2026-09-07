@@ -92,6 +92,8 @@ IconData dhikrIcon(String name) {
       return Icons.radio_button_checked;
     case 'menu_book':
       return Icons.menu_book;
+    case 'auto_stories':
+      return Icons.auto_stories;
     case 'favorite':
       return Icons.favorite;
     default:

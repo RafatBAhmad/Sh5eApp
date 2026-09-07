@@ -174,5 +174,36 @@ void main() {
           Map<String, dynamic>.from(jsonDecode(file.readAsStringSync()) as Map));
       expect(bundle.itemsOf('istikhara'), isNotEmpty);
     });
+
+    /// والمتونُ فيه كذلك — ومن لا شبكةَ عنده يحفظ منها، فلا تُترك
+    /// للخادم وحده.
+    test('والمتونُ مرفقةٌ معه: الأربعون والجزرية', () {
+      final file = File('assets/dhikr.json');
+      final bundle = DhikrBundle.fromJson(
+          Map<String, dynamic>.from(jsonDecode(file.readAsStringSync()) as Map));
+
+      expect(bundle.itemsOf('nawawi40'), isNotEmpty);
+
+      final jaz = bundle.itemsOf('jazariyyah');
+      expect(jaz, hasLength(17), reason: 'فصلٌ لكل صفحة — سبعةَ عشرَ فصلاً');
+      expect(jaz.first.title, 'المقدمة');
+      expect(jaz.last.title, 'الخاتمة');
+
+      // مئةٌ وتسعةُ أبيات، كلُّ بيتٍ شطران
+      final verses = jaz.expand((d) => d.text.split('\n\n')).toList();
+      expect(verses, hasLength(109));
+      for (final v in verses) {
+        expect(v.split('\n'), hasLength(2), reason: 'بيتٌ ليس شطرين: $v');
+      }
+
+      // **والبابُ نظمٌ** — وعليه يُوسَّط ولا تُسوَّى أطرافُه
+      final cat = bundle.categoryOf('jazariyyah');
+      expect(cat, isNotNull);
+      expect(cat!.isVerse, isTrue);
+      expect(cat.isPaged, isTrue);
+      // والأذكارُ نثرٌ تُقرأ قائمةً — فالفرقُ محفوظٌ لا مُسوّى
+      expect(bundle.categoryOf('morning')!.isVerse, isFalse);
+      expect(bundle.categoryOf('nawawi40')!.isVerse, isFalse);
+    });
   });
 }

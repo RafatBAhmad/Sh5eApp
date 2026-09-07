@@ -44,6 +44,21 @@ const dhikrCategorySchema = new mongoose.Schema({
     enum: ['list', 'page'],
     default: 'list'
   },
+
+  /**
+   * أنثرٌ نصُّه أم نظم؟ — وهو غيرُ `layout`: ذاك موضعُ النصّ من الشاشة،
+   * وهذا صنعتُه في نفسه.
+   *
+   * والفرقُ ليس زينة: النثرُ يُضبَط طرفاه (`justify`) فيستوي الهامشان،
+   * والنظمُ لا يُضبَط — فالتسويةُ تمطّ الشطرَ القصير حتى يبلغ الطويلَ
+   * فينكسر الميزانُ في العين، وشطرا البيت إنّما يُقرآن متقابلَين
+   * موسَّطَين. فالشعرُ يُوسَّط.
+   */
+  kind: {
+    type: String,
+    enum: ['prose', 'verse'],
+    default: 'prose'
+  },
   // ترتيب العرض: الصباحُ قبل المساء وإن تأخّر إنشاؤه
   order: { type: Number, default: 100 },
   isActive: { type: Boolean, default: true }

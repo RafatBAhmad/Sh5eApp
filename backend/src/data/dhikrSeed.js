@@ -10,9 +10,10 @@
  */
 
 const { nawawi40 } = require('./nawawi40');
+const { jazariyyah } = require('./jazariyyah');
 
 // تُرفَع مع كل تعديل — والبذرةُ لا تُعاد إلا حين ترتفع
-const VERSION = 2;
+const VERSION = 3;
 
 const categories = [
   {
@@ -70,6 +71,23 @@ const categories = [
     icon: 'menu_book',
     layout: 'page',
     order: 110
+  },
+  /**
+   * والجزريّةُ **فصلاً فصلاً** لا بيتاً بيتاً — وهكذا طلبها صاحبُها.
+   *
+   * وهو الصوابُ في حفظ المتون: الفصلُ وحدةُ معنىً قائمة («مخارج
+   * الحروف»، «الراءات»)، والبيتُ منه لا يُفهم وحده، والحافظُ يستظهر
+   * البابَ لا السطر. وأبياتُها تتفاوت في الفصل من بيتين إلى خمسةَ عشر
+   * — والتسويةُ بينها بعددٍ مصنوعٍ تقطع الكلامَ في وسطه.
+   */
+  {
+    key: 'jazariyyah',
+    title: 'متن الجزرية',
+    subtitle: 'منظومة التجويد — صفحةٌ لكل فصل',
+    icon: 'auto_stories',
+    layout: 'page',
+    kind: 'verse',
+    order: 120
   }
 ];
 
@@ -402,5 +420,5 @@ const items = [
 module.exports = {
   VERSION,
   categories,
-  items: [...items, ...nawawi40]
+  items: [...items, ...nawawi40, ...jazariyyah]
 };

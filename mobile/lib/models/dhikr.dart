@@ -17,6 +17,10 @@ class DhikrCategory {
   /// شكلُ القراءة: `list` قائمةً تُمرَّر (الأصل)، أو `page` صفحةً لكلِّ
   /// نصّ يُنتقَل بينها — وهذا للحفظ: المتنُ يُحفَظ بيتاً بيتاً.
   final String layout;
+
+  /// أنثرٌ نصُّه أم نظم؟ — والنظمُ يُوسَّط ولا تُسوَّى أطرافُه: التسويةُ
+  /// تمطّ الشطرَ القصير حتى يبلغ الطويلَ فينكسر الميزانُ في العين.
+  final String kind;
   final int order;
   final bool isActive;
 
@@ -26,6 +30,7 @@ class DhikrCategory {
     this.subtitle = '',
     this.icon = 'auto_awesome',
     this.layout = 'list',
+    this.kind = 'prose',
     this.order = 100,
     this.isActive = true,
   });
@@ -33,12 +38,16 @@ class DhikrCategory {
   /// أيُقرأ صفحةً صفحة؟ — ولا يُوثَق بما جاء من الخادم إلا بعد تحقّق
   bool get isPaged => layout == 'page';
 
+  /// أنظمٌ هو؟ — الجزريّةُ وأخواتُها
+  bool get isVerse => kind == 'verse';
+
   factory DhikrCategory.fromJson(Map<String, dynamic> j) => DhikrCategory(
         key: '${j['key'] ?? ''}',
         title: '${j['title'] ?? ''}',
         subtitle: '${j['subtitle'] ?? ''}',
         icon: '${j['icon'] ?? 'auto_awesome'}',
         layout: j['layout'] == 'page' ? 'page' : 'list',
+        kind: j['kind'] == 'verse' ? 'verse' : 'prose',
         order: _int(j['order'], 100),
         isActive: j['isActive'] != false,
       );
@@ -49,6 +58,7 @@ class DhikrCategory {
         'subtitle': subtitle,
         'icon': icon,
         'layout': layout,
+        'kind': kind,
         'order': order,
         'isActive': isActive,
       };
@@ -178,6 +188,14 @@ class DhikrBundle {
         .toList()
       ..sort((a, b) => a.order.compareTo(b.order));
     return out;
+  }
+
+  /// البابُ بمفتاحه — و`null` إن لم يُعرَف (بذرةٌ لم تصل بعدُ مثلاً)
+  DhikrCategory? categoryOf(String categoryKey) {
+    for (final c in categories) {
+      if (c.key == categoryKey) return c;
+    }
+    return null;
   }
 
   int countOf(String categoryKey) =>

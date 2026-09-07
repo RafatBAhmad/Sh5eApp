@@ -134,6 +134,10 @@ class _DhikrReaderScreenState extends State<DhikrReaderScreen> {
             );
           }
           final at = _at.clamp(0, items.length - 1);
+          // النظمُ يُوسَّط والنثرُ تُسوَّى أطرافُه — والحكمُ من البابِ
+          // نفسِه، فلا يُخمَّن من النصّ ولا يُمرَّر في الرابط
+          final verse = provider.bundle.categoryOf(widget.categoryKey)?.isVerse
+              ?? false;
 
           return Column(
             children: [
@@ -142,7 +146,7 @@ class _DhikrReaderScreenState extends State<DhikrReaderScreen> {
                   controller: _controller,
                   itemCount: items.length,
                   onPageChanged: (i) => setState(() => _at = i),
-                  itemBuilder: (_, i) => _Page(dhikr: items[i]),
+                  itemBuilder: (_, i) => _Page(dhikr: items[i], verse: verse),
                 ),
               ),
               _Bar(
@@ -163,7 +167,13 @@ class _DhikrReaderScreenState extends State<DhikrReaderScreen> {
 /// صفحةُ نصٍّ واحد — يُمرَّر داخلها إن طال، ولا يُقصّ
 class _Page extends StatelessWidget {
   final Dhikr dhikr;
-  const _Page({required this.dhikr});
+
+  /// **الشعرُ يُوسَّط ولا تُسوَّى أطرافُه.** فالتسويةُ تمطّ الشطرَ القصير
+  /// حتى يبلغ الطويلَ فتتباعد كلماتُه، فينكسر ميزانُ البيت في العين وهو
+  /// ما يُستعان به على الحفظ. وشطرا البيت إنّما يُقرآن متقابلَين.
+  final bool verse;
+
+  const _Page({required this.dhikr, this.verse = false});
 
   @override
   Widget build(BuildContext context) {
@@ -196,9 +206,9 @@ class _Page extends StatelessWidget {
             ),
             child: Text(
               dhikr.text,
-              textAlign: TextAlign.justify,
+              textAlign: verse ? TextAlign.center : TextAlign.justify,
               // الحفظُ يُقرأ بخطٍّ فسيح: السطرُ المزدحم يُخطئ فيه البصر
-              style: const TextStyle(fontSize: 19, height: 2.1),
+              style: TextStyle(fontSize: verse ? 18 : 19, height: 2.1),
             ),
           ),
           if (dhikr.source.isNotEmpty) ...[
