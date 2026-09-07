@@ -1,8 +1,10 @@
 const Group = require('../models/Group');
+const Institute = require('../models/Institute');
 const SessionCancellation = require('../models/SessionCancellation');
 const User = require('../models/User');
 const logger = require('../utils/logger');
 const { notify } = require('../utils/notify');
+const { zonedNow, zonedDayStart } = require('../utils/zonedTime');
 
 /**
  * تذكير طلاب الحلقة قبل موعدها.
@@ -18,9 +20,20 @@ const { notify } = require('../utils/notify');
  * مقدار التذكير) ونتحقق من عدم إرساله قبلاً.
  */
 
-const DAYS = [
-  'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'
-];
+/**
+ * مناطقُ الدور — تُقرأ مرّةً في الدورة لا مرّةً لكل حلقة.
+ * @returns {Map<string,string>} معرّفُ الدار ← منطقتُها
+ */
+async function instituteZones() {
+  const list = await Institute.find({})
+    .select('settings.timezone')
+    .lean();
+  const out = new Map();
+  for (const i of list) {
+    out.set(i._id.toString(), i.settings?.timezone || 'Asia/Riyadh');
+  }
+  return out;
+}
 
 /** دقائق منذ منتصف الليل من "HH:MM" (أو null إن كان الوقت غير صالح) */
 const minutesOf = (time) => {
@@ -32,9 +45,24 @@ const minutesOf = (time) => {
   return h * 60 + min;
 };
 
-/** مفتاح يمنع تكرار التذكير نفسه في دورات لاحقة */
-const reminderKey = (groupId, date, lead) =>
-  `${groupId}:${date.toISOString().slice(0, 10)}:${lead}`;
+/**
+ * مفتاح يمنع تكرار التذكير نفسه في دورات لاحقة.
+ *
+ * واليومُ فيه يومُ الدار لا يومُ الخادم — وإلّا انقلب المفتاح في منتصف
+ * ليل UTC وأُرسل التذكيرُ مرّتين لحلقةٍ واحدة في أمسيةٍ واحدة.
+ */
+const reminderKey = (groupId, ymd, lead) => `${groupId}:${ymd}:${lead}`;
+
+/**
+ * مفتاحُ موعدٍ بعينه في يومٍ بعينه.
+ *
+ * ويحمل الساعةَ **ومصدرَ اللقاء**: قد يقع في اليوم الواحد موعدُه
+ * الأصليُّ ولقاءان نُقلا إليه من يومين مختلفين على الساعة نفسِها —
+ * والفهرسُ الفريد على «الحلقة واليوم» لا يمنع ذلك — فلو اتّحد المفتاحُ
+ * ابتلع أوّلُها البواقي فلم يُذكَّر بها أحد.
+ */
+const slotKey = (groupId, ymd, lead, slot = {}) =>
+  reminderKey(groupId, ymd, `${lead}@${slot.time}${slot.from ? `<${slot.from}` : ''}`);
 
 /**
  * دورة واحدة: تُرسل تذكيرات المواعيد الداخلة في النافذة.
@@ -46,32 +74,112 @@ async function runReminderCycle(now = new Date(), leads = [60, 30, 10], windowMi
   // Notification يُستورد هنا لا في الأعلى كي تبقى الدالة قابلة للاختبار
   const Notification = require('../models/Notification');
 
-  const dayName = DAYS[now.getDay()];
-  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  /**
+   * **ولا يومَ واحدٌ للجميع ولا ساعةٌ واحدة.**
+   *
+   * كان اليومُ والساعة يُؤخَذان من ساعة الخادم، ومواعيدُ الحلقات مكتوبةٌ
+   * بساعة الدار. فتنزاح التذكيراتُ كلُّها بمقدار فرق التوقيت — وفي دارٍ
+   * على UTC+3 وخادمٍ على UTC يصل «تبدأ حلقتك بعد ساعة (18:00)» في
+   * الثامنة مساءً، وقد انقضى اللقاء.
+   *
+   * وينزاح معه **اليوم**: يومُ الدار قد يكون غيرَ يوم الخادم في ساعات
+   * الطرفين، فيُبحَث عن إلغاءِ يومٍ في يومٍ آخر — فيُذكَّر بلقاءٍ أُلغي.
+   */
+  const zones = await instituteZones();
+  const zoneOf = (institute) =>
+    zones.get(String(institute)) || 'Asia/Riyadh';
 
-  const groups = await Group.find({
-    isActive: { $ne: false },
-    'schedule.day': dayName
-  })
+  // الحلقاتُ كلُّها تُقرأ مرّةً، ثم يُنظَر في كلٍّ بيوم دارها هي
+  const groups = await Group.find({ isActive: { $ne: false } })
     .select('name institute teacher schedule')
     .lean();
+  if (groups.length === 0) return 0;
+
+  /**
+   * **وقراراتُ اليوم تُقرأ دفعةً واحدة لا استعلامَين لكلّ حلقة.**
+   *
+   * كان الاستعلامُ قبل هذا يُصفّي بيوم الأسبوع في القاعدة فيرجع حلقاتِ
+   * اليوم وحدها. ولمّا صار يومُ كلِّ حلقةٍ تابعاً لمنطقة دارها لم يعد
+   * ذلك ممكناً — فتُقرأ كلُّها. ولو تُرك لكلِّ حلقةٍ استعلاماها لَصارت
+   * الدورةُ (كلَّ خمس دقائق) مئاتِ الرحلات إلى القاعدة.
+   *
+   * وأيامُ الدور محدودةٌ مهما كثرت الحلقات: منطقتان أو ثلاث، ويومان
+   * على أكثر تقدير. فتُجمَع أيامُها ثم تُقرأ قراراتُها كلُّها بـ`$in`.
+   */
+  const dayOfGroup = new Map();
+  const days = new Set();
+  for (const g of groups) {
+    const d = zonedDayStart(now, zoneOf(g.institute));
+    dayOfGroup.set(String(g._id), d);
+    days.add(d.getTime());
+  }
+  const dayList = [...days].map((t) => new Date(t));
+
+  const decisions = await SessionCancellation.find({
+    group: { $in: groups.map((g) => g._id) },
+    $or: [
+      { date: { $in: dayList } },
+      { postponedDate: { $in: dayList } }
+    ]
+  }).select('group date postponedTo postponedDate').lean();
+
+  /** قرارُ يومِ الحلقة نفسِه: «الحلقة:اليوم» ← القرار */
+  const decisionOf = new Map();
+  /** ما نُقل إلى يومِ الحلقة من أيامٍ أخرى */
+  const movedInto = new Map();
+  for (const d of decisions) {
+    const g = String(d.group);
+    decisionOf.set(`${g}:${new Date(d.date).getTime()}`, d);
+    if (d.postponedDate && d.postponedTo) {
+      const k = `${g}:${new Date(d.postponedDate).getTime()}`;
+      if (!movedInto.has(k)) movedInto.set(k, []);
+      movedInto.get(k).push(d);
+    }
+  }
 
   let sent = 0;
-  const dayStart = new Date(Date.UTC(
-    now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 
   for (const group of groups) {
+    const zone = zoneOf(group.institute);
+    const { dayName, minutes: nowMinutes, ymd } = zonedNow(now, zone);
+    const dayStart = dayOfGroup.get(String(group._id));
+    const at = `${group._id}:${dayStart.getTime()}`;
+
     // قرار اليوم في هذه الحلقة: إلغاءٌ فلا تذكير، أو تأجيلٌ فالتذكير
     // على الوقت الجديد — ومن ذُكِّر بموعدٍ أُجّل ذهب إلى لا أحد
-    const decision = await SessionCancellation.findOne({
-      group: group._id,
-      date: dayStart
-    }).select('postponedTo').lean();
-    if (decision && !decision.postponedTo) continue;
+    const decision = decisionOf.get(at) || null;
+    // **وما نُقل إلى هذا اليوم من أيامٍ أخرى** — ولا موعدَ له في جدول
+    // الحلقة، فلو لم يُسأل عنه صراحةً لم يُذكَّر به أحد
+    const movedIn = movedInto.get(at) || [];
 
-    for (const slot of group.schedule || []) {
-      if (slot.day !== dayName) continue;
-      const time = decision?.postponedTo || slot.startTime;
+    /** مواعيدُ اليوم: ما في الجدول بعد طرح المنقول، وما نُقل إليه */
+    const times = [];
+
+    // نُقل لقاءُ اليوم إلى يومٍ آخر → لا موعدَ له هنا. أُجّل في يومه →
+    // على ساعته الجديدة. أُلغي → لا شيء.
+    const movedAway = !!decision?.postponedDate;
+    if (!movedAway && (!decision || decision.postponedTo)) {
+      for (const slot of group.schedule || []) {
+        if (slot.day !== dayName) continue;
+        times.push({
+          time: decision?.postponedTo || slot.startTime,
+          moved: !!decision?.postponedTo,
+          from: null
+        });
+      }
+    }
+    for (const m of movedIn) {
+      if (!m.postponedTo) continue;
+      times.push({
+        time: m.postponedTo,
+        moved: true,
+        from: m.date ? new Date(m.date).toISOString().slice(0, 10) : null
+      });
+    }
+    if (times.length === 0) continue;
+
+    for (const slot of times) {
+      const time = slot.time;
       const start = minutesOf(time);
       if (start == null) continue;
 
@@ -81,7 +189,7 @@ async function runReminderCycle(now = new Date(), leads = [60, 30, 10], windowMi
         // بين دورتين ولا يُرسل مرتين في دورتين متتاليتين
         if (untilStart < lead || untilStart >= lead + windowMinutes) continue;
 
-        const key = reminderKey(group._id, now, lead);
+        const key = slotKey(group._id, ymd, lead, slot);
         const already = await Notification.exists({
           type: 'recitation_reminder',
           'data.reminderKey': key
@@ -109,7 +217,9 @@ async function runReminderCycle(now = new Date(), leads = [60, 30, 10], windowMi
             : lead >= 30
               ? `تبدأ حلقتك بعد نصف ساعة (${time})`
               : `تبدأ حلقتك بعد ${lead} دقائق (${time})`)
-            + (decision?.postponedTo ? ' — موعدٌ مؤجَّل' : ''),
+            + (slot.from
+              ? ` — لقاءٌ مُرحَّلٌ من ${slot.from}`
+              : (slot.moved ? ' — موعدٌ مؤجَّل' : '')),
           data: {
             groupId: group._id.toString(),
             reminderKey: key,
@@ -143,24 +253,50 @@ async function runDayBeforeCycle(now = new Date(), sendHour = 8) {
   const Notification = require('../models/Notification');
   const Recitation = require('../models/Recitation');
 
-  if (now.getUTCHours() < sendHour) return 0;
+  /**
+   * وساعةُ الإرسال ساعةُ الدار أيضاً.
+   *
+   * «الثامنةُ صباحاً» شرطٌ وُضع كي لا يوقظ التذكيرُ البيتَ ليلاً. وكان
+   * يُقاس بساعة الخادم: فثامنةُ UTC خامسةٌ صباحاً في دارٍ على UTC-3،
+   * وحادية عشرةَ في دارٍ على UTC+3 — والغرضُ يسقط في الحالين.
+   *
+   * وكذلك «الغد»: غدُ الدار لا غدُ الخادم.
+   */
+  const zones = await instituteZones();
+  const zoneOf = (institute) =>
+    zones.get(String(institute)) || 'Asia/Riyadh';
 
-  // الغد تقويمياً — والمواعيد مخزَّنة تواريخَ تقويمية محضة
-  const tomorrow = new Date(Date.UTC(
-    now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  // يومان يُقرآن ثم يُنخَل كلٌّ بمنطقة داره: غدُ دارٍ قد يكون بعد غدِ
+  // أخرى بساعة، ولا يُعرَف ذلك إلا بعد معرفة الدار
+  // ثلاثةُ أيام تُقرأ: غدُ دارٍ متأخّرةٍ عن UTC قد يكون يومَ UTC نفسَه،
+  // وغدُ دارٍ متقدّمةٍ عليه قد يكون بعده بيومين
+  const days = [
+    zonedDayStart(now, 'UTC', 0),
+    zonedDayStart(now, 'UTC', 1),
+    zonedDayStart(now, 'UTC', 2)
+  ];
 
   const sessions = await Recitation.find({
-    scheduledDate: tomorrow,
+    scheduledDate: { $in: days },
     status: { $in: ['scheduled', 'rescheduled'] },
     archived: { $ne: true }
   })
-    .select('student teacher substitute institute scheduledTime')
+    .select('student teacher substitute institute scheduledTime scheduledDate')
     .populate('student', 'name parentId')
     .lean();
 
   let sent = 0;
 
   for (const session of sessions) {
+    const zone = zoneOf(session.institute);
+    const zoned = zonedNow(now, zone);
+    if (Math.floor(zoned.minutes / 60) < sendHour) continue;
+
+    const tomorrow = zonedDayStart(now, zone, 1);
+    if (new Date(session.scheduledDate).getTime() !== tomorrow.getTime()) {
+      continue;
+    }
+
     const key = `recitation:${session._id}:day`;
     const already = await Notification.exists({
       type: 'recitation_reminder',
@@ -228,5 +364,6 @@ module.exports = {
   startSessionReminderJob,
   runReminderCycle,
   runDayBeforeCycle,
-  minutesOf
+  minutesOf,
+  slotKey
 };

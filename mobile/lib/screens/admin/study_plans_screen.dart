@@ -7,6 +7,7 @@ import '../../models/term_plan.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../providers/study_plan_provider.dart';
+import '../../utils/arabic_plural.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -1117,7 +1118,8 @@ class _TrackEditorState extends State<_TrackEditor> {
   Future<void> _showPreview() async {
     final t = _current;
     if (t.isQuantity) {
-      if (t.amount == null || t.amount! < 1) {
+      // و«كلُّ محفوظه» لا كميةَ لها تُكتب — تُحسَب لكل طالبٍ عند الإسناد
+      if (!t.followsStudent && (t.amount == null || t.amount! < 1)) {
         showAppSnackBar(context, 'حدّد كمية الفصل', isError: true);
         return;
       }
@@ -1310,7 +1312,23 @@ class _TrackEditorState extends State<_TrackEditor> {
               ),
               const SizedBox(height: 10),
               if (t.isQuantity) ...[
-                if (fromStudent)
+                if (t.followsStudent)
+                  // «كلُّ محفوظه»: لا كميةَ تُكتب — تُحسَب لكلٍّ من محفوظه
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryColor.withValues(alpha: 0.07),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text(
+                      'تُقسَم أجزاؤه المحفوظة كلُّها على لقاءات الفصل. '
+                      'فمن حفظ عشرة راجع عشرة، ومن صار له اثنا عشر راجع '
+                      'اثني عشر — بلا أن تُعدّل الخطة في كل فصل.',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  )
+                else if (fromStudent)
                   _num('كمية الفصل', _amountC)
                 else ...[
                   // وحدةُ نقطة البداية — بها يُفهم «يبدأ من ٢»: أهو الجزء
@@ -1338,9 +1356,14 @@ class _TrackEditorState extends State<_TrackEditor> {
                 ],
                 const SizedBox(height: 8),
                 SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'part', label: Text('أجزاء')),
-                    ButtonSegment(value: 'page', label: Text('صفحات')),
+                  segments: [
+                    const ButtonSegment(value: 'part', label: Text('أجزاء')),
+                    const ButtonSegment(value: 'page', label: Text('صفحات')),
+                    // وللمراجعة وحدها: «كلُّ محفوظه» — والحفظُ فيما لم
+                    // يحفظ، فلا معنى لها فيه
+                    if (widget.isReview)
+                      const ButtonSegment(
+                          value: 'memorized', label: Text('كل محفوظه')),
                   ],
                   selected: {t.amountUnit},
                   onSelectionChanged: (s) =>
@@ -1355,6 +1378,43 @@ class _TrackEditorState extends State<_TrackEditor> {
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
+
+                const SizedBox(height: 12),
+                // مكيالُ القسمة حين تفيض اللقاءاتُ عن المادّة.
+                //
+                // فخمسون لقاءً لأربعين صفحةً: إمّا عشرةُ لقاءاتٍ بلا
+                // مقرَّر، وإمّا تُفتَّت الصفحاتُ آياتٍ فلا يبقى لقاءٌ
+                // فارغ. والاختيارُ للشيخ: حلقةُ الصغار تُقسَّم بالآيات،
+                // وحلقةُ الكبار تُترك بالصفحات.
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('إن زادت اللقاءات على المادّة:',
+                      style: TextStyle(
+                          fontSize: 12, fontWeight: FontWeight.bold)),
+                ),
+                const SizedBox(height: 6),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(
+                        value: 'page', label: Text('لقاءات بلا مقرَّر')),
+                    ButtonSegment(value: 'ayah', label: Text('تُقسَم آيات')),
+                  ],
+                  selected: {t.splitBy},
+                  onSelectionChanged: (s) =>
+                      _emit(_current.copyWith(splitBy: s.first)),
+                ),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    t.splitBy == 'ayah'
+                        ? 'تُفتَّت الصفحةُ آياتٍ فيكون لكل لقاءٍ مقرَّر — '
+                            '«ص٥٤٢ المجادلة ١–٦».'
+                        : 'الصفحةُ أصغرُ ما يُقسَم، فما فاض من اللقاءات '
+                            'يبقى بلا مقرَّر — مبثوثاً بينها لا في آخرها.',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: _previewing ? null : _showPreview,
@@ -1472,8 +1532,33 @@ class _TrackEditorState extends State<_TrackEditor> {
     );
   }
 
+  /// معاينةُ التوزيع.
+  ///
+  /// و**«من موضعه» لا صفحاتٍ لها هنا**: هذه معاينةُ الخطة لا جدولُ فلان،
+  /// وكلُّ طالبٍ يبدأ من موضعه هو. وكان الخادمُ يُوزّع من الصفحة الأولى
+  /// ليُري الأحجامَ وحدها، وتعرضها الشاشةُ أرقامَ صفحاتٍ — «الصفحة ١،
+  /// الصفحة ٢» — فتُقرأ وعداً بأن الطالب سيبدأ من الفاتحة. فتُعرَض
+  /// الأحجامُ مجرّدةً، ويُقال صراحةً إنّ البدايةَ تختلف.
   Widget _previewBox(List<PlanItem> items) {
     final tests = items.where((i) => i.isTest).length;
+    final perStudent = _current.startFrom == 'student';
+    final byAyah = items.any((i) => i.byAyah);
+    final trackName = widget.isReview ? 'مراجعة' : 'حفظ';
+    String line(PlanItem i) {
+      final head = '${i.index}. '
+          '${i.isTest ? 'اختبار ${i.testNumber}' : trackName}';
+      if (i.byAyah) {
+        // العددُ على مذاهب العربية الأربعة — لا «٢ آية» ولا «٥ آية»
+        final size = ayahCount(i.toAyah! - i.fromAyah! + 1);
+        return perStudent
+            ? '$head — $size'
+            : '$head — ${i.rangeWithSurah} ($size)';
+      }
+      if (i.pages == 0) return '$head — لا مقرّر';
+      final size = pageCount(i.pages);
+      return perStudent ? '$head — $size' : '$head — ${i.rangeLabel} ($size)';
+    }
+
     return Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(10),
@@ -1489,13 +1574,37 @@ class _TrackEditorState extends State<_TrackEditor> {
                   ? '${items.length} لقاءً، منها $tests اختباراً'
                   : '${items.length} لقاءً',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+          if (perStudent)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'الأحجامُ وحدها — أمّا الصفحاتُ فتختلف باختلاف موضع كل طالب.',
+                style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+              ),
+            ),
+          if (_current.followsStudent)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'ومعاينةُ «كل محفوظه» على جزأين مثالاً — والكميةُ الحقيقية '
+                'محفوظُ كل طالب.',
+                style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+              ),
+            ),
+          if (byAyah)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'قُسّمت آياتٍ لأن اللقاءات أكثرُ من الصفحات.',
+                style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+              ),
+            ),
           const SizedBox(height: 6),
           // أوّل ثمانيةٍ تكفي لفهم النمط: التراكم ثم الاختبار
           ...items.take(8).map((i) => Padding(
                 padding: const EdgeInsets.symmetric(vertical: 1),
                 child: Text(
-                  '${i.index}. ${i.isTest ? 'اختبار ${i.testNumber}' : 'حفظ'}'
-                  ' — ${i.rangeLabel} (${i.pages} ص)',
+                  line(i),
                   style: TextStyle(
                       fontSize: 12,
                       fontWeight:

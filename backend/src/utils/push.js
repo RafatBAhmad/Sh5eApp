@@ -48,7 +48,7 @@ const initFirebase = () => {
  * Send a push notification to a list of device tokens.
  * Returns the list of invalid tokens so the caller can prune them.
  */
-exports.sendPush = async ({ tokens, title, body, data = {} }) => {
+exports.sendPush = async ({ tokens, title, body, data = {}, silent = false }) => {
   const fcm = initFirebase();
   if (!fcm || !tokens || tokens.length === 0) {
     return { sent: 0, invalidTokens: [] };
@@ -62,10 +62,49 @@ exports.sendPush = async ({ tokens, title, body, data = {} }) => {
       Object.entries(data).map(([k, v]) => [k, String(v)])
     );
 
+    /**
+     * **وحمولةُ FCM حدُّها أربعةُ كيلوبايت — وتجاوزُها يُبتلَع صامتاً.**
+     *
+     * فالرسالةُ تُرفَض كلُّها، والخطأُ يُسجَّل في `catch` أدناه ولا يبلغ
+     * أحداً. وقد وقع هذا فعلاً: صورةُ مرسِلٍ بصيغة Data URI (حتى ثمانمئة
+     * كيلوبايت) وُضعت في الحمولة، فكانت إشعاراتُ المحادثة تختفي عن كل
+     * صاحب صورةٍ ولا يظهر لذلك أثر.
+     *
+     * فيُقاس الحجمُ قبل الإرسال: ما زاد يُسجَّل باسم حقله وتُحذَف الحقولُ
+     * الكبيرة — ووصولُ إشعارٍ منقوصٍ خيرٌ من ألّا يصل شيء، وسطرٌ في
+     * السجلّ خيرٌ من صمت.
+     */
+    const LIMIT = 3800; // دون الأربعة آلاف: للترويسات وبقيّة الرسالة
+    let size = Object.entries(dataPayload)
+      .reduce((n, [k, v]) => n + k.length + v.length, 0);
+    if (size > LIMIT) {
+      const big = Object.entries(dataPayload)
+        .sort((a, b) => b[1].length - a[1].length);
+      for (const [k, v] of big) {
+        if (size <= LIMIT) break;
+        logger.warn('FCM payload too large — dropping field', {
+          field: k, length: v.length, size
+        });
+        delete dataPayload[k];
+        size -= k.length + v.length;
+      }
+    }
+
+    /**
+     * `silent` = بياناتٌ محضة بلا `notification`.
+     *
+     * فحقلُ `notification` يجعل أندرويد يعرض الإشعارَ بنفسه سطراً
+     * مسطَّحاً ولا تعمل شيفرةُ التطبيق أصلاً — وهو المطلوب في التذكير
+     * والنتيجة والغياب: يصل أوثقَ ولا يحتاج بناءً على الجهاز.
+     *
+     * أمّا رسائلُ المحادثة فتحتاج أن يبنيها التطبيقُ بنفسه
+     * (`MessagingStyle`: كلُّ رسالةٍ بصاحبها وصورتها، مجموعةً بمحادثتها،
+     * وفيها أزرار) — ولا يكون ذلك إلا ببياناتٍ محضة تُوقظه.
+     */
     const message = {
       tokens,
       // notification يجعل النظام يعرض الإشعار في الدرج تلقائياً حتى والتطبيق مغلق
-      notification: { title, body },
+      ...(silent ? {} : { notification: { title, body } }),
       // FCM data payload values must be strings
       data: dataPayload,
       android: {
@@ -80,12 +119,14 @@ exports.sendPush = async ({ tokens, title, body, data = {} }) => {
         // يُسقط الإشعار بصمت ولا يفتح شيئاً. وبحذفه يعود الضغط إلى نيّة
         // الإقلاع الافتراضية، فتصل الرسالة إلى onMessageOpenedApp
         // وgetInitialMessage كما ينبغي.
-        notification: {
-          channelId: 'sh5e_alerts_v2',
-          sound: 'default',
-          defaultSound: true,
-          priority: 'high'
-        }
+        ...(silent ? {} : {
+          notification: {
+            channelId: 'sh5e_alerts_v2',
+            sound: 'default',
+            defaultSound: true,
+            priority: 'high'
+          }
+        })
       },
       apns: {
         headers: {
@@ -93,9 +134,21 @@ exports.sendPush = async ({ tokens, title, body, data = {} }) => {
           'apns-priority': '10'
         },
         payload: {
+          /**
+           * **وiOS يبقى له `alert` صريحٌ حتى في «الصامت».**
+           *
+           * فهو لا يبني إشعاراته على الجهاز كما يبنيها أندرويد: لا
+           * `MessagingStyle` عنده ولا مجموعاتٍ تُبنى في الشيفرة. فلو
+           * حُذف `alert` مع `notification` لم يرَ صاحبُ الآيفون رسائلَ
+           * المحادثة أصلاً — والصمتُ إنّما قُصد به أندرويد وحده.
+           *
+           * ولا `content-available` معه: لا عملَ للتطبيق في خلفية iOS
+           * هنا — بل المعالجُ الخلفيُّ يُعرض عن iOS عمداً كي لا تصل
+           * الرسالةُ مرّتين. فإيقاظُه لا يزيد إلا استهلاكاً وحصاراً من
+           * APNs.
+           */
           aps: {
             sound: 'default',
-            // alert صريح ليضمن ظهور الإشعار في الدرج على iOS
             alert: { title, body },
             'mutable-content': 1
           }

@@ -85,10 +85,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     WidgetsBinding.instance.addObserver(this);
     // ما دامت الشاشة مفتوحة فرسائلها تُقرأ في مكانها: لا إشعار لها
     PushNotificationService().activeChatId = widget.chatId;
-    // فتح المحادثة يعني أنه رآها — نُزيل إشعارها من الدرج بدل أن يبقى
-    // معلّقاً فيظنّه رسالة جديدة
+    // فتح المحادثة يعني أنه رآها — نُزيل **إشعارها هي** من الدرج بدل أن
+    // يبقى معلّقاً فيظنّه رسالة جديدة. ولا يُمحى الدرجُ كلُّه: فيه تذكيرُ
+    // حلقةٍ ونتيجةُ تسميعٍ ورسائلُ محادثاتٍ أخرى لم تُقرأ
     WidgetsBinding.instance.addPostFrameCallback(
-        (_) => PushNotificationService().clearTray());
+        (_) => PushNotificationService().clearChat(widget.chatId));
     _prepare();
     _textC.addListener(_onDraftChanged);
   }
@@ -100,7 +101,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     if (state == AppLifecycleState.resumed) {
       PushNotificationService()
         ..activeChatId = widget.chatId
-        ..clearTray();
+        ..clearChat(widget.chatId);
     }
   }
 

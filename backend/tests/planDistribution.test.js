@@ -383,3 +383,151 @@ describe('دورة المراجعة', () => {
     expect(sizes.filter((s) => s === 0)).toHaveLength(7);
   });
 });
+
+/**
+ * القسمةُ بالآيات — حين تفيض اللقاءاتُ عن الصفحات.
+ *
+ * «خمسون لقاءً وأربعون صفحة»: بالصفحات يبقى عشرةُ لقاءاتٍ بلا مقرَّر،
+ * وبالآيات لا يبقى لقاءٌ فارغ. والمادّةُ واحدة، والمكيالُ وحده يدقّ.
+ */
+describe('القسمة بالآيات', () => {
+  const base = {
+    firstPage: 542, pages: 40, direction: 'desc', meetings: 50
+  };
+
+  it('بالصفحات تبقى عشرةُ لقاءاتٍ بلا مقرَّر', () => {
+    const { items } = buildMeetings(base);
+    expect(items.filter((i) => i.pages === 0)).toHaveLength(10);
+  });
+
+  it('وبالآيات لا يبقى لقاءٌ فارغ', () => {
+    const { items } = buildMeetings({ ...base, unitKind: 'ayah' });
+    expect(items).toHaveLength(50);
+    expect(items.filter((i) => i.units === 0)).toHaveLength(0);
+    expect(items.every((i) => i.fromAyah > 0 && i.toAyah >= i.fromAyah))
+      .toBe(true);
+  });
+
+  /**
+   * **ولا تسقط آيةٌ من الوعاء.**
+   *
+   * وهذا ما كشف عطباً قديماً: كان يُخصَم من الوعاء نصيبُ اللقاء **قبل**
+   * قصِّه عند حدّ الجزء، فيُحسَب عليه ما لم يأخذه، فينفد الوعاءُ قبل
+   * أوانه — ستُّ آياتٍ من ٥٣٦ سقطت في أوّل تجربة. ولم يظهر في الصفحات
+   * لأنّ صفحةً واحدةً في اللقاء لا تُقصّ أصلاً.
+   */
+  it('ويُسنَد التسلسلُ كلُّه بلا سقوط', () => {
+    const out = buildMeetings({ ...base, unitKind: 'ayah' });
+    const assigned = out.items.reduce((s, i) => s + i.units, 0);
+    expect(assigned).toBe(out.totalUnits);
+
+    const seen = new Set();
+    for (const i of out.items) {
+      for (let a = i.fromAyah; a <= i.toAyah; a += 1) seen.add(a);
+    }
+    expect(seen.size).toBe(out.totalUnits);
+  });
+
+  it('وكميةُ الفصل تبقى أربعين صفحةً وإن قُسّمت آيات', () => {
+    const out = buildMeetings({ ...base, unitKind: 'ayah' });
+    // كسرُ التقريب في كل لقاءٍ لا يتجاوز نصفَ صفحةٍ في المجموع
+    expect(Math.abs(out.totalPages - 40)).toBeLessThan(0.5);
+  });
+
+  it('ولا يعبر اللقاءُ قفزةَ الجزء وإن كان بالآيات', () => {
+    const { items } = buildMeetings({ ...base, unitKind: 'ayah' });
+    for (const i of items) {
+      if (i.units === 0) continue;
+      // آياتُ اللقاء متّصلة — والقفزةُ بين الأجزاء تقطع الاتصال
+      expect(i.toAyah - i.fromAyah + 1).toBe(i.units);
+    }
+  });
+
+  /**
+   * **والغيابُ في جدولٍ مقسومٍ بالآيات يُعاد توزيعه بالآيات.**
+   *
+   * وهذا موضعُ عطبٍ كان: `rebalance` ينتقي من الإعداد أربعةَ حقول
+   * فيسقط `unitKind`، فتُقسَم البقيّةُ بالصفحات في جدولٍ مكيالُه الآية
+   * — فتُقرأ الكسورُ صفحاتٍ، وتبقى `fromAyah` قديمةً في لقاءٍ أُعيد
+   * وسمُه. وهو يقع **في أوّل غيابٍ بعد الإسناد**.
+   */
+  it('والغيابُ يُعاد توزيعه بالآيات لا بالصفحات', () => {
+    const cfg = { ...base, unitKind: 'ayah' };
+    const items = buildMeetings(cfg).items;
+    for (let n = 0; n < 10; n += 1) items[n].status = 'done';
+    items[10].status = 'absent';
+
+    const rest = items.slice(11).reduce((s, i) => s + i.units, 0);
+    redistribute(items, cfg);
+
+    const pending = items.filter((i) => i.status === 'pending');
+    expect(pending).toHaveLength(39);
+    // آياتُ الغائب عادت إلى الوعاء فارتفع نصيبُ الباقين
+    expect(pending.reduce((s, i) => s + i.units, 0))
+      .toBe(rest + items[10].units);
+    // ولا لقاءَ بقي بلا مقرَّر، ولا وسمٌ تخلّف عن مداه
+    for (const i of pending) {
+      expect(i.units).toBeGreaterThan(0);
+      expect(i.toAyah - i.fromAyah + 1).toBe(i.units);
+    }
+  });
+
+  it('والمنفَّذُ قبله لا تُمسّ آياته', () => {
+    const cfg = { ...base, unitKind: 'ayah' };
+    const items = buildMeetings(cfg).items;
+    for (let n = 0; n < 10; n += 1) items[n].status = 'done';
+    items[10].status = 'absent';
+    const before = items.slice(0, 11).map((i) => `${i.fromAyah}-${i.toAyah}`);
+
+    redistribute(items, cfg);
+
+    expect(items.slice(0, 11).map((i) => `${i.fromAyah}-${i.toAyah}`))
+      .toEqual(before);
+  });
+});
+
+/**
+ * تعديلُ كمية الفصل بعد إسناده (`regenerate`).
+ *
+ * وكان يحسب آخرَ الصفحات صاعداً دائماً، ولا يكتب عددَها، ويترك تسلسلَ
+ * المراجعة مُداراً على كميةٍ مضت.
+ */
+describe('تعديل الكمية بعد الإسناد', () => {
+  const {
+    pageSequence,
+    cycleSequence,
+    cycleVessel
+  } = require('../src/utils/planSchedule');
+
+  it('النازلُ ينتهي قبل حيث بدأ لا بعده', () => {
+    // من يبدأ في ٥٤٢ وله أربعون صفحةً نازلاً: ٥٤٢…٥٦١ ثم ٥٢٢…٥٤١
+    expect(termSpan({
+      firstPage: 542, amount: 40, amountUnit: 'page', direction: 'desc'
+    })).toEqual({ pages: 40, lastPage: 541 });
+
+    // وصاعداً من الصفحة نفسِها: ٥٨١ — والفرقُ أربعون صفحة في الاتجاه
+    expect(termSpan({
+      firstPage: 542, amount: 40, amountUnit: 'page', direction: 'asc'
+    })).toEqual({ pages: 40, lastPage: 581 });
+  });
+
+  it('يُستخرَج الوعاءُ من تسلسلٍ مُدار', () => {
+    const v = pageSequence({ firstPage: 582, pages: 43, direction: 'desc' });
+    expect(cycleVessel(cycleSequence(v, 50))).toEqual(v);
+    // وما لم يُدَر يُردّ كما هو
+    expect(cycleVessel(v)).toEqual(v);
+    expect(cycleVessel([])).toEqual([]);
+    // ووعاءُ صفحةٍ واحدةٍ مُدارٍ صفحةٌ واحدة
+    expect(cycleVessel([7, 7, 7])).toEqual([7]);
+  });
+
+  it('ويُعاد الدورانُ على الكمية الجديدة لا على القديمة', () => {
+    const v = pageSequence({ firstPage: 582, pages: 43, direction: 'desc' });
+    const old = cycleSequence(v, 50);
+    const fresh = cycleSequence(cycleVessel(old), 90);
+    expect(fresh).toHaveLength(90);
+    expect(fresh.slice(0, 43)).toEqual(v);
+    expect(fresh[43]).toBe(582);
+    expect(fresh[86]).toBe(582);
+  });
+});

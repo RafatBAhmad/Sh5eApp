@@ -8,7 +8,8 @@ const {
   syncGeneralRoom,
   createCustomRoom,
   editRoomMembers,
-  roomId
+  roomId,
+  readRoom
 } = require('../services/chatRooms');
 const { pushToRecipients } = require('../utils/notify');
 
@@ -435,9 +436,50 @@ exports.syncAllRooms = async (req, res) => {
 // @access  Private (institute members)
 exports.notifyMessage = async (req, res) => {
   try {
-    const { recipientIds, title, body, chatId } = req.body;
+    const { recipientIds, title, body, chatId, text } = req.body;
     if (!Array.isArray(recipientIds) || recipientIds.length === 0) {
       return res.status(200).json({ success: true }); // لا مستلمين
+    }
+
+    /**
+     * **هويّةُ المُرسِل من الجلسة لا من الطلب.**
+     *
+     * كان الاسمُ والصورةُ واسمُ المحادثة تُقرأ من `req.body` وتُبعَث كما
+     * هي، فتُبنى منها بطاقةُ إشعارٍ مقنعة. وأيُّ عضوٍ في الدار يستطيع
+     * استدعاء هذا المسار بيده — لا يمرّ بشيفرة المحادثة — فيصل بقيّةَ
+     * الأعضاء إشعارٌ باسم الشيخ وصورته: «أُلغيت الحلقة اليوم». والاسمُ
+     * والصورةُ عند الخادم أصلاً، فلا وجهَ لأخذهما من العميل.
+     *
+     * **والغرفةُ تشهد بالعضوية.** الغرفُ في Firestore لا في المستودع،
+     * فكان الخادم لا يعرف من فيها: يُصدَّق العميلُ في `chatId` كما
+     * يُصدَّق في الاسم. فتُقرأ الوثيقةُ الآن: لا يُشعِر إلا عضوٌ فيها،
+     * ولا يُشعَر إلا أعضاؤها، واسمُها ونوعُها منها لا من الطلب.
+     *
+     * وإن تعذّرت القراءةُ (Firebase غير مهيّأ) لم تُمنَع الرسالة: تُرسَل
+     * بهويّةٍ مشتقّةٍ من الجلسة — وهي المقصودة بالحماية — ولا يُحرَم
+     * الناسُ إشعاراتِهم لعطبٍ في طرفٍ ثالث.
+     */
+    if (!chatId) {
+      return res.status(400).json({
+        success: false,
+        message: 'المحادثة غير محدَّدة'
+      });
+    }
+
+    const { available, room } = await readRoom(chatId);
+    // غرفةٌ لا وجودَ لها: يُردّ ولا يُتساهَل — وإلّا كان معرّفٌ مختلَقٌ
+    // مفتاحاً يُلغي فحصَ العضوية كلَّه
+    if (available && !room) {
+      return res.status(404).json({
+        success: false,
+        message: 'المحادثة غير موجودة'
+      });
+    }
+    if (room && !room.members.includes(req.user._id.toString())) {
+      return res.status(403).json({
+        success: false,
+        message: 'لست عضواً في هذه المحادثة'
+      });
     }
 
     // نتأكد أن المستلمين أعضاء في دار المرسِل (حماية) ونستبعد المرسِل.
@@ -450,13 +492,55 @@ exports.notifyMessage = async (req, res) => {
     }).select('_id');
     const targets = members
       .map((m) => m._id.toString())
-      .filter((id) => id !== req.user._id.toString());
+      .filter((id) => id !== req.user._id.toString())
+      // ولا يُشعَر بغرفةٍ من ليس فيها — ولو كان من الدار
+      .filter((id) => !room || room.members.includes(id));
 
-    // إرسال في الخلفية — لا نُبطئ استجابة العميل
+    const senderName = req.user.name || '';
+    const isGroup = room ? room.type !== 'private' : false;
+    const chatTitle = room
+      ? (isGroup ? room.name : senderName)
+      : senderName;
+
+    /**
+     * ورسائلُ المحادثة تُرسَل **بياناتٍ محضة** لا إشعاراً جاهزاً.
+     *
+     * فأندرويد يعرض حقلَ `notification` بنفسه سطراً واحداً مسطَّحاً،
+     * ولا تعمل شيفرةُ التطبيق أصلاً — فلا `MessagingStyle` ولا تجميعَ
+     * محادثاتٍ ولا أزرارَ ردّ. وببياناتٍ محضة يُوقَظ التطبيقُ فيبني
+     * الإشعارَ بنفسه كما تبنيه تطبيقاتُ المحادثة.
+     *
+     * وهذا لرسائل المحادثة وحدها: بقيّةُ التنبيهات (تذكيرُ الحلقة،
+     * النتيجة، الغياب) تبقى على `notification` — تصل أوثقَ ولا تحتاج
+     * بناءً على الجهاز.
+     */
+    const preview = (text || body || '').toString().slice(0, 200);
     pushToRecipients(targets, {
       title: (title || 'رسالة جديدة').toString().slice(0, 80),
       body: (body || '').toString().slice(0, 120),
-      data: chatId ? { deepLink: `/chat/${chatId}` } : {}
+      silent: true,
+      data: {
+        ...(chatId ? { deepLink: `/chat/${chatId}`, chatId } : {}),
+        kind: 'chat',
+        senderName: senderName.toString().slice(0, 60),
+        /**
+         * **ولا تُرسَل صورةُ المرسِل هنا.**
+         *
+         * صورُ هذا التطبيق Data URI تبلغ ثمانمئة كيلوبايت، وحمولةُ FCM
+         * حدُّها **أربعةُ كيلوبايت**. فكلُّ إشعارِ محادثةٍ من صاحب صورةٍ
+         * كان سيُرفَض كلُّه — ويُبتلَع الخطأُ مرّتين (في `push.js` وفي
+         * `catch` الاستدعاء) فلا يظهر في مكان. أي: تختفي إشعاراتُ
+         * المحادثة عن أكثر الناس ولا يدري أحدٌ لماذا.
+         *
+         * والاسمُ هو المقصود في `MessagingStyle`، والصورةُ زينةٌ لا
+         * تُشترى بالميزة كلِّها. ولو أُريدت يوماً فطريقُها أن يحملها
+         * الجهازُ عنده لا أن تُنقَل في كل رسالة.
+         */
+        chatTitle: (chatTitle || title || '').toString().slice(0, 80),
+        isGroup: isGroup ? '1' : '0',
+        text: preview,
+        sentAt: Date.now()
+      }
     }).catch(() => {});
 
     res.status(200).json({ success: true, data: { sent: targets.length } });

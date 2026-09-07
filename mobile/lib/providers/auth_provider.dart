@@ -47,6 +47,11 @@ class AuthProvider with ChangeNotifier {
   bool get isAuthenticated => _user != null;
   bool get needsOnboarding => _user?.needsOnboarding ?? false;
   bool get institutePending => _user?.institutePending ?? false;
+
+  /// دارُه رُدَّت — وهي حالٌ غيرُ الانتظار وإن جمعهما `institutePending`:
+  /// المنتظِرُ يُنتظَر به، والمردودُ لا يأتيه بعد الردّ شيء، فله بابُ
+  /// إنشاء دارٍ أخرى.
+  bool get instituteRejected => _user?.instituteApprovalStatus == 'rejected';
   List<dynamic> get profiles => _profiles;
   String? get activeProfileId => _activeProfileId;
 
@@ -106,9 +111,25 @@ class AuthProvider with ChangeNotifier {
           refreshToken: response['data']['refreshToken'],
           userId: response['data']['user']['id'],
         );
-        _user = User.fromJson(response['data']['user']);
-        // جلب الملف الكامل (الصورة الشخصية وشعار الدار غير موجودَين في رد الدخول)
+        // **ردُّ الدخول ليس مستخدماً حاضراً.** ينقصه حالُ الدار (أمعلَّقةٌ
+        // هي أم مرفوضة) كما تنقصه الصور، ولو أُسنِد لَقرأه الموجّهُ —
+        // وهو يُنصت للمزوّد — داراً مقبولة، فعبَر صاحبُ الدار المعلّقة إلى
+        // الرئيسية لحظةً ثم رُدّ إلى الانتظار. فيُنتظَر `/auth/me` ونحن
+        // على شاشة الدخول: لا يرى الداخلُ إلّا مؤشّرَ التحميل.
+        _user = null;
+        _error = null;
         await getCurrentUser();
+        if (_user == null) {
+          // تعذّرت الشبكةُ بعد أن صحّ الدخول: ردُّ الدخول خيرٌ من بابٍ لا
+          // يُفتح. ولا يُبعَث إن كانت الجلسةُ هي الساقطة — تلك تُسجّل
+          // الخروجَ وتمحو الخطأ، فلا يُستأنَف مستخدمٌ بلا رموز.
+          if (_error == null) {
+            _setLoading(false);
+            return PasswordLoginResult.failed;
+          }
+          _user = User.fromJson(response['data']['user']);
+          _error = null;
+        }
         PushNotificationService().registerDeviceToken();
         _setLoading(false);
         return PasswordLoginResult.success;
@@ -184,9 +205,18 @@ class AuthProvider with ChangeNotifier {
           userId: userData['id'],
         );
 
-        _user = User.fromJson(userData);
-        // جلب الملف الكامل (الصورة الشخصية وشعار الدار غير موجودَين في رد التحقق)
+        // وكذلك ردُّ التحقق: ينقصه حالُ الدار والصور (انظر `loginWithPassword`)
+        _user = null;
+        _error = null;
         await getCurrentUser();
+        if (_user == null) {
+          if (_error == null) {
+            _setLoading(false);
+            return false;
+          }
+          _user = User.fromJson(userData);
+          _error = null;
+        }
 
         // تسجيل الجهاز للإشعارات الفورية (لا يفشل الدخول عند تعذّره)
         PushNotificationService().registerDeviceToken();
@@ -613,7 +643,26 @@ class AuthProvider with ChangeNotifier {
         final cached = await _secureStorage.getCachedUser();
         if (cached != null && cached.isNotEmpty) {
           try {
-            _user = User.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+            final saved =
+                User.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+
+            // **والمحجوزُ لا يُقلع من المخزون.** التحديثُ الصامت يبتلع
+            // عطبَ الشبكة ويُبقي المخزونَ معروضاً — وهو حسنٌ لمن حالُه
+            // مستقرّة، وشرٌّ لمن كان محبوساً في شاشةِ انتظار: هي بعينها
+            // الحالُ التي يُنتظَر تغيّرُها من الخادم، فلو صمَت العطبُ بقي
+            // ينظر إلى حجزٍ رُفع عنه من أيام. فيُسأل الخادمُ ويُنتظَر جوابه.
+            if (saved.institutePending) {
+              await getCurrentUser();
+              // فإن تعذّرت الشبكةُ عاد المخزونُ خيرَ الموجود — ولا يعود
+              // إن كانت الجلسةُ هي التي انتهت: تلك تُسجّل الخروجَ وتمحو
+              // الخطأ، فلا يُبعَث المستخدمُ بعد محو رموزه.
+              if (_user == null && _error != null) _user = saved;
+              _initialized = true;
+              notifyListeners();
+              return _user != null;
+            }
+
+            _user = saved;
             _initialized = true;
             notifyListeners();
             // تحديث صامت بالخلفية (يسجّل الخروج تلقائياً إن انتهت الجلسة)

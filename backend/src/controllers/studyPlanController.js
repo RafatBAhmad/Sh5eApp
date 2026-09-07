@@ -79,7 +79,11 @@ const pickPlanFields = (body) => {
       // الدورانُ هو الأصل، فلا يُوقَف إلا بطلبٍ صريح
       cycle: t.cycle !== false,
       mode: t.mode === 'quantity' ? 'quantity' : 'range',
-      amountUnit: t.amountUnit === 'page' ? 'page' : 'part',
+      amountUnit: ['page', 'memorized'].includes(t.amountUnit)
+        ? t.amountUnit
+        : 'part',
+      // ومكيالُ القسمة حين تفيض اللقاءات: الصفحةُ هي الأصل
+      splitBy: t.splitBy === 'ayah' ? 'ayah' : 'page',
       amount: num(t.amount)
     });
     const src = body.tracks || {};

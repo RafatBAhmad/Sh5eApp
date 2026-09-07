@@ -8,6 +8,7 @@ import 'dart:convert';
 import '../models/chat_models.dart';
 import '../utils/exceptions.dart';
 import 'api_service.dart';
+import 'chat_notifications.dart';
 import 'secure_storage_service.dart';
 
 /// خطأ رفع وسائط بصيغة مفهومة — تُعرض نصّاً للمستخدم كما هي
@@ -71,6 +72,10 @@ class ChatService {
   /// الجديد غرف السابق (ومنها مجموعات الإدارة والمشايخ) ويكتب فيها باسمه.
   /// القواعد كانت سليمة — الهوية هي التي لم تتبدّل.
   Future<void> reset() async {
+    // ما وُسم مقروءاً ولم يبلغ الخادمَ: تُبذَل له محاولةٌ أخيرة والجلسةُ
+    // قائمة، ثم يُنسى — فهو نيّةُ الذاهب لا نيّةُ الداخل بعده
+    await flushPendingReads();
+    await ChatNotifications.forgetPendingReads();
     _ready = false;
     myUid = null;
     myName = null;
@@ -180,6 +185,9 @@ class ChatService {
       loadBlocked();
       // نبضة حضور (لا نُعطّل التهيئة إن فشلت)
       touchPresence();
+      // ووعدُ «تمييز كمقروءة» يُوفى الآن: ضُغط الزرُّ والتطبيقُ مغلق،
+      // فقُيّدت النيّةُ على القرص لأنّ تلك العزلة بلا جلسةٍ ولا Firebase
+      flushPendingReads();
       return true;
     } catch (e) {
       initError = 'فشل تسجيل الدخول في Firebase: تأكّد من تفعيل '
@@ -537,11 +545,20 @@ class ChatService {
           room.members.where((m) => m != myUid).toList();
       if (recipients.isEmpty) return;
       final isPrivate = room.type == 'private';
+      // إشعارُ المحادثة في أندرويد ليس سطراً واحداً: هو `MessagingStyle`
+      // — كلُّ رسالةٍ بصاحبها وصورته وساعتها، تتراكم في إشعارٍ واحدٍ
+      // للمحادثة. ولا يُبنى هذا من «فلان: كذا» ملصوقةً في نصٍّ واحد:
+      // لا يُعرَف أين ينتهي الاسمُ ويبدأ الكلام.
+      //
+      // **ولا يُرسَل الاسمُ ولا الصورةُ ولا اسمُ الغرفة من هنا**: الخادم
+      // يشتقّها من الجلسة ومن وثيقة الغرفة. وكانت تُرسَل فتُصدَّق، وأيُّ
+      // عضوٍ يستدعي المسار بيده يُشعِر الناسَ باسم شيخهم وصورته.
       await _api.post('/chat/notify', {
         'chatId': room.id,
         'recipientIds': recipients,
         'title': isPrivate ? (myName ?? 'رسالة') : room.name,
         'body': isPrivate ? preview : '${myName ?? ''}: $preview',
+        'text': preview,
       }, requiresAuth: true);
     } catch (_) {}
   }
@@ -679,6 +696,29 @@ class ChatService {
       }
     } catch (_) {}
     return null;
+  }
+
+  /// تنفيذُ ما وُسم مقروءاً من درج الإشعارات والتطبيقُ مغلق.
+  ///
+  /// إيصالُ الغرفة وحده يكفي هنا (`lastReadAt`): هو ما تُحسَب به الشارةُ
+  /// وقائمةُ المحادثات، أمّا إيصالاتُ كل رسالةٍ فتلزمها قراءةُ الرسائل
+  /// نفسِها — وصاحبُها لم يفتحها، إنّما صرف إشعارَها.
+  Future<void> flushPendingReads() async {
+    final uid = myUid;
+    if (uid == null) return;
+    for (final chatId in await ChatNotifications.pendingReads()) {
+      try {
+        await _chats.doc(chatId).update({
+          'lastReadAt.$uid': FieldValue.serverTimestamp(),
+        });
+        // **ولا تُمحى النيّةُ إلّا بعد أن تصل.** وكانت تُمحى بالقراءة
+        // والخطأُ مبتلَع، فتضيع بلا رجعةٍ إن انقطعت الشبكة — فتعود
+        // المحادثةُ غيرَ مقروءةٍ وقد قال له الزرُّ إنّها قُرئت
+        await ChatNotifications.readDone(chatId);
+      } catch (_) {
+        // تبقى مقيَّدةً لتُعاد المحاولةُ في الجلسة القادمة
+      }
+    }
   }
 
   Future<void> markRead(String chatId, List<ChatMessage> messages) async {

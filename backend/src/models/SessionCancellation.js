@@ -22,7 +22,7 @@ const sessionCancellationSchema = new mongoose.Schema({
     type: Date,
     required: true
   },
-  // ساعة اللقاء المؤجَّل من اليوم نفسه ("HH:MM") — فارغٌ يعني إلغاءً تامّاً
+  // ساعة اللقاء المؤجَّل ("HH:MM") — فارغٌ يعني إلغاءً تامّاً
   postponedTo: {
     type: String,
     default: null,
@@ -30,6 +30,28 @@ const sessionCancellationSchema = new mongoose.Schema({
       validator: (v) => v === null || /^([01]?\d|2[0-3]):[0-5]\d$/.test(v),
       message: 'وقت غير صحيح'
     }
+  },
+
+  /**
+   * يومُ اللقاء المؤجَّل إن نُقل إلى يومٍ آخر — فارغٌ يعني اليومَ نفسَه.
+   *
+   * وكان التأجيلُ محبوساً في يومه: الشيخُ الذي يسافر يوماً لم يكن أمامه
+   * إلا أن يُلغي اللقاء، فيضيع على الطلاب لقاءٌ كان يمكن أن يقع بعد
+   * يومين. والأعذارُ التي تُنقل اللقاءَ يوماً أكثرُ من التي تؤخّره ساعة.
+   *
+   * فصارت الحالاتُ ثلاثاً:
+   *
+   *   لا يومَ ولا ساعة  — إلغاءٌ تامّ
+   *   ساعةٌ بلا يوم     — تأجيلٌ في اليوم نفسه (وعليه ما مضى من سجلّات)
+   *   يومٌ وساعة        — نُقل إلى يومٍ آخر
+   *
+   * ولا يُكتب يومٌ بلا ساعة: السجلُّ يصف نفسَه، ومن قرأه بعد شهرٍ لا
+   * يرجع إلى جدول الحلقة ليعرف متى وقع. فإن لم يذكر الشيخُ ساعةً
+   * أُخذت ساعةُ اللقاء الأصلي وكُتبت هنا صريحة.
+   */
+  postponedDate: {
+    type: Date,
+    default: null
   },
   note: {
     type: String,
@@ -47,5 +69,8 @@ const sessionCancellationSchema = new mongoose.Schema({
 
 sessionCancellationSchema.index({ group: 1, date: 1 }, { unique: true });
 sessionCancellationSchema.index({ institute: 1, date: -1 });
+// «ما نُقل إلى هذا اليوم» — تسأله دورةُ التذكير وعدّادُ المواعيد عن كل
+// يوم، ويومُ الوصول غيرُ يوم السجلّ فلا يُغني عنه الفهرسُ الأول
+sessionCancellationSchema.index({ group: 1, postponedDate: 1 });
 
 module.exports = mongoose.model('SessionCancellation', sessionCancellationSchema);

@@ -475,6 +475,10 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
   ///
   /// التأجيل خيارٌ قائم بذاته: من تأخّر ساعةً لم يكن أمامه إلا أن يُلغي
   /// اللقاء كلَّه، فيُحرَم الطلاب لقاءً كان يمكن أن يقع.
+  ///
+  /// **وينتقل إلى يومٍ آخر لا إلى ساعةٍ من يومه وحده**: الأعذارُ التي
+  /// تنقل اللقاءَ يوماً أكثرُ من التي تؤخّره ساعة — سفرٌ أو مرضٌ أو
+  /// عطلة. وكان الشيخُ في هذه كلِّها لا يجد إلا الإلغاء.
   Future<void> _cancelSession() async {
     final now = DateTime.now();
     final date = await showDatePicker(
@@ -487,6 +491,9 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
 
     final noteC = TextEditingController();
     TimeOfDay? newTime;
+    DateTime? newDate;
+    String two(int n) => n.toString().padLeft(2, '0');
+    String ymd(DateTime d) => '${d.year}-${two(d.month)}-${two(d.day)}';
 
     // 'postpone' أو 'cancel' أو لا شيء
     final action = await showDialog<String>(
@@ -500,17 +507,41 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.schedule),
-                title: const Text('تأجيل إلى ساعة أخرى من اليوم نفسه'),
+                title: const Text('الساعة الجديدة'),
                 subtitle: Text(newTime == null
-                    ? 'اختر الوقت الجديد'
-                    : 'الوقت الجديد: ${newTime!.hour.toString().padLeft(2, '0')}'
-                        ':${newTime!.minute.toString().padLeft(2, '0')}'),
+                    ? 'اختر الوقت — وهو المطلوب للتأجيل'
+                    : '${two(newTime!.hour)}:${two(newTime!.minute)}'),
                 onTap: () async {
                   final picked = await showTimePicker(
                     context: ctx,
                     initialTime: TimeOfDay.now(),
                   );
                   if (picked != null) setSheet(() => newTime = picked);
+                },
+              ),
+              // ويومٌ آخر إن شاء — واتركه ليبقى في يومه
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.event_repeat),
+                title: const Text('اليوم الجديد (اختياري)'),
+                subtitle: Text(newDate == null
+                    ? 'يبقى في يومه — اضغط لنقله إلى يومٍ آخر'
+                    : 'يُنقَل إلى ${ymd(newDate!)}'),
+                trailing: newDate == null
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close, size: 18),
+                        tooltip: 'إلغاء النقل',
+                        onPressed: () => setSheet(() => newDate = null),
+                      ),
+                onTap: () async {
+                  final picked = await showDatePicker(
+                    context: ctx,
+                    initialDate: date.add(const Duration(days: 1)),
+                    firstDate: DateTime.now(),
+                    lastDate: DateTime.now().add(const Duration(days: 90)),
+                  );
+                  if (picked != null) setSheet(() => newDate = picked);
                 },
               ),
               TextField(
@@ -534,7 +565,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                 onPressed: newTime == null
                     ? null
                     : () => Navigator.pop(ctx, 'postpone'),
-                child: const Text('تأجيل')),
+                child: Text(newDate == null ? 'تأجيل' : 'نقل')),
           ],
         ),
       ),
@@ -542,15 +573,18 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
     if (action == null || !mounted) return;
 
     final at = newTime;
+    final to = newDate;
     try {
       final res = await ApiService().post(
         '/groups/${widget.groupId}/cancel',
         {
-          'date': date.toIso8601String(),
+          // اليومُ تقويميٌّ محض: لو أُرسل بالساعة والمنطقة انزاح يوماً
+          // كاملاً عند الطرفين
+          'date': ymd(date),
           'note': noteC.text.trim(),
           if (action == 'postpone' && at != null)
-            'postponedTo': '${at.hour.toString().padLeft(2, '0')}'
-                ':${at.minute.toString().padLeft(2, '0')}',
+            'postponedTo': '${two(at.hour)}:${two(at.minute)}',
+          if (action == 'postpone' && to != null) 'postponedDate': ymd(to),
         },
         requiresAuth: true,
       );

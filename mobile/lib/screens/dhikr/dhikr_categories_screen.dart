@@ -92,6 +92,8 @@ IconData dhikrIcon(String name) {
       return Icons.radio_button_checked;
     case 'menu_book':
       return Icons.menu_book;
+    case 'auto_stories':
+      return Icons.auto_stories;
     case 'favorite':
       return Icons.favorite;
     default:
@@ -112,7 +114,7 @@ class _CategoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final complete = total > 0 && done >= total;
+    final complete = !category.isPaged && total > 0 && done >= total;
     final color = complete ? AppTheme.successColor : AppTheme.primaryColor;
 
     return InkWell(
@@ -154,7 +156,12 @@ class _CategoryCard extends StatelessWidget {
               ),
             ],
             const Spacer(),
-            if (total > 0) ...[
+            // ولا مسبحةَ لمتن الحفظ: «٠ من ٤٢» تُقرأ تقصيراً، والمتنُ
+            // لا يُعَدّ بل يُحفَظ. فيُقال عددُه وحده
+            if (category.isPaged)
+              Text('$total نصّاً',
+                  style: TextStyle(fontSize: 11, color: Colors.grey[700]))
+            else if (total > 0) ...[
               ClipRRect(
                 borderRadius: BorderRadius.circular(4),
                 child: LinearProgressIndicator(

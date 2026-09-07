@@ -10,6 +10,8 @@ const {
   runReminderCycle,
   runDayBeforeCycle
 } = require('../src/jobs/sessionReminderJob');
+const { zonedNow, zonedDayStart } = require('../src/utils/zonedTime');
+const Institute = require('../src/models/Institute');
 
 /**
  * ردُّ الطرفين على تذكير اللقاء: الشيخ يؤجّل أو يُلغي، والطالب يعتذر.
@@ -244,6 +246,66 @@ describe('الاعتذار عن اللقاء وتأجيله', () => {
       await postpone({});
       expect((await postpone({})).statusCode).toBe(409);
     });
+
+    /**
+     * **والنقلُ إلى يومٍ آخر — وهو ما كان ناقصاً.**
+     *
+     * كان التأجيل محبوساً في يومه: الشيخُ الذي يسافر يوماً لا يجد إلا
+     * الإلغاء، فيضيع لقاءٌ كان يمكن أن يقع بعد يومين.
+     */
+    describe('النقل إلى يومٍ آخر', () => {
+      const dayAfter = () => {
+        const d = tomorrow();
+        return new Date(d.getTime() + 2 * 86400000).toISOString().slice(0, 10);
+      };
+
+      it('يُسجَّل بيومه وساعته', async () => {
+        const res = await postpone({
+          postponedTo: '17:00',
+          postponedDate: dayAfter()
+        });
+        expect(res.statusCode).toBe(201);
+        const doc = await SessionCancellation.findOne({ group: groupId });
+        expect(doc.postponedTo).toBe('17:00');
+        expect(doc.postponedDate.toISOString().slice(0, 10)).toBe(dayAfter());
+
+        await settle();
+        const note = await Notification.findOne({
+          recipient: fx.student.id
+        }).lean();
+        expect(note.title).toContain('نقل');
+        expect(note.message).toContain(dayAfter());
+      });
+
+      it('والنقلُ إلى اليوم نفسِه تأجيلُ ساعةٍ لا نقل', async () => {
+        await postpone({ postponedTo: '17:00', postponedDate: tomorrowISO() });
+        const doc = await SessionCancellation.findOne({ group: groupId });
+        expect(doc.postponedDate).toBeNull();
+        expect(doc.postponedTo).toBe('17:00');
+      });
+
+      it('ولا يُنقَل إلى ما مضى', async () => {
+        const res = await postpone({
+          postponedTo: '17:00',
+          postponedDate: '2020-01-01'
+        });
+        expect(res.statusCode).toBe(400);
+      });
+
+      it('ويومٌ بلا ساعةٍ يأخذ ساعةَ اللقاء الأصلي', async () => {
+        // موعدُ الحلقة في يوم الغد — منه تُؤخَذ الساعة
+        const z = zonedNow(tomorrow(), 'UTC');
+        await auth(request(app).put(`/api/groups/${groupId}`), fx.owner).send({
+          schedule: [
+            { day: z.dayName, startTime: '16:15', endTime: '17:15' }
+          ]
+        });
+        const res = await postpone({ postponedDate: dayAfter() });
+        expect(res.statusCode).toBe(201);
+        const doc = await SessionCancellation.findOne({ group: groupId });
+        expect(doc.postponedTo).toBe('16:15');
+      });
+    });
   });
 
   describe('التذكير يتبع قرار اليوم', () => {
@@ -251,19 +313,27 @@ describe('الاعتذار عن اللقاء وتأجيله', () => {
     // اليومَ من `now`، فلو وقع التشغيل قرب منتصف الليل خرج الموعد إلى
     // الغد وسقط الاختبار لا لعطبٍ فيه
     const FIXED_NOW = () => new Date(2027, 2, 10, 10, 0, 0);
-    const dayOf = (now) => now.toISOString().slice(0, 10);
+
+    /**
+     * **ومواعيدُ الحلقة بساعة الدار لا بساعة الخادم.**
+     *
+     * وكان هذا الاختبار يكتبها بساعة الخادم فيوافق مصادفةً: الخادمُ
+     * والدارُ على توقيتٍ واحد عنده. فلمّا صار الحسابُ بمنطقة الدار
+     * (`settings.timezone`، وافتراضُها الرياض) لزم أن يُكتب بها.
+     */
+    const ZONE = 'Asia/Riyadh';
+    const hhmm = (mins) =>
+      `${String(Math.floor(mins / 60)).padStart(2, '0')}`
+      + `:${String(mins % 60).padStart(2, '0')}`;
+    const dayOf = (now) => zonedNow(now, ZONE).ymd;
 
     /** حلقةٌ موعدها بعد `minutes` من `now` في يوم `now` نفسه */
     const scheduleIn = async (now, minutes) => {
-      const at = new Date(now.getTime() + minutes * 60000);
-      const day = [
-        'sunday', 'monday', 'tuesday', 'wednesday',
-        'thursday', 'friday', 'saturday'
-      ][at.getDay()];
-      const hh = String(at.getHours()).padStart(2, '0');
-      const mm = String(at.getMinutes()).padStart(2, '0');
+      const z = zonedNow(new Date(now.getTime() + minutes * 60000), ZONE);
       await auth(request(app).put(`/api/groups/${groupId}`), fx.owner).send({
-        schedule: [{ day, startTime: `${hh}:${mm}`, endTime: '23:59' }]
+        schedule: [
+          { day: z.dayName, startTime: hhmm(z.minutes), endTime: '23:59' }
+        ]
       });
     };
 
@@ -294,11 +364,9 @@ describe('الاعتذار عن اللقاء وتأجيله', () => {
       const now = FIXED_NOW();
       // الموعد الأصلي بعد عشر دقائق، والمؤجَّل بعد إحدى وستين
       await scheduleIn(now, 10);
-      const at = new Date(now.getTime() + 61 * 60000);
-      const hh = String(at.getHours()).padStart(2, '0');
-      const mm = String(at.getMinutes()).padStart(2, '0');
+      const at = zonedNow(new Date(now.getTime() + 61 * 60000), ZONE);
       await auth(request(app).post(`/api/groups/${groupId}/cancel`), fx.teacher)
-        .send({ date: dayOf(now), postponedTo: `${hh}:${mm}` });
+        .send({ date: dayOf(now), postponedTo: hhmm(at.minutes) });
       await Notification.deleteMany({ type: 'recitation_reminder' });
 
       // الموعد الأصلي لم يعد يُذكَّر به
@@ -310,6 +378,85 @@ describe('الاعتذار عن اللقاء وتأجيله', () => {
         type: 'recitation_reminder'
       }).lean();
       expect(note.message).toContain('مؤجَّل');
+    });
+
+    /**
+     * ولقاءٌ نُقل إلى اليوم يُذكَّر به وإن لم يكن في جدول الحلقة.
+     *
+     * فالجدولُ الأسبوعيُّ لا يعرف عنه شيئاً: نُقل من الاثنين إلى
+     * الأربعاء، ولا موعدَ للحلقة في الأربعاء. فلو لم يُسأل عن المنقول
+     * صراحةً لم يُذكَّر به أحد — ولذهب اللقاءُ إلى لا أحد.
+     */
+    it('يُذكَّر بلقاءٍ نُقل إلى اليوم من يومٍ آخر', async () => {
+      const now = FIXED_NOW();
+      const z = zonedNow(new Date(now.getTime() + 61 * 60000), ZONE);
+
+      // الحلقةُ لا موعدَ لها اليوم البتّة
+      await auth(request(app).put(`/api/groups/${groupId}`), fx.owner).send({
+        schedule: [{ day: 'friday', startTime: '09:00', endTime: '10:00' }]
+      });
+      expect(await runReminderCycle(now, [60], 5)).toBe(0);
+
+      // فيُنقَل إليه لقاءٌ من يومٍ مضى
+      await SessionCancellation.create({
+        group: groupId,
+        institute: fx.institute._id,
+        date: new Date(zonedDayStart(now, ZONE).getTime() - 2 * 86400000),
+        postponedTo: hhmm(z.minutes),
+        postponedDate: zonedDayStart(now, ZONE),
+        cancelledBy: fx.teacher.id
+      });
+
+      expect(await runReminderCycle(now, [60], 5)).toBeGreaterThan(0);
+      const note = await Notification.findOne({
+        recipient: fx.student.id,
+        type: 'recitation_reminder'
+      }).lean();
+      expect(note.message).toContain('مُرحَّل');
+    });
+
+    /**
+     * **وهذا موضعُ العطب الذي كان.**
+     *
+     * الدورةُ كانت تقرأ يومَ الخادم وساعتَه، ومواعيدُ الحلقة مكتوبةٌ
+     * بساعة الدار. فتنزاح التذكيراتُ بمقدار فرق التوقيت: دارٌ على UTC+3
+     * وخادمٌ على UTC يصل طلابَها «تبدأ حلقتك بعد ساعة (18:00)» في
+     * الثامنة مساءً وقد انقضى اللقاء.
+     *
+     * ويُختبَر بمنطقتين متباعدتين للدار الواحدة والموعدُ واحد: يقع
+     * التذكير في إحداهما ولا يقع في الأخرى.
+     */
+    it('يتبع منطقةَ الدار لا منطقةَ الخادم', async () => {
+      const now = FIXED_NOW();
+
+      // موعدٌ بعد إحدى وستين دقيقةً بحساب طوكيو
+      const z = zonedNow(new Date(now.getTime() + 61 * 60000), 'Asia/Tokyo');
+      await auth(request(app).put(`/api/groups/${groupId}`), fx.owner).send({
+        schedule: [
+          { day: z.dayName, startTime: hhmm(z.minutes), endTime: '23:59' }
+        ]
+      });
+
+      // والدارُ على الرياض — فالموعدُ عندها ليس بعد ساعة
+      await Institute.updateOne(
+        { _id: fx.institute._id },
+        { $set: { 'settings.timezone': 'Asia/Riyadh' } }
+      );
+      await Notification.deleteMany({ type: 'recitation_reminder' });
+      expect(await runReminderCycle(now, [60], 5)).toBe(0);
+
+      // فإذا صارت على طوكيو وقع التذكير — والموعدُ لم يتغيّر
+      await Institute.updateOne(
+        { _id: fx.institute._id },
+        { $set: { 'settings.timezone': 'Asia/Tokyo' } }
+      );
+      await Notification.deleteMany({ type: 'recitation_reminder' });
+      expect(await runReminderCycle(now, [60], 5)).toBeGreaterThan(0);
+
+      await Institute.updateOne(
+        { _id: fx.institute._id },
+        { $set: { 'settings.timezone': 'Asia/Riyadh' } }
+      );
     });
   });
 

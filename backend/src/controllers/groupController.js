@@ -1,8 +1,10 @@
 const Group = require('../models/Group');
 const User = require('../models/User');
+const Institute = require('../models/Institute');
 const Attendance = require('../models/Attendance');
 const SessionCancellation = require('../models/SessionCancellation');
 const logger = require('../utils/logger');
+const { zonedDayStart } = require('../utils/zonedTime');
 const { notify } = require('../utils/notify');
 const {
   syncCircleRoomAsync,
@@ -560,8 +562,9 @@ exports.deleteGroup = async (req, res) => {
 // @route   POST /api/groups/:id/cancel
 // @access  Private (شيخ الحلقة، المشرف، المدير)
 //
-// `postponedTo` ("HH:MM") يجعلها تأجيلاً إلى ساعةٍ من اليوم نفسه بدل
-// الإلغاء التامّ — ويتبعه تذكيرُ ما قبل الساعة على الوقت الجديد.
+// `postponedTo` ("HH:MM") يجعلها تأجيلاً بدل الإلغاء التامّ، و
+// `postponedDate` ينقلها إلى يومٍ آخر — ويتبعهما التذكيرُ إلى موضعه
+// الجديد يوماً وساعة.
 exports.cancelSession = async (req, res) => {
   try {
     const { date, note } = req.body;
@@ -569,9 +572,21 @@ exports.cancelSession = async (req, res) => {
       return res.status(400).json({ success: false, message: 'حدد تاريخ اللقاء الملغى' });
     }
 
-    const postponedTo = String(req.body.postponedTo || '').trim() || null;
+    let postponedTo = String(req.body.postponedTo || '').trim() || null;
     if (postponedTo && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(postponedTo)) {
       return res.status(400).json({ success: false, message: 'وقت التأجيل غير صحيح' });
+    }
+
+    // يومُ النقل — إن ذُكر صار التأجيلُ إلى يومٍ آخر
+    let postponedDate = null;
+    const rawTo = String(req.body.postponedDate || '').trim();
+    if (rawTo) {
+      const parsed = new Date(rawTo);
+      if (Number.isNaN(parsed.getTime())) {
+        return res.status(400).json({ success: false, message: 'تاريخ التأجيل غير صحيح' });
+      }
+      parsed.setUTCHours(0, 0, 0, 0);
+      postponedDate = parsed;
     }
 
     const group = await Group.findOne({ _id: req.params.id, institute: req.user.institute });
@@ -588,6 +603,50 @@ exports.cancelSession = async (req, res) => {
     // تطبيع التاريخ لمنتصف ليل اليوم (لمنع تكرار الإلغاء لنفس اليوم)
     const day = new Date(date);
     day.setUTCHours(0, 0, 0, 0);
+    if (Number.isNaN(day.getTime())) {
+      return res.status(400).json({ success: false, message: 'تاريخ اللقاء غير صحيح' });
+    }
+
+    // نقلٌ إلى اليوم نفسِه ليس نقلاً — هو تأجيلُ ساعةٍ فيه
+    if (postponedDate && postponedDate.getTime() === day.getTime()) {
+      postponedDate = null;
+    }
+    /**
+     * ولا يُنقَل اللقاءُ إلى ما مضى — **بيوم الدار لا بيوم الخادم**.
+     *
+     * وكان يُقاس بـ`Date.now()` ناقصَ يوم: هامشٌ خشنٌ يقبل يوماً انقضى
+     * في دارٍ متقدّمةٍ على UTC، ويردّ يومَ الدار نفسَه في دارٍ متأخّرةٍ
+     * عنه. وهو الموضعُ الوحيد في هذا الطلب الذي لم يأخذ حظَّه من
+     * `zonedDayStart` — فأخذه.
+     */
+    const inst = await Institute.findById(req.user.institute)
+      .select('settings.timezone').lean();
+    const zone = inst?.settings?.timezone || 'Asia/Riyadh';
+    if (postponedDate && postponedDate < zonedDayStart(new Date(), zone)) {
+      return res.status(400).json({
+        success: false,
+        message: 'لا يُنقَل اللقاء إلى يومٍ مضى'
+      });
+    }
+
+    /**
+     * ولا يُكتب يومٌ بلا ساعة.
+     *
+     * فالسجلُّ يصف نفسَه: من قرأه بعد شهرٍ لا يرجع إلى جدول الحلقة
+     * ليعرف متى وقع اللقاء — وقد يكون الجدولُ نفسُه تبدّل بعده. فإن لم
+     * يذكر الشيخُ ساعةً أُخذت ساعةُ اللقاء الأصلي وكُتبت صريحة.
+     */
+    if (postponedDate && !postponedTo) {
+      const dayName = DAY_NAMES[day.getUTCDay()];
+      const slot = (group.schedule || []).find((s) => s.day === dayName);
+      postponedTo = slot?.startTime || null;
+      if (!postponedTo) {
+        return res.status(400).json({
+          success: false,
+          message: 'حدّد ساعة اللقاء المنقول — لا موعدَ لهذه الحلقة في يومه'
+        });
+      }
+    }
 
     // قرار اليوم يُستبدل لا يُرفض: من أجّل ثم رأى الإلغاء أولى، أو أجّل
     // إلى ساعةٍ ثم بدا له غيرها، يكتب قراره الأخير على الأول
@@ -607,6 +666,7 @@ exports.cancelSession = async (req, res) => {
           $set: {
             institute: req.user.institute,
             postponedTo,
+            postponedDate,
             note: (note || '').trim(),
             cancelledBy: req.user._id
           }
@@ -632,17 +692,25 @@ exports.cancelSession = async (req, res) => {
     });
 
     const dateStr = day.toISOString().slice(0, 10);
+    const toStr = postponedDate
+      ? postponedDate.toISOString().slice(0, 10)
+      : null;
+    // ويُقال للطالب أين صار لقاؤه لا أنه أُجّل وحسب: «الاثنين ٦:٠٠»
+    // خبرٌ يُعمَل به، و«أُجّل» خبرٌ يُسأل عنه
+    const whereTo = toStr
+      ? `إلى يوم ${toStr} الساعة ${postponedTo}`
+      : `إلى الساعة ${postponedTo}`;
     if (recipients.length > 0) {
       notify({
         recipient: recipients,
         sender: req.user._id,
         type: 'general',
         title: postponedTo
-          ? `تأجيل لقاء ${group.name}`
+          ? `${toStr ? 'نقل' : 'تأجيل'} لقاء ${group.name}`
           : `إلغاء لقاء ${group.name}`,
         message: postponedTo
-          ? `أُجّل لقاء حلقة ${group.name} ليوم ${dateStr} إلى الساعة `
-            + `${postponedTo}.${note ? ' ' + note : ''}`
+          ? `لقاء حلقة ${group.name} ليوم ${dateStr} `
+            + `${toStr ? 'نُقل' : 'أُجّل'} ${whereTo}.${note ? ' ' + note : ''}`
           : `أُلغي لقاء حلقة ${group.name} ليوم ${dateStr}.${note ? ' ' + note : ''}`,
         data: { deepLink: `/groups/${group._id}` }
       }).catch(() => {});
@@ -651,7 +719,8 @@ exports.cancelSession = async (req, res) => {
     res.status(201).json({
       success: true,
       message: postponedTo
-        ? `تم تأجيل اللقاء إلى ${postponedTo} وإشعار ${students.length} طالباً`
+        ? `تم ${toStr ? 'نقل' : 'تأجيل'} اللقاء ${whereTo}`
+          + ` وإشعار ${students.length} طالباً`
         : `تم إلغاء اللقاء وإشعار ${students.length} طالباً`,
       data: cancellation
     });
@@ -735,16 +804,29 @@ exports.getMySessions = async (req, res) => {
       now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
     const end = new Date(start.getTime() + LOOKAHEAD_DAYS * 86400000);
 
+    // القراراتُ تُقرأ بيومها **وبيوم نقلها**: لقاءٌ نُقل من الاثنين إلى
+    // الأربعاء يُطرَح من الأول ويُزاد في الثاني، وليس في جدول الحلقة
+    // للأربعاء موعدٌ يُعلَّق عليه
     const decisions = await SessionCancellation.find({
       group: { $in: groups.map((g) => g._id) },
-      date: { $gte: start, $lte: end }
-    }).select('group date postponedTo').lean();
+      $or: [
+        { date: { $gte: start, $lte: end } },
+        { postponedDate: { $gte: start, $lte: end } }
+      ]
+    }).select('group date postponedTo postponedDate').lean();
+
+    const iso10 = (d) => new Date(d).toISOString().slice(0, 10);
     const decisionOf = new Map(
-      decisions.map((d) => [
-        `${d.group}:${d.date.toISOString().slice(0, 10)}`,
-        d
-      ])
+      decisions.map((d) => [`${d.group}:${iso10(d.date)}`, d])
     );
+    /** ما نُقل إلى يومٍ: مفتاحُه الحلقةُ ويومُ وصوله */
+    const movedInto = new Map();
+    for (const d of decisions) {
+      if (!d.postponedDate || !d.postponedTo) continue;
+      const key = `${d.group}:${iso10(d.postponedDate)}`;
+      if (!movedInto.has(key)) movedInto.set(key, []);
+      movedInto.get(key).push(d);
+    }
 
     const slots = [];
     for (let i = 0; i < LOOKAHEAD_DAYS; i++) {
@@ -754,19 +836,33 @@ exports.getMySessions = async (req, res) => {
 
       for (const group of groups) {
         const decision = decisionOf.get(`${group._id}:${iso}`);
-        // ملغىً بلا تأجيل: لا لقاء أصلاً في هذا اليوم
-        if (decision && !decision.postponedTo) continue;
+        // ملغىً بلا تأجيل، أو منقولٌ إلى يومٍ آخر: لا لقاء هنا
+        const movedAway = !!decision?.postponedDate;
+        if (!(decision && (!decision.postponedTo || movedAway))) {
+          for (const entry of group.schedule || []) {
+            if (entry.day !== dayName || !entry.startTime) continue;
+            slots.push({
+              groupId: group._id.toString(),
+              groupName: group.name,
+              date: iso,
+              day: dayName,
+              startTime: decision?.postponedTo || entry.startTime,
+              endTime: decision?.postponedTo ? null : (entry.endTime || null),
+              postponed: !!decision?.postponedTo
+            });
+          }
+        }
 
-        for (const entry of group.schedule || []) {
-          if (entry.day !== dayName || !entry.startTime) continue;
+        for (const m of movedInto.get(`${group._id}:${iso}`) || []) {
           slots.push({
             groupId: group._id.toString(),
             groupName: group.name,
             date: iso,
             day: dayName,
-            startTime: decision?.postponedTo || entry.startTime,
-            endTime: decision?.postponedTo ? null : (entry.endTime || null),
-            postponed: !!decision?.postponedTo
+            startTime: m.postponedTo,
+            endTime: null,
+            postponed: true,
+            movedFrom: iso10(m.date)
           });
         }
       }

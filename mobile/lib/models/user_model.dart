@@ -58,6 +58,14 @@ class User {
   final bool ownsPress;
   final bool isSubProfile;
   final bool institutePending;
+
+  /// حالُ موافقة الإدارة على الدار النشطة: pending أو approved أو rejected.
+  ///
+  /// و`institutePending` أعلاه يجمع الحالين المانعَين في واحد، فلا يُعرف
+  /// منه أهي في الطريق أم رُدَّت. وشاشةُ الانتظار تحتاج التمييز: من رُدَّت
+  /// دارُه لا يُقال له «انتظر» — الانتظارُ لن يأتيه بشيء.
+  final String instituteApprovalStatus;
+  final String instituteRejectionReason;
   final bool hasPassword;
   final List<Membership> memberships;
   final bool isActive;
@@ -94,6 +102,8 @@ class User {
     this.ownsPress = false,
     this.isSubProfile = false,
     this.institutePending = false,
+    this.instituteApprovalStatus = 'approved',
+    this.instituteRejectionReason = '',
     this.hasPassword = true,
     this.memberships = const [],
     this.isActive = true,
@@ -164,6 +174,13 @@ class User {
       ownsPress: json['ownsPress'] ?? false,
       isSubProfile: json['isSubProfile'] ?? false,
       institutePending: json['institutePending'] ?? false,
+      // ردُّ الدخول لا يحمل هذين — يحملهما `/auth/me` وحده، ويُجلَب
+      // إثر الدخول مباشرةً. والافتراضُ «مقبولة» كي لا تُحبَس الدور
+      // القديمةُ التي لا قيمةَ لها في شاشة انتظار.
+      instituteApprovalStatus:
+          json['instituteApprovalStatus']?.toString() ?? 'approved',
+      instituteRejectionReason:
+          json['instituteRejectionReason']?.toString() ?? '',
       hasPassword: json['hasPassword'] ?? true,
       memberships: (json['memberships'] as List?)
               ?.map((m) => Membership.fromJson(m))

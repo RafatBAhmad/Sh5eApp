@@ -6,23 +6,41 @@ const User = require('../models/User');
 const Recitation = require('../models/Recitation');
 const logger = require('../utils/logger');
 const { canViewStudent } = require('../utils/studentScope');
-const { surahLabel } = require('../utils/surahs');
+const { surahLabel, ayahLabel } = require('../utils/surahs');
+const { surahAyahOf, pageAyahs } = require('../utils/ayahs');
+
+/**
+ * وصفُ مقرَّر اللقاء بالسور — والآياتُ معها إن كانت هي المكيال.
+ *
+ * فمن قُسّم له بالصفحة يكفيه «المجادلة»، ومن قُسّم له بالآية لا يكفيه:
+ * «الصفحة ٥٤٢ — المجادلة» لا تقول له أيَّ ستٍّ من آياتها يُسمّع.
+ */
+const labelOf = (item) => {
+  if (!(Number(item.pages) > 0) && !(Number(item.units) > 0)) return '';
+  if (item.fromAyah && item.toAyah) {
+    const from = surahAyahOf(item.fromAyah);
+    const to = surahAyahOf(item.toAyah);
+    const named = ayahLabel(from, to);
+    if (named) return named;
+  }
+  return surahLabel(item.fromPage, item.toPage);
+};
 const {
   generateSchedule,
   pageSequence,
   cycleSequence,
+  cycleVessel,
   memorizedSpan,
   partOfPage,
   partFirstPage,
   partLastPage
 } = require('../utils/planSchedule');
+// و`termSpan` وحده يكفي: يردّ عددَ الصفحات وآخرَها معاً ويعرف الاتجاه.
+// وكان `lastPageFor` يُستعمل في إعادة التوليد فيحسب صاعداً دائماً.
 const {
   buildMeetings,
   redistribute,
-  termSpan,
-  // `lastPageFor` هنا آخرُ صفحةٍ في كمية الفصل — وفي هذا الملف دالّةٌ
-  // بالاسم نفسه تعني آخرَ ما أتمّه الطالب، فيُفرَّق بينهما بالتسمية
-  lastPageFor: termLastPage
+  termSpan
 } = require('../utils/planDistribution');
 // اتجاهُ الحفظ يُستنبَط بالحساب نفسِه الذي يستعمله مسارُ السرد — ولا
 // يُكتب مرّتين: لو اختلفا لقال أحدُهما «نازل» والآخر «صاعد» للطالب نفسه
@@ -49,14 +67,24 @@ const isQuantity = (cfg) => (cfg || {}).mode === 'quantity';
 function rebalance(progress) {
   const cfg = progress.config || {};
   if (!isQuantity(cfg)) return 0;
-  // ويُمرَّر التسلسلُ كما حُفظ: الاتجاهُ وعددُ الصفحات. وبلا `direction`
-  // يُقرأ صاعداً — وهو ما كانت عليه الجداول قبل اليوم، فلا تنكسر
-  const { changed } = redistribute(progress.items, {
-    firstPage: Number(cfg.firstPage),
-    lastPage: Number(cfg.lastPage),
-    pages: Number(cfg.pages) || undefined,
-    direction: cfg.direction
-  });
+  /**
+   * **ويُمرَّر الإعدادُ كلُّه لا حقولٌ منتقاة.**
+   *
+   * كان يُنتقى منه أربعةٌ — `firstPage` و`lastPage` و`pages` و`direction`
+   * — فيسقط `sequence` و`unitKind`. وهما ليسا زينة:
+   *
+   *   بلا `sequence` يُشتقّ التسلسلُ من الطرفين، فجدولُ مراجعةٍ مُدارٍ
+   *   على وعاءٍ يُبنى من جديد **تسلسلاً آخر غيرَ الذي أُسند**.
+   *
+   *   وبلا `unitKind` يُقسَم بالصفحات جدولٌ قُسّم بالآيات، فيُقرأ
+   *   `pages` مكيالاً وهو كسرٌ، ويبقى `fromAyah` قديماً في لقاءٍ
+   *   أُعيد وسمُه بصفحات.
+   *
+   * وتُستدعى هذه من `updateItem` (تسجيلُ غياب) ومن `regenerate` — أي
+   * **عند أوّل تعديلٍ بعد الإسناد**. فانتقاءُ الحقول كان يُفسد الجدول
+   * في أوّل غيابٍ يقع.
+   */
+  const { changed } = redistribute(progress.items, cfg);
   return changed;
 }
 
@@ -204,8 +232,16 @@ const directionFor = (cfg, parts) => {
   return memorizationDirection(parts || []);
 };
 
-const firstPageFor = async (plan, cfg, studentId, cache, direction, track) => {
-  if (cfg.startFrom === 'student') {
+/**
+ * @param {string} [startFrom] البدايةُ المحسوبة — تُمرَّر صريحةً ولا
+ *   تُنسَخ في `cfg`: هذا وثيقةُ Mongoose فرعية، و`{ ...cfg }` عليها
+ *   يَنسخ حقولَها الداخلية (`$__` و`_doc`) لا حقولَ المخطَّط، فيسقط
+ *   `from` و`unit` ويبدأ الجدولُ من الصفحة الأولى بلا خبر.
+ */
+const firstPageFor = async (
+  plan, cfg, studentId, cache, direction, track, startFrom = cfg.startFrom
+) => {
+  if (startFrom === 'student') {
     const found = await cachedLastPage(plan.institute, studentId, cache);
     // المراجعةُ من أوّل محفوظه، والحفظُ من بعد آخره
     if (track === 'review') {
@@ -250,16 +286,46 @@ const configFor = async (plan, track, studentId, cache) => {
 
     const found = await cachedLastPage(plan.institute, studentId, cache);
     const direction = directionFor(cfg, found.parts);
+
+    /**
+     * **«كلُّ محفوظه» — كميةٌ تتبع الطالبَ ولا تُطارَد بالتعديل.**
+     *
+     * من حفظ عشرة أجزاء يُراجعها كلَّها موزَّعةً على لقاءات الفصل. فإن
+     * صار له اثنا عشر في الفصل التالي راجع اثني عشر بلا أن يفتح الشيخُ
+     * الخطةَ ويُبدّل رقماً. ويبقى العددُ الصريح لمن أراد أن يقصره على
+     * ثلاثة أجزاءٍ بعينها.
+     *
+     * وهي للمراجعة وحدها: «كلُّ محفوظه» في الحفظ لا معنى لها — الحفظُ
+     * فيما لم يحفظ.
+     *
+     * **وتلزمها بدايةُ محفوظه.** فالكميةُ هي محفوظُه نفسُه، فلا تُقاس من
+     * نقطةٍ أخرى: من حفظ عشرة أجزاء نازلاً من الثلاثين، لو بدأت مراجعتُه
+     * «من نقطة الخطة» (صفحة ١ مثلاً) لَسِيق إلى مئتَي صفحةٍ **لم يحفظ
+     * منها حرفاً** — والقاعدةُ في هذا الملفّ نفسِه: لا يُراجَع ما لم
+     * يُحفَظ. فتُلزَم البداية، ولا يُترك للاختيار ما يُناقض نفسَه.
+     */
+    const wantsMemorized = cfg.amountUnit === 'memorized' && track === 'review';
+    const startFrom = wantsMemorized
+      ? 'student'
+      : (cfg.startFrom === 'student' ? 'student' : 'plan');
+
     const firstPage = await firstPageFor(
-      plan, cfg, studentId, cache, direction, track
+      plan, cfg, studentId, cache, direction, track, startFrom
     );
-    const amountUnit = cfg.amountUnit === 'page' ? 'page' : 'part';
-    const span = termSpan({
-      firstPage,
-      amount: cfg.amount,
-      amountUnit,
-      direction
-    });
+
+    let amountUnit = cfg.amountUnit === 'page' ? 'page' : 'part';
+    let amount = Number(cfg.amount);
+
+    const owned = memorizedSpan(found.parts, direction);
+    if (wantsMemorized) {
+      if (!owned) {
+        return { invalid: 'لا محفوظَ لهذا الطالب بعدُ فتُقسَم مراجعتُه' };
+      }
+      amountUnit = 'page';
+      amount = owned.pages;
+    }
+
+    const span = termSpan({ firstPage, amount, amountUnit, direction });
     if (!span) return { invalid: 'كمية الفصل غير محدَّدة أو غير صالحة' };
 
     /**
@@ -275,8 +341,7 @@ const configFor = async (plan, track, studentId, cache) => {
      *           («من نقطة الخطة») فلا يُدار عليه ما لم يقصده.
      */
     let sequence = null;
-    if (track === 'review' && cfg.startFrom === 'student') {
-      const owned = memorizedSpan(found.parts, direction);
+    if (track === 'review' && startFrom === 'student') {
       if (owned && span.pages > owned.pages) {
         const vessel = pageSequence({
           firstPage: owned.firstPage,
@@ -306,9 +371,30 @@ const configFor = async (plan, track, studentId, cache) => {
       pages: span.pages,
       direction,
       meetings,
-      amount: Number(cfg.amount),
+      amount,
       amountUnit,
-      startFrom: cfg.startFrom === 'student' ? 'student' : 'plan',
+      // ويُحفَظ الأصلُ كما اختاره الشيخ: «كلُّ محفوظه» تُحسَب من جديد
+      // في كل إسناد، فلو كُتبت صفحاتٍ وحدها لجمدت على محفوظ اليوم
+      ...(wantsMemorized ? { amountSource: 'memorized' } : {}),
+      startFrom,
+      /**
+       * ومكيالُ القسمة: الصفحةُ أم الآية.
+       *
+       * ولا يُكتب `ayah` إلا حيث ينفع — حين تفيض اللقاءاتُ عن الصفحات.
+       * فمن له أربعون لقاءً وأربعون صفحةً لا حاجةَ به إلى تفتيت الصفحة،
+       * وتفتيتُها يُثقل البطاقة بأرقامٍ لا تُفيد.
+       */
+      ...(cfg.splitBy === 'ayah' && meetings > span.pages
+        ? { unitKind: 'ayah' }
+        : {}),
+      // ويُحفَظ القصدُ لا أثرُه وحده: تُعدَّل الكميةُ أو عددُ اللقاءات
+      // بعد الإسناد فيتبدّل الحكمُ («أتفيض اللقاءاتُ عن الصفحات؟»)،
+      // ولا سبيلَ إلى إعادة اشتقاقه إن لم يُحفَظ ما أراده الشيخ
+      splitBy: cfg.splitBy === 'ayah' ? 'ayah' : 'page',
+      // والدورانُ يُحفَظ مع الجدول لا في الخطة وحدها: تُعدَّل كميةُ الفصل
+      // بعد الإسناد (`regenerate`)، فيُحتاج حينها أن يُعرَف أيُدار الوعاءُ
+      // على الكمية الجديدة أم يُقصَر عليها — ولا تُقرأ الخطةُ هناك.
+      cycle: cfg.cycle !== false,
       // ويُحفَظ التسلسلُ صريحاً حين تدور المراجعة: الصفحةُ تتكرّر فيه،
       // ولا يصفه `من` و`إلى`
       ...(sequence ? { sequence } : {})
@@ -393,10 +479,16 @@ exports.previewSchedule = async (req, res) => {
       const firstPage = (unit === 'part' && !perStudent)
         ? partFirstPage(Math.min(30, Math.max(1, raw)))
         : Math.min(604, Math.max(1, raw));
+      /**
+       * و«كلُّ محفوظه» لا عددَ لها في المعاينة — فلا طالبَ هنا يُقاس
+       * محفوظُه. فتُعاين بجزأين: كميةٌ وسطى تُري الشكلَ، ويُقال صراحةً
+       * إنّ الكمية تتبع محفوظَ كلِّ طالب.
+       */
+      const memorized = b.amountUnit === 'memorized';
       const span = termSpan({
         firstPage,
-        amount: b.amount,
-        amountUnit: b.amountUnit === 'page' ? 'page' : 'part',
+        amount: memorized ? 2 : b.amount,
+        amountUnit: (b.amountUnit === 'page' && !memorized) ? 'page' : 'part',
         direction: perStudent ? 'asc' : direction
       });
       if (!span) {
@@ -406,12 +498,18 @@ exports.previewSchedule = async (req, res) => {
         });
       }
       const last = span.lastPage;
+      const meetings = Number(b.meetings);
+      // والمكيالُ كما في الإسناد سواءً: لا يُفتَّت إلا حين تفيض اللقاءات
+      const unitKind = (b.splitBy === 'ayah' && meetings > span.pages)
+        ? 'ayah'
+        : 'page';
       const out = buildMeetings({
         firstPage,
         lastPage: last,
         pages: span.pages,
         direction: perStudent ? 'asc' : direction,
-        meetings: Number(b.meetings)
+        meetings,
+        unitKind
       });
       if (out.items.length === 0) {
         return res.status(400).json({
@@ -421,7 +519,15 @@ exports.previewSchedule = async (req, res) => {
       }
       return res.status(200).json({
         success: true,
-        data: { ...out, firstPage, lastPage: last, truncated: false }
+        data: {
+          ...out,
+          items: out.items.map((i) => ({ ...i, surahs: labelOf(i) })),
+          firstPage,
+          lastPage: last,
+          unitKind,
+          amountFollowsStudent: memorized,
+          truncated: false
+        }
       });
     }
 
@@ -626,9 +732,11 @@ const cardSide = (progress, item) => ({
    * ويُحسَب في الخادم لا في الهاتف: جدولُ السور مئةٌ وأربع عشرة، ولو
    * كُتب في الموضعين لَافترقا يوماً ولا يُدرى أيُّهما الصواب.
    */
-  surahs: Number(item.pages) > 0
-    ? surahLabel(item.fromPage, item.toPage)
-    : '',
+  surahs: labelOf(item),
+  // ومقرَّرُ الآيات يُرسَل صريحاً ليُعرَض ويُحرَّر
+  fromAyah: item.fromAyah || null,
+  toAyah: item.toAyah || null,
+  units: item.units == null ? null : item.units,
   testNumber: item.testNumber,
   status: item.status,
   score: item.score,
@@ -755,9 +863,7 @@ exports.getNextItems = async (req, res) => {
         const named = (i) => (i
           ? {
               ...i.toObject(),
-              surahs: Number(i.pages) > 0
-                ? surahLabel(i.fromPage, i.toPage)
-                : ''
+              surahs: labelOf(i)
             }
           : null);
         return {
@@ -820,6 +926,25 @@ exports.updateItem = async (req, res) => {
       item.toPage = to;
       item.pages = to - from + 1;
       item.part = partOfPage(to);
+      // **والآياتُ تتبع المدى المكتوب.** الجدولُ المقسومُ بالآيات يحمل
+      // `fromAyah`/`toAyah`/`units`، فلو أُبقيت على قديمها بعد تحرير
+      // المدى بيد الشيخ لَبقي الوصفُ يقول «المجادلة ١–٦» وقد صار المدى
+      // صفحتين — والوصفُ يُقرأ من الآيتين قبل الصفحتين. فإن حُرِّر المدى
+      // فالمقرَّرُ صفحاتٌ كاملة: من أوّل آيةٍ في أوّلها إلى آخر آيةٍ في
+      // آخرها، وعددُ الآيات بينهما هو المكيال.
+      if (item.fromAyah || item.toAyah || item.units != null) {
+        const head = pageAyahs(from);
+        const tail = pageAyahs(to);
+        if (head && tail) {
+          item.fromAyah = head.first;
+          item.toAyah = tail.last;
+          item.units = tail.last - head.first + 1;
+        } else {
+          item.fromAyah = null;
+          item.toAyah = null;
+          item.units = null;
+        }
+      }
       if (item.type === 'new') {
         // الجديد لا يتجاوز المدى المعروض
         item.newFromPage = Math.max(from, Math.min(item.newFromPage || from, to));
@@ -913,12 +1038,24 @@ exports.regenerate = async (req, res) => {
         const unit = b.amountUnit === 'page'
           ? 'page'
           : (b.amountUnit === 'part' ? 'part' : cfg.amountUnit);
-        const last = termLastPage({
+
+        /**
+         * **والاتجاهُ يُقرأ هنا كما يُقرأ في التوليد الأول.**
+         *
+         * وكان هذا الموضع يحسب آخرَ الصفحات صاعداً دائماً: فمن جدولُه
+         * نازلٌ من ٥٤٢ وله أربعون صفحةً كان يُكتب له ٥٨١ — وهي في الاتجاه
+         * الآخر تماماً — والصوابُ ٥٤١، وهي **قبل** بدايته.
+         *
+         * وكان يكتب `lastPage` ولا يكتب `pages`، والنازلُ لا يُوصَف
+         * بطرفين. فيبقى العددُ القديم فيُقسَّم غيرُ ما طُلب.
+         */
+        const span = termSpan({
           firstPage: cfg.firstPage,
           amount: b.amount,
-          amountUnit: unit
+          amountUnit: unit,
+          direction: cfg.direction
         });
-        if (!last) {
+        if (!span) {
           return res.status(400).json({
             success: false,
             message: 'كميةُ الفصل رقمٌ صحيح (١ فأكثر)'
@@ -926,7 +1063,31 @@ exports.regenerate = async (req, res) => {
         }
         cfg.amount = Number(b.amount);
         cfg.amountUnit = unit;
-        cfg.lastPage = last;
+
+        /**
+         * ووعاءُ المراجعة يُدار على الكمية الجديدة لا يبقى على القديمة.
+         *
+         * التسلسلُ المحفوظ مُدارٌ على كميةٍ مضت، فلا يُقصّ ولا يُمدّ كما
+         * هو — بل يُستخرَج وعاؤه (محفوظُ الطالب) ثم يُدار من جديد. ومن
+         * أوقف الدورانَ يُقصَر عليه ولا يُدار عليه ما لم يقصده.
+         *
+         * **والقصرُ ليس صمتاً**: من أوقف الدورانَ ثم طلب أكثرَ من محفوظ
+         * الطالب يُقصَر على محفوظه — إذ لا يُراجَع ما لم يُحفَظ — ويُكتب
+         * `pages` بطول ما وقع فعلاً، فتظهر بقيّةُ اللقاءات «لا مقرّر»
+         * في جدوله. فالخبرُ في الجدول لا في رسالةٍ تُقرأ مرّةً وتُنسى.
+         */
+        if (Array.isArray(cfg.sequence) && cfg.sequence.length > 0) {
+          const vessel = cycleVessel(cfg.sequence);
+          const seq = cfg.cycle === false
+            ? vessel.slice(0, span.pages)
+            : cycleSequence(vessel, span.pages);
+          cfg.sequence = seq;
+          cfg.pages = seq.length;
+          cfg.lastPage = seq[seq.length - 1];
+        } else {
+          cfg.pages = span.pages;
+          cfg.lastPage = span.lastPage;
+        }
       }
 
       if (b.meetings != null && b.meetings !== '') {
@@ -976,6 +1137,25 @@ exports.regenerate = async (req, res) => {
           }
         }
         cfg.meetings = want;
+      }
+
+      /**
+       * **ويُعاد اشتقاقُ المكيال بعد كل تعديل.**
+       *
+       * فالحكمُ («أتفيض اللقاءاتُ عن الصفحات فتُقسَم آيات؟») مبنيٌّ على
+       * الكمية وعدد اللقاءات — وهما بالضبط ما يُعدَّل هنا. وكان يُقرَّر
+       * مرّةً عند الإسناد ثم لا يُراجَع: تُنقَص الكميةُ من عشرين صفحةً
+       * إلى خمسٍ على خمسةَ عشرَ لقاءً، فتعود اللقاءاتُ الفارغةُ التي
+       * وُضعت القسمةُ بالآيات لرفعها.
+       *
+       * ويُقلَب في الوجهين: يصير آياتٍ إن فاضت، ويعود صفحاتٍ إن كفت —
+       * فتفتيتُ الصفحة حيث لا حاجةَ إليه يُثقل البطاقة بلا فائدة.
+       */
+      if (cfg.splitBy === 'ayah'
+          && Number(cfg.meetings) > Number(cfg.pages)) {
+        cfg.unitKind = 'ayah';
+      } else {
+        delete cfg.unitKind;
       }
 
       progress.config = cfg;
@@ -1079,3 +1259,7 @@ exports.deleteProgress = async (req, res) => {
     res.status(500).json({ success: false, message: 'حدث خطأ في الحذف' });
   }
 };
+
+// تُكشَف للاختبار وحده: هي دالّةٌ خالصةٌ على `{ config, items }` وإن كانت
+// تُستدعى بوثيقةٍ من قاعدة البيانات، وعطبُها لا يظهر إلّا عند أوّل تعديل.
+exports._rebalance = rebalance;

@@ -1,6 +1,8 @@
 /// الخطة الفصلية بطبقاتها: إطارُ الدار الزمني، ولقاءاتُ الطالب، ومؤشرات
 /// إنجاز الأهداف.
 
+import '../utils/arabic_plural.dart';
+
 int? _int(dynamic v) {
   if (v == null) return null;
   if (v is num) return v.toInt();
@@ -82,6 +84,10 @@ class MeetingSide {
   /// السورُ التي في مقرَّر اللقاء — يحسبها الخادم ويُرسلها
   final String surahs;
 
+  /// مقرَّرُ اللقاء بالآيات حين تكون الآيةُ مكيالَ القسمة
+  final int? fromAyah;
+  final int? toAyah;
+
   const MeetingSide({
     required this.progressId,
     required this.type,
@@ -98,6 +104,8 @@ class MeetingSide {
     this.edited = false,
     this.note = '',
     this.surahs = '',
+    this.fromAyah,
+    this.toAyah,
   });
 
   factory MeetingSide.fromJson(Map<String, dynamic> j) => MeetingSide(
@@ -118,17 +126,26 @@ class MeetingSide {
         edited: j['edited'] == true,
         note: '${j['note'] ?? ''}',
         surahs: '${j['surahs'] ?? ''}',
+        fromAyah: _int(j['fromAyah']),
+        toAyah: _int(j['toAyah']),
       );
 
   bool get isTest => type == 'test';
   bool get isDone => status == 'done';
   bool get isAbsent => status == 'absent';
 
+  /// قُسّم هذا اللقاء بالآيات لا بالصفحات
+  bool get byAyah => fromAyah != null && toAyah != null;
+
+  /// ولا مقرَّرَ له: صفرُ صفحاتٍ **وصفرُ آيات** — فكسرُ الصفحة قد
+  /// يُقرَّب إلى صفرٍ وفيه آياتٌ تُسمَّع
+  bool get isEmpty => pages == 0 && !byAyah;
+
   /// المدى كما يُقرأ: «الصفحات ٢٢-٢٥» أو «الصفحة ٢٢»
   String get rangeLabel {
     final from = newFromPage ?? fromPage;
     final to = newToPage ?? toPage;
-    if (pages == 0) return 'لا مقرّر';
+    if (isEmpty) return 'لا مقرّر';
     return from == to ? 'الصفحة $from' : 'الصفحات $from-$to';
   }
 
@@ -136,12 +153,22 @@ class MeetingSide {
   ///
   /// و«الصفحة ٥٤٢» وحدها لا يعرف منها الشيخُ ما يُسمّعه حتى يفتح
   /// المصحف.
+  /// ولا سورةَ لما لا مقرَّرَ له — «لا مقرّر — المجادلة» تناقضٌ يُقرأ
   String get rangeWithSurah =>
-      surahs.isEmpty ? rangeLabel : '$rangeLabel — $surahs';
+      (surahs.isEmpty || isEmpty) ? rangeLabel : '$rangeLabel — $surahs';
 
-  String get pagesLabel => pages == 0
-      ? '—'
-      : (pages == 1 ? 'صفحة واحدة' : '$pages صفحات');
+  /// حجمُ المقرَّر: صفحاتٍ أو آيات — وبالكسر حين يكون كسراً.
+  ///
+  /// و«٠٫٥٥ صفحات» لا تُقرأ، فمن قُسّم له بالآيات يُقال له عددُ آياته:
+  /// «١١ آية» خبرٌ يُعمَل به، وكسرُ الصفحة حسابٌ داخليّ.
+  ///
+  /// **والعددُ يُعدّ على مذاهب العربية الأربعة** لا على مذهبٍ واحد:
+  /// كان يُكتب «$n آية» لكلّ ما فوق الواحد، فيُقرأ «٢ آية» و«٥ آية».
+  String get pagesLabel {
+    if (byAyah) return ayahCount(toAyah! - fromAyah! + 1);
+    if (pages == 0) return '—';
+    return pageCount(pages);
+  }
 }
 
 /// لقاءٌ واحد كما يُعرَض في بطاقته: فيه حفظُه ومراجعتُه معاً

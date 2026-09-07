@@ -8,7 +8,12 @@ import '../../widgets/common.dart';
 
 /// شاشة ما بعد التسجيل: إنشاء دار جديدة أو الانضمام لدار برمز دعوة
 class OnboardingScreen extends StatefulWidget {
-  const OnboardingScreen({super.key});
+  /// الوضع الذي تُفتح عليه: `join` يفتح نموذج رمز الدعوة رأساً.
+  /// تُمرَّر من شاشة الانتظار: صاحبُها جاء ينضمّ، فلا يُعرَض عليه
+  /// الاختيارُ من أوّله ثم يُطلَب منه كبسةٌ أخرى.
+  final String? initialMode;
+
+  const OnboardingScreen({super.key, this.initialMode});
 
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
@@ -17,6 +22,14 @@ class OnboardingScreen extends StatefulWidget {
 class _OnboardingScreenState extends State<OnboardingScreen> {
   // null = شاشة الاختيار، create = إنشاء دار، join = انضمام
   String? _mode;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialMode == 'join' || widget.initialMode == 'create') {
+      _mode = widget.initialMode;
+    }
+  }
 
   final _createFormKey = GlobalKey<FormState>();
   final _joinFormKey = GlobalKey<FormState>();
@@ -61,13 +74,18 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     if (!_joinFormKey.currentState!.validate()) return;
 
     final auth = Provider.of<AuthProvider>(context, listen: false);
+    // يُسأل قبل الانضمام: بعده تكون الدارُ قد تبدّلت فلا يُعرف من أين جاء
+    final camePending = auth.institutePending;
     final success =
         await auth.joinInstitute(_inviteCodeController.text.trim());
 
     if (!mounted) return;
     if (success) {
       showAppSnackBar(context, 'تم الانضمام للدار بنجاح!');
-      if (context.canPop()) {
+      // القادمُ من شاشة الانتظار لا يُعاد إليها: انضمامُه أخرجه منها،
+      // والحارسُ لا يدفع أحداً عن `/pending` — إنّما يدفع إليها. فلو
+      // رجعنا خطوةً لبقي ينظر إلى شاشةٍ لم تعد حالَه.
+      if (context.canPop() && !camePending) {
         context.pop();
       } else {
         context.go('/');
@@ -132,14 +150,24 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 40),
-        _ChoiceCard(
-          icon: Icons.add_business_rounded,
-          title: 'إنشاء دار جديدة',
-          subtitle: 'أنا مدير دار وأريد إدارتها عبر التطبيق',
-          color: AppTheme.primaryColor,
-          onTap: () => setState(() => _mode = 'create'),
-        ),
-        const SizedBox(height: 16),
+        // من له دارٌ معلّقةٌ لا يُنشئ ثانية: الثانيةُ تصير داره النشِطة
+        // وهي معلّقةٌ أيضاً، فيُحبَس في شاشة الانتظار مرّتين، وتُراجَع
+        // الإدارةُ دارَه الأولى فلا يرى أثر موافقتها. جاء ينضمّ فلينضمّ.
+        //
+        // **إلّا المردودَ فبابُه مفتوح.** طلبُه فُصل فيه، فلا موافقةَ
+        // تُنتظَر ولا حَبْسَ يُخشى؛ ولو أُغلق عنه البابُ لم يبقَ له إلّا
+        // رمزُ دعوةٍ قد لا يملكه. والخادمُ يُجيبه: المردودةُ لا تُحسب
+        // عليه داراً يُديرها.
+        if (!auth.institutePending || auth.instituteRejected) ...[
+          _ChoiceCard(
+            icon: Icons.add_business_rounded,
+            title: 'إنشاء دار جديدة',
+            subtitle: 'أنا مدير دار وأريد إدارتها عبر التطبيق',
+            color: AppTheme.primaryColor,
+            onTap: () => setState(() => _mode = 'create'),
+          ),
+          const SizedBox(height: 16),
+        ],
         _ChoiceCard(
           icon: Icons.group_add_rounded,
           title: 'الانضمام لدار',

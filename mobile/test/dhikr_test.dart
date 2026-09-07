@@ -132,12 +132,35 @@ void main() {
       expect(bundle.categories, isNotEmpty);
       expect(bundle.items, isNotEmpty);
 
-      // كلُّ ذكرٍ في بابٍ موجود، وله نصٌّ ومرجع
+      // كلُّ ذكرٍ في بابٍ موجود، وله نصّ.
+      //
+      // **وإسنادٌ** — وموضعُه يختلف باختلاف الباب والقاعدةُ واحدة:
+      // الأذكارُ مرجعُها حقلٌ مستقلّ، ومتونُ الحفظ تخريجُها مذيَّلٌ
+      // بمتنها في أصلها المطبوع («… [رواه مسلم]»). ولو انتُزع منه
+      // ليُوضَع في الحقل لَقُصَّ المتن — وقصُّه بالحدس أخطرُ من حقلٍ
+      // فارغ. فيُختبَر المعنى لا موضعُه.
       final keys = bundle.categories.map((c) => c.key).toSet();
+      final paged = bundle.categories
+          .where((c) => c.isPaged)
+          .map((c) => c.key)
+          .toSet();
+      final isnad = RegExp(
+          r'(رواه|رويناه|أخرجه|متفق عليه|الصحيحين|صحيحيهما|رواية)');
+      final harakat = RegExp('[\u064B-\u0652\u0670\u0640]');
+      String bare(String t) => t.replaceAll(harakat, '');
+
       for (final d in bundle.items) {
         expect(keys, contains(d.category), reason: 'ذكرٌ بلا باب: ${d.key}');
         expect(d.text.trim(), isNotEmpty, reason: 'ذكرٌ بلا نصّ: ${d.key}');
-        expect(d.source.trim(), isNotEmpty, reason: 'ذكرٌ بلا مرجع: ${d.key}');
+        if (paged.contains(d.category)) {
+          expect(
+            d.source.trim().isNotEmpty || isnad.hasMatch(bare(d.text)),
+            isTrue,
+            reason: 'متنٌ بلا إسنادٍ في حقله ولا في نصّه: ${d.key}',
+          );
+        } else {
+          expect(d.source.trim(), isNotEmpty, reason: 'ذكرٌ بلا مرجع: ${d.key}');
+        }
       }
 
       // ولا مفتاحَ مكرَّر
@@ -150,6 +173,37 @@ void main() {
       final bundle = DhikrBundle.fromJson(
           Map<String, dynamic>.from(jsonDecode(file.readAsStringSync()) as Map));
       expect(bundle.itemsOf('istikhara'), isNotEmpty);
+    });
+
+    /// والمتونُ فيه كذلك — ومن لا شبكةَ عنده يحفظ منها، فلا تُترك
+    /// للخادم وحده.
+    test('والمتونُ مرفقةٌ معه: الأربعون والجزرية', () {
+      final file = File('assets/dhikr.json');
+      final bundle = DhikrBundle.fromJson(
+          Map<String, dynamic>.from(jsonDecode(file.readAsStringSync()) as Map));
+
+      expect(bundle.itemsOf('nawawi40'), isNotEmpty);
+
+      final jaz = bundle.itemsOf('jazariyyah');
+      expect(jaz, hasLength(17), reason: 'فصلٌ لكل صفحة — سبعةَ عشرَ فصلاً');
+      expect(jaz.first.title, 'المقدمة');
+      expect(jaz.last.title, 'الخاتمة');
+
+      // مئةٌ وتسعةُ أبيات، كلُّ بيتٍ شطران
+      final verses = jaz.expand((d) => d.text.split('\n\n')).toList();
+      expect(verses, hasLength(109));
+      for (final v in verses) {
+        expect(v.split('\n'), hasLength(2), reason: 'بيتٌ ليس شطرين: $v');
+      }
+
+      // **والبابُ نظمٌ** — وعليه يُوسَّط ولا تُسوَّى أطرافُه
+      final cat = bundle.categoryOf('jazariyyah');
+      expect(cat, isNotNull);
+      expect(cat!.isVerse, isTrue);
+      expect(cat.isPaged, isTrue);
+      // والأذكارُ نثرٌ تُقرأ قائمةً — فالفرقُ محفوظٌ لا مُسوّى
+      expect(bundle.categoryOf('morning')!.isVerse, isFalse);
+      expect(bundle.categoryOf('nawawi40')!.isVerse, isFalse);
     });
   });
 }

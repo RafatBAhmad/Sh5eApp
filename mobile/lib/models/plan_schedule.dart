@@ -29,8 +29,16 @@ class PlanTrack {
   final String mode;
 
   /// كمية الفصل في النمط الكمّي، ووحدتُها: 'page' أو 'part'
+  /// أو 'memorized' = **كلُّ محفوظه** (للمراجعة وحدها): تُقسَم أجزاؤه
+  /// المحفوظة كلُّها على لقاءات الفصل بلا أن يُكتب عدد، فيتبع العددُ
+  /// الطالبَ ولا يُطارَد بالتعديل كلّما زاد محفوظُه.
   final int? amount;
   final String amountUnit;
+
+  /// مكيالُ القسمة حين تفيض اللقاءات عن المادّة:
+  ///   'page' الصفحةُ أصغرُ ما يُقسَم، فما فاض بلا مقرَّر (الأصل)
+  ///   'ayah' تُقسَم الصفحاتُ آياتٍ فلا يبقى لقاءٌ فارغ
+  final String splitBy;
 
   /// اتجاه الحفظ: 'auto' يُستنبَط من محفوظ الطالب، أو 'asc' صاعداً من
   /// الجزء الأول، أو 'desc' نازلاً من الثلاثين.
@@ -54,12 +62,21 @@ class PlanTrack {
     this.mode = 'range',
     this.amount,
     this.amountUnit = 'part',
+    this.splitBy = 'page',
     this.direction = 'auto',
     this.cycle = true,
   });
 
   bool get isQuantity => mode == 'quantity';
-  String get amountUnitLabel => amountUnit == 'page' ? 'صفحة' : 'جزء';
+
+  /// «كلُّ محفوظه»: لا كميةَ تُكتب — تُحسَب لكل طالبٍ من محفوظه هو
+  bool get followsStudent => amountUnit == 'memorized';
+
+  String get amountUnitLabel => switch (amountUnit) {
+        'page' => 'صفحة',
+        'memorized' => 'محفوظه',
+        _ => 'جزء',
+      };
 
   static int? _int(dynamic v) {
     if (v == null) return null;
@@ -80,7 +97,10 @@ class PlanTrack {
       startFrom: m['startFrom'] == 'student' ? 'student' : 'plan',
       mode: m['mode'] == 'quantity' ? 'quantity' : 'range',
       amount: _int(m['amount']),
-      amountUnit: m['amountUnit'] == 'page' ? 'page' : 'part',
+      amountUnit: const ['page', 'memorized'].contains(m['amountUnit'])
+          ? '${m['amountUnit']}'
+          : 'part',
+      splitBy: m['splitBy'] == 'ayah' ? 'ayah' : 'page',
       direction: const ['asc', 'desc'].contains(m['direction'])
           ? '${m['direction']}'
           : 'auto',
@@ -100,6 +120,7 @@ class PlanTrack {
         'mode': mode,
         'amount': amount,
         'amountUnit': amountUnit,
+        'splitBy': splitBy,
         'direction': direction,
         'cycle': cycle,
       };
@@ -116,6 +137,7 @@ class PlanTrack {
     String? mode,
     int? amount,
     String? amountUnit,
+    String? splitBy,
     String? direction,
     bool? cycle,
   }) =>
@@ -131,6 +153,7 @@ class PlanTrack {
         mode: mode ?? this.mode,
         amount: amount ?? this.amount,
         amountUnit: amountUnit ?? this.amountUnit,
+        splitBy: splitBy ?? this.splitBy,
         direction: direction ?? this.direction,
         cycle: cycle ?? this.cycle,
       );
@@ -151,6 +174,12 @@ class PlanItem {
   final int? newFromPage;
   final int? newToPage;
   final num pages;
+
+  /// مقرَّرُ اللقاء بالآيات حين تكون الآيةُ مكيالَ القسمة — بالترقيم
+  /// المتّصل من أوّل الفاتحة. و`surahs` يحمل وصفَه المقروء
+  /// («المجادلة ١–٦»)، فلا يُترجَم الرقمُ في الهاتف.
+  final int? fromAyah;
+  final int? toAyah;
   final int? part;
   final int? testNumber;
 
@@ -177,6 +206,8 @@ class PlanItem {
     required this.pages,
     this.newFromPage,
     this.newToPage,
+    this.fromAyah,
+    this.toAyah,
     this.part,
     this.testNumber,
     this.status = 'pending',
@@ -201,6 +232,8 @@ class PlanItem {
         newFromPage: _int(j['newFromPage']),
         newToPage: _int(j['newToPage']),
         pages: (j['pages'] is num) ? j['pages'] as num : 0,
+        fromAyah: _int(j['fromAyah']),
+        toAyah: _int(j['toAyah']),
         part: _int(j['part']),
         testNumber: _int(j['testNumber']),
         status: const ['pending', 'done', 'absent'].contains(j['status'])
@@ -224,16 +257,37 @@ class PlanItem {
     return isTest ? 'اختبار $testNumber$p' : 'حفظ$p';
   }
 
+  /// **لقاءٌ بلا مقرَّر** — يقع حين تفيض اللقاءاتُ عن الصفحات.
+  ///
+  /// فخمسون لقاءً لأربعين صفحةً تُوزَّع عليها الصفحاتُ فيبقى عشرةُ
+  /// لقاءاتٍ بلا جديد، مبثوثةً بينها لا مجموعةً في آخرها.
+  bool get isRest => !isTest && pages == 0 && fromAyah == null;
+
+  /// قُسّم هذا اللقاء بالآيات لا بالصفحات
+  bool get byAyah => fromAyah != null && toAyah != null;
+
   /// مدى التسميع: «الصفحات ١-١٠» أو «الصفحة ٦»
-  String get rangeLabel =>
-      fromPage == toPage ? 'الصفحة $fromPage' : 'الصفحات $fromPage-$toPage';
+  ///
+  /// وما لا مقرَّرَ له لا يُسمّى له صفحة. والبياناتُ تحمل للقاء الفارغ
+  /// رقمَ الصفحة التالية (الحقلان مطلوبان في النموذج)، فكان يُقرأ
+  /// «الصفحة ٥٤٧ — ٠ ص» ثم يليه «الصفحة ٥٤٧ — ١ ص»: صفحةٌ مكرّرة في
+  /// الظاهر، وإنّما الأولى راحةٌ لا تسميعَ فيها.
+  String get rangeLabel {
+    if (isRest) return 'لا مقرّر';
+    // وبالآيات تُذكَر الصفحةُ ويُذكَر معها موضعُها منها: «ص٥٤٢» وحدها
+    // لا تقول للطالب أيَّ ستٍّ من آياتها يُسمّع
+    final page = fromPage == toPage
+        ? 'الصفحة $fromPage'
+        : 'الصفحات $fromPage-$toPage';
+    return page;
+  }
 
   /// المدى ومعه السورة: «الصفحة ٥٤٢ — المجادلة».
   ///
   /// و«الصفحة ٥٤٢» وحدها لا تقول للطالب شيئاً، ولا يعرف الشيخُ منها
   /// ما يُسمّعه حتى يفتح المصحف.
   String get rangeWithSurah =>
-      surahs.isEmpty ? rangeLabel : '$rangeLabel — $surahs';
+      (surahs.isEmpty || isRest) ? rangeLabel : '$rangeLabel — $surahs';
 
   /// الجديد في هذا اللقاء وحده — ما بعده تراكمٌ لتثبيته
   String? get newLabel {
