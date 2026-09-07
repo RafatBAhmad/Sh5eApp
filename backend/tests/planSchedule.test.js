@@ -146,3 +146,50 @@ describe('الحدود والمدخلات المعطوبة', () => {
     ).toHaveLength(0);
   });
 });
+
+/**
+ * وعاءُ المراجعة: ما حفظه الطالب لا ما هو فيه.
+ *
+ * وهذا ما شكا منه أهلُ الدار في أوّل استعمال: بطاقةُ اللقاء تقول
+ * «الحفظ: ص٥٤٢» و«المراجعة: ص٥٤٢» — الصفحةُ نفسُها تُسمَّع مرّتين في
+ * اليوم الواحد. والمراجعةُ إنّما تكون فيما استقرّ، فوعاؤها ما أتمّه.
+ */
+describe('مدى المحفوظ', () => {
+  const { memorizedSpan } = require('../src/utils/planSchedule');
+
+  it('النازلُ يبدأ مراجعتَه بأوّل ما حفظ — الجزء الثلاثين', () => {
+    // من حفظ ٣٠ و٢٩: وعاؤه ٥٨٢ فما بعدها، ٤٣ صفحةً (٢٣ + ٢٠)
+    expect(memorizedSpan([30, 29], 'desc')).toEqual({
+      firstPage: 582,
+      pages: 43
+    });
+  });
+
+  it('والصاعدُ بالجزء الأول', () => {
+    // الجزء الأول ٢١ صفحةً والثاني ٢٠
+    expect(memorizedSpan([1, 2], 'asc')).toEqual({ firstPage: 1, pages: 41 });
+  });
+
+  it('ولا يُعَدّ إلا المتتابع — فالمنقطعُ ليس وعاءً متّصلاً', () => {
+    // حفظ ٣٠ و٢٨ ولم يحفظ ٢٩: المتتابع من الثلاثين واحدٌ فقط
+    expect(memorizedSpan([30, 28], 'desc')).toEqual({
+      firstPage: 582,
+      pages: 23
+    });
+  });
+
+  it('ومن لا محفوظَ له لا مراجعةَ عليه', () => {
+    expect(memorizedSpan([], 'desc')).toBeNull();
+    expect(memorizedSpan([15], 'asc')).toBeNull();
+  });
+
+  it('ووعاءُ المراجعة غيرُ موضع الحفظ — وهذا أصلُ الشكوى', () => {
+    const parts = [30, 29];
+    const review = memorizedSpan(parts, 'desc');
+    // الحفظُ التالي: أوّلُ الجزء ٢٨
+    const memorize = partFirstPage(28);
+    expect(review.firstPage).not.toBe(memorize);
+    expect(review.firstPage).toBe(582);
+    expect(memorize).toBe(542);
+  });
+});

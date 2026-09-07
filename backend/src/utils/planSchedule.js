@@ -222,9 +222,41 @@ function generateSchedule({
   return { items, totalPages: total, truncated: stopped };
 }
 
+/**
+ * مدى ما حفظه الطالب فعلاً — **وهو وعاءُ المراجعة.**
+ *
+ * والمراجعةُ لا تكون فيما يحفظه اليوم: يُسمّع الجديدَ حفظاً، ويُسمّع
+ * ما استقرّ عنده مراجعةً. فوعاؤها ما أتمّه لا ما هو فيه.
+ *
+ * ويُمشى فيه بترتيب حفظه: من حفظ نازلاً بدأ مراجعتَه بالجزء الثلاثين
+ * (أوّلِ ما حفظ) ثم التاسع والعشرين — بالتسلسل نفسِه الذي يُبنى به
+ * جدولُ الحفظ، فلا يقفز بين الأجزاء قفزةً لا معنى لها.
+ *
+ * @returns {{firstPage:number, pages:number}|null} `null` لمن لا محفوظَ له
+ */
+function memorizedSpan(parts, direction) {
+  const list = [...new Set((parts || []).map(Number))];
+  const has = (n) => list.includes(n);
+  let run = 0;
+  while (run < 30 && has(direction === 'desc' ? 30 - run : 1 + run)) run += 1;
+  if (run <= 0) return null;
+
+  // الأجزاءُ المتتابعة بترتيب حفظها
+  const juz = [];
+  for (let k = 0; k < run; k += 1) {
+    juz.push(direction === 'desc' ? 30 - k : 1 + k);
+  }
+  const pages = juz.reduce(
+    (sum, n) => sum + (partLastPage(n) - partFirstPage(n) + 1),
+    0
+  );
+  return { firstPage: partFirstPage(juz[0]), pages };
+}
+
 module.exports = {
   generateSchedule,
   pageSequence,
+  memorizedSpan,
   partFirstPage,
   partLastPage,
   partOfPage,
