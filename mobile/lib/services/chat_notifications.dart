@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:path_provider/path_provider.dart';
@@ -133,6 +134,22 @@ class ChatNotifications {
     } catch (_) {}
   }
 
+  /// صورةُ المرسِل أيقونةً — من Data URI، و`null` إن لم تكن أو تعذّرت.
+  ///
+  /// ولا تُرمى الرسالةُ لأجل صورةٍ لم تُفكّ: الصورةُ زينةٌ والنصُّ هو
+  /// المقصود.
+  static ByteArrayAndroidIcon? _iconOf(String avatar) {
+    final at = avatar.indexOf('base64,');
+    if (at < 0) return null;
+    try {
+      final bytes = base64Decode(avatar.substring(at + 7));
+      if (bytes.isEmpty) return null;
+      return ByteArrayAndroidIcon(Uint8List.fromList(bytes));
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// أهي رسالةُ محادثة؟ — الخادم يُعلّمها، والقديمُ يُستدَلّ عليه بالوجهة
   static bool isChatPush(Map<String, dynamic> data) =>
       data['kind'] == 'chat' ||
@@ -182,6 +199,9 @@ class ChatNotifications {
     } catch (_) {}
 
     final me = const Person(name: 'أنا', key: 'me');
+    // وصورةُ المرسِل تُعلَّق على رسائله في الإشعار — والصورُ في هذا
+    // التطبيق Data URI، فتُفكّ إلى بايتاتٍ مرّةً واحدة لا لكل رسالة
+    final icon = _iconOf('${data['senderAvatar'] ?? ''}');
     final messages = history
         .map((m) => Message(
               '${m['text']}',
@@ -190,6 +210,9 @@ class ChatNotifications {
               Person(
                 name: '${m['who']}'.isEmpty ? 'رسالة' : '${m['who']}',
                 key: '${m['who']}',
+                // ولا تُعلَّق إلا على صاحبها: التاريخُ قد يحمل رسائلَ
+                // من غيره في المحادثة الجماعية
+                icon: '${m['who']}' == sender ? icon : null,
               ),
             ))
         .toList();

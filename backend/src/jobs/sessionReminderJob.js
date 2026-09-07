@@ -82,24 +82,64 @@ async function runReminderCycle(now = new Date(), leads = [60, 30, 10], windowMi
   const groups = await Group.find({ isActive: { $ne: false } })
     .select('name institute teacher schedule')
     .lean();
+  if (groups.length === 0) return 0;
+
+  /**
+   * **وقراراتُ اليوم تُقرأ دفعةً واحدة لا استعلامَين لكلّ حلقة.**
+   *
+   * كان الاستعلامُ قبل هذا يُصفّي بيوم الأسبوع في القاعدة فيرجع حلقاتِ
+   * اليوم وحدها. ولمّا صار يومُ كلِّ حلقةٍ تابعاً لمنطقة دارها لم يعد
+   * ذلك ممكناً — فتُقرأ كلُّها. ولو تُرك لكلِّ حلقةٍ استعلاماها لَصارت
+   * الدورةُ (كلَّ خمس دقائق) مئاتِ الرحلات إلى القاعدة.
+   *
+   * وأيامُ الدور محدودةٌ مهما كثرت الحلقات: منطقتان أو ثلاث، ويومان
+   * على أكثر تقدير. فتُجمَع أيامُها ثم تُقرأ قراراتُها كلُّها بـ`$in`.
+   */
+  const dayOfGroup = new Map();
+  const days = new Set();
+  for (const g of groups) {
+    const d = zonedDayStart(now, zoneOf(g.institute));
+    dayOfGroup.set(String(g._id), d);
+    days.add(d.getTime());
+  }
+  const dayList = [...days].map((t) => new Date(t));
+
+  const decisions = await SessionCancellation.find({
+    group: { $in: groups.map((g) => g._id) },
+    $or: [
+      { date: { $in: dayList } },
+      { postponedDate: { $in: dayList } }
+    ]
+  }).select('group date postponedTo postponedDate').lean();
+
+  /** قرارُ يومِ الحلقة نفسِه: «الحلقة:اليوم» ← القرار */
+  const decisionOf = new Map();
+  /** ما نُقل إلى يومِ الحلقة من أيامٍ أخرى */
+  const movedInto = new Map();
+  for (const d of decisions) {
+    const g = String(d.group);
+    decisionOf.set(`${g}:${new Date(d.date).getTime()}`, d);
+    if (d.postponedDate && d.postponedTo) {
+      const k = `${g}:${new Date(d.postponedDate).getTime()}`;
+      if (!movedInto.has(k)) movedInto.set(k, []);
+      movedInto.get(k).push(d);
+    }
+  }
 
   let sent = 0;
 
   for (const group of groups) {
     const zone = zoneOf(group.institute);
     const { dayName, minutes: nowMinutes, ymd } = zonedNow(now, zone);
-    const dayStart = zonedDayStart(now, zone);
+    const dayStart = dayOfGroup.get(String(group._id));
+    const at = `${group._id}:${dayStart.getTime()}`;
 
     // قرار اليوم في هذه الحلقة: إلغاءٌ فلا تذكير، أو تأجيلٌ فالتذكير
     // على الوقت الجديد — ومن ذُكِّر بموعدٍ أُجّل ذهب إلى لا أحد
-    const [decision, movedIn] = await Promise.all([
-      SessionCancellation.findOne({ group: group._id, date: dayStart })
-        .select('postponedTo postponedDate').lean(),
-      // **وما نُقل إلى هذا اليوم من أيامٍ أخرى** — ولا موعدَ له في جدول
-      // الحلقة، فلو لم يُسأل عنه صراحةً لم يُذكَّر به أحد
-      SessionCancellation.find({ group: group._id, postponedDate: dayStart })
-        .select('postponedTo date').lean()
-    ]);
+    const decision = decisionOf.get(at) || null;
+    // **وما نُقل إلى هذا اليوم من أيامٍ أخرى** — ولا موعدَ له في جدول
+    // الحلقة، فلو لم يُسأل عنه صراحةً لم يُذكَّر به أحد
+    const movedIn = movedInto.get(at) || [];
 
     /** مواعيدُ اليوم: ما في الجدول بعد طرح المنقول، وما نُقل إليه */
     const times = [];

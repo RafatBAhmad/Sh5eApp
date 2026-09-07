@@ -347,7 +347,33 @@ async function editRoomMembers({ chatId, actor, action, userIds, allowedIds }) {
   return { members: remaining };
 }
 
+/**
+ * وثيقةُ غرفةٍ كما هي في Firestore — أو `null` إن لم تُوجَد أو تعذّرت.
+ *
+ * وبها يُتحقَّق في الخادم ممّا لا يُؤخَذ من العميل: أعضاءُ الغرفة
+ * واسمُها ونوعُها. والغرفُ في Firestore لا في المستودع، فلولا هذه لَما
+ * كان للخادم سبيلٌ إلى معرفة من في الغرفة.
+ */
+async function readRoom(chatId) {
+  const firestore = db();
+  if (!firestore || !chatId) return null;
+  try {
+    const snap = await firestore.collection('chats').doc(String(chatId)).get();
+    if (!snap.exists) return null;
+    const d = snap.data() || {};
+    return {
+      id: String(chatId),
+      type: String(d.type || ''),
+      name: String(d.name || ''),
+      members: Array.isArray(d.members) ? d.members.map(String) : []
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
 module.exports = {
+  readRoom,
   editRoomMembers,
   syncCircleRoom,
   syncCircleRoomAsync,

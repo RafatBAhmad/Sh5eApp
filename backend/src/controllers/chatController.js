@@ -8,7 +8,8 @@ const {
   syncGeneralRoom,
   createCustomRoom,
   editRoomMembers,
-  roomId
+  roomId,
+  readRoom
 } = require('../services/chatRooms');
 const { pushToRecipients } = require('../utils/notify');
 
@@ -435,12 +436,35 @@ exports.syncAllRooms = async (req, res) => {
 // @access  Private (institute members)
 exports.notifyMessage = async (req, res) => {
   try {
-    const {
-      recipientIds, title, body, chatId,
-      senderName, senderAvatar, chatTitle, isGroup, text
-    } = req.body;
+    const { recipientIds, title, body, chatId, text } = req.body;
     if (!Array.isArray(recipientIds) || recipientIds.length === 0) {
       return res.status(200).json({ success: true }); // لا مستلمين
+    }
+
+    /**
+     * **هويّةُ المُرسِل من الجلسة لا من الطلب.**
+     *
+     * كان الاسمُ والصورةُ واسمُ المحادثة تُقرأ من `req.body` وتُبعَث كما
+     * هي، فتُبنى منها بطاقةُ إشعارٍ مقنعة. وأيُّ عضوٍ في الدار يستطيع
+     * استدعاء هذا المسار بيده — لا يمرّ بشيفرة المحادثة — فيصل بقيّةَ
+     * الأعضاء إشعارٌ باسم الشيخ وصورته: «أُلغيت الحلقة اليوم». والاسمُ
+     * والصورةُ عند الخادم أصلاً، فلا وجهَ لأخذهما من العميل.
+     *
+     * **والغرفةُ تشهد بالعضوية.** الغرفُ في Firestore لا في المستودع،
+     * فكان الخادم لا يعرف من فيها: يُصدَّق العميلُ في `chatId` كما
+     * يُصدَّق في الاسم. فتُقرأ الوثيقةُ الآن: لا يُشعِر إلا عضوٌ فيها،
+     * ولا يُشعَر إلا أعضاؤها، واسمُها ونوعُها منها لا من الطلب.
+     *
+     * وإن تعذّرت القراءةُ (Firebase غير مهيّأ) لم تُمنَع الرسالة: تُرسَل
+     * بهويّةٍ مشتقّةٍ من الجلسة — وهي المقصودة بالحماية — ولا يُحرَم
+     * الناسُ إشعاراتِهم لعطبٍ في طرفٍ ثالث.
+     */
+    const room = await readRoom(chatId);
+    if (room && !room.members.includes(req.user._id.toString())) {
+      return res.status(403).json({
+        success: false,
+        message: 'لست عضواً في هذه المحادثة'
+      });
     }
 
     // نتأكد أن المستلمين أعضاء في دار المرسِل (حماية) ونستبعد المرسِل.
@@ -453,7 +477,16 @@ exports.notifyMessage = async (req, res) => {
     }).select('_id');
     const targets = members
       .map((m) => m._id.toString())
-      .filter((id) => id !== req.user._id.toString());
+      .filter((id) => id !== req.user._id.toString())
+      // ولا يُشعَر بغرفةٍ من ليس فيها — ولو كان من الدار
+      .filter((id) => !room || room.members.includes(id));
+
+    const senderName = req.user.name || '';
+    const senderAvatar = req.user.avatar || '';
+    const isGroup = room ? room.type !== 'private' : false;
+    const chatTitle = room
+      ? (isGroup ? room.name : senderName)
+      : senderName;
 
     /**
      * ورسائلُ المحادثة تُرسَل **بياناتٍ محضة** لا إشعاراً جاهزاً.
@@ -475,10 +508,10 @@ exports.notifyMessage = async (req, res) => {
       data: {
         ...(chatId ? { deepLink: `/chat/${chatId}`, chatId } : {}),
         kind: 'chat',
-        senderName: (senderName || '').toString().slice(0, 60),
-        senderAvatar: (senderAvatar || '').toString(),
+        senderName: senderName.toString().slice(0, 60),
+        senderAvatar: senderAvatar.toString(),
         chatTitle: (chatTitle || title || '').toString().slice(0, 80),
-        isGroup: isGroup === true || isGroup === 'true' ? '1' : '0',
+        isGroup: isGroup ? '1' : '0',
         text: preview,
         sentAt: Date.now()
       }
