@@ -37,6 +37,7 @@ class _WakeCallsScreenState extends State<WakeCallsScreen> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => const _AlarmForm(),
     );
     if (saved == true && mounted) {

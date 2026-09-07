@@ -57,6 +57,7 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => PlanForm(
         studentId: widget.studentId,
         existing: existing,

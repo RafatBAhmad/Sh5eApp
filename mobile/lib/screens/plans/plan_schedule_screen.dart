@@ -70,6 +70,7 @@ class _PlanScheduleScreenState extends State<PlanScheduleScreen> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (sheetCtx) => SafeArea(
         child: SingleChildScrollView(
           child: Column(

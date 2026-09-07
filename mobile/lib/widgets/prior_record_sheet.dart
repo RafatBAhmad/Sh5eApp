@@ -40,6 +40,7 @@ Future<PriorRecord?> showPriorRecordSheet(
   final saved = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
+      useSafeArea: true,
     builder: (sheetContext) => StatefulBuilder(
       builder: (context, setSheet) => Padding(
         padding: EdgeInsets.only(

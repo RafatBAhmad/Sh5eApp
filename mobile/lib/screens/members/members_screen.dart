@@ -70,6 +70,7 @@ class _MembersScreenState extends State<MembersScreen> {
     final result = await showModalBottomSheet<Map<String, String>>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (context) => const _AddMemberSheet(),
     );
     if (result == null || !mounted) return;
@@ -124,6 +125,7 @@ class _MembersScreenState extends State<MembersScreen> {
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => _GlassSheet(
         child: Column(
@@ -453,6 +455,7 @@ class _MembersScreenState extends State<MembersScreen> {
     final selected = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _GlassSheet(
         child: Column(
@@ -679,6 +682,7 @@ class _MembersScreenState extends State<MembersScreen> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (sheetContext) => StatefulBuilder(
         builder: (ctx, setSheet) => SafeArea(
           child: Column(

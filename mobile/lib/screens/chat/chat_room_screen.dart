@@ -441,6 +441,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
       // القائمة صارت ستّة بنودٍ بعد التصوير المباشر، والورقة المعتادة
       // تُقصَر على تسعة أسداس الشاشة فتُقتطع — فنطلقها ونجعلها تُمرَّر
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => SafeArea(
         child: SingleChildScrollView(
           child: Column(
@@ -601,6 +602,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (sheetCtx) => StatefulBuilder(
         builder: (ctx, setSheet) {
           Future<void> importInto(
@@ -894,6 +896,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => SafeArea(
         child: SizedBox(
           // نصف الشاشة: تكفي لعرض بابٍ كاملٍ بلا أن تحجب المحادثة كلّها
@@ -1249,6 +1252,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     final chosen = await showModalBottomSheet<ChatRoom>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) {
           final shown = query.isEmpty
@@ -1521,6 +1525,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => SafeArea(
         child: ListView(
           shrinkWrap: true,
@@ -1568,6 +1573,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => SafeArea(
         child: ListView(
           shrinkWrap: true,

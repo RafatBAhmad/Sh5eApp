@@ -10,8 +10,11 @@ import '../../providers/study_plan_provider.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
-/// إدارة الخطط الدراسية العامة للدار (المدير/المشرف):
-/// إنشاء خطط أسبوعية/شهرية/فصلية وتعميمها حسب نوع فصل الطالب.
+/// إدارة الخطط الدراسية العامة للدار (المدير/المشرف).
+///
+/// وخطةُ الدار فصليّةٌ لا غير: **متى يبدأ الفصلُ ومتى ينتهي، وكم نريد
+/// فيه** — تُعمَّم حسب نوع فصل الطالب. ولا يُسأل فيها عن عدد اللقاءات
+/// ولا عن جدول المسارات: ذانك سؤالا الحلقة والطالب، ولكلّ طبقةٍ سؤالُها.
 class StudyPlansScreen extends StatefulWidget {
   /// عند تمريره تُعرض خطط هذه الحلقة بدل خطط الدار العامة
   final String? groupId;
@@ -52,6 +55,7 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
     final created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => PlanForm(groupId: widget.groupId),
     );
     if (created == true && mounted) {
@@ -63,6 +67,7 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => PlanForm(groupId: widget.groupId, existing: plan),
     );
     if (saved == true && mounted) {
@@ -83,6 +88,7 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => _KpisSheet(kpis: kpis),
     );
   }
@@ -127,6 +133,7 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
     final go = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
         builder: (c, setSheet) => SafeArea(
           child: SizedBox(
@@ -500,6 +507,20 @@ class _PlanFormState extends State<PlanForm> {
   bool get _isGroupPlan => widget.groupId != null;
   bool get _isStudentPlan => widget.studentId != null;
 
+  /// خطةُ الدار — **وهي فصليّةٌ بطبعها لا غير.**
+  ///
+  /// وكانت تُعرَض لها دوريّةٌ تُختار (أسبوعية/شهرية/فصلية) وعددُ لقاءاتٍ
+  /// وجدولُ مسارات. وذاك خلطٌ بين ثلاث طبقاتٍ لكلٍّ سؤالُها:
+  ///
+  ///   الدار    — متى يبدأ الفصلُ ومتى ينتهي، وكم نريد فيه
+  ///   الحلقة   — كم لقاءً لها فيه (٢٠ عند شيخٍ و٣٠ عند آخر)
+  ///   الطالب   — من أيّ صفحةٍ إلى أيّ صفحة، وكيف تُقسَّم
+  ///
+  /// فسؤالُ عدد اللقاءات في خطة الدار لا جوابَ له: الدارُ لا تعرفه،
+  /// وكلُّ حلقةٍ تعرف نفسَها. وجدولُ المسارات كذلك: مادّةُ الطالب تُحسب
+  /// من موضعه هو.
+  bool get _isInstitutePlan => !_isGroupPlan && !_isStudentPlan;
+
   @override
   void initState() {
     super.initState();
@@ -533,8 +554,9 @@ class _PlanFormState extends State<PlanForm> {
             ? Map<String, dynamic>.from(tracks['review'] as Map)
             : null);
       }
-    } else if (_isGroupPlan) {
-      // خطة الحلقة فصليةٌ بطبعها: تُشتقّ من فصل الدار
+    } else if (!_isStudentPlan) {
+      // خطّتا الدار والحلقة فصليّتان بطبعهما — ولا يُسأل عنه صاحبُهما.
+      // والفرديّةُ وحدها تحتمل ورداً أسبوعياً أو شهرياً
       _period = 'term';
     }
     // بعد أول إطار: قراءة المزوّد داخل initState تجري قبل اكتمال الشجرة
@@ -715,7 +737,10 @@ class _PlanFormState extends State<PlanForm> {
                     labelText: 'عنوان الخطة',
                     prefixIcon: Icon(Icons.title)),
               ),
-              if (!_isEdit) ...[
+              // الدوريّةُ تُختار للخطة الفردية وحدها — قد يضع الشيخ
+              // لطالبٍ وردَ أسبوعٍ أو شهر. وخطّتا الدار والحلقة فصليّتان
+              // بطبعهما: فصلٌ يبدأ في يومٍ وينتهي في يوم
+              if (!_isEdit && _isStudentPlan) ...[
                 const SizedBox(height: 12),
                 const Align(
                   alignment: Alignment.centerRight,
@@ -804,17 +829,21 @@ class _PlanFormState extends State<PlanForm> {
                 ],
               ),
               const SizedBox(height: 10),
-              TextField(
-                controller: _meetingsC,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(
-                  labelText: 'العدد الإجمالي للقاءات الفصل',
-                  prefixIcon: Icon(Icons.event_repeat),
-                  isDense: true,
+              // عددُ اللقاءات ليس سؤالاً للدار: حلقةٌ تلقى طلابَها ثلاثين
+              // مرّةً في الفصل وأخرى عشرين، وكلُّ شيخٍ أدرى بحلقته. فيُسأل
+              // عنه هناك ويُقسَّم عليه هناك
+              if (!_isInstitutePlan)
+                TextField(
+                  controller: _meetingsC,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    labelText: 'العدد الإجمالي للقاءات الفصل',
+                    prefixIcon: Icon(Icons.event_repeat),
+                    isDense: true,
+                  ),
+                  onChanged: (_) => setState(() {}),
                 ),
-                onChanged: (_) => setState(() {}),
-              ),
               if (_perWeek != null) ...[
                 const SizedBox(height: 6),
                 Container(
@@ -871,8 +900,12 @@ class _PlanFormState extends State<PlanForm> {
                     Expanded(child: _numField('صفحات', _pagesC)),
                     const SizedBox(width: 8),
                     Expanded(child: _numField('أجزاء', _partsC)),
-                    const SizedBox(width: 8),
-                    Expanded(child: _numField('لقاءات', _sessionsC)),
+                    // و«لقاءات» هنا سؤالُ العدد نفسُه بثوبٍ آخر — تُسأله
+                    // الحلقةُ لا الدار
+                    if (!_isInstitutePlan) ...[
+                      const SizedBox(width: 8),
+                      Expanded(child: _numField('لقاءات', _sessionsC)),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -884,36 +917,41 @@ class _PlanFormState extends State<PlanForm> {
                   ),
                 ),
               ],
-              const Divider(height: 28),
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Text('جدول اللقاءات:',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-              ),
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  'يُقسّم المادّة على اللقاءات ويضع الاختبارات، فيجد الشيخ '
-                  'مادّة اليوم جاهزةً ويضع العلامة فقط.',
-                  style: TextStyle(fontSize: 12),
+              // جدولُ المسارات ليس سؤالاً للدار كذلك: مادّةُ الطالب
+              // تُحسَب من موضعه هو وعلى لقاءات حلقته. والدارُ تضع الغاية
+              // لا الطريق
+              if (!_isInstitutePlan) ...[
+                const Divider(height: 28),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('جدول اللقاءات:',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
-              ),
-              const SizedBox(height: 8),
-              _TrackEditor(
-                label: 'الحفظ',
-                icon: Icons.menu_book_outlined,
-                value: _memorize,
-                termMeetings: _totalMeetings,
-                onChanged: (t) => setState(() => _memorize = t),
-              ),
-              const SizedBox(height: 8),
-              _TrackEditor(
-                label: 'المراجعة',
-                icon: Icons.replay_outlined,
-                value: _review,
-                termMeetings: _totalMeetings,
-                onChanged: (t) => setState(() => _review = t),
-              ),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    'يُقسّم المادّة على اللقاءات ويضع الاختبارات، فيجد الشيخ '
+                    'مادّة اليوم جاهزةً ويضع العلامة فقط.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _TrackEditor(
+                  label: 'الحفظ',
+                  icon: Icons.menu_book_outlined,
+                  value: _memorize,
+                  termMeetings: _totalMeetings,
+                  onChanged: (t) => setState(() => _memorize = t),
+                ),
+                const SizedBox(height: 8),
+                _TrackEditor(
+                  label: 'المراجعة',
+                  icon: Icons.replay_outlined,
+                  value: _review,
+                  termMeetings: _totalMeetings,
+                  onChanged: (t) => setState(() => _review = t),
+                ),
+              ],
               const SizedBox(height: 12),
               TextField(
                 controller: _notesC,

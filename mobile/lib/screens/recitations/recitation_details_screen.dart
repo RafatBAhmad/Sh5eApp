@@ -102,6 +102,7 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
     final edited = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (context) => _ResultSheet(
         initialPassed: r.result?.passed ?? true,
         initialGrade: r.result?.grade,
@@ -246,6 +247,7 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
         builder: (c, setSheet) => SafeArea(
           child: SingleChildScrollView(
@@ -418,6 +420,7 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
     final result = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (context) => _ResultSheet(rules: _rules),
     );
     if (result == null || !mounted) return;
