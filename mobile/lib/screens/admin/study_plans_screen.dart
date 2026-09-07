@@ -974,6 +974,7 @@ class _PlanFormState extends State<PlanForm> {
                 _TrackEditor(
                   label: 'المراجعة',
                   icon: Icons.replay_outlined,
+                  isReview: true,
                   value: _review,
                   termMeetings: _totalMeetings,
                   onChanged: (t) => setState(() => _review = t),
@@ -1049,11 +1050,15 @@ class _TrackEditor extends StatefulWidget {
   /// الكمّي، فيُمرَّر إلى المعاينة لتُري ما سيقع فعلاً
   final int? termMeetings;
 
+  /// أمسارُ مراجعةٍ هو؟ — للمراجعة وحدها سؤالُ الدوران على المحفوظ
+  final bool isReview;
+
   const _TrackEditor({
     required this.label,
     required this.icon,
     required this.value,
     required this.onChanged,
+    this.isReview = false,
     this.termMeetings,
   });
 
@@ -1244,6 +1249,27 @@ class _TrackEditorState extends State<_TrackEditor> {
                   style: const TextStyle(fontSize: 12),
                 ),
               ),
+              // ودورانُ المراجعة: للمراجعة وحدها، وحين تبدأ من موضع
+              // الطالب — فوعاؤها حينئذٍ محفوظُه، وقد ينفد قبل آخر الفصل
+              if (widget.isReview && fromStudent) ...[
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('تدور المراجعة على محفوظه',
+                      style: TextStyle(fontSize: 13)),
+                  subtitle: Text(
+                    t.cycle
+                        ? 'إن أتمّ محفوظَه قبل آخر الفصل استأنفه من أوّله.'
+                        : 'يقف عند آخر محفوظه ثم لا مقرَّر — ولمن أراد '
+                            'صفحاتٍ بعينها قصّر فيها: اختر «من نقطة الخطة» '
+                            'واكتب مداها.',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  value: t.cycle,
+                  onChanged: (v) => _emit(_current.copyWith(cycle: v)),
+                ),
+                const SizedBox(height: 4),
+              ],
               const SizedBox(height: 10),
 
               /**
@@ -1362,8 +1388,9 @@ class _TrackEditorState extends State<_TrackEditor> {
                     meetings: t.meetings,
                     startFrom: t.startFrom,
                     // البناءُ الصريح يُسقط ما لا يُذكر — والاتجاهُ
-                    // اختيارٌ لا يُمحى بتبديل الوحدة
+                    // والدورانُ اختياران لا يُمحيان بتبديل الوحدة
                     direction: t.direction,
+                    cycle: t.cycle,
                   ));
                 },
               ),

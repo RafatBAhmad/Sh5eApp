@@ -31,7 +31,19 @@ const {
  * والقديمُ لا يُكسَر: جدولٌ أُسند قبل اليوم ليس فيه `direction` ولا
  * `pages`، فيُقرأ مدىً صاعداً كما كان يُقرأ — وهو ما كان.
  */
-function sequenceOf({ firstPage, lastPage, pages, direction } = {}) {
+function sequenceOf({ firstPage, lastPage, pages, direction, sequence } = {}) {
+  /**
+   * تسلسلٌ مكتوبٌ صراحةً يسبق كلَّ اشتقاق.
+   *
+   * وتحتاجه دورةُ المراجعة وحدها: وعاءٌ من ٤٣ صفحةً على ٥٠ لقاءً يعود
+   * على أوّله، فتتكرّر فيه الصفحة — ولا يصفه `من` و`إلى` ولا عددُ صفحات.
+   */
+  if (Array.isArray(sequence) && sequence.length > 0) {
+    return sequence
+      .map((p) => Math.trunc(Number(p)))
+      .filter((p) => Number.isInteger(p) && p >= 1 && p <= LAST_PAGE);
+  }
+
   const first = Math.trunc(Number(firstPage));
   if (!Number.isInteger(first) || first < 1 || first > LAST_PAGE) return [];
 
@@ -151,9 +163,27 @@ function redistribute(items, cfg = {}) {
   if (seq.length === 0) {
     return { changed: 0, covered: first - 1, pagesLeft: 0 };
   }
-  /** رقمُ الصفحة ← موضعُها في التسلسل */
-  const at = new Map(seq.map((p, i) => [p, i]));
   const total = seq.length;
+
+  /**
+   * موضعُ كل لقاءٍ في التسلسل — بالمشي على اللقاءات لا بخريطةِ صفحات.
+   *
+   * وكانت خريطةً `صفحة ← موضع`، وهي تنهار حين **تتكرّر الصفحة**: ودورةُ
+   * المراجعة تكرّرها بالضرورة (وعاءٌ من ٤٣ صفحةً على ٥٠ لقاءً يعود على
+   * أوّله). فتُعطي الخريطةُ موضعَ أوّل ظهورٍ للصفحة، فيُحسَب لقاءُ
+   * الدورة الثانية كأنه في أوّل الفصل، **فيُعاد توزيعُ ما سُمّع**.
+   *
+   * واللقاءاتُ مرتّبةٌ بمواضعها بالضرورة — كلٌّ يبدأ حيث انتهى ما قبله —
+   * فالمشيُ عليها يعطي الموضعَ يقيناً ولا يلتبس بتكرار.
+   */
+  const startOrd = new Map();
+  {
+    let ord = 0;
+    for (const item of [...items].sort((a, b) => a.index - b.index)) {
+      startOrd.set(item.index, ord);
+      ord += Math.max(0, Math.trunc(Number(item.pages) || 0));
+    }
+  }
 
   // ما غُطّي فعلاً: **أطولُ متتابعٍ من أول الكمية** غطّته لقاءاتٌ نُفِّذت.
   // والغياب لا يُغطّي شيئاً — وهذا هو موضع الحكم كلِّه: صفحاتُ اللقاء
@@ -165,12 +195,36 @@ function redistribute(items, cfg = {}) {
   // الخطة سقوطاً لا يظهر**. والمتتابعُ يقف عند الفجوة فتعود ما وراءها
   // إلى الوعاء: غايتُه أن يُعاد توزيع صفحاتٍ سُمّعت، وذاك أهونُ من ألّا
   // تُسمَّع أصلاً.
+  /**
+   * موضعُ صفحةٍ بعينها — أقربُ ظهورٍ لها إلى موضع لقائها المتوقَّع.
+   *
+   * والتغطيةُ تُقرأ من `newFromPage`/`newToPage`: ما سُمِّع فعلاً لا ما
+   * قُرِّر — فمن سمّع أقلّ عادت بقيّتُه إلى الوعاء. فلا بدّ من الصفحة.
+   * وحين تتكرّر الصفحة (دورةُ المراجعة) يُرجَّح ظهورُها الأقربُ إلى
+   * موضع اللقاء، فلا يُحسَب لقاءُ الدورة الثانية في أوّل الفصل.
+   */
+  const places = new Map();
+  seq.forEach((p, i) => {
+    if (!places.has(p)) places.set(p, []);
+    places.get(p).push(i);
+  });
+  const ordOf = (page, near) => {
+    const list = places.get(Number(page));
+    if (!list || list.length === 0) return undefined;
+    if (list.length === 1) return list[0];
+    return list.reduce((best, o) =>
+      Math.abs(o - near) < Math.abs(best - near) ? o : best);
+  };
+
   const doneRanges = items
     .filter((i) => i.status === 'done' && Number(i.pages) !== 0)
-    .map((i) => [
-      at.get(Number(i.newFromPage || i.fromPage)),
-      at.get(Number(i.newToPage || i.toPage))
-    ])
+    .map((i) => {
+      const near = startOrd.get(i.index) ?? 0;
+      return [
+        ordOf(i.newFromPage || i.fromPage, near),
+        ordOf(i.newToPage || i.toPage, near)
+      ];
+    })
     .filter(([a, b]) => Number.isInteger(a) && Number.isInteger(b) && b >= a)
     .sort((x, y) => x[0] - y[0]);
 

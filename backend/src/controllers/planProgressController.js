@@ -9,6 +9,9 @@ const { canViewStudent } = require('../utils/studentScope');
 const { surahLabel } = require('../utils/surahs');
 const {
   generateSchedule,
+  pageSequence,
+  cycleSequence,
+  memorizedSpan,
   partOfPage,
   partFirstPage,
   partLastPage
@@ -174,10 +177,12 @@ const nextPageFrom = ({ last, parts }, direction) => {
  * أتمّه هو (فمن دخل متأخّراً لا يُرمى في الوسط ولا يُعاد إلى ما حفظ).
  */
 /**
- * موضعُ الطالب مقروءاً مرّةً واحدة في الإسناد الواحد.
+ * محفوظُ الطالب مقروءاً مرّةً واحدة في الإسناد الواحد.
  *
- * المساران يسألان عنه سؤالاً واحداً بجوابٍ واحد، فيُحفظ في خريطةٍ
- * تُمرَّر من `assignPlan` — وموضعٌ واحدٌ للحفظ لئلّا يُصلَح في موضعين.
+ * ويُقرأ للمسارين معاً — **ولكنّهما لا يسألان عنه سؤالاً واحداً**:
+ * الحفظُ يسأل «ما التالي؟» والمراجعةُ تسأل «ما الذي خلفي؟». وكنتُ
+ * كتبتُ هنا أنّ سؤالهما واحد، فوُلّد للمسارين جدولٌ واحد: يُسمّع الطالبُ
+ * الصفحةَ حفظاً ويُسمّعها مراجعةً في اللقاء نفسِه.
  */
 const cachedLastPage = async (institute, studentId, cache) => {
   const key = String(studentId);
@@ -199,11 +204,17 @@ const directionFor = (cfg, parts) => {
   return memorizationDirection(parts || []);
 };
 
-const firstPageFor = async (plan, cfg, studentId, cache, direction) => {
+const firstPageFor = async (plan, cfg, studentId, cache, direction, track) => {
   if (cfg.startFrom === 'student') {
     const found = await cachedLastPage(plan.institute, studentId, cache);
-    const next = nextPageFrom(found, direction);
-    if (next) return next;
+    // المراجعةُ من أوّل محفوظه، والحفظُ من بعد آخره
+    if (track === 'review') {
+      const span = memorizedSpan(found.parts, direction);
+      if (span) return span.firstPage;
+    } else {
+      const next = nextPageFrom(found, direction);
+      if (next) return next;
+    }
   }
   const from = Number(cfg.from);
   if (!Number.isFinite(from) || from < 1) return 1;
@@ -239,7 +250,9 @@ const configFor = async (plan, track, studentId, cache) => {
 
     const found = await cachedLastPage(plan.institute, studentId, cache);
     const direction = directionFor(cfg, found.parts);
-    const firstPage = await firstPageFor(plan, cfg, studentId, cache, direction);
+    const firstPage = await firstPageFor(
+      plan, cfg, studentId, cache, direction, track
+    );
     const amountUnit = cfg.amountUnit === 'page' ? 'page' : 'part';
     const span = termSpan({
       firstPage,
@@ -248,6 +261,36 @@ const configFor = async (plan, track, studentId, cache) => {
       direction
     });
     if (!span) return { invalid: 'كمية الفصل غير محدَّدة أو غير صالحة' };
+
+    /**
+     * ولا يُراجَع ما لم يُحفَظ — ثم يُدار الوعاء أو يُوقَف عند آخره.
+     *
+     * فمن طُلبت منه مراجعةُ ثلاثة أجزاء وليس عنده إلا جزءان لا يُساق
+     * إلى صفحاتٍ لم يرها. وإنّما:
+     *
+     *   تدور  — يُستأنف الوعاءُ من أوّله، وهو عُرف الدور: يُراجَع
+     *           المحفوظُ دورةً بعد دورة، فلا يبقى آخرَ الفصل بلا مراجعة.
+     *   تقف   — يُقصَر على ما حفظ ثم لا مقرَّر. وهذا لمن أراد أن يُلزم
+     *           الطالبَ صفحاتٍ بعينها قصّر فيها: يُضبَط المدى بيده
+     *           («من نقطة الخطة») فلا يُدار عليه ما لم يقصده.
+     */
+    let sequence = null;
+    if (track === 'review' && cfg.startFrom === 'student') {
+      const owned = memorizedSpan(found.parts, direction);
+      if (owned && span.pages > owned.pages) {
+        const vessel = pageSequence({
+          firstPage: owned.firstPage,
+          pages: owned.pages,
+          direction
+        });
+        const seq = cfg.cycle === false
+          ? vessel
+          : cycleSequence(vessel, span.pages);
+        sequence = seq;
+        span.pages = seq.length;
+        span.lastPage = seq[seq.length - 1];
+      }
+    }
 
     /**
      * وعددُ الصفحات يُحفَظ صراحةً لا يُستنتَج من `lastPage`.
@@ -265,7 +308,10 @@ const configFor = async (plan, track, studentId, cache) => {
       meetings,
       amount: Number(cfg.amount),
       amountUnit,
-      startFrom: cfg.startFrom === 'student' ? 'student' : 'plan'
+      startFrom: cfg.startFrom === 'student' ? 'student' : 'plan',
+      // ويُحفَظ التسلسلُ صريحاً حين تدور المراجعة: الصفحةُ تتكرّر فيه،
+      // ولا يصفه `من` و`إلى`
+      ...(sequence ? { sequence } : {})
     };
   }
 
@@ -282,13 +328,28 @@ const configFor = async (plan, track, studentId, cache) => {
   // وسط الجدول ولا يُعاد إلى ما حفظه
   if (cfg.startFrom === 'student') {
     const found = await cachedLastPage(plan.institute, studentId, cache);
-    const next = nextPageFrom(found, directionFor(cfg, found.parts));
-    if (next) {
+    const direction = directionFor(cfg, found.parts);
+    // والمراجعةُ من محفوظه لا ممّا هو فيه — كما في النمط الكمّي
+    const owned = track === 'review'
+      ? memorizedSpan(found.parts, direction)
+      : null;
+    const start = owned ? owned.firstPage : nextPageFrom(found, direction);
+    if (start) {
       out.unit = 'page';
-      out.from = next;
+      out.from = start;
       // المدى الأعلى يبقى كما وضعته الخطة (بالصفحات)
       if (cfg.unit === 'part') {
         out.to = partLastPage(Math.min(30, Math.max(1, Number(cfg.to) || 30)));
+      }
+      // ولا تتجاوز المراجعةُ آخرَ ما حفظ
+      if (owned) {
+        const seq = pageSequence({
+          firstPage: owned.firstPage,
+          pages: owned.pages,
+          direction
+        });
+        const end = seq[seq.length - 1];
+        if (Number.isInteger(end)) out.to = Math.max(out.from, end);
       }
       if (out.from > out.to) return null;
     }
