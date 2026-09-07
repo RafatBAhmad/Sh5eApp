@@ -27,6 +27,9 @@ const payload = {
     title: c.title,
     subtitle: c.subtitle || '',
     icon: c.icon || 'auto_awesome',
+    // شكلُ القراءة: قائمةً أم صفحةً صفحة — وبدونه يُقرأ متنُ الحفظ
+    // في الأصل المرفق قائمةً ويُقرأ من الخادم صفحات: اختلافٌ لا يُفهم
+    layout: c.layout === 'page' ? 'page' : 'list',
     order: c.order ?? 100,
     isActive: c.isActive !== false
   })),

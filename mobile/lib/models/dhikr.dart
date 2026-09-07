@@ -13,6 +13,10 @@ class DhikrCategory {
 
   /// اسم أيقونةٍ يُترجمه التطبيق — ولا يُثق بما جاء من الخادم عمياءً
   final String icon;
+
+  /// شكلُ القراءة: `list` قائمةً تُمرَّر (الأصل)، أو `page` صفحةً لكلِّ
+  /// نصّ يُنتقَل بينها — وهذا للحفظ: المتنُ يُحفَظ بيتاً بيتاً.
+  final String layout;
   final int order;
   final bool isActive;
 
@@ -21,15 +25,20 @@ class DhikrCategory {
     required this.title,
     this.subtitle = '',
     this.icon = 'auto_awesome',
+    this.layout = 'list',
     this.order = 100,
     this.isActive = true,
   });
+
+  /// أيُقرأ صفحةً صفحة؟ — ولا يُوثَق بما جاء من الخادم إلا بعد تحقّق
+  bool get isPaged => layout == 'page';
 
   factory DhikrCategory.fromJson(Map<String, dynamic> j) => DhikrCategory(
         key: '${j['key'] ?? ''}',
         title: '${j['title'] ?? ''}',
         subtitle: '${j['subtitle'] ?? ''}',
         icon: '${j['icon'] ?? 'auto_awesome'}',
+        layout: j['layout'] == 'page' ? 'page' : 'list',
         order: _int(j['order'], 100),
         isActive: j['isActive'] != false,
       );
@@ -39,6 +48,7 @@ class DhikrCategory {
         'title': title,
         'subtitle': subtitle,
         'icon': icon,
+        'layout': layout,
         'order': order,
         'isActive': isActive,
       };

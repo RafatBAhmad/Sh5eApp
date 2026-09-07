@@ -40,7 +40,7 @@ import 'screens/ai/live_talk_screen.dart';
 import 'screens/ai/recite_check_screen.dart';
 import 'screens/ai/wake_calls_screen.dart';
 import 'screens/dhikr/dhikr_categories_screen.dart';
-import 'screens/dhikr/dhikr_items_screen.dart';
+import 'screens/dhikr/dhikr_category_screen.dart';
 import 'screens/plans/meetings_screen.dart';
 import 'screens/plans/plan_schedule_screen.dart';
 import 'screens/chat/new_chat_screen.dart';
@@ -178,7 +178,8 @@ GoRouter createRouter(AuthProvider authProvider) {
       ),
       GoRoute(
         path: '/dhikr/:category',
-        builder: (context, state) => DhikrItemsScreen(
+        // والشاشةُ تُختار من شكل الباب لا من الرابط — انظر الموزِّع
+        builder: (context, state) => DhikrCategoryScreen(
           categoryKey: state.pathParameters['category']!,
           categoryName: state.uri.queryParameters['name'] ?? '',
         ),

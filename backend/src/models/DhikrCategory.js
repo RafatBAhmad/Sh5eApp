@@ -27,6 +27,23 @@ const dhikrCategorySchema = new mongoose.Schema({
   subtitle: { type: String, trim: true, default: '', maxlength: 200 },
   // اسم أيقونة تُعرَض في الشبكة — يُختار من جدولٍ في التطبيق
   icon: { type: String, trim: true, default: 'auto_awesome' },
+
+  /**
+   * كيف يُقرأ البابُ في التطبيق:
+   *
+   *   list — قائمةٌ تُمرَّر، ولكلِّ ذكرٍ مسبحتُه. وهو الأصل: أذكارُ
+   *          الصباح تُقرأ كلُّها في مجلسٍ واحد، فالتمريرُ أوفقُ لها.
+   *   page — **صفحةٌ لكلِّ نصّ**، يُنتقَل بينها تقديماً وتأخيراً. وهذا
+   *          للحفظ: من يحفظ حديثاً أو بيتاً يريده وحده أمام عينيه لا
+   *          يزاحمه ما قبله وما بعده، ويريد أن يعود إلى ما حفظ بكبسة.
+   *
+   * والقديمُ بلا هذا الحقل يُقرأ قائمةً كما كان.
+   */
+  layout: {
+    type: String,
+    enum: ['list', 'page'],
+    default: 'list'
+  },
   // ترتيب العرض: الصباحُ قبل المساء وإن تأخّر إنشاؤه
   order: { type: Number, default: 100 },
   isActive: { type: Boolean, default: true }

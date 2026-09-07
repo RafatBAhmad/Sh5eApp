@@ -43,7 +43,7 @@ exports.getCategories = async (req, res) => {
     const filter = since ? { updatedAt: { $gt: since } } : {};
 
     const categories = await DhikrCategory.find(filter)
-      .select('key title subtitle icon order isActive updatedAt')
+      .select('key title subtitle icon layout order isActive updatedAt')
       .sort({ order: 1, key: 1 })
       .lean();
 
