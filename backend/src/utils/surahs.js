@@ -98,4 +98,37 @@ function surahLabel(from, to, max = 3) {
   return `${names.slice(0, max).join('، ')} …`;
 }
 
-module.exports = { SURAHS, surahsInRange, surahAt, surahLabel, LAST_PAGE };
+/**
+ * وصفُ مقرَّرٍ بالآيات — «المجادلة ١–٦» أو «المجادلة ٥ — الحشر ٣».
+ *
+ * ويلزم حين تكون الآيةُ مكيالَ القسمة: «الصفحة ٥٤٢» وحدها كانت تكفي
+ * حين كان اللقاء صفحةً كاملة، فلمّا صار جزءاً منها لم تعد تقول شيئاً —
+ * فأيُّ ستٍّ من آياتها هي؟
+ *
+ * @param {{surah:number, ayah:number}} from
+ * @param {{surah:number, ayah:number}} to
+ */
+function ayahLabel(from, to) {
+  if (!from || !to) return '';
+  const nameOf = (n) => (SURAHS[n - 1] ? SURAHS[n - 1][1] : '');
+  const a = nameOf(from.surah);
+  const b = nameOf(to.surah);
+  if (!a) return '';
+  if (from.surah === to.surah) {
+    return from.ayah === to.ayah
+      ? `${a} ${from.ayah}`
+      : `${a} ${from.ayah}–${to.ayah}`;
+  }
+  // و«إلى» لا شَرطة: المدى يُسبَق بشرطةٍ أصلاً («الصفحة ١ — …»)، فثلاثُ
+  // شَرَطاتٍ في سطرٍ واحد لا تُقرأ
+  return `${a} ${from.ayah} إلى ${b} ${to.ayah}`;
+}
+
+module.exports = {
+  SURAHS,
+  surahsInRange,
+  surahAt,
+  surahLabel,
+  ayahLabel,
+  LAST_PAGE
+};

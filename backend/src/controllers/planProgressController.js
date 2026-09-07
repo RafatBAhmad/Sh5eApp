@@ -6,7 +6,25 @@ const User = require('../models/User');
 const Recitation = require('../models/Recitation');
 const logger = require('../utils/logger');
 const { canViewStudent } = require('../utils/studentScope');
-const { surahLabel } = require('../utils/surahs');
+const { surahLabel, ayahLabel } = require('../utils/surahs');
+const { surahAyahOf } = require('../utils/ayahs');
+
+/**
+ * وصفُ مقرَّر اللقاء بالسور — والآياتُ معها إن كانت هي المكيال.
+ *
+ * فمن قُسّم له بالصفحة يكفيه «المجادلة»، ومن قُسّم له بالآية لا يكفيه:
+ * «الصفحة ٥٤٢ — المجادلة» لا تقول له أيَّ ستٍّ من آياتها يُسمّع.
+ */
+const labelOf = (item) => {
+  if (!(Number(item.pages) > 0) && !(Number(item.units) > 0)) return '';
+  if (item.fromAyah && item.toAyah) {
+    const from = surahAyahOf(item.fromAyah);
+    const to = surahAyahOf(item.toAyah);
+    const named = ayahLabel(from, to);
+    if (named) return named;
+  }
+  return surahLabel(item.fromPage, item.toPage);
+};
 const {
   generateSchedule,
   pageSequence,
@@ -253,13 +271,31 @@ const configFor = async (plan, track, studentId, cache) => {
     const firstPage = await firstPageFor(
       plan, cfg, studentId, cache, direction, track
     );
-    const amountUnit = cfg.amountUnit === 'page' ? 'page' : 'part';
-    const span = termSpan({
-      firstPage,
-      amount: cfg.amount,
-      amountUnit,
-      direction
-    });
+    /**
+     * **«كلُّ محفوظه» — كميةٌ تتبع الطالبَ ولا تُطارَد بالتعديل.**
+     *
+     * من حفظ عشرة أجزاء يُراجعها كلَّها موزَّعةً على لقاءات الفصل. فإن
+     * صار له اثنا عشر في الفصل التالي راجع اثني عشر بلا أن يفتح الشيخُ
+     * الخطةَ ويُبدّل رقماً. ويبقى العددُ الصريح لمن أراد أن يقصره على
+     * ثلاثة أجزاءٍ بعينها.
+     *
+     * وهي للمراجعة وحدها: «كلُّ محفوظه» في الحفظ لا معنى لها — الحفظُ
+     * فيما لم يحفظ.
+     */
+    const wantsMemorized = cfg.amountUnit === 'memorized' && track === 'review';
+    let amountUnit = cfg.amountUnit === 'page' ? 'page' : 'part';
+    let amount = Number(cfg.amount);
+
+    const owned = memorizedSpan(found.parts, direction);
+    if (wantsMemorized) {
+      if (!owned) {
+        return { invalid: 'لا محفوظَ لهذا الطالب بعدُ فتُقسَم مراجعتُه' };
+      }
+      amountUnit = 'page';
+      amount = owned.pages;
+    }
+
+    const span = termSpan({ firstPage, amount, amountUnit, direction });
     if (!span) return { invalid: 'كمية الفصل غير محدَّدة أو غير صالحة' };
 
     /**
@@ -276,7 +312,6 @@ const configFor = async (plan, track, studentId, cache) => {
      */
     let sequence = null;
     if (track === 'review' && cfg.startFrom === 'student') {
-      const owned = memorizedSpan(found.parts, direction);
       if (owned && span.pages > owned.pages) {
         const vessel = pageSequence({
           firstPage: owned.firstPage,
@@ -306,9 +341,22 @@ const configFor = async (plan, track, studentId, cache) => {
       pages: span.pages,
       direction,
       meetings,
-      amount: Number(cfg.amount),
+      amount,
       amountUnit,
+      // ويُحفَظ الأصلُ كما اختاره الشيخ: «كلُّ محفوظه» تُحسَب من جديد
+      // في كل إسناد، فلو كُتبت صفحاتٍ وحدها لجمدت على محفوظ اليوم
+      ...(wantsMemorized ? { amountSource: 'memorized' } : {}),
       startFrom: cfg.startFrom === 'student' ? 'student' : 'plan',
+      /**
+       * ومكيالُ القسمة: الصفحةُ أم الآية.
+       *
+       * ولا يُكتب `ayah` إلا حيث ينفع — حين تفيض اللقاءاتُ عن الصفحات.
+       * فمن له أربعون لقاءً وأربعون صفحةً لا حاجةَ به إلى تفتيت الصفحة،
+       * وتفتيتُها يُثقل البطاقة بأرقامٍ لا تُفيد.
+       */
+      ...(cfg.splitBy === 'ayah' && meetings > span.pages
+        ? { unitKind: 'ayah' }
+        : {}),
       // والدورانُ يُحفَظ مع الجدول لا في الخطة وحدها: تُعدَّل كميةُ الفصل
       // بعد الإسناد (`regenerate`)، فيُحتاج حينها أن يُعرَف أيُدار الوعاءُ
       // على الكمية الجديدة أم يُقصَر عليها — ولا تُقرأ الخطةُ هناك.
@@ -397,10 +445,16 @@ exports.previewSchedule = async (req, res) => {
       const firstPage = (unit === 'part' && !perStudent)
         ? partFirstPage(Math.min(30, Math.max(1, raw)))
         : Math.min(604, Math.max(1, raw));
+      /**
+       * و«كلُّ محفوظه» لا عددَ لها في المعاينة — فلا طالبَ هنا يُقاس
+       * محفوظُه. فتُعاين بجزأين: كميةٌ وسطى تُري الشكلَ، ويُقال صراحةً
+       * إنّ الكمية تتبع محفوظَ كلِّ طالب.
+       */
+      const memorized = b.amountUnit === 'memorized';
       const span = termSpan({
         firstPage,
-        amount: b.amount,
-        amountUnit: b.amountUnit === 'page' ? 'page' : 'part',
+        amount: memorized ? 2 : b.amount,
+        amountUnit: (b.amountUnit === 'page' && !memorized) ? 'page' : 'part',
         direction: perStudent ? 'asc' : direction
       });
       if (!span) {
@@ -410,12 +464,18 @@ exports.previewSchedule = async (req, res) => {
         });
       }
       const last = span.lastPage;
+      const meetings = Number(b.meetings);
+      // والمكيالُ كما في الإسناد سواءً: لا يُفتَّت إلا حين تفيض اللقاءات
+      const unitKind = (b.splitBy === 'ayah' && meetings > span.pages)
+        ? 'ayah'
+        : 'page';
       const out = buildMeetings({
         firstPage,
         lastPage: last,
         pages: span.pages,
         direction: perStudent ? 'asc' : direction,
-        meetings: Number(b.meetings)
+        meetings,
+        unitKind
       });
       if (out.items.length === 0) {
         return res.status(400).json({
@@ -425,7 +485,15 @@ exports.previewSchedule = async (req, res) => {
       }
       return res.status(200).json({
         success: true,
-        data: { ...out, firstPage, lastPage: last, truncated: false }
+        data: {
+          ...out,
+          items: out.items.map((i) => ({ ...i, surahs: labelOf(i) })),
+          firstPage,
+          lastPage: last,
+          unitKind,
+          amountFollowsStudent: memorized,
+          truncated: false
+        }
       });
     }
 
@@ -630,9 +698,11 @@ const cardSide = (progress, item) => ({
    * ويُحسَب في الخادم لا في الهاتف: جدولُ السور مئةٌ وأربع عشرة، ولو
    * كُتب في الموضعين لَافترقا يوماً ولا يُدرى أيُّهما الصواب.
    */
-  surahs: Number(item.pages) > 0
-    ? surahLabel(item.fromPage, item.toPage)
-    : '',
+  surahs: labelOf(item),
+  // ومقرَّرُ الآيات يُرسَل صريحاً ليُعرَض ويُحرَّر
+  fromAyah: item.fromAyah || null,
+  toAyah: item.toAyah || null,
+  units: item.units == null ? null : item.units,
   testNumber: item.testNumber,
   status: item.status,
   score: item.score,
@@ -759,9 +829,7 @@ exports.getNextItems = async (req, res) => {
         const named = (i) => (i
           ? {
               ...i.toObject(),
-              surahs: Number(i.pages) > 0
-                ? surahLabel(i.fromPage, i.toPage)
-                : ''
+              surahs: labelOf(i)
             }
           : null);
         return {

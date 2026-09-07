@@ -82,6 +82,10 @@ class MeetingSide {
   /// السورُ التي في مقرَّر اللقاء — يحسبها الخادم ويُرسلها
   final String surahs;
 
+  /// مقرَّرُ اللقاء بالآيات حين تكون الآيةُ مكيالَ القسمة
+  final int? fromAyah;
+  final int? toAyah;
+
   const MeetingSide({
     required this.progressId,
     required this.type,
@@ -98,6 +102,8 @@ class MeetingSide {
     this.edited = false,
     this.note = '',
     this.surahs = '',
+    this.fromAyah,
+    this.toAyah,
   });
 
   factory MeetingSide.fromJson(Map<String, dynamic> j) => MeetingSide(
@@ -118,17 +124,26 @@ class MeetingSide {
         edited: j['edited'] == true,
         note: '${j['note'] ?? ''}',
         surahs: '${j['surahs'] ?? ''}',
+        fromAyah: _int(j['fromAyah']),
+        toAyah: _int(j['toAyah']),
       );
 
   bool get isTest => type == 'test';
   bool get isDone => status == 'done';
   bool get isAbsent => status == 'absent';
 
+  /// قُسّم هذا اللقاء بالآيات لا بالصفحات
+  bool get byAyah => fromAyah != null && toAyah != null;
+
+  /// ولا مقرَّرَ له: صفرُ صفحاتٍ **وصفرُ آيات** — فكسرُ الصفحة قد
+  /// يُقرَّب إلى صفرٍ وفيه آياتٌ تُسمَّع
+  bool get isEmpty => pages == 0 && !byAyah;
+
   /// المدى كما يُقرأ: «الصفحات ٢٢-٢٥» أو «الصفحة ٢٢»
   String get rangeLabel {
     final from = newFromPage ?? fromPage;
     final to = newToPage ?? toPage;
-    if (pages == 0) return 'لا مقرّر';
+    if (isEmpty) return 'لا مقرّر';
     return from == to ? 'الصفحة $from' : 'الصفحات $from-$to';
   }
 
@@ -138,11 +153,24 @@ class MeetingSide {
   /// المصحف.
   /// ولا سورةَ لما لا مقرَّرَ له — «لا مقرّر — المجادلة» تناقضٌ يُقرأ
   String get rangeWithSurah =>
-      (surahs.isEmpty || pages == 0) ? rangeLabel : '$rangeLabel — $surahs';
+      (surahs.isEmpty || isEmpty) ? rangeLabel : '$rangeLabel — $surahs';
 
-  String get pagesLabel => pages == 0
-      ? '—'
-      : (pages == 1 ? 'صفحة واحدة' : '$pages صفحات');
+  /// حجمُ المقرَّر: صفحاتٍ أو آيات — وبالكسر حين يكون كسراً.
+  ///
+  /// و«٠٫٥٥ صفحات» لا تُقرأ، فمن قُسّم له بالآيات يُقال له عددُ آياته:
+  /// «١١ آية» خبرٌ يُعمَل به، وكسرُ الصفحة حسابٌ داخليّ.
+  String get pagesLabel {
+    if (byAyah) {
+      final n = (toAyah! - fromAyah! + 1);
+      return n == 1 ? 'آية واحدة' : '$n آية';
+    }
+    if (pages == 0) return '—';
+    if (pages == 1) return 'صفحة واحدة';
+    final whole = pages == pages.roundToDouble()
+        ? '${pages.toInt()}'
+        : pages.toStringAsFixed(2);
+    return '$whole صفحات';
+  }
 }
 
 /// لقاءٌ واحد كما يُعرَض في بطاقته: فيه حفظُه ومراجعتُه معاً

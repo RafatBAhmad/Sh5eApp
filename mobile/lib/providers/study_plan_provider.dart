@@ -337,6 +337,9 @@ class StudyPlanProvider with ChangeNotifier {
               // غيرَ الذي يُسنَد
               'startFrom': track.startFrom,
               'direction': track.direction,
+              // ومكيالُ القسمة: بدونه تُري المعاينةُ لقاءاتٍ فارغة
+              // والجدولُ المُسنَد يقسمها آيات
+              'splitBy': track.splitBy,
             }
           : {
               'unit': track.unit,

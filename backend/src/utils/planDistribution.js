@@ -64,12 +64,19 @@ function sequenceOf(cfg = {}) {
     return pageSequence({ firstPage: first, pages: count, direction: 'desc' });
   }
   const last = Math.trunc(Number(lastPage));
-  if (!Number.isInteger(last) || last < first || last > LAST_PAGE) return [];
-  return pageSequence({
-    firstPage: first,
-    pages: last - first + 1,
-    direction: 'asc'
-  });
+  if (Number.isInteger(last) && last >= first && last <= LAST_PAGE) {
+    return pageSequence({
+      firstPage: first,
+      pages: last - first + 1,
+      direction: 'asc'
+    });
+  }
+  // والصاعدُ يُوصَف بطرفيه في الأصل، ويُقبَل بعددِ صفحاته أيضاً —
+  // فالنازلُ لا يُوصَف إلا به، وتركُ الصاعد بلا هذا المخرج فخٌّ:
+  // إعدادٌ فيه `pages` بلا `lastPage` يردّ جدولاً فارغاً بلا خبر
+  const count = Math.max(0, Math.trunc(Number(pages) || 0));
+  if (count === 0) return [];
+  return pageSequence({ firstPage: first, pages: count, direction: 'asc' });
 }
 
 /**
