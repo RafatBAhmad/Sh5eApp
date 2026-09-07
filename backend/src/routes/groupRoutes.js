@@ -95,7 +95,14 @@ router.delete(
 router.post(
   '/:id/cancel',
   authorize('super_admin', 'admin', 'teacher'),
-  [...mongoIdValidation, body('date').notEmpty().withMessage('التاريخ مطلوب')],
+  [
+    ...mongoIdValidation,
+    body('date').notEmpty().withMessage('التاريخ مطلوب'),
+    // ويومُ النقل تاريخٌ كامل — والتحقّقُ من معقوليته في المتحكّم:
+    // لا يُنقَل إلى ما مضى، ولا إلى اليوم نفسِه (فذاك تأجيلُ ساعة)
+    body('postponedDate').optional({ nullable: true, checkFalsy: true })
+      .isISO8601().withMessage('تاريخ التأجيل غير صحيح')
+  ],
   validate,
   cancelSession
 );

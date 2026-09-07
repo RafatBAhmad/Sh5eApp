@@ -10,7 +10,7 @@ const {
   runReminderCycle,
   runDayBeforeCycle
 } = require('../src/jobs/sessionReminderJob');
-const { zonedNow } = require('../src/utils/zonedTime');
+const { zonedNow, zonedDayStart } = require('../src/utils/zonedTime');
 const Institute = require('../src/models/Institute');
 
 /**
@@ -246,6 +246,66 @@ describe('الاعتذار عن اللقاء وتأجيله', () => {
       await postpone({});
       expect((await postpone({})).statusCode).toBe(409);
     });
+
+    /**
+     * **والنقلُ إلى يومٍ آخر — وهو ما كان ناقصاً.**
+     *
+     * كان التأجيل محبوساً في يومه: الشيخُ الذي يسافر يوماً لا يجد إلا
+     * الإلغاء، فيضيع لقاءٌ كان يمكن أن يقع بعد يومين.
+     */
+    describe('النقل إلى يومٍ آخر', () => {
+      const dayAfter = () => {
+        const d = tomorrow();
+        return new Date(d.getTime() + 2 * 86400000).toISOString().slice(0, 10);
+      };
+
+      it('يُسجَّل بيومه وساعته', async () => {
+        const res = await postpone({
+          postponedTo: '17:00',
+          postponedDate: dayAfter()
+        });
+        expect(res.statusCode).toBe(201);
+        const doc = await SessionCancellation.findOne({ group: groupId });
+        expect(doc.postponedTo).toBe('17:00');
+        expect(doc.postponedDate.toISOString().slice(0, 10)).toBe(dayAfter());
+
+        await settle();
+        const note = await Notification.findOne({
+          recipient: fx.student.id
+        }).lean();
+        expect(note.title).toContain('نقل');
+        expect(note.message).toContain(dayAfter());
+      });
+
+      it('والنقلُ إلى اليوم نفسِه تأجيلُ ساعةٍ لا نقل', async () => {
+        await postpone({ postponedTo: '17:00', postponedDate: tomorrowISO() });
+        const doc = await SessionCancellation.findOne({ group: groupId });
+        expect(doc.postponedDate).toBeNull();
+        expect(doc.postponedTo).toBe('17:00');
+      });
+
+      it('ولا يُنقَل إلى ما مضى', async () => {
+        const res = await postpone({
+          postponedTo: '17:00',
+          postponedDate: '2020-01-01'
+        });
+        expect(res.statusCode).toBe(400);
+      });
+
+      it('ويومٌ بلا ساعةٍ يأخذ ساعةَ اللقاء الأصلي', async () => {
+        // موعدُ الحلقة في يوم الغد — منه تُؤخَذ الساعة
+        const z = zonedNow(tomorrow(), 'UTC');
+        await auth(request(app).put(`/api/groups/${groupId}`), fx.owner).send({
+          schedule: [
+            { day: z.dayName, startTime: '16:15', endTime: '17:15' }
+          ]
+        });
+        const res = await postpone({ postponedDate: dayAfter() });
+        expect(res.statusCode).toBe(201);
+        const doc = await SessionCancellation.findOne({ group: groupId });
+        expect(doc.postponedTo).toBe('16:15');
+      });
+    });
   });
 
   describe('التذكير يتبع قرار اليوم', () => {
@@ -318,6 +378,41 @@ describe('الاعتذار عن اللقاء وتأجيله', () => {
         type: 'recitation_reminder'
       }).lean();
       expect(note.message).toContain('مؤجَّل');
+    });
+
+    /**
+     * ولقاءٌ نُقل إلى اليوم يُذكَّر به وإن لم يكن في جدول الحلقة.
+     *
+     * فالجدولُ الأسبوعيُّ لا يعرف عنه شيئاً: نُقل من الاثنين إلى
+     * الأربعاء، ولا موعدَ للحلقة في الأربعاء. فلو لم يُسأل عن المنقول
+     * صراحةً لم يُذكَّر به أحد — ولذهب اللقاءُ إلى لا أحد.
+     */
+    it('يُذكَّر بلقاءٍ نُقل إلى اليوم من يومٍ آخر', async () => {
+      const now = FIXED_NOW();
+      const z = zonedNow(new Date(now.getTime() + 61 * 60000), ZONE);
+
+      // الحلقةُ لا موعدَ لها اليوم البتّة
+      await auth(request(app).put(`/api/groups/${groupId}`), fx.owner).send({
+        schedule: [{ day: 'friday', startTime: '09:00', endTime: '10:00' }]
+      });
+      expect(await runReminderCycle(now, [60], 5)).toBe(0);
+
+      // فيُنقَل إليه لقاءٌ من يومٍ مضى
+      await SessionCancellation.create({
+        group: groupId,
+        institute: fx.institute.id,
+        date: new Date(zonedDayStart(now, ZONE).getTime() - 2 * 86400000),
+        postponedTo: hhmm(z.minutes),
+        postponedDate: zonedDayStart(now, ZONE),
+        cancelledBy: fx.teacher.id
+      });
+
+      expect(await runReminderCycle(now, [60], 5)).toBeGreaterThan(0);
+      const note = await Notification.findOne({
+        recipient: fx.student.id,
+        type: 'recitation_reminder'
+      }).lean();
+      expect(note.message).toContain('مُرحَّل');
     });
 
     /**

@@ -88,21 +88,47 @@ async function runReminderCycle(now = new Date(), leads = [60, 30, 10], windowMi
   for (const group of groups) {
     const zone = zoneOf(group.institute);
     const { dayName, minutes: nowMinutes, ymd } = zonedNow(now, zone);
-    if (!(group.schedule || []).some((s) => s.day === dayName)) continue;
-
     const dayStart = zonedDayStart(now, zone);
 
     // قرار اليوم في هذه الحلقة: إلغاءٌ فلا تذكير، أو تأجيلٌ فالتذكير
     // على الوقت الجديد — ومن ذُكِّر بموعدٍ أُجّل ذهب إلى لا أحد
-    const decision = await SessionCancellation.findOne({
-      group: group._id,
-      date: dayStart
-    }).select('postponedTo').lean();
-    if (decision && !decision.postponedTo) continue;
+    const [decision, movedIn] = await Promise.all([
+      SessionCancellation.findOne({ group: group._id, date: dayStart })
+        .select('postponedTo postponedDate').lean(),
+      // **وما نُقل إلى هذا اليوم من أيامٍ أخرى** — ولا موعدَ له في جدول
+      // الحلقة، فلو لم يُسأل عنه صراحةً لم يُذكَّر به أحد
+      SessionCancellation.find({ group: group._id, postponedDate: dayStart })
+        .select('postponedTo date').lean()
+    ]);
 
-    for (const slot of group.schedule || []) {
-      if (slot.day !== dayName) continue;
-      const time = decision?.postponedTo || slot.startTime;
+    /** مواعيدُ اليوم: ما في الجدول بعد طرح المنقول، وما نُقل إليه */
+    const times = [];
+
+    // نُقل لقاءُ اليوم إلى يومٍ آخر → لا موعدَ له هنا. أُجّل في يومه →
+    // على ساعته الجديدة. أُلغي → لا شيء.
+    const movedAway = !!decision?.postponedDate;
+    if (!movedAway && (!decision || decision.postponedTo)) {
+      for (const slot of group.schedule || []) {
+        if (slot.day !== dayName) continue;
+        times.push({
+          time: decision?.postponedTo || slot.startTime,
+          moved: !!decision?.postponedTo,
+          from: null
+        });
+      }
+    }
+    for (const m of movedIn) {
+      if (!m.postponedTo) continue;
+      times.push({
+        time: m.postponedTo,
+        moved: true,
+        from: m.date ? new Date(m.date).toISOString().slice(0, 10) : null
+      });
+    }
+    if (times.length === 0) continue;
+
+    for (const slot of times) {
+      const time = slot.time;
       const start = minutesOf(time);
       if (start == null) continue;
 
@@ -112,7 +138,9 @@ async function runReminderCycle(now = new Date(), leads = [60, 30, 10], windowMi
         // بين دورتين ولا يُرسل مرتين في دورتين متتاليتين
         if (untilStart < lead || untilStart >= lead + windowMinutes) continue;
 
-        const key = reminderKey(group._id, ymd, lead);
+        // والمفتاحُ يحمل الساعةَ أيضاً: قد يقع في اليوم الواحد موعدُه
+        // الأصليُّ ولقاءٌ نُقل إليه، فلو اتّحد المفتاحُ ابتلع أحدُهما الآخر
+        const key = reminderKey(group._id, ymd, `${lead}@${time}`);
         const already = await Notification.exists({
           type: 'recitation_reminder',
           'data.reminderKey': key
@@ -140,7 +168,9 @@ async function runReminderCycle(now = new Date(), leads = [60, 30, 10], windowMi
             : lead >= 30
               ? `تبدأ حلقتك بعد نصف ساعة (${time})`
               : `تبدأ حلقتك بعد ${lead} دقائق (${time})`)
-            + (decision?.postponedTo ? ' — موعدٌ مؤجَّل' : ''),
+            + (slot.from
+              ? ` — لقاءٌ مُرحَّلٌ من ${slot.from}`
+              : (slot.moved ? ' — موعدٌ مؤجَّل' : '')),
           data: {
             groupId: group._id.toString(),
             reminderKey: key,

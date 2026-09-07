@@ -154,9 +154,16 @@ class _NextSessionCardState extends State<NextSessionCard> {
                     '${next.slot['endTime'] != null ? ' – ${formatTime12('${next.slot['endTime']}')}' : ''}',
                     style: const TextStyle(fontSize: 13),
                   ),
+                  // والمنقولُ يُقال من أين نُقل: «مؤجَّل» وحدها تترك
+                  // الطالبَ يظنّ موعدَه الأصليَّ قائماً أيضاً
                   if (postponed)
-                    const Text('موعدٌ مؤجَّل',
-                        style: TextStyle(fontSize: 11, color: Colors.orange)),
+                    Text(
+                      next.slot['movedFrom'] != null
+                          ? 'مُرحَّلٌ من ${next.slot['movedFrom']}'
+                          : 'موعدٌ مؤجَّل',
+                      style: const TextStyle(
+                          fontSize: 11, color: Colors.orange),
+                    ),
                 ],
               ),
             ),
