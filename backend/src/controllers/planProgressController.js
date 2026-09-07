@@ -15,10 +15,17 @@ const {
 const {
   buildMeetings,
   redistribute,
+  termSpan,
   // `lastPageFor` هنا آخرُ صفحةٍ في كمية الفصل — وفي هذا الملف دالّةٌ
   // بالاسم نفسه تعني آخرَ ما أتمّه الطالب، فيُفرَّق بينهما بالتسمية
   lastPageFor: termLastPage
 } = require('../utils/planDistribution');
+// اتجاهُ الحفظ يُستنبَط بالحساب نفسِه الذي يستعمله مسارُ السرد — ولا
+// يُكتب مرّتين: لو اختلفا لقال أحدُهما «نازل» والآخر «صاعد» للطالب نفسه
+const {
+  memorizationDirection,
+  consecutiveFromLast
+} = require('../utils/sardPlan');
 
 const TRACKS = ['memorize', 'review'];
 
@@ -38,9 +45,13 @@ const isQuantity = (cfg) => (cfg || {}).mode === 'quantity';
 function rebalance(progress) {
   const cfg = progress.config || {};
   if (!isQuantity(cfg)) return 0;
+  // ويُمرَّر التسلسلُ كما حُفظ: الاتجاهُ وعددُ الصفحات. وبلا `direction`
+  // يُقرأ صاعداً — وهو ما كانت عليه الجداول قبل اليوم، فلا تنكسر
   const { changed } = redistribute(progress.items, {
     firstPage: Number(cfg.firstPage),
-    lastPage: Number(cfg.lastPage)
+    lastPage: Number(cfg.lastPage),
+    pages: Number(cfg.pages) || undefined,
+    direction: cfg.direction
   });
   return changed;
 }
@@ -86,6 +97,8 @@ const lastPageFor = async (institute, studentId) => {
   }).select('pageTo parts result').lean();
 
   let last = 0;
+  /** الأجزاءُ التي أتمّها — منها يُعرَف اتجاهُه وموضعُه نازلاً */
+  const parts = [];
   for (const r of done) {
     const p = Number(r.pageTo);
     if (Number.isInteger(p) && p >= 1 && p <= 604) last = Math.max(last, p);
@@ -95,10 +108,36 @@ const lastPageFor = async (institute, studentId) => {
       const n = Number(part?.partNumber);
       if (Number.isInteger(n) && n >= 1 && n <= 30) {
         last = Math.max(last, partLastPage(n));
+        parts.push(n);
       }
     }
   }
-  return last > 0 ? last : null;
+  return { last: last > 0 ? last : null, parts };
+};
+
+/**
+ * موضعُ الطالب التالي — **وهو غيرُ «آخر صفحةٍ + ١» عند النازل.**
+ *
+ * كان الحسابُ يأخذ أقصى صفحةٍ بلغها ثم يزيد واحداً. وذاك صحيحٌ لمن
+ * يصعد من الأول. أمّا من حفظ الثلاثين والتاسع والعشرين فأقصى صفحةٍ
+ * عنده **٦٠٤** — آخرُ المصحف — فلا «تالٍ» لها أصلاً، فتسقط الحسبةُ
+ * ويرجع الجدولُ إلى رقمٍ مكتوبٍ في الخطة لا علاقةَ له بالطالب.
+ *
+ * والصوابُ نازلاً: أوّلُ صفحةٍ في الجزء الذي يلي أدنى ما أتمّه نزولاً.
+ * فمن أتمّ ٣٠ و٢٩ فتاليه الجزءُ ٢٨، أي الصفحة ٥٤٢.
+ *
+ * @param {'asc'|'desc'} direction
+ * @returns {number|null}
+ */
+const nextPageFrom = ({ last, parts }, direction) => {
+  if (direction === 'desc') {
+    // أطولُ متتابعٍ من الثلاثين نزولاً — الحسابُ نفسُه الذي يستعمله السرد
+    const run = consecutiveFromLast(parts);
+    if (run <= 0) return null;
+    const nextPart = 30 - run;
+    return nextPart >= 1 ? partFirstPage(nextPart) : null;
+  }
+  return last && last < 604 ? last + 1 : null;
 };
 
 /**
@@ -116,15 +155,28 @@ const lastPageFor = async (institute, studentId) => {
 const cachedLastPage = async (institute, studentId, cache) => {
   const key = String(studentId);
   if (cache && cache.has(key)) return cache.get(key);
-  const last = await lastPageFor(institute, studentId);
-  if (cache) cache.set(key, last);
-  return last;
+  const found = await lastPageFor(institute, studentId);
+  if (cache) cache.set(key, found);
+  return found;
 };
 
-const firstPageFor = async (plan, cfg, studentId, cache) => {
+/**
+ * اتجاهُ الطالب: ما اختاره صاحبُ الخطة، وإلا ما يُستنبَط من محفوظه.
+ *
+ * و`auto` هو الأصل — من حفظ ٣٠ و٢٩ و٢٨ اتجاهُه نازلٌ بيّن، ولا يُسأل
+ * عنه. ويبقى الاختيارُ الصريح لمن خالف حلقتَه أو لمن لا محفوظَ له بعدُ
+ * فلا يُستنبَط منه شيء.
+ */
+const directionFor = (cfg, parts) => {
+  if (cfg.direction === 'asc' || cfg.direction === 'desc') return cfg.direction;
+  return memorizationDirection(parts || []);
+};
+
+const firstPageFor = async (plan, cfg, studentId, cache, direction) => {
   if (cfg.startFrom === 'student') {
-    const last = await cachedLastPage(plan.institute, studentId, cache);
-    if (last && last < 604) return last + 1;
+    const found = await cachedLastPage(plan.institute, studentId, cache);
+    const next = nextPageFrom(found, direction);
+    if (next) return next;
   }
   const from = Number(cfg.from);
   if (!Number.isFinite(from) || from < 1) return 1;
@@ -158,21 +210,34 @@ const configFor = async (plan, track, studentId, cache) => {
       return { invalid: 'لم يُحدَّد عدد لقاءات الفصل في الخطة' };
     }
 
-    const firstPage = await firstPageFor(plan, cfg, studentId, cache);
-    const last = termLastPage({
+    const found = await cachedLastPage(plan.institute, studentId, cache);
+    const direction = directionFor(cfg, found.parts);
+    const firstPage = await firstPageFor(plan, cfg, studentId, cache, direction);
+    const amountUnit = cfg.amountUnit === 'page' ? 'page' : 'part';
+    const span = termSpan({
       firstPage,
       amount: cfg.amount,
-      amountUnit: cfg.amountUnit === 'page' ? 'page' : 'part'
+      amountUnit,
+      direction
     });
-    if (!last) return { invalid: 'كمية الفصل غير محدَّدة أو غير صالحة' };
+    if (!span) return { invalid: 'كمية الفصل غير محدَّدة أو غير صالحة' };
 
+    /**
+     * وعددُ الصفحات يُحفَظ صراحةً لا يُستنتَج من `lastPage`.
+     *
+     * فالنازلُ لا يصفه طرفان: من يبدأ في ٥٤٢ وله أربعون صفحةً ينتهي في
+     * ٥٤١ — وهي **قبل** بدايته. فلو حُسبت `lastPage - firstPage + 1`
+     * لخرج عددٌ سالب. والتسلسلُ هو المرجع، وطولُه هو العدد.
+     */
     return {
       mode: 'quantity',
       firstPage,
-      lastPage: last,
+      lastPage: span.lastPage,
+      pages: span.pages,
+      direction,
       meetings,
       amount: Number(cfg.amount),
-      amountUnit: cfg.amountUnit === 'page' ? 'page' : 'part',
+      amountUnit,
       startFrom: cfg.startFrom === 'student' ? 'student' : 'plan'
     };
   }
@@ -186,13 +251,14 @@ const configFor = async (plan, track, studentId, cache) => {
     meetings: cfg.meetings || null
   };
 
-  // «من موضع كل طالب»: يُستأنف من بعد آخر ما أتمّه، فمن دخل متأخراً لا
-  // يُرمى في وسط الجدول ولا يُعاد إلى ما حفظه
+  // «من موضع كل طالب»: يُستأنف من موضعه هو، فمن دخل متأخراً لا يُرمى في
+  // وسط الجدول ولا يُعاد إلى ما حفظه
   if (cfg.startFrom === 'student') {
-    const last = await cachedLastPage(plan.institute, studentId, cache);
-    if (last && last < 604) {
+    const found = await cachedLastPage(plan.institute, studentId, cache);
+    const next = nextPageFrom(found, directionFor(cfg, found.parts));
+    if (next) {
       out.unit = 'page';
-      out.from = last + 1;
+      out.from = next;
       // المدى الأعلى يبقى كما وضعته الخطة (بالصفحات)
       if (cfg.unit === 'part') {
         out.to = partLastPage(Math.min(30, Math.max(1, Number(cfg.to) || 30)));
@@ -218,24 +284,45 @@ exports.previewSchedule = async (req, res) => {
       // الصفحة الثانية، ثم يبدأ الجدولُ الحقيقي من الثانية والعشرين:
       // معاينةٌ تُخالف ما تُعاين.
       const unit = b.unit === 'part' ? 'part' : 'page';
-      const raw = Math.trunc(Number(b.firstPage) || Number(b.from) || 1);
-      const firstPage = unit === 'part'
+      const direction = b.direction === 'desc' ? 'desc' : 'asc';
+
+      /**
+       * «من موضعه» لا نقطةَ بدايةٍ واحدةً لها — **وكانت المعاينةُ تكذب.**
+       *
+       * هذا المسار لا يعرف طالباً بعينه: يُعاين ما يقع في كل لقاء، لا
+       * جدولَ فلانٍ. وكان يقرأ `from` المكتوب في الخطة على كل حال —
+       * فمن اختار «من موضعه» رأى معاينةً مبنيّةً على رقمٍ **أخفيناه عنه
+       * في الشاشة وأبقيناه في البيانات**، فلا هو يراه ولا يستطيع
+       * تغييره، والجدولُ الحقيقيُّ يُبنى على غيره.
+       *
+       * فيُقال له صراحةً إنّ البدايةَ تختلف باختلاف الطلاب، وتُعرَض
+       * الأحجامُ من الصفحة الأولى — فهي المقصودة: كم في كل لقاء.
+       */
+      const perStudent = b.startFrom === 'student';
+      const raw = perStudent
+        ? 1
+        : Math.trunc(Number(b.firstPage) || Number(b.from) || 1);
+      const firstPage = (unit === 'part' && !perStudent)
         ? partFirstPage(Math.min(30, Math.max(1, raw)))
         : Math.min(604, Math.max(1, raw));
-      const last = termLastPage({
+      const span = termSpan({
         firstPage,
         amount: b.amount,
-        amountUnit: b.amountUnit === 'page' ? 'page' : 'part'
+        amountUnit: b.amountUnit === 'page' ? 'page' : 'part',
+        direction: perStudent ? 'asc' : direction
       });
-      if (!last) {
+      if (!span) {
         return res.status(400).json({
           success: false,
           message: 'حدّد كميةَ الفصل — صفحاتٍ أو أجزاءً (١ فأكثر)'
         });
       }
+      const last = span.lastPage;
       const out = buildMeetings({
         firstPage,
         lastPage: last,
+        pages: span.pages,
+        direction: perStudent ? 'asc' : direction,
         meetings: Number(b.meetings)
       });
       if (out.items.length === 0) {

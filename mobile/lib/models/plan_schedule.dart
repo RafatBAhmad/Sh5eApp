@@ -32,6 +32,13 @@ class PlanTrack {
   final int? amount;
   final String amountUnit;
 
+  /// اتجاه الحفظ: 'auto' يُستنبَط من محفوظ الطالب، أو 'asc' صاعداً من
+  /// الجزء الأول، أو 'desc' نازلاً من الثلاثين.
+  ///
+  /// والنازلُ ليس عكسَ الصاعد: صاعدٌ داخل الجزء، نازلٌ بين الأجزاء —
+  /// فمن في الجزء ٢٨ يتلو ٥٤٢ حتى ٥٦١ ثم يقفز إلى ٥٢٢.
+  final String direction;
+
   const PlanTrack({
     this.enabled = false,
     this.unit = 'page',
@@ -44,6 +51,7 @@ class PlanTrack {
     this.mode = 'range',
     this.amount,
     this.amountUnit = 'part',
+    this.direction = 'auto',
   });
 
   bool get isQuantity => mode == 'quantity';
@@ -69,6 +77,9 @@ class PlanTrack {
       mode: m['mode'] == 'quantity' ? 'quantity' : 'range',
       amount: _int(m['amount']),
       amountUnit: m['amountUnit'] == 'page' ? 'page' : 'part',
+      direction: const ['asc', 'desc'].contains(m['direction'])
+          ? '${m['direction']}'
+          : 'auto',
     );
   }
 
@@ -84,6 +95,7 @@ class PlanTrack {
         'mode': mode,
         'amount': amount,
         'amountUnit': amountUnit,
+        'direction': direction,
       };
 
   PlanTrack copyWith({
@@ -98,6 +110,7 @@ class PlanTrack {
     String? mode,
     int? amount,
     String? amountUnit,
+    String? direction,
   }) =>
       PlanTrack(
         enabled: enabled ?? this.enabled,
@@ -111,6 +124,7 @@ class PlanTrack {
         mode: mode ?? this.mode,
         amount: amount ?? this.amount,
         amountUnit: amountUnit ?? this.amountUnit,
+        direction: direction ?? this.direction,
       );
 
   /// أعلى حدٍّ للإدخال بحسب الوحدة — ٦٠٤ صفحة أو ٣٠ جزءاً

@@ -1194,17 +1194,64 @@ class _TrackEditorState extends State<_TrackEditor> {
                   ButtonSegment(value: 'student', label: Text('من موضعه')),
                 ],
                 selected: {t.startFrom},
-                onSelectionChanged: (s) =>
-                    _emit(_current.copyWith(startFrom: s.first)),
+                onSelectionChanged: (s) {
+                  final perStudent = s.first == 'student';
+                  // **ويُمحى الرقمُ لا يُخفى وحده.**
+                  //
+                  // أخفيتُ الحقلَ أمس وأبقيتُ قيمتَه، فبقي رقمٌ كُتب في
+                  // جلسةٍ سابقة يُبنى عليه الجدولُ والمعاينة — لا يراه
+                  // صاحبُه ولا يستطيع تغييره. وحقلٌ مخفيٌّ عاملٌ أسوأُ
+                  // من حقلٍ ظاهرٍ مُهمَل.
+                  if (perStudent) _fromC.clear();
+                  _emit(_current.copyWith(startFrom: s.first));
+                },
               ),
               const SizedBox(height: 6),
               Align(
                 alignment: Alignment.centerRight,
                 child: Text(
                   fromStudent
-                      ? 'يستأنف كلُّ طالبٍ من بعد آخر صفحةٍ أتمّها هو — '
-                          'فلا نقطةَ بدايةٍ واحدة تُكتب هنا.'
+                      ? 'يستأنف كلُّ طالبٍ من موضعه هو — فلا نقطةَ بدايةٍ '
+                          'واحدة تُكتب هنا.'
                       : 'يبدأ الطلاب كلُّهم من النقطة المكتوبة أدناه.',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+              const SizedBox(height: 10),
+
+              /**
+               * اتجاهُ الحفظ — وكثيرٌ من الدور تبدأ بالثلاثين ثم تنزل.
+               *
+               * وكان المولّدُ صاعداً لا غير، فيُعطي من أتمّ ٣٠ و٢٩ صفحاتٍ
+               * لا صلةَ لها بموضعه. والنازلُ ليس عكسَ الصاعد: صاعدٌ داخل
+               * الجزء نازلٌ بين الأجزاء — ٥٤٢ حتى ٥٦١ ثم يقفز إلى ٥٢٢.
+               */
+              const Align(
+                alignment: Alignment.centerRight,
+                child: Text('اتجاه الحفظ:', style: TextStyle(fontSize: 13)),
+              ),
+              const SizedBox(height: 4),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'auto', label: Text('تلقائي')),
+                  ButtonSegment(value: 'asc', label: Text('صاعد ١→٣٠')),
+                  ButtonSegment(value: 'desc', label: Text('نازل ٣٠→١')),
+                ],
+                selected: {t.direction},
+                onSelectionChanged: (s) =>
+                    _emit(_current.copyWith(direction: s.first)),
+              ),
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  switch (t.direction) {
+                    'asc' => 'من الجزء الأول إلى الثلاثين.',
+                    'desc' => 'من الثلاثين إلى الأول — ويُكمل الطالبُ جزأه '
+                        'صعوداً ثم ينزل إلى أوّل الذي قبله.',
+                    _ => 'يُستنبَط من محفوظ كل طالب: من حفظ ٣٠ و٢٩ '
+                        'اتجاهُه نازل. وحدّده يدوياً إن خالف حلقتَه.',
+                  },
                   style: const TextStyle(fontSize: 12),
                 ),
               ),
@@ -1287,6 +1334,9 @@ class _TrackEditorState extends State<_TrackEditor> {
                     testsPerPart: t.testsPerPart,
                     meetings: t.meetings,
                     startFrom: t.startFrom,
+                    // البناءُ الصريح يُسقط ما لا يُذكر — والاتجاهُ
+                    // اختيارٌ لا يُمحى بتبديل الوحدة
+                    direction: t.direction,
                   ));
                 },
               ),

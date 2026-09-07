@@ -75,6 +75,7 @@ const pickPlanFields = (body) => {
       testsPerPart: Math.min(10, Math.max(0, Math.trunc(num(t.testsPerPart, 4)))),
       meetings: num(t.meetings),
       startFrom: t.startFrom === 'student' ? 'student' : 'plan',
+      direction: ['asc', 'desc'].includes(t.direction) ? t.direction : 'auto',
       mode: t.mode === 'quantity' ? 'quantity' : 'range',
       amountUnit: t.amountUnit === 'page' ? 'page' : 'part',
       amount: num(t.amount)

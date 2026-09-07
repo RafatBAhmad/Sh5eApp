@@ -2,6 +2,7 @@ const {
   buildMeetings,
   redistribute,
   lastPageFor,
+  termSpan,
   partsSpanPages,
   meetingsPerWeek
 } = require('../src/utils/planDistribution');
@@ -226,5 +227,75 @@ describe('اللقاءات الأسبوعية', () => {
     expect(meetingsPerWeek({
       startDate: '2026-09-01', endDate: '2026-08-01', totalMeetings: 20
     })).toBeNull();
+  });
+});
+
+/**
+ * الحفظ نازلاً: من الجزء الثلاثين إلى الأول.
+ *
+ * وهذا ما أظهره أوّلُ استعمالٍ حقيقيّ للخطة: طالبٌ أتمّ ٣٠ و٢٩ فالتالي
+ * عنده ٢٨ — ومولّدُ الجدول كان صاعداً لا غير، فأعطاه صفحاتٍ لا صلةَ لها
+ * بموضعه. والترتيبُ النازل ليس عكسَ الصاعد، وإنما **صاعدٌ داخل الجزء
+ * نازلٌ بين الأجزاء**، فلا يصفه طرفان.
+ */
+describe('الاتجاه النازل', () => {
+  it('يُكمل جزأه ثم ينزل إلى أوّل الذي قبله', () => {
+    // جزءان من ٥٤٢: الجزء ٢٨ (٥٤٢-٥٦١) ثم الجزء ٢٧ (٥٢٢-٥٤١)
+    const span = termSpan({
+      firstPage: 542, amount: 2, amountUnit: 'part', direction: 'desc'
+    });
+    expect(span).toEqual({ pages: 40, lastPage: 541 });
+
+    const { items } = buildMeetings({
+      firstPage: 542, pages: span.pages, direction: 'desc', meetings: 40
+    });
+    expect(items[0].fromPage).toBe(542);
+    expect(items[19].fromPage).toBe(561);
+    // القفزة: بعد آخر الجزء ٢٨ يأتي أوّلُ ٢٧ لا ٥٦٢
+    expect(items[20].fromPage).toBe(522);
+    expect(items[39].toPage).toBe(541);
+  });
+
+  it('وينتهي قبل حيث بدأ — فلا يُحسَب المدى بالطرح', () => {
+    const span = termSpan({
+      firstPage: 542, amount: 40, amountUnit: 'page', direction: 'desc'
+    });
+    // ٥٤١ < ٥٤٢: طرحُ الطرفين يعطي عدداً سالباً، والطولُ أربعون
+    expect(span.lastPage).toBeLessThan(542);
+    expect(span.pages).toBe(40);
+  });
+
+  it('ولا يعبر لقاءٌ واحدٌ قفزةً بين جزأين', () => {
+    // ثلاث صفحاتٍ في اللقاء على عشرين صفحةً في الجزء: السابع يقف عند
+    // حدّ الجزء بصفحتين، ولا يُكتب «٥٦١–٥٢٢» وهو ليس مدىً
+    const { items } = buildMeetings({
+      firstPage: 542, pages: 40, direction: 'desc', meetings: 14
+    });
+    for (const item of items) {
+      if (item.pages > 0) {
+        expect(item.toPage - item.fromPage + 1).toBe(item.pages);
+      }
+    }
+    const seventh = items[6];
+    expect(seventh.toPage).toBe(561);
+    expect(items[7].fromPage).toBe(522);
+  });
+
+  it('والصاعدُ لم يتغيّر', () => {
+    const { items, totalPages } = buildMeetings({
+      firstPage: 1, lastPage: 40, meetings: 40
+    });
+    expect(totalPages).toBe(40);
+    expect(items[0].fromPage).toBe(1);
+    expect(items[39].toPage).toBe(40);
+  });
+
+  it('وجدولٌ قديمٌ بلا `direction` يُقرأ صاعداً كما كان', () => {
+    const { items } = buildMeetings({
+      firstPage: 100, lastPage: 109, meetings: 10
+    });
+    expect(items.map((i) => i.fromPage)).toEqual(
+      [100, 101, 102, 103, 104, 105, 106, 107, 108, 109]
+    );
   });
 });
