@@ -24,6 +24,12 @@ const {
   pageSequence,
   LAST_PAGE
 } = require('./planSchedule');
+const {
+  pageAyahs,
+  ayahsOnPage,
+  pageOfAyah,
+  TOTAL_AYAHS
+} = require('./ayahs');
 
 /**
  * تسلسلُ صفحات الجدول — من الإعدادات المحفوظة أو من مدىً صاعد.
@@ -31,7 +37,13 @@ const {
  * والقديمُ لا يُكسَر: جدولٌ أُسند قبل اليوم ليس فيه `direction` ولا
  * `pages`، فيُقرأ مدىً صاعداً كما كان يُقرأ — وهو ما كان.
  */
-function sequenceOf({ firstPage, lastPage, pages, direction, sequence } = {}) {
+function sequenceOf(cfg = {}) {
+  const { firstPage, lastPage, pages, direction, sequence } = cfg;
+  // بالآيات: يُبنى تسلسلُ الصفحات أوّلاً ثم يُفرَّق آياتٍ — فالمادّةُ
+  // واحدةٌ والمكيالُ وحده يدقّ
+  if (cfg.unitKind === 'ayah') {
+    return ayahSequence(sequenceOf({ ...cfg, unitKind: 'page' }));
+  }
   /**
    * تسلسلٌ مكتوبٌ صراحةً يسبق كلَّ اشتقاق.
    *
@@ -122,6 +134,44 @@ function lastPageFor({ firstPage, amount, amountUnit = 'part' }) {
   return Math.min(LAST_PAGE, first + pages - 1);
 }
 
+/**
+ * تسلسلُ الآيات المقابلُ لتسلسل الصفحات.
+ *
+ * والصفحةُ قد تتكرّر (دورةُ المراجعة) فتتكرّر آياتُها معها — وإعادةُ
+ * التوزيع تحتمل التكرار أصلاً.
+ *
+ * @param {number[]} pages
+ * @returns {number[]} أرقامُ الآيات بالترقيم المتّصل
+ */
+function ayahSequence(pages) {
+  const out = [];
+  for (const p of pages || []) {
+    const span = pageAyahs(p);
+    if (!span) continue;
+    for (let a = span.first; a <= span.last; a += 1) out.push(a);
+  }
+  return out;
+}
+
+/**
+ * كسرُ الصفحة الذي تساويه آياتٌ بعينها.
+ *
+ * فست آياتٍ من صفحةٍ فيها ست آياتٍ صفحةٌ كاملة، وثلاثٌ منها نصفُها.
+ * وبهذا تبقى «بقي كذا صفحة» صادقةً وإن قُسّم الفصل بالآيات.
+ */
+function pagesOfAyahs(fromAyah, toAyah) {
+  const a = Math.trunc(Number(fromAyah));
+  const b = Math.trunc(Number(toAyah));
+  if (!Number.isInteger(a) || !Number.isInteger(b) || b < a) return 0;
+  let sum = 0;
+  for (let id = a; id <= b && id <= TOTAL_AYAHS; id += 1) {
+    const onPage = ayahsOnPage(pageOfAyah(id));
+    if (onPage > 0) sum += 1 / onPage;
+  }
+  // كسرانِ يكفيان: «٠٫٣٣ صفحة» تُقرأ، و«٠٫٣٣٣٣٣٣» لا تُقرأ ولا تُفيد
+  return Math.round(sum * 100) / 100;
+}
+
 /** لقاءٌ فارغ: بقي في الجدول ولم يبقَ له مقرّر (أتمّ الطالب كميته مبكراً) */
 const emptyAt = (item, page) => {
   item.fromPage = page;
@@ -129,7 +179,33 @@ const emptyAt = (item, page) => {
   item.newFromPage = page;
   item.newToPage = page;
   item.pages = 0;
+  item.units = 0;
   item.part = partOfPage(page);
+};
+
+/** ولقاءٌ فارغ في القسمة بالآيات: يُوسَم بموضعه كي لا يلتبس بما بعده */
+const emptyAyahAt = (item, ayah) => {
+  const page = pageOfAyah(ayah) || 1;
+  emptyAt(item, page);
+  item.fromAyah = ayah;
+  item.toAyah = ayah;
+  item.newFromAyah = ayah;
+  item.newToAyah = ayah;
+};
+
+/** ووسمُ لقاءٍ بمقرَّرِه آياتٍ: من آيةٍ إلى آية، وصفحاتُه كسرٌ منها */
+const stampAyahs = (item, fromAyah, toAyah, size) => {
+  item.fromAyah = fromAyah;
+  item.toAyah = toAyah;
+  item.newFromAyah = fromAyah;
+  item.newToAyah = toAyah;
+  item.fromPage = pageOfAyah(fromAyah);
+  item.toPage = pageOfAyah(toAyah);
+  item.newFromPage = item.fromPage;
+  item.newToPage = item.toPage;
+  item.units = size;
+  item.pages = pagesOfAyahs(fromAyah, toAyah);
+  item.part = partOfPage(item.toPage);
 };
 
 /**
@@ -152,6 +228,8 @@ const emptyAt = (item, page) => {
 function redistribute(items, cfg = {}) {
   const { firstPage } = cfg;
   const first = Math.trunc(Number(firstPage));
+  /** أبالآيات يُقسَم أم بالصفحات؟ — والخوارزمية واحدة، والمكيالُ يختلف */
+  const ayahMode = cfg.unitKind === 'ayah';
   /**
    * التسلسلُ هو المرجع لا رقمُ الصفحة.
    *
@@ -176,12 +254,25 @@ function redistribute(items, cfg = {}) {
    * واللقاءاتُ مرتّبةٌ بمواضعها بالضرورة — كلٌّ يبدأ حيث انتهى ما قبله —
    * فالمشيُ عليها يعطي الموضعَ يقيناً ولا يلتبس بتكرار.
    */
+  /**
+   * نصيبُ اللقاء بوحدة التسلسل.
+   *
+   * وفي الصفحات هو `pages` نفسُه ولا يُقرأ `units` أصلاً — فالحقلان
+   * سواءٌ هناك، وقراءةُ الثاني تُغري بافتراقهما: يُعدّل الشيخُ الكميةَ
+   * فيُكتب `pages` وحده، فيُقسَم على الأول ويُوصَف بالثاني.
+   *
+   * وفي الآيات `units` وحده: `pages` كسرٌ لا يُعدّ به موضع.
+   */
+  const unitsOf = (item) => Math.max(0, Math.trunc(
+    Number(ayahMode ? item.units : item.pages) || 0
+  ));
+
   const startOrd = new Map();
   {
     let ord = 0;
     for (const item of [...items].sort((a, b) => a.index - b.index)) {
       startOrd.set(item.index, ord);
-      ord += Math.max(0, Math.trunc(Number(item.pages) || 0));
+      ord += unitsOf(item);
     }
   }
 
@@ -216,14 +307,18 @@ function redistribute(items, cfg = {}) {
       Math.abs(o - near) < Math.abs(best - near) ? o : best);
   };
 
+  // والتغطيةُ تُقرأ بالوحدة نفسِها التي يُقسَم بها: من قُسّم له بالآيات
+  // تُقرأ آياتُه، وإلّا تُرجم موضعُه بصفحةٍ لا وجودَ لها في تسلسل الآيات
+  const coverOf = (i) => (ayahMode
+    ? [i.newFromAyah || i.fromAyah, i.newToAyah || i.toAyah]
+    : [i.newFromPage || i.fromPage, i.newToPage || i.toPage]);
+
   const doneRanges = items
-    .filter((i) => i.status === 'done' && Number(i.pages) !== 0)
+    .filter((i) => i.status === 'done' && unitsOf(i) !== 0)
     .map((i) => {
       const near = startOrd.get(i.index) ?? 0;
-      return [
-        ordOf(i.newFromPage || i.fromPage, near),
-        ordOf(i.newToPage || i.toPage, near)
-      ];
+      const [a, b] = coverOf(i);
+      return [ordOf(a, near), ordOf(b, near)];
     })
     .filter(([a, b]) => Number.isInteger(a) && Number.isInteger(b) && b >= a)
     .sort((x, y) => x[0] - y[0]);
@@ -235,8 +330,28 @@ function redistribute(items, cfg = {}) {
     if (to > covered) covered = to;
   }
 
-  /** الترتيبُ يعود رقمَ صفحةٍ ليُقرأ */
-  const pageAt = (ord) => seq[Math.min(Math.max(0, ord), total - 1)];
+  /** الترتيبُ يعود رقمَ صفحةٍ ليُقرأ — وبالآيات تُردّ صفحةُ الآية */
+  const at = (ord) => seq[Math.min(Math.max(0, ord), total - 1)];
+  const pageAt = (ord) => (ayahMode ? pageOfAyah(at(ord)) : at(ord));
+
+  /**
+   * ما بقي من الفصل بالصفحات — وإن قُسّم بالآيات.
+   *
+   * فالسرعةُ وما بقي يُقاسان بالصفحات في كل الشاشات، ولو رُدَّ هنا
+   * عددُ الآيات لَقرأ الشيخُ «بقي ٢٤٠ صفحة» وإنّما هي أربعون.
+   */
+  const leftPages = (from) => {
+    if (from >= total) return 0;
+    if (!ayahMode) return total - from;
+    // ولا يُطرَح طرفٌ من طرف: التسلسلُ يقفز بين الأجزاء ويعود على نفسه
+    // في دورة المراجعة، فيُمشى عليه آيةً آية
+    let sum = 0;
+    for (let i = from; i < total; i += 1) {
+      const onPage = ayahsOnPage(pageOfAyah(seq[i]));
+      if (onPage > 0) sum += 1 / onPage;
+    }
+    return Math.round(sum * 100) / 100;
+  };
 
   const pending = items
     .filter((i) => i.status === 'pending')
@@ -245,7 +360,7 @@ function redistribute(items, cfg = {}) {
     return {
       changed: 0,
       covered: covered < 0 ? first - 1 : pageAt(covered),
-      pagesLeft: Math.max(0, total - 1 - covered)
+      pagesLeft: leftPages(covered + 1)
     };
   }
 
@@ -254,7 +369,7 @@ function redistribute(items, cfg = {}) {
   // المُعدَّلة بيد الشيخ تحتفظ بأحجامها، والباقي يُقسَم على ما سواها
   const fixedPages = pending
     .filter((i) => i.edited)
-    .reduce((sum, i) => sum + Math.max(0, Math.trunc(Number(i.pages) || 0)), 0);
+    .reduce((sum, i) => sum + unitsOf(i), 0);
   let freePool = Math.max(0, left - fixedPages);
   let freeLeft = pending.filter((i) => !i.edited).length;
 
@@ -282,21 +397,17 @@ function redistribute(items, cfg = {}) {
   for (const item of pending) {
     let size;
     if (item.edited) {
-      size = Math.min(Math.max(0, Math.trunc(Number(item.pages) || 0)), left);
+      size = Math.min(unitsOf(item), left);
     } else if (spread) {
       // التفريق: نصيبُ اللقاء فرقُ ما تراكم له عمّا تراكم لمن قبله،
       // فتقع الفراغاتُ متباعدةً — صفحةٌ وصفحةٌ وصفحةٌ وصفحةٌ ثم فراغ
       const upTo = (n) => Math.ceil((n * spreadPages) / spreadSlots);
       spreadAt += 1;
       size = Math.min(upTo(spreadAt) - upTo(spreadAt - 1), left);
-      freePool = Math.max(0, freePool - size);
-      freeLeft -= 1;
     } else {
       // القسمة إلى أعلى: الكسر إلى اللقاءات الأولى فيُستدرك التأخّر مبكراً
       size = freeLeft > 0 ? Math.ceil(freePool / freeLeft) : 0;
       size = Math.min(size, left);
-      freePool = Math.max(0, freePool - size);
-      freeLeft -= 1;
     }
     size = Math.min(size, total - cursor);
 
@@ -315,9 +426,33 @@ function redistribute(items, cfg = {}) {
       }
     }
 
-    const before = `${item.fromPage}-${item.toPage}-${item.pages}`;
+    /**
+     * **ولا يُخصَم من الوعاء إلا ما أُسنِد فعلاً** — وهنا لا قبلَ القصّ.
+     *
+     * كان الخصمُ يقع قبل قصّ حدّ الجزء، فيُحسَب على اللقاء ما لم يأخذه:
+     * يُقدَّر له إحدى عشرة آيةً فيُقصّ إلى ثلاث، ويُخصَم من الوعاء
+     * إحدى عشرة. فينفد الوعاءُ قبل أوانه ويبقى آخرُ الفصل بلا مقرَّر —
+     * ستُّ آياتٍ سقطت من ٥٣٦ في أوّل تجربة.
+     *
+     * ولم يظهر في القسمة بالصفحات لأنّ صفحةً في اللقاء لا تُقصّ أصلاً
+     * (القصُّ يبدأ من الثانية)، فبقي مستوراً حتى دقّ المكيال.
+     */
+    if (!item.edited) {
+      freePool = Math.max(0, freePool - size);
+      freeLeft -= 1;
+    }
+
+    const stateOf = () =>
+      `${item.fromPage}-${item.toPage}-${item.pages}`
+      + `-${item.fromAyah || 0}-${item.toAyah || 0}`;
+    const before = stateOf();
     if (size <= 0) {
-      emptyAt(item, pageAt(cursor));
+      if (ayahMode) emptyAyahAt(item, at(cursor));
+      else emptyAt(item, pageAt(cursor));
+    } else if (ayahMode) {
+      stampAyahs(item, seq[cursor], seq[cursor + size - 1], size);
+      cursor += size;
+      left -= size;
     } else {
       const from = seq[cursor];
       const to = seq[cursor + size - 1];
@@ -326,17 +461,18 @@ function redistribute(items, cfg = {}) {
       item.newFromPage = from;
       item.newToPage = to;
       item.pages = size;
+      item.units = size;
       item.part = partOfPage(to);
       cursor += size;
       left -= size;
     }
-    if (before !== `${item.fromPage}-${item.toPage}-${item.pages}`) changed += 1;
+    if (before !== stateOf()) changed += 1;
   }
 
   return {
     changed,
     covered: covered < 0 ? first - 1 : pageAt(covered),
-    pagesLeft: Math.max(0, total - 1 - covered)
+    pagesLeft: leftPages(covered + 1)
   };
 }
 
@@ -346,31 +482,53 @@ function redistribute(items, cfg = {}) {
  * @param {number} opts.firstPage أول صفحة
  * @param {number} opts.lastPage آخر صفحة
  * @param {number} opts.meetings عدد لقاءات الفصل
- * @returns {{items:Array, totalPages:number}}
+ * @param {'page'|'ayah'} [opts.unitKind] بأيّ مكيالٍ تُقسَم الكمية
+ * @returns {{items:Array, totalPages:number, totalUnits:number}}
  */
 function buildMeetings(cfg = {}) {
   const count = Math.trunc(Number(cfg.meetings) || 0);
   const first = Math.trunc(Number(cfg.firstPage));
   const seq = sequenceOf(cfg);
-  if (count < 1 || seq.length === 0) return { items: [], totalPages: 0 };
+  if (count < 1 || seq.length === 0) {
+    return { items: [], totalPages: 0, totalUnits: 0 };
+  }
+  const ayahMode = cfg.unitKind === 'ayah';
+  const firstAyah = ayahMode ? seq[0] : null;
 
   const items = [];
   for (let n = 1; n <= count; n += 1) {
     items.push({
       index: n,
       type: 'new',
-      fromPage: first,
-      toPage: first,
-      newFromPage: first,
-      newToPage: first,
+      fromPage: ayahMode ? (pageOfAyah(firstAyah) || first) : first,
+      toPage: ayahMode ? (pageOfAyah(firstAyah) || first) : first,
+      newFromPage: ayahMode ? (pageOfAyah(firstAyah) || first) : first,
+      newToPage: ayahMode ? (pageOfAyah(firstAyah) || first) : first,
+      ...(ayahMode
+        ? {
+            fromAyah: firstAyah,
+            toAyah: firstAyah,
+            newFromAyah: firstAyah,
+            newToAyah: firstAyah
+          }
+        : {}),
       pages: 0,
-      part: partOfPage(first),
+      units: 0,
+      part: partOfPage(ayahMode ? (pageOfAyah(firstAyah) || first) : first),
       status: 'pending',
       edited: false
     });
   }
   redistribute(items, cfg);
-  return { items, totalPages: seq.length };
+  // `totalPages` يبقى بالصفحات في المكيالين: عليه تُبنى «كمية الفصل»
+  const totalPages = ayahMode
+    ? items.reduce((s, i) => s + (Number(i.pages) || 0), 0)
+    : seq.length;
+  return {
+    items,
+    totalPages: Math.round(totalPages * 100) / 100,
+    totalUnits: seq.length
+  };
 }
 
 /**
@@ -403,5 +561,7 @@ module.exports = {
   lastPageFor,
   termSpan,
   partsSpanPages,
-  meetingsPerWeek
+  meetingsPerWeek,
+  ayahSequence,
+  pagesOfAyahs
 };

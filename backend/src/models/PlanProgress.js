@@ -26,6 +26,34 @@ const itemSchema = new mongoose.Schema({
   newFromPage: { type: Number, default: null, min: 1, max: 604 },
   newToPage: { type: Number, default: null, min: 1, max: 604 },
   pages: { type: Number, required: true, min: 0 },
+
+  /**
+   * المقرَّرُ بالآيات — حين تكون الآيةُ وحدةَ القسمة لا الصفحة.
+   *
+   * ولمَ؟ لأنّ الصفحة ليست أصغرَ ما يُقسَم: من له خمسون لقاءً وأربعون
+   * صفحةً يبقى عندهُ عشرةُ لقاءاتٍ بلا مقرَّر إن قُسّمت بالصفحات، ويبقى
+   * كلُّ لقاءٍ ذا مقرَّرٍ إن قُسّمت بالآيات.
+   *
+   * والرقمُ متّصلٌ من أوّل الفاتحة إلى آخر الناس (١…٦٢٣٦)، لا
+   * «سورة:آية» — فالمدى بين سورتين يُوصف بطرفين لا بأربعة. والاسمُ
+   * يُشتقّ عند العرض (`ayahs.js`).
+   *
+   * و`pages` معه يبقى صادقاً: كسرُ الصفحة لا عددُ الآيات — به تُقاس
+   * السرعةُ وما بقي من الفصل، فلا يُخلَط مكيالان.
+   */
+  fromAyah: { type: Number, default: null, min: 1, max: 6236 },
+  toAyah: { type: Number, default: null, min: 1, max: 6236 },
+  newFromAyah: { type: Number, default: null, min: 1, max: 6236 },
+  newToAyah: { type: Number, default: null, min: 1, max: 6236 },
+
+  /**
+   * نصيبُ اللقاء بوحدة التسلسل — صفحاتٍ كان أم آيات.
+   *
+   * وبه تُحسب المواضع في إعادة التوزيع. وكان `pages` يقوم بالأمرين
+   * معاً، فلمّا صارت الآيةُ وحدةً لم يعد يصلح: كسرُ الصفحة لا يُعدّ به
+   * موضع. والقديمُ بلا هذا الحقل يُقرأ `pages` كما كان.
+   */
+  units: { type: Number, default: null, min: 0 },
   part: { type: Number, default: null, min: 1, max: 30 },
   testNumber: { type: Number, default: null, min: 1 },
 

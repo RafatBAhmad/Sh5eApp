@@ -385,6 +385,66 @@ describe('دورة المراجعة', () => {
 });
 
 /**
+ * القسمةُ بالآيات — حين تفيض اللقاءاتُ عن الصفحات.
+ *
+ * «خمسون لقاءً وأربعون صفحة»: بالصفحات يبقى عشرةُ لقاءاتٍ بلا مقرَّر،
+ * وبالآيات لا يبقى لقاءٌ فارغ. والمادّةُ واحدة، والمكيالُ وحده يدقّ.
+ */
+describe('القسمة بالآيات', () => {
+  const base = {
+    firstPage: 542, pages: 40, direction: 'desc', meetings: 50
+  };
+
+  it('بالصفحات تبقى عشرةُ لقاءاتٍ بلا مقرَّر', () => {
+    const { items } = buildMeetings(base);
+    expect(items.filter((i) => i.pages === 0)).toHaveLength(10);
+  });
+
+  it('وبالآيات لا يبقى لقاءٌ فارغ', () => {
+    const { items } = buildMeetings({ ...base, unitKind: 'ayah' });
+    expect(items).toHaveLength(50);
+    expect(items.filter((i) => i.units === 0)).toHaveLength(0);
+    expect(items.every((i) => i.fromAyah > 0 && i.toAyah >= i.fromAyah))
+      .toBe(true);
+  });
+
+  /**
+   * **ولا تسقط آيةٌ من الوعاء.**
+   *
+   * وهذا ما كشف عطباً قديماً: كان يُخصَم من الوعاء نصيبُ اللقاء **قبل**
+   * قصِّه عند حدّ الجزء، فيُحسَب عليه ما لم يأخذه، فينفد الوعاءُ قبل
+   * أوانه — ستُّ آياتٍ من ٥٣٦ سقطت في أوّل تجربة. ولم يظهر في الصفحات
+   * لأنّ صفحةً واحدةً في اللقاء لا تُقصّ أصلاً.
+   */
+  it('ويُسنَد التسلسلُ كلُّه بلا سقوط', () => {
+    const out = buildMeetings({ ...base, unitKind: 'ayah' });
+    const assigned = out.items.reduce((s, i) => s + i.units, 0);
+    expect(assigned).toBe(out.totalUnits);
+
+    const seen = new Set();
+    for (const i of out.items) {
+      for (let a = i.fromAyah; a <= i.toAyah; a += 1) seen.add(a);
+    }
+    expect(seen.size).toBe(out.totalUnits);
+  });
+
+  it('وكميةُ الفصل تبقى أربعين صفحةً وإن قُسّمت آيات', () => {
+    const out = buildMeetings({ ...base, unitKind: 'ayah' });
+    // كسرُ التقريب في كل لقاءٍ لا يتجاوز نصفَ صفحةٍ في المجموع
+    expect(Math.abs(out.totalPages - 40)).toBeLessThan(0.5);
+  });
+
+  it('ولا يعبر اللقاءُ قفزةَ الجزء وإن كان بالآيات', () => {
+    const { items } = buildMeetings({ ...base, unitKind: 'ayah' });
+    for (const i of items) {
+      if (i.units === 0) continue;
+      // آياتُ اللقاء متّصلة — والقفزةُ بين الأجزاء تقطع الاتصال
+      expect(i.toAyah - i.fromAyah + 1).toBe(i.units);
+    }
+  });
+});
+
+/**
  * تعديلُ كمية الفصل بعد إسناده (`regenerate`).
  *
  * وكان يحسب آخرَ الصفحات صاعداً دائماً، ولا يكتب عددَها، ويترك تسلسلَ
