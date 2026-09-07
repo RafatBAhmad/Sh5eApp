@@ -332,6 +332,11 @@ class StudyPlanProvider with ChangeNotifier {
               'amount': track.amount,
               'amountUnit': track.amountUnit,
               'meetings': meetings ?? track.meetings,
+              // بهما تعرف المعاينةُ أنّ لا نقطةَ بدايةٍ واحدة، وأنّ
+              // الترتيبَ قد يكون نازلاً — وكانت تجهلهما فتُري جدولاً
+              // غيرَ الذي يُسنَد
+              'startFrom': track.startFrom,
+              'direction': track.direction,
             }
           : {
               'unit': track.unit,

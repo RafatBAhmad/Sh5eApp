@@ -33,6 +33,52 @@ const partFirstPage = (n) => PART_START_PAGE[n - 1];
 /** آخر صفحة في الجزء [n] (١-٣٠) */
 const partLastPage = (n) => (n >= 30 ? LAST_PAGE : PART_START_PAGE[n] - 1);
 
+/**
+ * تسلسلُ الصفحات بالترتيب الذي يتلوها به الطالب.
+ *
+ * **وهذا ما كان ناقصاً في المولِّد كلِّه.** كان يفترض مدىً متّصلاً صاعداً
+ * `[من … إلى]`، وكثيرٌ من طلاب الدار يحفظون **نازلاً**: من الجزء
+ * الثلاثين إلى الأول. وترتيبُهم ليس عكسَ الصاعد، وإنما:
+ *
+ *     صاعدٌ داخل الجزء، نازلٌ بين الأجزاء
+ *
+ * فمن كان في الجزء ٢٨ يقرأ ٥٤٢ ثم ٥٤٣ … حتى ٥٦١، **ثم يقفز إلى ٥٢٢**
+ * (أوّل الجزء ٢٧) لا إلى ٥٦٢. فالمسارُ متقطّعٌ في أرقام الصفحات ومتّصلٌ
+ * في المعنى — ولا يصفه عددان.
+ *
+ * ولذلك صار الجدولُ يُبنى على هذا التسلسل لا على مدىً: تُرقَّم الصفحاتُ
+ * بترتيب تلاوتها، ثم تُقسَّم على اللقاءات.
+ *
+ * @param {number} opts.firstPage الصفحة التي يبدأ منها
+ * @param {number} opts.pages كم صفحةً في التسلسل
+ * @param {'asc'|'desc'} opts.direction
+ * @returns {number[]} أرقام الصفحات بترتيبها
+ */
+function pageSequence({ firstPage, pages, direction = 'asc' } = {}) {
+  const first = Math.trunc(Number(firstPage));
+  const count = Math.max(0, Math.trunc(Number(pages) || 0));
+  if (!Number.isInteger(first) || first < 1 || first > LAST_PAGE) return [];
+
+  const out = [];
+  if (direction !== 'desc') {
+    for (let p = first; p <= LAST_PAGE && out.length < count; p += 1) {
+      out.push(p);
+    }
+    return out;
+  }
+
+  // نازلاً: يُكمل جزأه الذي هو فيه، ثم ينزل إلى أوّل الجزء الذي قبله
+  let part = partOfPage(first);
+  let page = first;
+  while (out.length < count && part >= 1) {
+    const end = partLastPage(part);
+    while (page <= end && out.length < count) out.push(page++);
+    part -= 1;
+    if (part >= 1) page = partFirstPage(part);
+  }
+  return out;
+}
+
 /** رقم الجزء الذي تقع فيه الصفحة */
 const partOfPage = (page) => {
   for (let n = 30; n >= 1; n--) {
@@ -178,6 +224,7 @@ function generateSchedule({
 
 module.exports = {
   generateSchedule,
+  pageSequence,
   partFirstPage,
   partLastPage,
   partOfPage,

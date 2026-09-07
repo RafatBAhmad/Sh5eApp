@@ -79,6 +79,9 @@ class MeetingSide {
   final bool edited;
   final String note;
 
+  /// السورُ التي في مقرَّر اللقاء — يحسبها الخادم ويُرسلها
+  final String surahs;
+
   const MeetingSide({
     required this.progressId,
     required this.type,
@@ -94,6 +97,7 @@ class MeetingSide {
     this.doneAt,
     this.edited = false,
     this.note = '',
+    this.surahs = '',
   });
 
   factory MeetingSide.fromJson(Map<String, dynamic> j) => MeetingSide(
@@ -113,6 +117,7 @@ class MeetingSide {
         doneAt: j['doneAt'] == null ? null : DateTime.tryParse('${j['doneAt']}'),
         edited: j['edited'] == true,
         note: '${j['note'] ?? ''}',
+        surahs: '${j['surahs'] ?? ''}',
       );
 
   bool get isTest => type == 'test';
@@ -126,6 +131,13 @@ class MeetingSide {
     if (pages == 0) return 'لا مقرّر';
     return from == to ? 'الصفحة $from' : 'الصفحات $from-$to';
   }
+
+  /// المدى ومعه السورة: «الصفحة ٥٤٢ — المجادلة».
+  ///
+  /// و«الصفحة ٥٤٢» وحدها لا يعرف منها الشيخُ ما يُسمّعه حتى يفتح
+  /// المصحف.
+  String get rangeWithSurah =>
+      surahs.isEmpty ? rangeLabel : '$rangeLabel — $surahs';
 
   String get pagesLabel => pages == 0
       ? '—'

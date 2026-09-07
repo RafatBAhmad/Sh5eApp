@@ -57,9 +57,14 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => PlanForm(
         studentId: widget.studentId,
         existing: existing,
+        // خططُ حلقته: منها تُورَث تواريخُ الفصل وعددُ لقاءاته، فلا
+        // تفترق خطةُ الطالب عن حلقته بلا أن ينتبه أحد
+        parentPlans:
+            List<Map<String, dynamic>>.from(_data?['groupPlans'] ?? const []),
       ),
     );
     if (saved == true) {

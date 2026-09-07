@@ -192,3 +192,13 @@ jobs:
           track: ${{ github.event.inputs.track || 'internal' }}
           status: ${{ steps.rollout.outputs.status }}
           userFraction: ${{ steps.rollout.outputs.user_fraction }}
+          # «ما الجديد» يُرفَع مع النسخة لا يُكتب في نافذة الرفع: هو
+          # أوّلُ ما يقرؤه صاحبُ النسخة القديمة، ونصُّه في المستودع
+          # يُراجَع مع الشيفرة (distribution/whatsnew/whatsnew-ar)
+          whatsNewDirectory: distribution/whatsnew
+          # خريطةُ R8: بها تُقرأ تقاريرُ الأعطال بأسمائها الحقيقية.
+          #
+          # وبلا رفعها تبقى كما رأينا في Play Console: «BitmapFactory في
+          # الصفّ w.W.a» — اسمٌ مشوَّشٌ لا يدلّ على حزمةٍ ولا على سطر،
+          # فيُعرَف أنّ ثمّة عطباً ولا يُعرَف أين.
+          mappingFile: mobile/build/app/outputs/mapping/release/mapping.txt

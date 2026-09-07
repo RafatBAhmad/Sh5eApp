@@ -105,6 +105,7 @@ class _ChatInfoScreenState extends State<ChatInfoScreen> {
     final picked = await showModalBottomSheet<Set<String>>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (sheetCtx) => StatefulBuilder(
         builder: (ctx, setSheet) {
           final shown = query.isEmpty

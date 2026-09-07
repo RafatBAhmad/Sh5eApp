@@ -42,7 +42,7 @@ class ManageTab extends StatelessWidget {
       _ManageItem(
         icon: Icons.assignment_outlined,
         title: 'الخطط الدراسية',
-        subtitle: 'خطط أسبوعية وشهرية وفصلية تُعمَّم حسب فصل الطالب',
+        subtitle: 'مدّة الفصل وأهدافه، تُعمَّم حسب فصل الطالب',
         color: AppTheme.secondaryColor,
         onTap: () => context.push('/study-plans'),
       ),

@@ -32,6 +32,13 @@ class PlanTrack {
   final int? amount;
   final String amountUnit;
 
+  /// اتجاه الحفظ: 'auto' يُستنبَط من محفوظ الطالب، أو 'asc' صاعداً من
+  /// الجزء الأول، أو 'desc' نازلاً من الثلاثين.
+  ///
+  /// والنازلُ ليس عكسَ الصاعد: صاعدٌ داخل الجزء، نازلٌ بين الأجزاء —
+  /// فمن في الجزء ٢٨ يتلو ٥٤٢ حتى ٥٦١ ثم يقفز إلى ٥٢٢.
+  final String direction;
+
   const PlanTrack({
     this.enabled = false,
     this.unit = 'page',
@@ -44,6 +51,7 @@ class PlanTrack {
     this.mode = 'range',
     this.amount,
     this.amountUnit = 'part',
+    this.direction = 'auto',
   });
 
   bool get isQuantity => mode == 'quantity';
@@ -69,6 +77,9 @@ class PlanTrack {
       mode: m['mode'] == 'quantity' ? 'quantity' : 'range',
       amount: _int(m['amount']),
       amountUnit: m['amountUnit'] == 'page' ? 'page' : 'part',
+      direction: const ['asc', 'desc'].contains(m['direction'])
+          ? '${m['direction']}'
+          : 'auto',
     );
   }
 
@@ -84,6 +95,7 @@ class PlanTrack {
         'mode': mode,
         'amount': amount,
         'amountUnit': amountUnit,
+        'direction': direction,
       };
 
   PlanTrack copyWith({
@@ -98,6 +110,7 @@ class PlanTrack {
     String? mode,
     int? amount,
     String? amountUnit,
+    String? direction,
   }) =>
       PlanTrack(
         enabled: enabled ?? this.enabled,
@@ -111,6 +124,7 @@ class PlanTrack {
         mode: mode ?? this.mode,
         amount: amount ?? this.amount,
         amountUnit: amountUnit ?? this.amountUnit,
+        direction: direction ?? this.direction,
       );
 
   /// أعلى حدٍّ للإدخال بحسب الوحدة — ٦٠٤ صفحة أو ٣٠ جزءاً
@@ -141,6 +155,12 @@ class PlanItem {
   final bool edited;
   final String note;
 
+  /// السورُ التي في مقرَّر اللقاء: «المجادلة» أو «المجادلة، الحشر».
+  ///
+  /// يحسبها الخادمُ ويُرسلها — وجدولُ السور مئةٌ وأربع عشرة، فلا يُكتب
+  /// في الموضعين فيفترقا يوماً ولا يُدرى أيُّهما الصواب.
+  final String surahs;
+
   const PlanItem({
     required this.index,
     required this.type,
@@ -156,6 +176,7 @@ class PlanItem {
     this.doneAt,
     this.edited = false,
     this.note = '',
+    this.surahs = '',
   });
 
   static int? _int(dynamic v) {
@@ -181,6 +202,7 @@ class PlanItem {
         doneAt: j['doneAt'] != null ? DateTime.tryParse('${j['doneAt']}') : null,
         edited: j['edited'] == true,
         note: '${j['note'] ?? ''}',
+        surahs: '${j['surahs'] ?? ''}',
       );
 
   bool get isTest => type == 'test';
@@ -197,6 +219,13 @@ class PlanItem {
   /// مدى التسميع: «الصفحات ١-١٠» أو «الصفحة ٦»
   String get rangeLabel =>
       fromPage == toPage ? 'الصفحة $fromPage' : 'الصفحات $fromPage-$toPage';
+
+  /// المدى ومعه السورة: «الصفحة ٥٤٢ — المجادلة».
+  ///
+  /// و«الصفحة ٥٤٢» وحدها لا تقول للطالب شيئاً، ولا يعرف الشيخُ منها
+  /// ما يُسمّعه حتى يفتح المصحف.
+  String get rangeWithSurah =>
+      surahs.isEmpty ? rangeLabel : '$rangeLabel — $surahs';
 
   /// الجديد في هذا اللقاء وحده — ما بعده تراكمٌ لتثبيته
   String? get newLabel {

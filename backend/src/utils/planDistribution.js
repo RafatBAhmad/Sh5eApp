@@ -21,8 +21,32 @@ const {
   partOfPage,
   partFirstPage,
   partLastPage,
+  pageSequence,
   LAST_PAGE
 } = require('./planSchedule');
+
+/**
+ * تسلسلُ صفحات الجدول — من الإعدادات المحفوظة أو من مدىً صاعد.
+ *
+ * والقديمُ لا يُكسَر: جدولٌ أُسند قبل اليوم ليس فيه `direction` ولا
+ * `pages`، فيُقرأ مدىً صاعداً كما كان يُقرأ — وهو ما كان.
+ */
+function sequenceOf({ firstPage, lastPage, pages, direction } = {}) {
+  const first = Math.trunc(Number(firstPage));
+  if (!Number.isInteger(first) || first < 1 || first > LAST_PAGE) return [];
+
+  if (direction === 'desc') {
+    const count = Math.max(0, Math.trunc(Number(pages) || 0));
+    return pageSequence({ firstPage: first, pages: count, direction: 'desc' });
+  }
+  const last = Math.trunc(Number(lastPage));
+  if (!Number.isInteger(last) || last < first || last > LAST_PAGE) return [];
+  return pageSequence({
+    firstPage: first,
+    pages: last - first + 1,
+    direction: 'asc'
+  });
+}
 
 /**
  * كم صفحةً تعني «ن جزءاً» ابتداءً من صفحةٍ بعينها؟
@@ -32,17 +56,42 @@ const {
  * تقع فيه صفحةُ البداية. فمن يبدأ في وسط الجزء الثاني ويُطلب منه جزءٌ
  * واحد يأخذ عشرين صفحةً — قدرَ جزءٍ لا بقيّةَ جزء.
  */
-function partsSpanPages(firstPage, parts) {
+function partsSpanPages(firstPage, parts, direction = 'asc') {
   const n = Math.max(0, Math.trunc(Number(parts) || 0));
   if (n === 0) return 0;
   const start = partOfPage(firstPage);
+  // والاتجاهُ يُبدّل أيَّ الأجزاء تُعَدّ، لا كيف يُعَدّ الجزء: من بدأ في
+  // وسط جزءٍ وطُلب منه جزءٌ أخذ قدرَ جزءٍ كاملاً — لا ما بقي من جزئه
+  const step = direction === 'desc' ? -1 : 1;
   let pages = 0;
   for (let k = 0; k < n; k += 1) {
-    const p = start + k;
-    if (p > 30) break;
+    const p = start + k * step;
+    if (p > 30 || p < 1) break;
     pages += partLastPage(p) - partFirstPage(p) + 1;
   }
   return pages;
+}
+
+/**
+ * مدى الفصل: كم صفحةً، وأينها آخرُ صفحةٍ فيه.
+ *
+ * ويُحسب بالتسلسل لا بالطرح: النازلُ ينتهي **قبل** حيث بدأ (من يبدأ في
+ * ٥٤٢ وله أربعون صفحةً ينتهي في ٥٤١)، فطرحُ الطرفين يعطي عدداً سالباً.
+ *
+ * @returns {{pages:number, lastPage:number}|null}
+ */
+function termSpan({ firstPage, amount, amountUnit = 'part', direction = 'asc' } = {}) {
+  const first = Math.trunc(Number(firstPage));
+  if (!Number.isInteger(first) || first < 1 || first > LAST_PAGE) return null;
+
+  const pages = amountUnit === 'part'
+    ? partsSpanPages(first, amount, direction)
+    : Math.max(0, Math.trunc(Number(amount) || 0));
+  if (pages <= 0) return null;
+
+  const seq = pageSequence({ firstPage: first, pages, direction });
+  if (seq.length === 0) return null;
+  return { pages: seq.length, lastPage: seq[seq.length - 1] };
 }
 
 /**
@@ -88,12 +137,23 @@ const emptyAt = (item, page) => {
  * @param {number} opts.lastPage آخر صفحة فيها
  * @returns {{changed:number, covered:number, pagesLeft:number}}
  */
-function redistribute(items, { firstPage, lastPage } = {}) {
+function redistribute(items, cfg = {}) {
+  const { firstPage } = cfg;
   const first = Math.trunc(Number(firstPage));
-  const last = Math.trunc(Number(lastPage));
-  if (!Number.isInteger(first) || !Number.isInteger(last) || last < first) {
+  /**
+   * التسلسلُ هو المرجع لا رقمُ الصفحة.
+   *
+   * والحسابُ كلُّه صار بـ«الترتيب» — موضعُ الصفحة في التسلسل — ثم
+   * يُترجَم إلى رقم صفحةٍ عند الكتابة. وبهذا يستوي الصاعدُ والنازل:
+   * الفرقُ بينهما في التسلسل وحده، والقسمةُ واحدة.
+   */
+  const seq = sequenceOf(cfg);
+  if (seq.length === 0) {
     return { changed: 0, covered: first - 1, pagesLeft: 0 };
   }
+  /** رقمُ الصفحة ← موضعُها في التسلسل */
+  const at = new Map(seq.map((p, i) => [p, i]));
+  const total = seq.length;
 
   // ما غُطّي فعلاً: **أطولُ متتابعٍ من أول الكمية** غطّته لقاءاتٌ نُفِّذت.
   // والغياب لا يُغطّي شيئاً — وهذا هو موضع الحكم كلِّه: صفحاتُ اللقاء
@@ -108,26 +168,34 @@ function redistribute(items, { firstPage, lastPage } = {}) {
   const doneRanges = items
     .filter((i) => i.status === 'done' && Number(i.pages) !== 0)
     .map((i) => [
-      Number(i.newFromPage || i.fromPage),
-      Number(i.newToPage || i.toPage)
+      at.get(Number(i.newFromPage || i.fromPage)),
+      at.get(Number(i.newToPage || i.toPage))
     ])
-    .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b >= a)
+    .filter(([a, b]) => Number.isInteger(a) && Number.isInteger(b) && b >= a)
     .sort((x, y) => x[0] - y[0]);
 
-  let covered = first - 1;
+  // بالترتيب لا بالصفحة: `-1` يعني لم يُغطَّ شيء
+  let covered = -1;
   for (const [from, to] of doneRanges) {
     if (from > covered + 1) break;
     if (to > covered) covered = to;
   }
 
+  /** الترتيبُ يعود رقمَ صفحةٍ ليُقرأ */
+  const pageAt = (ord) => seq[Math.min(Math.max(0, ord), total - 1)];
+
   const pending = items
     .filter((i) => i.status === 'pending')
     .sort((a, b) => a.index - b.index);
   if (pending.length === 0) {
-    return { changed: 0, covered, pagesLeft: Math.max(0, last - covered) };
+    return {
+      changed: 0,
+      covered: covered < 0 ? first - 1 : pageAt(covered),
+      pagesLeft: Math.max(0, total - 1 - covered)
+    };
   }
 
-  let left = Math.max(0, last - covered);
+  let left = Math.max(0, total - 1 - covered);
 
   // المُعدَّلة بيد الشيخ تحتفظ بأحجامها، والباقي يُقسَم على ما سواها
   const fixedPages = pending
@@ -136,13 +204,39 @@ function redistribute(items, { firstPage, lastPage } = {}) {
   let freePool = Math.max(0, left - fixedPages);
   let freeLeft = pending.filter((i) => !i.edited).length;
 
-  let cursor = Math.min(covered + 1, LAST_PAGE);
+  /**
+   * لقاءاتٌ أكثرُ من صفحات — **فيُفرَّق الفراغُ لا يُكدَّس.**
+   *
+   * خمسون لقاءً وأربعون صفحة: كانت القسمةُ إلى أعلى تعطي الأربعين
+   * الأولى صفحةً لكلٍّ **وتترك العشرَ الأخيرة صفراً متتالية**. فيرى
+   * الشيخُ فصلاً ينتهي قبل شهرٍ من آخره، ويرى الطالبُ عشرَ بطاقاتٍ
+   * مكتوبٌ فيها «لا مقرَّر».
+   *
+   * والقسمةُ إلى أدنى تُفرّقها: كلُّ لقاءٍ صفحةً إلا واحداً من كلّ
+   * خمسة يكون مراجعةً بلا جديد. والكسرُ يُوزَّع على الأوائل بزيادةٍ
+   * واحدة، فيُستدرك التأخّر مبكراً كما كان.
+   */
+  const spread = freeLeft > freePool && freePool > 0;
+  const spreadPages = freePool;
+  const spreadSlots = freeLeft;
+  let spreadAt = 0;
+
+  // بالترتيب: أوّلُ موضعٍ لم يُغطَّ بعد
+  let cursor = covered + 1;
   let changed = 0;
 
   for (const item of pending) {
     let size;
     if (item.edited) {
       size = Math.min(Math.max(0, Math.trunc(Number(item.pages) || 0)), left);
+    } else if (spread) {
+      // التفريق: نصيبُ اللقاء فرقُ ما تراكم له عمّا تراكم لمن قبله،
+      // فتقع الفراغاتُ متباعدةً — صفحةٌ وصفحةٌ وصفحةٌ وصفحةٌ ثم فراغ
+      const upTo = (n) => Math.ceil((n * spreadPages) / spreadSlots);
+      spreadAt += 1;
+      size = Math.min(upTo(spreadAt) - upTo(spreadAt - 1), left);
+      freePool = Math.max(0, freePool - size);
+      freeLeft -= 1;
     } else {
       // القسمة إلى أعلى: الكسر إلى اللقاءات الأولى فيُستدرك التأخّر مبكراً
       size = freeLeft > 0 ? Math.ceil(freePool / freeLeft) : 0;
@@ -150,25 +244,46 @@ function redistribute(items, { firstPage, lastPage } = {}) {
       freePool = Math.max(0, freePool - size);
       freeLeft -= 1;
     }
+    size = Math.min(size, total - cursor);
+
+    /**
+     * ولا يعبر اللقاءُ الواحد قفزةً بين جزأين.
+     *
+     * فمقرَّرُ لقاءٍ نازلٍ يبلغ ٥٦١ ثم يتلوه ٥٢٢ لا يُكتب «٥٦١–٥٢٢»:
+     * الحقلان `من` و`إلى` يصفان مدىً متّصلاً، ولا مدىً هنا. فيقف اللقاءُ
+     * عند حدّ الجزء ويبدأ الذي بعده من رأس الجزء التالي — وهذا أوفقُ
+     * للدرس أصلاً: لا يُجمَع في تسميعٍ واحدٍ آخرُ جزءٍ وأوّلُ آخر.
+     */
+    for (let k = 1; k < size; k += 1) {
+      if (seq[cursor + k] !== seq[cursor + k - 1] + 1) {
+        size = k;
+        break;
+      }
+    }
 
     const before = `${item.fromPage}-${item.toPage}-${item.pages}`;
     if (size <= 0) {
-      emptyAt(item, Math.min(cursor, LAST_PAGE));
+      emptyAt(item, pageAt(cursor));
     } else {
-      const to = Math.min(cursor + size - 1, LAST_PAGE);
-      item.fromPage = cursor;
+      const from = seq[cursor];
+      const to = seq[cursor + size - 1];
+      item.fromPage = from;
       item.toPage = to;
-      item.newFromPage = cursor;
+      item.newFromPage = from;
       item.newToPage = to;
-      item.pages = to - cursor + 1;
+      item.pages = size;
       item.part = partOfPage(to);
-      cursor = to + 1;
-      left -= item.pages;
+      cursor += size;
+      left -= size;
     }
     if (before !== `${item.fromPage}-${item.toPage}-${item.pages}`) changed += 1;
   }
 
-  return { changed, covered, pagesLeft: Math.max(0, last - covered) };
+  return {
+    changed,
+    covered: covered < 0 ? first - 1 : pageAt(covered),
+    pagesLeft: Math.max(0, total - 1 - covered)
+  };
 }
 
 /**
@@ -179,14 +294,11 @@ function redistribute(items, { firstPage, lastPage } = {}) {
  * @param {number} opts.meetings عدد لقاءات الفصل
  * @returns {{items:Array, totalPages:number}}
  */
-function buildMeetings({ firstPage, lastPage, meetings } = {}) {
-  const count = Math.trunc(Number(meetings) || 0);
-  const first = Math.trunc(Number(firstPage));
-  const last = Math.trunc(Number(lastPage));
-  if (count < 1 || !Number.isInteger(first) || !Number.isInteger(last) ||
-      first < 1 || last > LAST_PAGE || last < first) {
-    return { items: [], totalPages: 0 };
-  }
+function buildMeetings(cfg = {}) {
+  const count = Math.trunc(Number(cfg.meetings) || 0);
+  const first = Math.trunc(Number(cfg.firstPage));
+  const seq = sequenceOf(cfg);
+  if (count < 1 || seq.length === 0) return { items: [], totalPages: 0 };
 
   const items = [];
   for (let n = 1; n <= count; n += 1) {
@@ -203,8 +315,8 @@ function buildMeetings({ firstPage, lastPage, meetings } = {}) {
       edited: false
     });
   }
-  redistribute(items, { firstPage: first, lastPage: last });
-  return { items, totalPages: last - first + 1 };
+  redistribute(items, cfg);
+  return { items, totalPages: seq.length };
 }
 
 /**
@@ -235,6 +347,7 @@ module.exports = {
   buildMeetings,
   redistribute,
   lastPageFor,
+  termSpan,
   partsSpanPages,
   meetingsPerWeek
 };

@@ -765,7 +765,7 @@ class _PlanNextBanner extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              'اللقاء ${item.index}: ${item.title} — ${item.rangeLabel}'
+              'اللقاء ${item.index}: ${item.title} — ${item.rangeWithSurah}'
               ' (${item.pages} صفحة)',
               style: const TextStyle(fontSize: 13),
             ),

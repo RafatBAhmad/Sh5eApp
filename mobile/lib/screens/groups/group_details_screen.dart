@@ -288,6 +288,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (sheetContext) => StatefulBuilder(
         builder: (ctx, setSheet) => SafeArea(
           child: SingleChildScrollView(
