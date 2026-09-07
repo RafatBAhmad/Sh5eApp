@@ -88,6 +88,14 @@ GoRouter createRouter(AuthProvider authProvider) {
       // دار المستخدم بانتظار موافقة الإدارة → شاشة الانتظار
       // (مطوّر المنصة مستثنى — يدير كل شيء)
       if (institutePending && authProvider.user?.isPlatformAdmin != true) {
+        // ولها منفذان، وإلّا صارت حبساً: المراجعةُ قد تطول، والردُّ قد
+        // يأتي بالرفض، فلا يُوقَف التطبيقُ كلُّه على دارٍ لم تُقبل بعد.
+        //   - `/onboarding` — لينضمّ بدعوةٍ إلى دارٍ قائمة (وبابُ إنشاء
+        //     دارٍ ثانية مُغلَقٌ هناك ما دامت الأولى معلّقة).
+        //   - `/ai` — اشتراكٌ يخصّ الشخص لا الدار، كحال من لا دارَ له.
+        // والأذكارُ مرّت قبل هذا كلِّه مع المسارات العامة.
+        if (location == '/onboarding') return null;
+        if (location == '/ai' || location.startsWith('/ai/')) return null;
         return location == '/pending' ? null : '/pending';
       }
 
@@ -132,7 +140,9 @@ GoRouter createRouter(AuthProvider authProvider) {
       ),
       GoRoute(
         path: '/onboarding',
-        builder: (context, state) => const OnboardingScreen(),
+        builder: (context, state) => OnboardingScreen(
+          initialMode: state.uri.queryParameters['mode'],
+        ),
       ),
       GoRoute(
         path: '/pending',

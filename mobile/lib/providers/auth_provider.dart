@@ -613,7 +613,26 @@ class AuthProvider with ChangeNotifier {
         final cached = await _secureStorage.getCachedUser();
         if (cached != null && cached.isNotEmpty) {
           try {
-            _user = User.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+            final saved =
+                User.fromJson(jsonDecode(cached) as Map<String, dynamic>);
+
+            // **والمحجوزُ لا يُقلع من المخزون.** التحديثُ الصامت يبتلع
+            // عطبَ الشبكة ويُبقي المخزونَ معروضاً — وهو حسنٌ لمن حالُه
+            // مستقرّة، وشرٌّ لمن كان محبوساً في شاشةِ انتظار: هي بعينها
+            // الحالُ التي يُنتظَر تغيّرُها من الخادم، فلو صمَت العطبُ بقي
+            // ينظر إلى حجزٍ رُفع عنه من أيام. فيُسأل الخادمُ ويُنتظَر جوابه.
+            if (saved.institutePending) {
+              await getCurrentUser();
+              // فإن تعذّرت الشبكةُ عاد المخزونُ خيرَ الموجود — ولا يعود
+              // إن كانت الجلسةُ هي التي انتهت: تلك تُسجّل الخروجَ وتمحو
+              // الخطأ، فلا يُبعَث المستخدمُ بعد محو رموزه.
+              if (_user == null && _error != null) _user = saved;
+              _initialized = true;
+              notifyListeners();
+              return _user != null;
+            }
+
+            _user = saved;
             _initialized = true;
             notifyListeners();
             // تحديث صامت بالخلفية (يسجّل الخروج تلقائياً إن انتهت الجلسة)

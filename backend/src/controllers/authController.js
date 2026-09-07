@@ -369,7 +369,8 @@ exports.getMe = async (req, res) => {
   try {
     const user = await User.findById(req.user.id)
       .select('+password')
-      .populate('institute', 'name logo inviteCode inviteCodeExpiresAt approvalStatus')
+      .populate('institute',
+        'name logo inviteCode inviteCodeExpiresAt approvalStatus rejectionReason')
       // صورة الحلقة تظهر في بطاقة «حلقتي» بالصفحة الرئيسية
       .populate('group', 'name image')
       .populate('memberships.institute', 'name logo');
@@ -429,6 +430,12 @@ exports.getMe = async (req, res) => {
         institutePending: !!(institute && institute.approvalStatus &&
           institute.approvalStatus !== 'approved'),
         instituteApprovalStatus: institute ? (institute.approvalStatus || 'approved') : null,
+        // سببُ الرفض إن رُفضت — تعرضه شاشةُ الانتظار، فلا يبقى صاحبُها
+        // ينتظر موافقةً لن تأتي وهو لا يدري لِمَ لم تأتِ
+        instituteRejectionReason:
+          institute && institute.approvalStatus === 'rejected'
+            ? (institute.rejectionReason || '')
+            : '',
         isPlatformAdmin: isPlatformAdmin(user),
         ownsPress,
         dues,
