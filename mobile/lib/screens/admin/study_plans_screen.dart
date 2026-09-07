@@ -1547,14 +1547,14 @@ class _TrackEditorState extends State<_TrackEditor> {
       final head = '${i.index}. '
           '${i.isTest ? 'اختبار ${i.testNumber}' : trackName}';
       if (i.byAyah) {
-        final n = i.toAyah! - i.fromAyah! + 1;
-        final size = n == 1 ? 'آية واحدة' : '$n آية';
+        // العددُ على مذاهب العربية الأربعة — لا «٢ آية» ولا «٥ آية»
+        final size = ayahCount(i.toAyah! - i.fromAyah! + 1);
         return perStudent
             ? '$head — $size'
             : '$head — ${i.rangeWithSurah} ($size)';
       }
       if (i.pages == 0) return '$head — لا مقرّر';
-      final size = i.pages == 1 ? 'صفحة واحدة' : '${i.pages} صفحات';
+      final size = pageCount(i.pages);
       return perStudent ? '$head — $size' : '$head — ${i.rangeLabel} ($size)';
     }
 

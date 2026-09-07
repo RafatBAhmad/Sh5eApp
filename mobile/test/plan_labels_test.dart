@@ -55,6 +55,49 @@ void main() {
       expect(side.rangeWithSurah, contains('المجادلة'));
     });
 
+    /// **والمعدودُ يُعدّ على مذاهب العربية الأربعة.**
+    ///
+    /// وكان يُكتب «$n آية» لكلّ ما فوق الواحد، فيُقرأ «٢ آية» و«٥ آية» —
+    /// خطآن لا يُغتفران في تطبيقٍ يقرؤه طلبةُ علمٍ يُقوَّم لسانُهم فيه.
+    /// ولم يكن الاختبارُ يقيس إلّا الأحدَ عشرة، وهي الحالُ الوحيدة التي
+    /// كانت صحيحةً بالمصادفة.
+    test('والعددُ على مذاهبه: واحدةٌ ومثنّىً وقلّةٌ وكثرة', () {
+      String ayahs(int from, int to) => MeetingSide.fromJson({
+            'progressId': 'p1',
+            'type': 'new',
+            'fromPage': 542,
+            'toPage': 542,
+            'pages': 0,
+            'fromAyah': from,
+            'toAyah': to,
+          }).pagesLabel;
+
+      expect(ayahs(5105, 5105), 'آية واحدة');
+      expect(ayahs(5105, 5106), 'آيتان');
+      expect(ayahs(5105, 5107), '3 آيات');
+      expect(ayahs(5105, 5114), '10 آيات');
+      expect(ayahs(5105, 5115), '11 آية');
+    });
+
+    test('وكذلك الصفحات', () {
+      String pages(num n) => MeetingSide.fromJson({
+            'progressId': 'p1',
+            'type': 'new',
+            'fromPage': 1,
+            'toPage': 3,
+            'pages': n,
+          }).pagesLabel;
+
+      expect(pages(1), 'صفحة واحدة');
+      expect(pages(2), 'صفحتان');
+      expect(pages(3), '3 صفحات');
+      expect(pages(10), '10 صفحات');
+      expect(pages(11), '11 صفحة');
+      // والكسرُ لا مثنّى له ولا جمعَ قلّة
+      expect(pages(1.55), '1.55 صفحات');
+      expect(pages(2.5), '2.50 صفحات');
+    });
+
     test('وكسرُ الصفحة يُكتب كسراً لا يُبتَر', () {
       final side = MeetingSide.fromJson(const {
         'progressId': 'p1',

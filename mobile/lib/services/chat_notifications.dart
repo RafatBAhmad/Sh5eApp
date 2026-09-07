@@ -75,10 +75,14 @@ class ChatNotifications {
   /// سُمّي به الملفُّ لَاختلط تاريخُ محادثتين في واحد، ولَمحا مسحُ
   /// إحداهما تاريخَ الأخرى. والاسمُ يُنقّى ممّا لا يصلح في المسارات
   /// ويُذيَّل بالمختصَر كي لا يلتقي منقّىً بمنقّى.
+  ///
+  /// وتُسبَق بسِمةٍ (`c_`) تُعرَف بها من ملفّات الحال في المجلَّد نفسِه.
+  static const String _chatFilePrefix = 'c_';
+
   static File _fileFor(Directory d, String chatId) {
     final safe = chatId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
     final clipped = safe.length > 60 ? safe.substring(0, 60) : safe;
-    return File('${d.path}/c_${clipped}_${idFor(chatId)}.json');
+    return File('${d.path}/$_chatFilePrefix${clipped}_${idFor(chatId)}.json');
   }
 
   /// المحادثاتُ المكتومة — يُكتب فيها معرّفُها فلا يُعرض لها إشعار
@@ -103,10 +107,17 @@ class ChatNotifications {
       final d = await _dir();
       final ids = await _pendingReads(d);
       if (ids.add(chatId)) {
+        // وحدٌّ لها كي لا تنمو بلا نهاية إن تعذّر بلوغُ الخادم مراراً:
+        // الأقدمُ يسقط، وهو أولى بالسقوط
+        while (ids.length > _maxPendingReads) {
+          ids.remove(ids.first);
+        }
         await _pendingReadFile(d).writeAsString(jsonEncode(ids.toList()));
       }
     } catch (_) {}
   }
+
+  static const int _maxPendingReads = 200;
 
   static Future<Set<String>> _pendingReads(Directory d) async {
     try {
@@ -119,18 +130,33 @@ class ChatNotifications {
     }
   }
 
-  /// تُؤخَذ القراءاتُ المعلَّقة وتُمحى — فلا تُنفَّذ مرّتين
-  static Future<List<String>> takePendingReads() async {
+  /// القراءاتُ المعلَّقة — **تُقرأ ولا تُمحى**.
+  ///
+  /// وكانت تُمحى بالقراءة، والكتابةُ إلى الخادم تقع بعدها وقد تفشل
+  /// (بلا شبكةٍ أو بعطبٍ عارض) وخطؤها مبتلَع — فتضيع النيّةُ ولا تُعاد
+  /// المحاولةُ أبداً، فتعود المحادثةُ غيرَ مقروءةٍ بلا خبر. فمحوُ
+  /// الواحدة يقع بعد أن تصل (`readDone`)، لا قبلها.
+  static Future<List<String>> pendingReads() async {
     try {
-      final d = await _dir();
-      final ids = await _pendingReads(d);
-      if (ids.isEmpty) return const [];
-      final f = _pendingReadFile(d);
-      if (await f.exists()) await f.delete();
-      return ids.toList();
+      return (await _pendingReads(await _dir())).toList();
     } catch (_) {
       return const [];
     }
+  }
+
+  /// بلغت الخادمَ فتُمحى وحدها — وما لم يبلغ يبقى للمحاولة القادمة
+  static Future<void> readDone(String chatId) async {
+    try {
+      final d = await _dir();
+      final ids = await _pendingReads(d);
+      if (!ids.remove(chatId)) return;
+      final f = _pendingReadFile(d);
+      if (ids.isEmpty) {
+        if (await f.exists()) await f.delete();
+      } else {
+        await f.writeAsString(jsonEncode(ids.toList()));
+      }
+    } catch (_) {}
   }
 
   static Future<Set<String>> _muted(Directory d) async {
@@ -187,11 +213,29 @@ class ChatNotifications {
     try {
       final d = await _dir();
       await for (final e in d.list()) {
-        if (e is File && !e.path.endsWith('muted.json')) await e.delete();
+        // تواريخُ المحادثات وحدَها — لا ملفّاتُ الحال. والكتمُ يخصّ
+        // الجهاز فيبقى، **والقراءاتُ المعلَّقةُ لم تبلغ الخادمَ بعد**:
+        // وهذه تُصرَف من شاشة الإشعارات والمستخدمُ داخل، فلو مُحيت
+        // معها لَضاع ما وسمه مقروءاً قبل أن يصل
+        if (e is File &&
+            e.uri.pathSegments.last.startsWith(_chatFilePrefix)) {
+          await e.delete();
+        }
       }
     } catch (_) {}
     try {
       await plugin.cancelAll();
+    } catch (_) {}
+  }
+
+  /// نسيانُ القراءات المعلَّقة — عند الخروج وتبديل الملفّ وحدَهما.
+  ///
+  /// فهي نيّةُ صاحبِ الجلسة الذاهبة، ولو بقيت لَنُفِّذت باسم الداخل
+  /// بعده: تُوسَم محادثاتٌ مقروءةً لمن لم يقرأها.
+  static Future<void> forgetPendingReads() async {
+    try {
+      final f = _pendingReadFile(await _dir());
+      if (await f.exists()) await f.delete();
     } catch (_) {}
   }
 
@@ -331,7 +375,14 @@ class ChatNotifications {
       var messages = 0;
       final lines = <String>[];
       await for (final e in d.list()) {
-        if (e is! File || e.path.endsWith('muted.json')) continue;
+        // **يُعَدُّ ما هو محادثةٌ لا ما ليس مستثنىً.** فالمجلَّدُ يضمّ
+        // معها ملفّاتِ حالٍ (`muted.json`، `pending_read.json`) وقد
+        // يُزاد عليها، والاستثناءُ بالاسم يُنسى مع الزيادة: عُدَّ
+        // `pending_read.json` محادثةً — وهو قائمةُ معرّفاتٍ لا رسائل —
+        // فزاد في العدّ محادثةً ورسائلَ وهميّة، ورفع الملخّصَ على
+        // محادثةٍ واحدة. فالعدّ الآن على السِّمة التي يضعها `_fileFor`.
+        if (e is! File) continue;
+        if (!e.uri.pathSegments.last.startsWith(_chatFilePrefix)) continue;
         try {
           final saved = jsonDecode(await e.readAsString());
           if (saved is! List || saved.isEmpty) continue;

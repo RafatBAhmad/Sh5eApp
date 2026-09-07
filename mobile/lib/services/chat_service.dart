@@ -72,6 +72,10 @@ class ChatService {
   /// الجديد غرف السابق (ومنها مجموعات الإدارة والمشايخ) ويكتب فيها باسمه.
   /// القواعد كانت سليمة — الهوية هي التي لم تتبدّل.
   Future<void> reset() async {
+    // ما وُسم مقروءاً ولم يبلغ الخادمَ: تُبذَل له محاولةٌ أخيرة والجلسةُ
+    // قائمة، ثم يُنسى — فهو نيّةُ الذاهب لا نيّةُ الداخل بعده
+    await flushPendingReads();
+    await ChatNotifications.forgetPendingReads();
     _ready = false;
     myUid = null;
     myName = null;
@@ -702,10 +706,18 @@ class ChatService {
   Future<void> flushPendingReads() async {
     final uid = myUid;
     if (uid == null) return;
-    for (final chatId in await ChatNotifications.takePendingReads()) {
-      await _chats.doc(chatId).update({
-        'lastReadAt.$uid': FieldValue.serverTimestamp(),
-      }).catchError((_) {});
+    for (final chatId in await ChatNotifications.pendingReads()) {
+      try {
+        await _chats.doc(chatId).update({
+          'lastReadAt.$uid': FieldValue.serverTimestamp(),
+        });
+        // **ولا تُمحى النيّةُ إلّا بعد أن تصل.** وكانت تُمحى بالقراءة
+        // والخطأُ مبتلَع، فتضيع بلا رجعةٍ إن انقطعت الشبكة — فتعود
+        // المحادثةُ غيرَ مقروءةٍ وقد قال له الزرُّ إنّها قُرئت
+        await ChatNotifications.readDone(chatId);
+      } catch (_) {
+        // تبقى مقيَّدةً لتُعاد المحاولةُ في الجلسة القادمة
+      }
     }
   }
 

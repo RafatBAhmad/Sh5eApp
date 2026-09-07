@@ -1,6 +1,8 @@
 /// الخطة الفصلية بطبقاتها: إطارُ الدار الزمني، ولقاءاتُ الطالب، ومؤشرات
 /// إنجاز الأهداف.
 
+import '../utils/arabic_plural.dart';
+
 int? _int(dynamic v) {
   if (v == null) return null;
   if (v is num) return v.toInt();
@@ -159,17 +161,13 @@ class MeetingSide {
   ///
   /// و«٠٫٥٥ صفحات» لا تُقرأ، فمن قُسّم له بالآيات يُقال له عددُ آياته:
   /// «١١ آية» خبرٌ يُعمَل به، وكسرُ الصفحة حسابٌ داخليّ.
+  ///
+  /// **والعددُ يُعدّ على مذاهب العربية الأربعة** لا على مذهبٍ واحد:
+  /// كان يُكتب «$n آية» لكلّ ما فوق الواحد، فيُقرأ «٢ آية» و«٥ آية».
   String get pagesLabel {
-    if (byAyah) {
-      final n = (toAyah! - fromAyah! + 1);
-      return n == 1 ? 'آية واحدة' : '$n آية';
-    }
+    if (byAyah) return ayahCount(toAyah! - fromAyah! + 1);
     if (pages == 0) return '—';
-    if (pages == 1) return 'صفحة واحدة';
-    final whole = pages == pages.roundToDouble()
-        ? '${pages.toInt()}'
-        : pages.toStringAsFixed(2);
-    return '$whole صفحات';
+    return pageCount(pages);
   }
 }
 
