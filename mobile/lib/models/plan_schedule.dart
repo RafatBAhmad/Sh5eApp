@@ -224,16 +224,31 @@ class PlanItem {
     return isTest ? 'اختبار $testNumber$p' : 'حفظ$p';
   }
 
+  /// **لقاءٌ بلا مقرَّر** — يقع حين تفيض اللقاءاتُ عن الصفحات.
+  ///
+  /// فخمسون لقاءً لأربعين صفحةً تُوزَّع عليها الصفحاتُ فيبقى عشرةُ
+  /// لقاءاتٍ بلا جديد، مبثوثةً بينها لا مجموعةً في آخرها.
+  bool get isRest => !isTest && pages == 0;
+
   /// مدى التسميع: «الصفحات ١-١٠» أو «الصفحة ٦»
-  String get rangeLabel =>
-      fromPage == toPage ? 'الصفحة $fromPage' : 'الصفحات $fromPage-$toPage';
+  ///
+  /// وما لا مقرَّرَ له لا يُسمّى له صفحة. والبياناتُ تحمل للقاء الفارغ
+  /// رقمَ الصفحة التالية (الحقلان مطلوبان في النموذج)، فكان يُقرأ
+  /// «الصفحة ٥٤٧ — ٠ ص» ثم يليه «الصفحة ٥٤٧ — ١ ص»: صفحةٌ مكرّرة في
+  /// الظاهر، وإنّما الأولى راحةٌ لا تسميعَ فيها.
+  String get rangeLabel {
+    if (isRest) return 'لا مقرّر';
+    return fromPage == toPage
+        ? 'الصفحة $fromPage'
+        : 'الصفحات $fromPage-$toPage';
+  }
 
   /// المدى ومعه السورة: «الصفحة ٥٤٢ — المجادلة».
   ///
   /// و«الصفحة ٥٤٢» وحدها لا تقول للطالب شيئاً، ولا يعرف الشيخُ منها
   /// ما يُسمّعه حتى يفتح المصحف.
   String get rangeWithSurah =>
-      surahs.isEmpty ? rangeLabel : '$rangeLabel — $surahs';
+      (surahs.isEmpty || isRest) ? rangeLabel : '$rangeLabel — $surahs';
 
   /// الجديد في هذا اللقاء وحده — ما بعده تراكمٌ لتثبيته
   String? get newLabel {

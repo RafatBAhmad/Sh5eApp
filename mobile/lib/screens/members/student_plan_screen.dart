@@ -76,6 +76,32 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
     }
   }
 
+  /// حذفُ خطةٍ فردية — **ولم يكن لها بابٌ هنا.**
+  ///
+  /// وتُنشأ من هذه الشاشة ولا تُحذف منها، وشاشةُ «الخطط الدراسية» تعرض
+  /// خطط الدار والحلقات لا الفرديةَ لطالبٍ بعينه — فمن أخطأ في خطةٍ
+  /// فردية لم يجد إلى إزالتها سبيلاً، وبقيت تتقدّم على خطة حلقته.
+  ///
+  /// وجداولُ الطالب المبنيّة عليها تُطفَأ في الخادم ولا تُمحى: فيها ما
+  /// جرى من تسميعٍ وعلامات، وحذفُ ورقةٍ لا يمحو تاريخاً.
+  Future<void> _deleteIndividualPlan(Map<String, dynamic> plan) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'حذف الخطة الفردية',
+      message: 'هل تريد حذف "${plan['title']}"؟ '
+          'وتُطفَأ الجداول المبنيّة عليها، ويعود الطالب إلى خطة حلقته.',
+      confirmText: 'حذف',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    final provider = context.read<StudyPlanProvider>();
+    final ok = await provider.deletePlan('${plan['_id']}');
+    if (!mounted) return;
+    showAppSnackBar(context, ok ? 'تم الحذف' : provider.error ?? 'تعذّر الحذف',
+        isError: !ok);
+    if (ok) await _load();
+  }
+
   Future<void> _assignSemester() async {
     final monthsC = TextEditingController();
     final sessionsC = TextEditingController();
@@ -269,6 +295,7 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
                 highlight: true,
                 // الضغطُ يفتحها في المحرّر نفسِه الذي أنشأها
                 onTap: canEdit ? () => _editIndividualPlan(p) : null,
+                onDelete: canEdit ? () => _deleteIndividualPlan(p) : null,
               )),
         ],
 
@@ -328,10 +355,14 @@ class _PlanTile extends StatelessWidget {
   /// للخطط الفردية وحدها: تُفتح في المحرّر. وخطةُ الحلقة والدار تُعدَّل
   /// من شاشتها هي، فلا يُفتح لها بابٌ ثانٍ هنا
   final VoidCallback? onTap;
+
+  /// وللفردية وحدها أيضاً: تُحذف من حيث أُنشئت
+  final VoidCallback? onDelete;
   const _PlanTile({
     required this.plan,
     required this.highlight,
     this.onTap,
+    this.onDelete,
   });
 
   @override
@@ -352,9 +383,22 @@ class _PlanTile extends StatelessWidget {
           : null,
       child: ListTile(
         onTap: onTap,
-        trailing: onTap == null
+        trailing: (onTap == null && onDelete == null)
             ? null
-            : const Icon(Icons.edit_outlined, size: 20),
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (onTap != null)
+                    const Icon(Icons.edit_outlined, size: 20),
+                  if (onDelete != null)
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, size: 20),
+                      color: Colors.red[700],
+                      tooltip: 'حذف الخطة',
+                      onPressed: onDelete,
+                    ),
+                ],
+              ),
         leading: Icon(
           highlight ? Icons.star : Icons.assignment_outlined,
           color: highlight ? AppTheme.secondaryColor : AppTheme.primaryColor,

@@ -11,18 +11,18 @@ const {
   generateSchedule,
   pageSequence,
   cycleSequence,
+  cycleVessel,
   memorizedSpan,
   partOfPage,
   partFirstPage,
   partLastPage
 } = require('../utils/planSchedule');
+// و`termSpan` وحده يكفي: يردّ عددَ الصفحات وآخرَها معاً ويعرف الاتجاه.
+// وكان `lastPageFor` يُستعمل في إعادة التوليد فيحسب صاعداً دائماً.
 const {
   buildMeetings,
   redistribute,
-  termSpan,
-  // `lastPageFor` هنا آخرُ صفحةٍ في كمية الفصل — وفي هذا الملف دالّةٌ
-  // بالاسم نفسه تعني آخرَ ما أتمّه الطالب، فيُفرَّق بينهما بالتسمية
-  lastPageFor: termLastPage
+  termSpan
 } = require('../utils/planDistribution');
 // اتجاهُ الحفظ يُستنبَط بالحساب نفسِه الذي يستعمله مسارُ السرد — ولا
 // يُكتب مرّتين: لو اختلفا لقال أحدُهما «نازل» والآخر «صاعد» للطالب نفسه
@@ -309,6 +309,10 @@ const configFor = async (plan, track, studentId, cache) => {
       amount: Number(cfg.amount),
       amountUnit,
       startFrom: cfg.startFrom === 'student' ? 'student' : 'plan',
+      // والدورانُ يُحفَظ مع الجدول لا في الخطة وحدها: تُعدَّل كميةُ الفصل
+      // بعد الإسناد (`regenerate`)، فيُحتاج حينها أن يُعرَف أيُدار الوعاءُ
+      // على الكمية الجديدة أم يُقصَر عليها — ولا تُقرأ الخطةُ هناك.
+      cycle: cfg.cycle !== false,
       // ويُحفَظ التسلسلُ صريحاً حين تدور المراجعة: الصفحةُ تتكرّر فيه،
       // ولا يصفه `من` و`إلى`
       ...(sequence ? { sequence } : {})
@@ -913,12 +917,24 @@ exports.regenerate = async (req, res) => {
         const unit = b.amountUnit === 'page'
           ? 'page'
           : (b.amountUnit === 'part' ? 'part' : cfg.amountUnit);
-        const last = termLastPage({
+
+        /**
+         * **والاتجاهُ يُقرأ هنا كما يُقرأ في التوليد الأول.**
+         *
+         * وكان هذا الموضع يحسب آخرَ الصفحات صاعداً دائماً: فمن جدولُه
+         * نازلٌ من ٥٤٢ وله أربعون صفحةً كان يُكتب له ٥٨١ — وهي في الاتجاه
+         * الآخر تماماً — والصوابُ ٥٤١، وهي **قبل** بدايته.
+         *
+         * وكان يكتب `lastPage` ولا يكتب `pages`، والنازلُ لا يُوصَف
+         * بطرفين. فيبقى العددُ القديم فيُقسَّم غيرُ ما طُلب.
+         */
+        const span = termSpan({
           firstPage: cfg.firstPage,
           amount: b.amount,
-          amountUnit: unit
+          amountUnit: unit,
+          direction: cfg.direction
         });
-        if (!last) {
+        if (!span) {
           return res.status(400).json({
             success: false,
             message: 'كميةُ الفصل رقمٌ صحيح (١ فأكثر)'
@@ -926,7 +942,26 @@ exports.regenerate = async (req, res) => {
         }
         cfg.amount = Number(b.amount);
         cfg.amountUnit = unit;
-        cfg.lastPage = last;
+
+        /**
+         * ووعاءُ المراجعة يُدار على الكمية الجديدة لا يبقى على القديمة.
+         *
+         * التسلسلُ المحفوظ مُدارٌ على كميةٍ مضت، فلا يُقصّ ولا يُمدّ كما
+         * هو — بل يُستخرَج وعاؤه (محفوظُ الطالب) ثم يُدار من جديد. ومن
+         * أوقف الدورانَ يُقصَر عليه ولا يُدار عليه ما لم يقصده.
+         */
+        if (Array.isArray(cfg.sequence) && cfg.sequence.length > 0) {
+          const vessel = cycleVessel(cfg.sequence);
+          const seq = cfg.cycle === false
+            ? vessel.slice(0, span.pages)
+            : cycleSequence(vessel, span.pages);
+          cfg.sequence = seq;
+          cfg.pages = seq.length;
+          cfg.lastPage = seq[seq.length - 1];
+        } else {
+          cfg.pages = span.pages;
+          cfg.lastPage = span.lastPage;
+        }
       }
 
       if (b.meetings != null && b.meetings !== '') {

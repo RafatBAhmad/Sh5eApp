@@ -273,8 +273,28 @@ function cycleSequence(seq, pages) {
   return out;
 }
 
+/**
+ * الوعاءُ من تسلسلٍ مُدار: ما قبل أوّل عودةٍ إلى رأسه.
+ *
+ * ويُحتاج عند تعديل كمية الفصل بعد إسناده: التسلسلُ المحفوظ مُدارٌ على
+ * الكمية القديمة، فلا يُقصّ ولا يُمدّ كما هو — بل يُستخرَج وعاؤه (محفوظُ
+ * الطالب) ويُدار من جديد على الكمية الجديدة. وما لم يُدَر أصلاً لا رأسَ
+ * له يُعاد إليه فيُردّ كما هو.
+ *
+ * @param {number[]} seq
+ * @returns {number[]}
+ */
+function cycleVessel(seq) {
+  if (!Array.isArray(seq) || seq.length === 0) return [];
+  for (let i = 1; i < seq.length; i += 1) {
+    if (seq[i] === seq[0]) return seq.slice(0, i);
+  }
+  return seq.slice();
+}
+
 module.exports = {
   generateSchedule,
+  cycleVessel,
   pageSequence,
   cycleSequence,
   memorizedSpan,

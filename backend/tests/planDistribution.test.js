@@ -383,3 +383,49 @@ describe('دورة المراجعة', () => {
     expect(sizes.filter((s) => s === 0)).toHaveLength(7);
   });
 });
+
+/**
+ * تعديلُ كمية الفصل بعد إسناده (`regenerate`).
+ *
+ * وكان يحسب آخرَ الصفحات صاعداً دائماً، ولا يكتب عددَها، ويترك تسلسلَ
+ * المراجعة مُداراً على كميةٍ مضت.
+ */
+describe('تعديل الكمية بعد الإسناد', () => {
+  const {
+    pageSequence,
+    cycleSequence,
+    cycleVessel
+  } = require('../src/utils/planSchedule');
+
+  it('النازلُ ينتهي قبل حيث بدأ لا بعده', () => {
+    // من يبدأ في ٥٤٢ وله أربعون صفحةً نازلاً: ٥٤٢…٥٦١ ثم ٥٢٢…٥٤١
+    expect(termSpan({
+      firstPage: 542, amount: 40, amountUnit: 'page', direction: 'desc'
+    })).toEqual({ pages: 40, lastPage: 541 });
+
+    // وصاعداً من الصفحة نفسِها: ٥٨١ — والفرقُ أربعون صفحة في الاتجاه
+    expect(termSpan({
+      firstPage: 542, amount: 40, amountUnit: 'page', direction: 'asc'
+    })).toEqual({ pages: 40, lastPage: 581 });
+  });
+
+  it('يُستخرَج الوعاءُ من تسلسلٍ مُدار', () => {
+    const v = pageSequence({ firstPage: 582, pages: 43, direction: 'desc' });
+    expect(cycleVessel(cycleSequence(v, 50))).toEqual(v);
+    // وما لم يُدَر يُردّ كما هو
+    expect(cycleVessel(v)).toEqual(v);
+    expect(cycleVessel([])).toEqual([]);
+    // ووعاءُ صفحةٍ واحدةٍ مُدارٍ صفحةٌ واحدة
+    expect(cycleVessel([7, 7, 7])).toEqual([7]);
+  });
+
+  it('ويُعاد الدورانُ على الكمية الجديدة لا على القديمة', () => {
+    const v = pageSequence({ firstPage: 582, pages: 43, direction: 'desc' });
+    const old = cycleSequence(v, 50);
+    const fresh = cycleSequence(cycleVessel(old), 90);
+    expect(fresh).toHaveLength(90);
+    expect(fresh.slice(0, 43)).toEqual(v);
+    expect(fresh[43]).toBe(582);
+    expect(fresh[86]).toBe(582);
+  });
+});

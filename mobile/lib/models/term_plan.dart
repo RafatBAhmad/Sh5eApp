@@ -136,8 +136,9 @@ class MeetingSide {
   ///
   /// و«الصفحة ٥٤٢» وحدها لا يعرف منها الشيخُ ما يُسمّعه حتى يفتح
   /// المصحف.
+  /// ولا سورةَ لما لا مقرَّرَ له — «لا مقرّر — المجادلة» تناقضٌ يُقرأ
   String get rangeWithSurah =>
-      surahs.isEmpty ? rangeLabel : '$rangeLabel — $surahs';
+      (surahs.isEmpty || pages == 0) ? rangeLabel : '$rangeLabel — $surahs';
 
   String get pagesLabel => pages == 0
       ? '—'

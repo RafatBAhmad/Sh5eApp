@@ -1472,8 +1472,25 @@ class _TrackEditorState extends State<_TrackEditor> {
     );
   }
 
+  /// معاينةُ التوزيع.
+  ///
+  /// و**«من موضعه» لا صفحاتٍ لها هنا**: هذه معاينةُ الخطة لا جدولُ فلان،
+  /// وكلُّ طالبٍ يبدأ من موضعه هو. وكان الخادمُ يُوزّع من الصفحة الأولى
+  /// ليُري الأحجامَ وحدها، وتعرضها الشاشةُ أرقامَ صفحاتٍ — «الصفحة ١،
+  /// الصفحة ٢» — فتُقرأ وعداً بأن الطالب سيبدأ من الفاتحة. فتُعرَض
+  /// الأحجامُ مجرّدةً، ويُقال صراحةً إنّ البدايةَ تختلف.
   Widget _previewBox(List<PlanItem> items) {
     final tests = items.where((i) => i.isTest).length;
+    final perStudent = _current.startFrom == 'student';
+    final trackName = widget.isReview ? 'مراجعة' : 'حفظ';
+    String line(PlanItem i) {
+      final head = '${i.index}. '
+          '${i.isTest ? 'اختبار ${i.testNumber}' : trackName}';
+      if (i.pages == 0) return '$head — لا مقرّر';
+      final size = i.pages == 1 ? 'صفحة واحدة' : '${i.pages} صفحات';
+      return perStudent ? '$head — $size' : '$head — ${i.rangeLabel} ($size)';
+    }
+
     return Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(10),
@@ -1489,13 +1506,20 @@ class _TrackEditorState extends State<_TrackEditor> {
                   ? '${items.length} لقاءً، منها $tests اختباراً'
                   : '${items.length} لقاءً',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+          if (perStudent)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'الأحجامُ وحدها — أمّا الصفحاتُ فتختلف باختلاف موضع كل طالب.',
+                style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+              ),
+            ),
           const SizedBox(height: 6),
           // أوّل ثمانيةٍ تكفي لفهم النمط: التراكم ثم الاختبار
           ...items.take(8).map((i) => Padding(
                 padding: const EdgeInsets.symmetric(vertical: 1),
                 child: Text(
-                  '${i.index}. ${i.isTest ? 'اختبار ${i.testNumber}' : 'حفظ'}'
-                  ' — ${i.rangeLabel} (${i.pages} ص)',
+                  line(i),
                   style: TextStyle(
                       fontSize: 12,
                       fontWeight:
