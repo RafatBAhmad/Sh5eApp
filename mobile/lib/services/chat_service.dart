@@ -8,6 +8,7 @@ import 'dart:convert';
 import '../models/chat_models.dart';
 import '../utils/exceptions.dart';
 import 'api_service.dart';
+import 'chat_notifications.dart';
 import 'secure_storage_service.dart';
 
 /// خطأ رفع وسائط بصيغة مفهومة — تُعرض نصّاً للمستخدم كما هي
@@ -180,6 +181,9 @@ class ChatService {
       loadBlocked();
       // نبضة حضور (لا نُعطّل التهيئة إن فشلت)
       touchPresence();
+      // ووعدُ «تمييز كمقروءة» يُوفى الآن: ضُغط الزرُّ والتطبيقُ مغلق،
+      // فقُيّدت النيّةُ على القرص لأنّ تلك العزلة بلا جلسةٍ ولا Firebase
+      flushPendingReads();
       return true;
     } catch (e) {
       initError = 'فشل تسجيل الدخول في Firebase: تأكّد من تفعيل '
@@ -688,6 +692,21 @@ class ChatService {
       }
     } catch (_) {}
     return null;
+  }
+
+  /// تنفيذُ ما وُسم مقروءاً من درج الإشعارات والتطبيقُ مغلق.
+  ///
+  /// إيصالُ الغرفة وحده يكفي هنا (`lastReadAt`): هو ما تُحسَب به الشارةُ
+  /// وقائمةُ المحادثات، أمّا إيصالاتُ كل رسالةٍ فتلزمها قراءةُ الرسائل
+  /// نفسِها — وصاحبُها لم يفتحها، إنّما صرف إشعارَها.
+  Future<void> flushPendingReads() async {
+    final uid = myUid;
+    if (uid == null) return;
+    for (final chatId in await ChatNotifications.takePendingReads()) {
+      await _chats.doc(chatId).update({
+        'lastReadAt.$uid': FieldValue.serverTimestamp(),
+      }).catchError((_) {});
+    }
   }
 
   Future<void> markRead(String chatId, List<ChatMessage> messages) async {

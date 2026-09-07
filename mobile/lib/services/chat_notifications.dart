@@ -84,6 +84,55 @@ class ChatNotifications {
   /// المحادثاتُ المكتومة — يُكتب فيها معرّفُها فلا يُعرض لها إشعار
   static File _mutedFile(Directory d) => File('${d.path}/muted.json');
 
+  /// **قراءاتٌ مُعلَّقة: ما وُسم مقروءاً من الدرج ولم يبلغ الخادمَ بعد.**
+  ///
+  /// فزرُّ «تمييز كمقروءة» يُضغَط والتطبيقُ مغلق، وضغطتُه تصل إلى عزلةٍ
+  /// أخرى: لا Firebase فيها ولا جلسة. وكان الزرُّ يصرف الإشعارَ من الدرج
+  /// ويمحو تاريخَه ولا يمسّ حالَ القراءة عند الخادم — فيفتح صاحبُه
+  /// التطبيقَ فيجد المحادثةَ غيرَ مقروءةٍ كما تركها، وقد قال له الزرُّ
+  /// غيرَ ذلك.
+  ///
+  /// فتُكتب النيّةُ على القرص هنا، وتُنفَّذ حين تقوم جلسةُ المحادثات:
+  /// وعدٌ يُوفى متأخّراً خيرٌ من وعدٍ لا يُوفى.
+  static File _pendingReadFile(Directory d) =>
+      File('${d.path}/pending_read.json');
+
+  /// تُقيَّد نيّةُ القراءة لتُنفَّذ عند أوّل جلسةٍ للمحادثات
+  static Future<void> markReadLater(String chatId) async {
+    try {
+      final d = await _dir();
+      final ids = await _pendingReads(d);
+      if (ids.add(chatId)) {
+        await _pendingReadFile(d).writeAsString(jsonEncode(ids.toList()));
+      }
+    } catch (_) {}
+  }
+
+  static Future<Set<String>> _pendingReads(Directory d) async {
+    try {
+      final f = _pendingReadFile(d);
+      if (!await f.exists()) return {};
+      final list = jsonDecode(await f.readAsString()) as List;
+      return list.map((e) => '$e').toSet();
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// تُؤخَذ القراءاتُ المعلَّقة وتُمحى — فلا تُنفَّذ مرّتين
+  static Future<List<String>> takePendingReads() async {
+    try {
+      final d = await _dir();
+      final ids = await _pendingReads(d);
+      if (ids.isEmpty) return const [];
+      final f = _pendingReadFile(d);
+      if (await f.exists()) await f.delete();
+      return ids.toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   static Future<Set<String>> _muted(Directory d) async {
     try {
       final f = _mutedFile(d);

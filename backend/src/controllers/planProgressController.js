@@ -232,8 +232,16 @@ const directionFor = (cfg, parts) => {
   return memorizationDirection(parts || []);
 };
 
-const firstPageFor = async (plan, cfg, studentId, cache, direction, track) => {
-  if (cfg.startFrom === 'student') {
+/**
+ * @param {string} [startFrom] البدايةُ المحسوبة — تُمرَّر صريحةً ولا
+ *   تُنسَخ في `cfg`: هذا وثيقةُ Mongoose فرعية، و`{ ...cfg }` عليها
+ *   يَنسخ حقولَها الداخلية (`$__` و`_doc`) لا حقولَ المخطَّط، فيسقط
+ *   `from` و`unit` ويبدأ الجدولُ من الصفحة الأولى بلا خبر.
+ */
+const firstPageFor = async (
+  plan, cfg, studentId, cache, direction, track, startFrom = cfg.startFrom
+) => {
+  if (startFrom === 'student') {
     const found = await cachedLastPage(plan.institute, studentId, cache);
     // المراجعةُ من أوّل محفوظه، والحفظُ من بعد آخره
     if (track === 'review') {
@@ -302,7 +310,7 @@ const configFor = async (plan, track, studentId, cache) => {
       : (cfg.startFrom === 'student' ? 'student' : 'plan');
 
     const firstPage = await firstPageFor(
-      plan, { ...cfg, startFrom }, studentId, cache, direction, track
+      plan, cfg, studentId, cache, direction, track, startFrom
     );
 
     let amountUnit = cfg.amountUnit === 'page' ? 'page' : 'part';

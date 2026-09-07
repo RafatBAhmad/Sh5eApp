@@ -8,6 +8,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'api_service.dart';
 import 'chat_notifications.dart';
+import 'chat_service.dart';
 
 /// معالج رسائل الخلفية/الإغلاق — يجب أن يكون دالة عليا (top-level).
 ///
@@ -48,7 +49,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 /// بإشعار المحادثة، ومن اضطُرّ إلى فتح التطبيق ليصرفَ إشعاراً لم يُصرَف
 /// له شيء.
 @pragma('vm:entry-point')
-void notificationActionHandler(NotificationResponse response) async {
+Future<void> notificationActionHandler(NotificationResponse response) async {
   final id = response.actionId;
   if (id != 'chat_read' && id != 'chat_mute') return;
   try {
@@ -59,6 +60,11 @@ void notificationActionHandler(NotificationResponse response) async {
     // ويُنتظَر الكتبُ إلى آخره: العزلةُ تُطوى بعد الدالّة، فما لم يُنتظَر
     // قد لا يبلغ القرصَ — فيُكتم الحوارُ في الظاهر ويعود إشعارُه غداً
     if (id == 'chat_mute') await ChatNotifications.setMuted(chatId, true);
+    // **و«مقروءة» تعني مقروءةً عند الخادم لا في الدرج وحده.** والعزلةُ
+    // هنا بلا Firebase ولا جلسة، فتُقيَّد النيّةُ على القرص وتُنفّذها
+    // جلسةُ المحادثات عند قيامها — وإلّا صُرف الإشعارُ وبقيت المحادثة
+    // غيرَ مقروءةٍ كما تركها، على خلاف ما قال الزرّ.
+    if (id == 'chat_read') await ChatNotifications.markReadLater(chatId);
     await ChatNotifications.clear(plugin, chatId);
   } catch (_) {}
 }
@@ -141,7 +147,11 @@ class PushNotificationService {
           // زرٌّ من أزرار الإشعار: يُصرَف في مكانه ولا يفتح شيئاً
           final action = response.actionId;
           if (action == 'chat_read' || action == 'chat_mute') {
-            notificationActionHandler(response);
+            // والتطبيقُ قائمٌ هنا وجلسةُ المحادثات معه، فلا تُؤجَّل
+            // القراءةُ إلى الإقلاع القادم: يُقيّدها المعالجُ ثم تُنفَّذ
+            // من فورها. وترتيبُهما لازم — ولذلك تُنتظَر
+            notificationActionHandler(response)
+                .then((_) => ChatService.instance.flushPendingReads());
             return;
           }
           // الضغط على إشعار محلي (foreground) — نمرر البيانات للراوتر
