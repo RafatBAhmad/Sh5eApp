@@ -27,6 +27,14 @@
 -dontwarn com.llfbandit.record.**
 -keep class xyz.luan.audioplayers.** { *; }
 
+# سمّاعةُ «شيخي AI» (flutter_pcm_sound) — تدفع عيّنات PCM إلى AudioTrack.
+#
+# وأخواتُها أعلاه محفوظةٌ وهي متروكة، والعطبُ الذي يُخشى منها **لا يظهر
+# إلا في نسخة الإصدار**: R8 لا يعمل في نسخة التطوير، فيُجرَّب الصوتُ
+# فيعمل، ثم يُرفَع إلى المتجر فيصمت. فتُحفَظ معها.
+-keep class com.lib.flutter_pcm_sound.** { *; }
+-dontwarn com.lib.flutter_pcm_sound.**
+
 # يحتاجها Firestore/GSON لاستنتاج الأنواع وقت التشغيل
 -keepattributes InnerClasses,EnclosingMethod
 -keepclassmembers class * {
