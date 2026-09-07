@@ -6,6 +6,7 @@ const User = require('../models/User');
 const Recitation = require('../models/Recitation');
 const logger = require('../utils/logger');
 const { canViewStudent } = require('../utils/studentScope');
+const { surahLabel } = require('../utils/surahs');
 const {
   generateSchedule,
   partOfPage,
@@ -90,15 +91,41 @@ const canEdit = async (user, progress) => {
  * المصحف كأنه لم يحفظ شيئاً.
  */
 const lastPageFor = async (institute, studentId) => {
-  const done = await Recitation.find({
-    institute,
-    student: studentId,
-    status: 'completed'
-  }).select('pageTo parts result').lean();
+  const [done, student] = await Promise.all([
+    Recitation.find({
+      institute,
+      student: studentId,
+      status: 'completed'
+    }).select('pageTo parts result').lean(),
+    User.findById(studentId).select('memberships groups')
+  ]);
 
   let last = 0;
   /** الأجزاءُ التي أتمّها — منها يُعرَف اتجاهُه وموضعُه نازلاً */
   const parts = [];
+
+  /**
+   * **والمحفوظُ السابق يُعَدّ معه — وهذا ما كان ساقطاً.**
+   *
+   * أكثرُ من ينضمّ إلى الدار يحمل محفوظاً سبق التطبيق، تُسجّله الإدارةُ
+   * في `priorMemorization` عند ضمّه. وكان هذا الحسابُ يقرأ سجلَّ
+   * التسميع وحده، فيرى من حفظ جزأين **صفراً**، فلا يجد له موضعاً،
+   * فيرجع إلى رقمٍ مكتوبٍ في الخطة لا صلةَ له به.
+   *
+   * وتقريرُ الطالب يجمعهما منذ اليوم الأول (`allMemorized`) — فكان
+   * عدّادان لشيءٍ واحد يتخالفان: «أتمّ جزأين» في شاشة، و«٠ جزءاً
+   * محفوظاً» في أخرى، والخطةُ تبني على الأدنى.
+   */
+  const prior = student?.membershipFor
+    ? student.membershipFor(institute)?.priorMemorization?.parts || []
+    : [];
+  for (const n of prior.map(Number)) {
+    if (Number.isInteger(n) && n >= 1 && n <= 30) {
+      last = Math.max(last, partLastPage(n));
+      parts.push(n);
+    }
+  }
+
   for (const r of done) {
     const p = Number(r.pageTo);
     if (Number.isInteger(p) && p >= 1 && p <= 604) last = Math.max(last, p);
@@ -532,6 +559,15 @@ const cardSide = (progress, item) => ({
   newToPage: item.newToPage,
   pages: item.pages,
   part: item.part,
+  /**
+   * السورُ التي في مقرَّر اللقاء — «المجادلة» لا «الصفحة ٥٤٢» وحدها.
+   *
+   * ويُحسَب في الخادم لا في الهاتف: جدولُ السور مئةٌ وأربع عشرة، ولو
+   * كُتب في الموضعين لَافترقا يوماً ولا يُدرى أيُّهما الصواب.
+   */
+  surahs: Number(item.pages) > 0
+    ? surahLabel(item.fromPage, item.toPage)
+    : '',
   testNumber: item.testNumber,
   status: item.status,
   score: item.score,
@@ -653,12 +689,22 @@ exports.getNextItems = async (req, res) => {
         const following = d.items.find(
           (i) => i.status === 'pending' && i.index > item.index
         );
+        // والسورُ مع الصفحة هنا أيضاً: هذه هي التي تُملي على الشيخ
+        // مادّةَ اليوم في شاشة الحضور، فيقرأ «ص٥٤٢ المجادلة»
+        const named = (i) => (i
+          ? {
+              ...i.toObject(),
+              surahs: Number(i.pages) > 0
+                ? surahLabel(i.fromPage, i.toPage)
+                : ''
+            }
+          : null);
         return {
           progressId: d._id,
           track: d.track,
           planTitle: d.plan?.title || '',
-          item: item.toObject(),
-          next: following ? following.toObject() : null,
+          item: named(item),
+          next: named(following),
           pace: d.pace()
         };
       })

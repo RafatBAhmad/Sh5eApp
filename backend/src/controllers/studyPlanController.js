@@ -687,13 +687,25 @@ exports.getStudentPlan = async (req, res) => {
       .select('semesterRules').lean();
     const threshold = inst?.semesterRules?.thresholdJuz ?? 15;
 
+    /**
+     * المحفوظ = المسمَّع في الدار **والمحفوظ السابق** — بلا تكرار.
+     *
+     * وكان هذا يقرأ سجلَّ التسميع وحده، وتقريرُ الطالب يجمع الاثنين،
+     * فيقول أحدُهما «أتمّ جزأين» ويقول الآخر «٠ جزءاً محفوظاً» للطالب
+     * نفسِه في اللحظة نفسِها. وعلى هذا العدد يُبنى نوعُ فصله، فيُعمَّم
+     * عليه فصلٌ ليس فصلَه.
+     */
     const passed = await Recitation.aggregate([
       { $match: { student: student._id, status: 'completed' } },
       { $unwind: '$parts' },
-      { $group: { _id: '$parts.partNumber' } },
-      { $count: 'total' }
+      { $group: { _id: '$parts.partNumber' } }
     ]);
-    const juzMemorized = passed[0]?.total || 0;
+    const prior = student.membershipFor(req.user.institute)
+      ?.priorMemorization?.parts || [];
+    const juzMemorized = new Set([
+      ...passed.map((p) => Number(p._id)),
+      ...prior.map(Number)
+    ].filter((n) => Number.isInteger(n) && n >= 1 && n <= 30)).size;
     const semesterKind = juzMemorized >= threshold ? 'atOrAbove' : 'below';
 
     const studentGroup = student.membershipFor(req.user.institute)?.group || null;

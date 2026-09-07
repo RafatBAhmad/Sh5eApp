@@ -469,7 +469,20 @@ class PlanForm extends StatefulWidget {
   /// خطةٌ قائمة تُعدَّل بدل أن تُنشأ
   final Map<String, dynamic>? existing;
 
-  const PlanForm({super.key, this.groupId, this.studentId, this.existing});
+  /// خططٌ تصلح أمّاً لهذه — تُورَث منها تواريخُ الفصل وعددُ لقاءاته.
+  ///
+  /// وخطةُ الحلقة تجلب خططَ الدار بنفسها، أمّا الفرديّة فتُمرَّر إليها
+  /// خططُ حلقة الطالب من الشاشة التي فتحتها: هي محمَّلةٌ عندها أصلاً،
+  /// فلا تُطلَب من الخادم مرّةً ثانية.
+  final List<Map<String, dynamic>>? parentPlans;
+
+  const PlanForm({
+    super.key,
+    this.groupId,
+    this.studentId,
+    this.existing,
+    this.parentPlans,
+  });
 
   @override
   State<PlanForm> createState() => _PlanFormState();
@@ -562,6 +575,17 @@ class _PlanFormState extends State<PlanForm> {
     // بعد أول إطار: قراءة المزوّد داخل initState تجري قبل اكتمال الشجرة
     if (_isGroupPlan && !_isEdit) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _loadTermPlans());
+    }
+    if (_isStudentPlan && !_isEdit) {
+      _termPlans = (widget.parentPlans ?? const [])
+          .where((p) => p['period'] == 'term')
+          .toList();
+      // وحلقةٌ واحدةٌ للطالب في الغالب: فتُورَث حدودُها من غير أن
+      // يُسأل — وإنّما يُسأل من كان في أكثر من واحدة
+      if (_termPlans.length == 1) {
+        WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _adoptParent('${_termPlans.first['_id']}'));
+      }
     }
   }
 
@@ -787,14 +811,17 @@ class _PlanFormState extends State<PlanForm> {
                 child: Text('الإطار الزمني:',
                     style: TextStyle(fontWeight: FontWeight.bold)),
               ),
-              // خطة الحلقة تشتقّ حدودَها من خطة الدار ولا تُكتب مرّتين
-              if (_isGroupPlan && !_isEdit && _termPlans.isNotEmpty) ...[
+              // ولا تُكتب الحدودُ مرّتين: خطةُ الحلقة تشتقّها من الدار،
+              // والفرديّةُ من حلقة صاحبها
+              if (!_isEdit && _termPlans.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 DropdownButtonFormField<String>(
                   value: _parentId,
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'تُشتقّ من خطة الدار الفصلية',
+                  decoration: InputDecoration(
+                    labelText: _isStudentPlan
+                        ? 'تُشتقّ من خطة حلقته'
+                        : 'تُشتقّ من خطة الدار الفصلية',
                     isDense: true,
                   ),
                   items: _termPlans

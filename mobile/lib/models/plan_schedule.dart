@@ -155,6 +155,12 @@ class PlanItem {
   final bool edited;
   final String note;
 
+  /// السورُ التي في مقرَّر اللقاء: «المجادلة» أو «المجادلة، الحشر».
+  ///
+  /// يحسبها الخادمُ ويُرسلها — وجدولُ السور مئةٌ وأربع عشرة، فلا يُكتب
+  /// في الموضعين فيفترقا يوماً ولا يُدرى أيُّهما الصواب.
+  final String surahs;
+
   const PlanItem({
     required this.index,
     required this.type,
@@ -170,6 +176,7 @@ class PlanItem {
     this.doneAt,
     this.edited = false,
     this.note = '',
+    this.surahs = '',
   });
 
   static int? _int(dynamic v) {
@@ -195,6 +202,7 @@ class PlanItem {
         doneAt: j['doneAt'] != null ? DateTime.tryParse('${j['doneAt']}') : null,
         edited: j['edited'] == true,
         note: '${j['note'] ?? ''}',
+        surahs: '${j['surahs'] ?? ''}',
       );
 
   bool get isTest => type == 'test';
@@ -211,6 +219,13 @@ class PlanItem {
   /// مدى التسميع: «الصفحات ١-١٠» أو «الصفحة ٦»
   String get rangeLabel =>
       fromPage == toPage ? 'الصفحة $fromPage' : 'الصفحات $fromPage-$toPage';
+
+  /// المدى ومعه السورة: «الصفحة ٥٤٢ — المجادلة».
+  ///
+  /// و«الصفحة ٥٤٢» وحدها لا تقول للطالب شيئاً، ولا يعرف الشيخُ منها
+  /// ما يُسمّعه حتى يفتح المصحف.
+  String get rangeWithSurah =>
+      surahs.isEmpty ? rangeLabel : '$rangeLabel — $surahs';
 
   /// الجديد في هذا اللقاء وحده — ما بعده تراكمٌ لتثبيته
   String? get newLabel {

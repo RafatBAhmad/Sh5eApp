@@ -275,9 +275,11 @@ class _MeetingCardTile extends StatelessWidget {
                           fontSize: 13, fontWeight: FontWeight.bold)),
                   Expanded(
                     child: Text(
+                      // ومعه اسمُ السورة: «الصفحة ٥٤٢ — المجادلة».
+                      // فبطاقةُ اللقاء تقول ما يُحفَظ لا رقمَه وحده
                       side.isTest
-                          ? 'اختبار ${side.testNumber ?? ''} — ${side.rangeLabel}'
-                          : side.rangeLabel,
+                          ? 'اختبار ${side.testNumber ?? ''} — ${side.rangeWithSurah}'
+                          : side.rangeWithSurah,
                       style: const TextStyle(fontSize: 13),
                     ),
                   ),

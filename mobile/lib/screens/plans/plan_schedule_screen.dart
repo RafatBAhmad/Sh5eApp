@@ -512,7 +512,7 @@ class _PlanScheduleScreenState extends State<PlanScheduleScreen> {
                       fontSize: 11, fontWeight: FontWeight.bold)),
             ),
           Expanded(
-            child: Text(item.rangeLabel,
+            child: Text(item.rangeWithSurah,
                 style: TextStyle(
                     fontSize: 14,
                     fontWeight:

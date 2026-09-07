@@ -68,9 +68,31 @@ describe('بناء جدول الفصل', () => {
     expect(items.map((i) => i.pages)).toEqual([6, 5, 5, 5]);
   });
 
-  it('لقاءاتٌ أكثر من الصفحات: الزائد بلا مقرّر', () => {
+  /**
+   * لقاءاتٌ أكثرُ من الصفحات: **يُفرَّق الفراغُ لا يُكدَّس.**
+   *
+   * وكان الجدولُ يُعطي الأوائلَ صفحةً لكلٍّ ويترك الأواخرَ صفراً
+   * متتالية — خمسون لقاءً وأربعون صفحةً تعني عشرَ بطاقاتٍ متتاليةٍ في
+   * آخر الفصل مكتوبٌ فيها «لا مقرَّر»، فيبدو الفصلُ منتهياً قبل أوانه.
+   * فصار الفراغُ متباعداً: أربعُ صفحاتٍ ثم لقاءُ مراجعةٍ بلا جديد.
+   */
+  it('لقاءاتٌ أكثر من الصفحات: الفراغ متباعدٌ لا مكدَّس', () => {
     const { items } = buildMeetings({ firstPage: 1, lastPage: 3, meetings: 5 });
-    expect(items.map((i) => i.pages)).toEqual([1, 1, 1, 0, 0]);
+    expect(items.map((i) => i.pages)).toEqual([1, 1, 0, 1, 0]);
+  });
+
+  it('ولا يجتمع فراغان في خمسين لقاءً لأربعين صفحة', () => {
+    const { items } = buildMeetings({
+      firstPage: 1, lastPage: 40, meetings: 50
+    });
+    const sizes = items.map((i) => i.pages);
+    expect(sizes.reduce((a, b) => a + b, 0)).toBe(40);
+    expect(sizes.filter((s) => s === 0)).toHaveLength(10);
+    // أطولُ تتابعٍ من الأصفار: واحد
+    const longestGap = Math.max(
+      ...sizes.join('').split(/[^0]+/).map((s) => s.length)
+    );
+    expect(longestGap).toBe(1);
   });
 
   it('يردّ فارغاً على مدخلاتٍ غير صالحة', () => {

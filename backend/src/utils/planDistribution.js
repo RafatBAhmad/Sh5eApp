@@ -204,6 +204,23 @@ function redistribute(items, cfg = {}) {
   let freePool = Math.max(0, left - fixedPages);
   let freeLeft = pending.filter((i) => !i.edited).length;
 
+  /**
+   * لقاءاتٌ أكثرُ من صفحات — **فيُفرَّق الفراغُ لا يُكدَّس.**
+   *
+   * خمسون لقاءً وأربعون صفحة: كانت القسمةُ إلى أعلى تعطي الأربعين
+   * الأولى صفحةً لكلٍّ **وتترك العشرَ الأخيرة صفراً متتالية**. فيرى
+   * الشيخُ فصلاً ينتهي قبل شهرٍ من آخره، ويرى الطالبُ عشرَ بطاقاتٍ
+   * مكتوبٌ فيها «لا مقرَّر».
+   *
+   * والقسمةُ إلى أدنى تُفرّقها: كلُّ لقاءٍ صفحةً إلا واحداً من كلّ
+   * خمسة يكون مراجعةً بلا جديد. والكسرُ يُوزَّع على الأوائل بزيادةٍ
+   * واحدة، فيُستدرك التأخّر مبكراً كما كان.
+   */
+  const spread = freeLeft > freePool && freePool > 0;
+  const spreadPages = freePool;
+  const spreadSlots = freeLeft;
+  let spreadAt = 0;
+
   // بالترتيب: أوّلُ موضعٍ لم يُغطَّ بعد
   let cursor = covered + 1;
   let changed = 0;
@@ -212,6 +229,14 @@ function redistribute(items, cfg = {}) {
     let size;
     if (item.edited) {
       size = Math.min(Math.max(0, Math.trunc(Number(item.pages) || 0)), left);
+    } else if (spread) {
+      // التفريق: نصيبُ اللقاء فرقُ ما تراكم له عمّا تراكم لمن قبله،
+      // فتقع الفراغاتُ متباعدةً — صفحةٌ وصفحةٌ وصفحةٌ وصفحةٌ ثم فراغ
+      const upTo = (n) => Math.ceil((n * spreadPages) / spreadSlots);
+      spreadAt += 1;
+      size = Math.min(upTo(spreadAt) - upTo(spreadAt - 1), left);
+      freePool = Math.max(0, freePool - size);
+      freeLeft -= 1;
     } else {
       // القسمة إلى أعلى: الكسر إلى اللقاءات الأولى فيُستدرك التأخّر مبكراً
       size = freeLeft > 0 ? Math.ceil(freePool / freeLeft) : 0;
