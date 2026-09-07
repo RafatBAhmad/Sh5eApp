@@ -54,6 +54,17 @@ const minutesOf = (time) => {
 const reminderKey = (groupId, ymd, lead) => `${groupId}:${ymd}:${lead}`;
 
 /**
+ * مفتاحُ موعدٍ بعينه في يومٍ بعينه.
+ *
+ * ويحمل الساعةَ **ومصدرَ اللقاء**: قد يقع في اليوم الواحد موعدُه
+ * الأصليُّ ولقاءان نُقلا إليه من يومين مختلفين على الساعة نفسِها —
+ * والفهرسُ الفريد على «الحلقة واليوم» لا يمنع ذلك — فلو اتّحد المفتاحُ
+ * ابتلع أوّلُها البواقي فلم يُذكَّر بها أحد.
+ */
+const slotKey = (groupId, ymd, lead, slot = {}) =>
+  reminderKey(groupId, ymd, `${lead}@${slot.time}${slot.from ? `<${slot.from}` : ''}`);
+
+/**
  * دورة واحدة: تُرسل تذكيرات المواعيد الداخلة في النافذة.
  * @param {Date} now
  * @param {number[]} leads دقائق التذكير قبل الموعد
@@ -178,9 +189,7 @@ async function runReminderCycle(now = new Date(), leads = [60, 30, 10], windowMi
         // بين دورتين ولا يُرسل مرتين في دورتين متتاليتين
         if (untilStart < lead || untilStart >= lead + windowMinutes) continue;
 
-        // والمفتاحُ يحمل الساعةَ أيضاً: قد يقع في اليوم الواحد موعدُه
-        // الأصليُّ ولقاءٌ نُقل إليه، فلو اتّحد المفتاحُ ابتلع أحدُهما الآخر
-        const key = reminderKey(group._id, ymd, `${lead}@${time}`);
+        const key = slotKey(group._id, ymd, lead, slot);
         const already = await Notification.exists({
           type: 'recitation_reminder',
           'data.reminderKey': key
@@ -355,5 +364,6 @@ module.exports = {
   startSessionReminderJob,
   runReminderCycle,
   runDayBeforeCycle,
-  minutesOf
+  minutesOf,
+  slotKey
 };

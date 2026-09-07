@@ -1,8 +1,10 @@
 const Group = require('../models/Group');
 const User = require('../models/User');
+const Institute = require('../models/Institute');
 const Attendance = require('../models/Attendance');
 const SessionCancellation = require('../models/SessionCancellation');
 const logger = require('../utils/logger');
+const { zonedDayStart } = require('../utils/zonedTime');
 const { notify } = require('../utils/notify');
 const {
   syncCircleRoomAsync,
@@ -609,8 +611,18 @@ exports.cancelSession = async (req, res) => {
     if (postponedDate && postponedDate.getTime() === day.getTime()) {
       postponedDate = null;
     }
-    // ولا يُنقَل اللقاءُ إلى ما مضى: لقاءٌ في الأمس لا يُحضَر
-    if (postponedDate && postponedDate < new Date(Date.now() - 86400000)) {
+    /**
+     * ولا يُنقَل اللقاءُ إلى ما مضى — **بيوم الدار لا بيوم الخادم**.
+     *
+     * وكان يُقاس بـ`Date.now()` ناقصَ يوم: هامشٌ خشنٌ يقبل يوماً انقضى
+     * في دارٍ متقدّمةٍ على UTC، ويردّ يومَ الدار نفسَه في دارٍ متأخّرةٍ
+     * عنه. وهو الموضعُ الوحيد في هذا الطلب الذي لم يأخذ حظَّه من
+     * `zonedDayStart` — فأخذه.
+     */
+    const inst = await Institute.findById(req.user.institute)
+      .select('settings.timezone').lean();
+    const zone = inst?.settings?.timezone || 'Asia/Riyadh';
+    if (postponedDate && postponedDate < zonedDayStart(new Date(), zone)) {
       return res.status(400).json({
         success: false,
         message: 'لا يُنقَل اللقاء إلى يومٍ مضى'

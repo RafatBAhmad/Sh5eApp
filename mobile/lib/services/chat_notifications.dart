@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:path_provider/path_provider.dart';
@@ -14,9 +13,13 @@ import 'package:path_provider/path_provider.dart';
 ///   **إشعارٌ لكل محادثة** لا لكل رسالة — رقمُه مشتقٌّ من معرّفها، فرسالةُ
 ///   الغد تُحدّثه ولا تُضيف إليه إشعاراً.
 ///
-///   **`MessagingStyle`** — كلُّ رسالةٍ بصاحبها وصورته وساعتها، تتراكم
-///   في الإشعار الواحد. وهو النمطُ الذي وضعه أندرويد للمحادثات: منه
-///   يعرف النظامُ أنّها محادثة فيرفعها في الدرج ويُعطيها الفقاعة.
+///   **`MessagingStyle`** — كلُّ رسالةٍ بصاحبها وساعتها، تتراكم في
+///   الإشعار الواحد. وهو النمطُ الذي وضعه أندرويد للمحادثات: منه يعرف
+///   النظامُ أنّها محادثة فيرفعها في الدرج ويُعطيها الفقاعة.
+///
+///   **ولا صورةَ للمرسِل**: صورُ هذا التطبيق Data URI تبلغ ثمانمئة
+///   كيلوبايت وحمولةُ FCM أربعة، فنقلُها يُسقط الإشعارَ كلَّه صامتاً.
+///   والاسمُ هو المقصود.
 ///
 ///   **تجميعٌ بملخّص** — المحادثاتُ كلُّها تحت رأسٍ واحد: «٥ رسائل من ٤
 ///   دردشات». وبلا الملخّص يُفرّقها أندرويد في الدرج كأنها تطبيقاتٌ شتّى.
@@ -66,8 +69,17 @@ class ChatNotifications {
     return d;
   }
 
-  static File _fileFor(Directory d, String chatId) =>
-      File('${d.path}/${idFor(chatId)}.json');
+  /// ملفُّ تاريخ محادثةٍ — **باسمها لا برقم إشعارها**.
+  ///
+  /// فرقمُ الإشعار مختصَرٌ في ثلاثين بتّاً، ومختصَران قد يلتقيان: فلو
+  /// سُمّي به الملفُّ لَاختلط تاريخُ محادثتين في واحد، ولَمحا مسحُ
+  /// إحداهما تاريخَ الأخرى. والاسمُ يُنقّى ممّا لا يصلح في المسارات
+  /// ويُذيَّل بالمختصَر كي لا يلتقي منقّىً بمنقّى.
+  static File _fileFor(Directory d, String chatId) {
+    final safe = chatId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    final clipped = safe.length > 60 ? safe.substring(0, 60) : safe;
+    return File('${d.path}/c_${clipped}_${idFor(chatId)}.json');
+  }
 
   /// المحادثاتُ المكتومة — يُكتب فيها معرّفُها فلا يُعرض لها إشعار
   static File _mutedFile(Directory d) => File('${d.path}/muted.json');
@@ -134,22 +146,6 @@ class ChatNotifications {
     } catch (_) {}
   }
 
-  /// صورةُ المرسِل أيقونةً — من Data URI، و`null` إن لم تكن أو تعذّرت.
-  ///
-  /// ولا تُرمى الرسالةُ لأجل صورةٍ لم تُفكّ: الصورةُ زينةٌ والنصُّ هو
-  /// المقصود.
-  static ByteArrayAndroidIcon? _iconOf(String avatar) {
-    final at = avatar.indexOf('base64,');
-    if (at < 0) return null;
-    try {
-      final bytes = base64Decode(avatar.substring(at + 7));
-      if (bytes.isEmpty) return null;
-      return ByteArrayAndroidIcon(Uint8List.fromList(bytes));
-    } catch (_) {
-      return null;
-    }
-  }
-
   /// أهي رسالةُ محادثة؟ — الخادم يُعلّمها، والقديمُ يُستدَلّ عليه بالوجهة
   static bool isChatPush(Map<String, dynamic> data) =>
       data['kind'] == 'chat' ||
@@ -199,9 +195,6 @@ class ChatNotifications {
     } catch (_) {}
 
     final me = const Person(name: 'أنا', key: 'me');
-    // وصورةُ المرسِل تُعلَّق على رسائله في الإشعار — والصورُ في هذا
-    // التطبيق Data URI، فتُفكّ إلى بايتاتٍ مرّةً واحدة لا لكل رسالة
-    final icon = _iconOf('${data['senderAvatar'] ?? ''}');
     final messages = history
         .map((m) => Message(
               '${m['text']}',
@@ -210,9 +203,6 @@ class ChatNotifications {
               Person(
                 name: '${m['who']}'.isEmpty ? 'رسالة' : '${m['who']}',
                 key: '${m['who']}',
-                // ولا تُعلَّق إلا على صاحبها: التاريخُ قد يحمل رسائلَ
-                // من غيره في المحادثة الجماعية
-                icon: '${m['who']}' == sender ? icon : null,
               ),
             ))
         .toList();

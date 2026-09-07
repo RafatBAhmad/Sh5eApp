@@ -40,11 +40,30 @@ exports.createInstitute = async (req, res) => {
 
     // لا يمكن إدارة أكثر من دار واحدة كمدير (super_admin) بنفس الحساب
     const user = await User.findById(req.user._id);
-    if (user.memberships.some((m) => m.role === 'super_admin')) {
+    const adminOf = user.memberships.filter((m) => m.role === 'super_admin');
+    // **والمردودةُ لا تُعَدُّ داراً يُديرها.** طلبُه قد فُصل فيه بالردّ، فلا
+    // موافقةَ تُنتظَر بعده؛ فلو حُسبت عليه لَبقي مديرَ دارٍ لا تُفتح، وقد
+    // أُغلق عنه بابُ الإنشاء، فلا يبلغ داراً إلّا برمز دعوةٍ قد لا يملكه.
+    const rejected = adminOf.length
+      ? await Institute.find({
+        _id: { $in: adminOf.map((m) => m.institute) },
+        approvalStatus: 'rejected'
+      }).select('_id').lean()
+      : [];
+    const rejectedIds = new Set(rejected.map((i) => String(i._id)));
+    if (adminOf.some((m) => !rejectedIds.has(String(m.institute)))) {
       return res.status(400).json({
         success: false,
         message: 'أنت مدير دار بالفعل — لا يمكن إدارة أكثر من دار بنفس الحساب'
       });
+    }
+
+    // وتُطوى عضويّةُ المردودة مع إنشاء البديلة: لا تبقى في قائمة دُوره
+    // دارٌ مردودةٌ يُحسب مديراً لها ولا يدخلها
+    if (rejectedIds.size > 0) {
+      user.memberships = user.memberships.filter(
+        (m) => !(m.role === 'super_admin' && rejectedIds.has(String(m.institute)))
+      );
     }
 
     const institute = await Institute.create({

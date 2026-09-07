@@ -63,6 +63,34 @@ exports.sendPush = async ({ tokens, title, body, data = {}, silent = false }) =>
     );
 
     /**
+     * **وحمولةُ FCM حدُّها أربعةُ كيلوبايت — وتجاوزُها يُبتلَع صامتاً.**
+     *
+     * فالرسالةُ تُرفَض كلُّها، والخطأُ يُسجَّل في `catch` أدناه ولا يبلغ
+     * أحداً. وقد وقع هذا فعلاً: صورةُ مرسِلٍ بصيغة Data URI (حتى ثمانمئة
+     * كيلوبايت) وُضعت في الحمولة، فكانت إشعاراتُ المحادثة تختفي عن كل
+     * صاحب صورةٍ ولا يظهر لذلك أثر.
+     *
+     * فيُقاس الحجمُ قبل الإرسال: ما زاد يُسجَّل باسم حقله وتُحذَف الحقولُ
+     * الكبيرة — ووصولُ إشعارٍ منقوصٍ خيرٌ من ألّا يصل شيء، وسطرٌ في
+     * السجلّ خيرٌ من صمت.
+     */
+    const LIMIT = 3800; // دون الأربعة آلاف: للترويسات وبقيّة الرسالة
+    let size = Object.entries(dataPayload)
+      .reduce((n, [k, v]) => n + k.length + v.length, 0);
+    if (size > LIMIT) {
+      const big = Object.entries(dataPayload)
+        .sort((a, b) => b[1].length - a[1].length);
+      for (const [k, v] of big) {
+        if (size <= LIMIT) break;
+        logger.warn('FCM payload too large — dropping field', {
+          field: k, length: v.length, size
+        });
+        delete dataPayload[k];
+        size -= k.length + v.length;
+      }
+    }
+
+    /**
      * `silent` = بياناتٌ محضة بلا `notification`.
      *
      * فحقلُ `notification` يجعل أندرويد يعرض الإشعارَ بنفسه سطراً

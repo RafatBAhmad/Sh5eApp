@@ -48,7 +48,24 @@ const generateOTP = () => {
   return crypto.randomInt(100000, 1000000).toString();
 };
 
-const userPayload = (user) => ({
+// حالُ دار المستخدم: أمقبولةٌ هي أم معلَّقةٌ أم مرفوضة. ولها قراءةٌ واحدة
+// في `/auth/me` وفي ردّ الدخول جميعاً، وإلّا تناقض البابان.
+const instituteState = async (instituteId) => {
+  if (!instituteId) {
+    return { institutePending: false, instituteApprovalStatus: null, instituteRejectionReason: '' };
+  }
+  const inst = await Institute.findById(instituteId)
+    .select('approvalStatus rejectionReason')
+    .lean();
+  const status = inst ? (inst.approvalStatus || 'approved') : 'approved';
+  return {
+    institutePending: status !== 'approved',
+    instituteApprovalStatus: status,
+    instituteRejectionReason: status === 'rejected' ? (inst.rejectionReason || '') : ''
+  };
+};
+
+const userPayload = async (user) => ({
   id: user._id,
   name: user.name,
   phoneNumber: user.phoneNumber,
@@ -57,6 +74,10 @@ const userPayload = (user) => ({
   group: user.group,
   // يحتاج المستخدم لإنشاء دار أو الانضمام لدار قبل استخدام التطبيق
   needsOnboarding: !user.institute,
+  // **وحالُ الدار من ردّ الدخول.** كانت تُترك لـ`/auth/me` وحده، فيَقرأ
+  // الموجّهُ في تلك اللحظة داراً مقبولة — والغياب عنده كالقَبول — فيعبُر
+  // صاحبُ الدار المعلّقة إلى الرئيسية ثم يُردّ إلى الانتظار.
+  ...(await instituteState(user.institute)),
   // مطوّر المنصة — يرى لوحة تحكم المطوّر في التطبيق
   isPlatformAdmin: isPlatformAdmin(user),
   // هل عيّن كلمة سر؟ (الحسابات المنشأة إدارياً تدخل أول مرة بالكود)
@@ -164,7 +185,7 @@ exports.login = async (req, res) => {
     res.status(200).json({
       success: true,
       message: 'تم تسجيل الدخول بنجاح',
-      data: { ...tokens, isNewUser: false, user: userPayload(user) }
+      data: { ...tokens, isNewUser: false, user: await userPayload(user) }
     });
   } catch (error) {
     logger.error('Error in login:', { error: error.message, stack: error.stack });
@@ -350,7 +371,7 @@ exports.verifyOTP = async (req, res) => {
         ...tokens,
         isNewUser,
         joinedInstitute,
-        user: userPayload(user)
+        user: await userPayload(user)
       }
     });
   } catch (error) {

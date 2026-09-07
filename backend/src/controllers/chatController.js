@@ -497,7 +497,6 @@ exports.notifyMessage = async (req, res) => {
       .filter((id) => !room || room.members.includes(id));
 
     const senderName = req.user.name || '';
-    const senderAvatar = req.user.avatar || '';
     const isGroup = room ? room.type !== 'private' : false;
     const chatTitle = room
       ? (isGroup ? room.name : senderName)
@@ -524,7 +523,19 @@ exports.notifyMessage = async (req, res) => {
         ...(chatId ? { deepLink: `/chat/${chatId}`, chatId } : {}),
         kind: 'chat',
         senderName: senderName.toString().slice(0, 60),
-        senderAvatar: senderAvatar.toString(),
+        /**
+         * **ولا تُرسَل صورةُ المرسِل هنا.**
+         *
+         * صورُ هذا التطبيق Data URI تبلغ ثمانمئة كيلوبايت، وحمولةُ FCM
+         * حدُّها **أربعةُ كيلوبايت**. فكلُّ إشعارِ محادثةٍ من صاحب صورةٍ
+         * كان سيُرفَض كلُّه — ويُبتلَع الخطأُ مرّتين (في `push.js` وفي
+         * `catch` الاستدعاء) فلا يظهر في مكان. أي: تختفي إشعاراتُ
+         * المحادثة عن أكثر الناس ولا يدري أحدٌ لماذا.
+         *
+         * والاسمُ هو المقصود في `MessagingStyle`، والصورةُ زينةٌ لا
+         * تُشترى بالميزة كلِّها. ولو أُريدت يوماً فطريقُها أن يحملها
+         * الجهازُ عنده لا أن تُنقَل في كل رسالة.
+         */
         chatTitle: (chatTitle || title || '').toString().slice(0, 80),
         isGroup: isGroup ? '1' : '0',
         text: preview,

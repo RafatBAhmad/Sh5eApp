@@ -442,6 +442,48 @@ describe('القسمة بالآيات', () => {
       expect(i.toAyah - i.fromAyah + 1).toBe(i.units);
     }
   });
+
+  /**
+   * **والغيابُ في جدولٍ مقسومٍ بالآيات يُعاد توزيعه بالآيات.**
+   *
+   * وهذا موضعُ عطبٍ كان: `rebalance` ينتقي من الإعداد أربعةَ حقول
+   * فيسقط `unitKind`، فتُقسَم البقيّةُ بالصفحات في جدولٍ مكيالُه الآية
+   * — فتُقرأ الكسورُ صفحاتٍ، وتبقى `fromAyah` قديمةً في لقاءٍ أُعيد
+   * وسمُه. وهو يقع **في أوّل غيابٍ بعد الإسناد**.
+   */
+  it('والغيابُ يُعاد توزيعه بالآيات لا بالصفحات', () => {
+    const cfg = { ...base, unitKind: 'ayah' };
+    const items = buildMeetings(cfg).items;
+    for (let n = 0; n < 10; n += 1) items[n].status = 'done';
+    items[10].status = 'absent';
+
+    const rest = items.slice(11).reduce((s, i) => s + i.units, 0);
+    redistribute(items, cfg);
+
+    const pending = items.filter((i) => i.status === 'pending');
+    expect(pending).toHaveLength(39);
+    // آياتُ الغائب عادت إلى الوعاء فارتفع نصيبُ الباقين
+    expect(pending.reduce((s, i) => s + i.units, 0))
+      .toBe(rest + items[10].units);
+    // ولا لقاءَ بقي بلا مقرَّر، ولا وسمٌ تخلّف عن مداه
+    for (const i of pending) {
+      expect(i.units).toBeGreaterThan(0);
+      expect(i.toAyah - i.fromAyah + 1).toBe(i.units);
+    }
+  });
+
+  it('والمنفَّذُ قبله لا تُمسّ آياته', () => {
+    const cfg = { ...base, unitKind: 'ayah' };
+    const items = buildMeetings(cfg).items;
+    for (let n = 0; n < 10; n += 1) items[n].status = 'done';
+    items[10].status = 'absent';
+    const before = items.slice(0, 11).map((i) => `${i.fromAyah}-${i.toAyah}`);
+
+    redistribute(items, cfg);
+
+    expect(items.slice(0, 11).map((i) => `${i.fromAyah}-${i.toAyah}`))
+      .toEqual(before);
+  });
 });
 
 /**
