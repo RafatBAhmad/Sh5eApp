@@ -253,9 +253,30 @@ function memorizedSpan(parts, direction) {
   return { firstPage: partFirstPage(juz[0]), pages };
 }
 
+/**
+ * تدوير الوعاء: يُعاد على أوّله حتى يبلغ العددَ المطلوب.
+ *
+ * والمراجعةُ تدور بطبعها في دور التحفيظ: يُراجَع المحفوظُ دورةً بعد
+ * دورة، فمن أتمّ وعاءه في الأربعين استأنفه في الحادي والأربعين. وبلا
+ * هذا يبقى بلا مراجعةٍ آخرَ الفصل وهو أحوجُ ما يكون إليها.
+ *
+ * @param {number[]} seq الوعاء
+ * @param {number} pages كم صفحةً تُطلَب
+ */
+function cycleSequence(seq, pages) {
+  const count = Math.max(0, Math.trunc(Number(pages) || 0));
+  if (!Array.isArray(seq) || seq.length === 0 || count === 0) return [];
+  const out = [];
+  while (out.length < count) {
+    out.push(...seq.slice(0, Math.min(seq.length, count - out.length)));
+  }
+  return out;
+}
+
 module.exports = {
   generateSchedule,
   pageSequence,
+  cycleSequence,
   memorizedSpan,
   partFirstPage,
   partLastPage,

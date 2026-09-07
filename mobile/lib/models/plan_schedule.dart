@@ -39,6 +39,9 @@ class PlanTrack {
   /// فمن في الجزء ٢٨ يتلو ٥٤٢ حتى ٥٦١ ثم يقفز إلى ٥٢٢.
   final String direction;
 
+  /// أتدور المراجعةُ على المحفوظ أم تقف عند آخره؟ (للمراجعة وحدها)
+  final bool cycle;
+
   const PlanTrack({
     this.enabled = false,
     this.unit = 'page',
@@ -52,6 +55,7 @@ class PlanTrack {
     this.amount,
     this.amountUnit = 'part',
     this.direction = 'auto',
+    this.cycle = true,
   });
 
   bool get isQuantity => mode == 'quantity';
@@ -80,6 +84,7 @@ class PlanTrack {
       direction: const ['asc', 'desc'].contains(m['direction'])
           ? '${m['direction']}'
           : 'auto',
+      cycle: m['cycle'] != false,
     );
   }
 
@@ -96,6 +101,7 @@ class PlanTrack {
         'amount': amount,
         'amountUnit': amountUnit,
         'direction': direction,
+        'cycle': cycle,
       };
 
   PlanTrack copyWith({
@@ -111,6 +117,7 @@ class PlanTrack {
     int? amount,
     String? amountUnit,
     String? direction,
+    bool? cycle,
   }) =>
       PlanTrack(
         enabled: enabled ?? this.enabled,
@@ -125,6 +132,7 @@ class PlanTrack {
         amount: amount ?? this.amount,
         amountUnit: amountUnit ?? this.amountUnit,
         direction: direction ?? this.direction,
+        cycle: cycle ?? this.cycle,
       );
 
   /// أعلى حدٍّ للإدخال بحسب الوحدة — ٦٠٤ صفحة أو ٣٠ جزءاً

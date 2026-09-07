@@ -10,6 +10,7 @@ const { surahLabel } = require('../utils/surahs');
 const {
   generateSchedule,
   pageSequence,
+  cycleSequence,
   memorizedSpan,
   partOfPage,
   partFirstPage,
@@ -262,19 +263,30 @@ const configFor = async (plan, track, studentId, cache) => {
     if (!span) return { invalid: 'كمية الفصل غير محدَّدة أو غير صالحة' };
 
     /**
-     * ولا يُراجَع ما لم يُحفَظ.
+     * ولا يُراجَع ما لم يُحفَظ — ثم يُدار الوعاء أو يُوقَف عند آخره.
      *
-     * فمن طُلبت منه مراجعةُ ثلاثة أجزاء وليس عنده إلا جزءان، تُقصَر
-     * على الجزأين — لا يُساق إلى صفحاتٍ لم يرها. وحدُّه ما أتمّه.
+     * فمن طُلبت منه مراجعةُ ثلاثة أجزاء وليس عنده إلا جزءان لا يُساق
+     * إلى صفحاتٍ لم يرها. وإنّما:
+     *
+     *   تدور  — يُستأنف الوعاءُ من أوّله، وهو عُرف الدور: يُراجَع
+     *           المحفوظُ دورةً بعد دورة، فلا يبقى آخرَ الفصل بلا مراجعة.
+     *   تقف   — يُقصَر على ما حفظ ثم لا مقرَّر. وهذا لمن أراد أن يُلزم
+     *           الطالبَ صفحاتٍ بعينها قصّر فيها: يُضبَط المدى بيده
+     *           («من نقطة الخطة») فلا يُدار عليه ما لم يقصده.
      */
+    let sequence = null;
     if (track === 'review' && cfg.startFrom === 'student') {
       const owned = memorizedSpan(found.parts, direction);
       if (owned && span.pages > owned.pages) {
-        const seq = pageSequence({
-          firstPage,
+        const vessel = pageSequence({
+          firstPage: owned.firstPage,
           pages: owned.pages,
           direction
         });
+        const seq = cfg.cycle === false
+          ? vessel
+          : cycleSequence(vessel, span.pages);
+        sequence = seq;
         span.pages = seq.length;
         span.lastPage = seq[seq.length - 1];
       }
@@ -296,7 +308,10 @@ const configFor = async (plan, track, studentId, cache) => {
       meetings,
       amount: Number(cfg.amount),
       amountUnit,
-      startFrom: cfg.startFrom === 'student' ? 'student' : 'plan'
+      startFrom: cfg.startFrom === 'student' ? 'student' : 'plan',
+      // ويُحفَظ التسلسلُ صريحاً حين تدور المراجعة: الصفحةُ تتكرّر فيه،
+      // ولا يصفه `من` و`إلى`
+      ...(sequence ? { sequence } : {})
     };
   }
 

@@ -76,6 +76,8 @@ const pickPlanFields = (body) => {
       meetings: num(t.meetings),
       startFrom: t.startFrom === 'student' ? 'student' : 'plan',
       direction: ['asc', 'desc'].includes(t.direction) ? t.direction : 'auto',
+      // الدورانُ هو الأصل، فلا يُوقَف إلا بطلبٍ صريح
+      cycle: t.cycle !== false,
       mode: t.mode === 'quantity' ? 'quantity' : 'range',
       amountUnit: t.amountUnit === 'page' ? 'page' : 'part',
       amount: num(t.amount)

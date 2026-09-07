@@ -321,3 +321,65 @@ describe('الاتجاه النازل', () => {
     );
   });
 });
+
+/**
+ * دورةُ المراجعة: الوعاءُ يعود على أوّله.
+ *
+ * ومن حفظ جزأين (٤٣ صفحة) وله خمسون لقاءَ مراجعةٍ يُتمّ وعاءه في الثالث
+ * والأربعين، فيبقى سبعةَ لقاءاتٍ بلا مراجعةٍ آخرَ الفصل — وهو أحوجُ ما
+ * يكون إليها. فيدور.
+ *
+ * وتكرارُ الصفحة هو ما كان يكسر إعادةَ التوزيع: كانت تُترجم الصفحةَ إلى
+ * موضعها بخريطةٍ، فتُعطي موضعَ أوّل ظهور — فيُحسَب لقاءُ الدورة الثانية
+ * كأنه في أوّل الفصل، فيُعاد توزيعُ ما سُمّع.
+ */
+describe('دورة المراجعة', () => {
+  const { pageSequence, cycleSequence } = require('../src/utils/planSchedule');
+
+  /** وعاءُ من حفظ ٣٠ و٢٩ نازلاً: ٥٨٢…٦٠٤ ثم ٥٦٢…٥٨١ */
+  const vessel = () =>
+    pageSequence({ firstPage: 582, pages: 43, direction: 'desc' });
+
+  it('تعود على أوّلها حين ينفد المحفوظ', () => {
+    const seq = cycleSequence(vessel(), 50);
+    expect(seq).toHaveLength(50);
+    expect(seq[0]).toBe(582);
+    expect(seq[42]).toBe(581);   // آخرُ الوعاء
+    expect(seq[43]).toBe(582);   // ثم يعود
+  });
+
+  it('ويُبنى منها جدولٌ صحيح', () => {
+    const { items } = buildMeetings({
+      sequence: cycleSequence(vessel(), 50),
+      meetings: 50
+    });
+    expect(items).toHaveLength(50);
+    expect(items[0].fromPage).toBe(582);
+    expect(items[43].fromPage).toBe(582);
+    expect(items.every((i) => i.pages === 1)).toBe(true);
+  });
+
+  it('ولقاءُ الدورة الثانية لا يُحسَب في أوّل الفصل', () => {
+    const seq = cycleSequence(vessel(), 50);
+    const { items } = buildMeetings({ sequence: seq, meetings: 50 });
+    // نُفِّذت اللقاءاتُ الأربعةُ والأربعون الأولى — منها واحدٌ من الدورة
+    // الثانية (٥٨٢ ثانيةً)
+    for (let i = 0; i < 44; i += 1) items[i].status = 'done';
+
+    redistribute(items, { sequence: seq });
+
+    // ما بقي يُستأنف من الموضع ٤٤ لا من أوّل الوعاء
+    expect(items[44].fromPage).toBe(seq[44]);
+    expect(items[44].pages).toBe(1);
+  });
+
+  it('ومن أوقف الدوران وقف عند آخر محفوظه', () => {
+    const { items } = buildMeetings({
+      sequence: vessel(),
+      meetings: 50
+    });
+    const sizes = items.map((i) => i.pages);
+    expect(sizes.reduce((a, b) => a + b, 0)).toBe(43);
+    expect(sizes.filter((s) => s === 0)).toHaveLength(7);
+  });
+});
