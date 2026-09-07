@@ -10,6 +10,8 @@ const {
   runReminderCycle,
   runDayBeforeCycle
 } = require('../src/jobs/sessionReminderJob');
+const { zonedNow } = require('../src/utils/zonedTime');
+const Institute = require('../src/models/Institute');
 
 /**
  * ردُّ الطرفين على تذكير اللقاء: الشيخ يؤجّل أو يُلغي، والطالب يعتذر.
@@ -251,19 +253,27 @@ describe('الاعتذار عن اللقاء وتأجيله', () => {
     // اليومَ من `now`، فلو وقع التشغيل قرب منتصف الليل خرج الموعد إلى
     // الغد وسقط الاختبار لا لعطبٍ فيه
     const FIXED_NOW = () => new Date(2027, 2, 10, 10, 0, 0);
-    const dayOf = (now) => now.toISOString().slice(0, 10);
+
+    /**
+     * **ومواعيدُ الحلقة بساعة الدار لا بساعة الخادم.**
+     *
+     * وكان هذا الاختبار يكتبها بساعة الخادم فيوافق مصادفةً: الخادمُ
+     * والدارُ على توقيتٍ واحد عنده. فلمّا صار الحسابُ بمنطقة الدار
+     * (`settings.timezone`، وافتراضُها الرياض) لزم أن يُكتب بها.
+     */
+    const ZONE = 'Asia/Riyadh';
+    const hhmm = (mins) =>
+      `${String(Math.floor(mins / 60)).padStart(2, '0')}`
+      + `:${String(mins % 60).padStart(2, '0')}`;
+    const dayOf = (now) => zonedNow(now, ZONE).ymd;
 
     /** حلقةٌ موعدها بعد `minutes` من `now` في يوم `now` نفسه */
     const scheduleIn = async (now, minutes) => {
-      const at = new Date(now.getTime() + minutes * 60000);
-      const day = [
-        'sunday', 'monday', 'tuesday', 'wednesday',
-        'thursday', 'friday', 'saturday'
-      ][at.getDay()];
-      const hh = String(at.getHours()).padStart(2, '0');
-      const mm = String(at.getMinutes()).padStart(2, '0');
+      const z = zonedNow(new Date(now.getTime() + minutes * 60000), ZONE);
       await auth(request(app).put(`/api/groups/${groupId}`), fx.owner).send({
-        schedule: [{ day, startTime: `${hh}:${mm}`, endTime: '23:59' }]
+        schedule: [
+          { day: z.dayName, startTime: hhmm(z.minutes), endTime: '23:59' }
+        ]
       });
     };
 
@@ -294,11 +304,9 @@ describe('الاعتذار عن اللقاء وتأجيله', () => {
       const now = FIXED_NOW();
       // الموعد الأصلي بعد عشر دقائق، والمؤجَّل بعد إحدى وستين
       await scheduleIn(now, 10);
-      const at = new Date(now.getTime() + 61 * 60000);
-      const hh = String(at.getHours()).padStart(2, '0');
-      const mm = String(at.getMinutes()).padStart(2, '0');
+      const at = zonedNow(new Date(now.getTime() + 61 * 60000), ZONE);
       await auth(request(app).post(`/api/groups/${groupId}/cancel`), fx.teacher)
-        .send({ date: dayOf(now), postponedTo: `${hh}:${mm}` });
+        .send({ date: dayOf(now), postponedTo: hhmm(at.minutes) });
       await Notification.deleteMany({ type: 'recitation_reminder' });
 
       // الموعد الأصلي لم يعد يُذكَّر به
@@ -310,6 +318,50 @@ describe('الاعتذار عن اللقاء وتأجيله', () => {
         type: 'recitation_reminder'
       }).lean();
       expect(note.message).toContain('مؤجَّل');
+    });
+
+    /**
+     * **وهذا موضعُ العطب الذي كان.**
+     *
+     * الدورةُ كانت تقرأ يومَ الخادم وساعتَه، ومواعيدُ الحلقة مكتوبةٌ
+     * بساعة الدار. فتنزاح التذكيراتُ بمقدار فرق التوقيت: دارٌ على UTC+3
+     * وخادمٌ على UTC يصل طلابَها «تبدأ حلقتك بعد ساعة (18:00)» في
+     * الثامنة مساءً وقد انقضى اللقاء.
+     *
+     * ويُختبَر بمنطقتين متباعدتين للدار الواحدة والموعدُ واحد: يقع
+     * التذكير في إحداهما ولا يقع في الأخرى.
+     */
+    it('يتبع منطقةَ الدار لا منطقةَ الخادم', async () => {
+      const now = FIXED_NOW();
+
+      // موعدٌ بعد إحدى وستين دقيقةً بحساب طوكيو
+      const z = zonedNow(new Date(now.getTime() + 61 * 60000), 'Asia/Tokyo');
+      await auth(request(app).put(`/api/groups/${groupId}`), fx.owner).send({
+        schedule: [
+          { day: z.dayName, startTime: hhmm(z.minutes), endTime: '23:59' }
+        ]
+      });
+
+      // والدارُ على الرياض — فالموعدُ عندها ليس بعد ساعة
+      await Institute.updateOne(
+        { _id: fx.institute.id },
+        { $set: { 'settings.timezone': 'Asia/Riyadh' } }
+      );
+      await Notification.deleteMany({ type: 'recitation_reminder' });
+      expect(await runReminderCycle(now, [60], 5)).toBe(0);
+
+      // فإذا صارت على طوكيو وقع التذكير — والموعدُ لم يتغيّر
+      await Institute.updateOne(
+        { _id: fx.institute.id },
+        { $set: { 'settings.timezone': 'Asia/Tokyo' } }
+      );
+      await Notification.deleteMany({ type: 'recitation_reminder' });
+      expect(await runReminderCycle(now, [60], 5)).toBeGreaterThan(0);
+
+      await Institute.updateOne(
+        { _id: fx.institute.id },
+        { $set: { 'settings.timezone': 'Asia/Riyadh' } }
+      );
     });
   });
 
