@@ -15,11 +15,19 @@ import 'chat_notifications.dart';
 /// **رسائلُ المحادثة** فتصل بياناتٍ محضة عمداً (انظر `push.js`) كي
 /// يبنيها التطبيقُ هنا `MessagingStyle`: كلُّ رسالةٍ بصاحبها، مجموعةً
 /// بمحادثتها، وفيها أزرارُها. ولا يعرضها النظامُ إن لم نعرضها نحن.
+///
+/// **وهذا لأندرويد وحده.**
+///
+/// فiOS يبقى له `alert` صريحٌ في حمولة APNs (لا يبني إشعاراته على
+/// الجهاز كما يبني أندرويد)، فالنظامُ يعرضه بنفسه. فلو بنينا له إشعاراً
+/// هنا أيضاً لَوصلت الرسالةُ الواحدة **مرّتين**: مرّةً من APNs ومرّةً
+/// منّا. ولا `MessagingStyle` في iOS أصلاً، فالثانيةُ لا تزيده حسناً.
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   try {
     await Firebase.initializeApp();
   } catch (_) {}
+  if (!Platform.isAndroid) return;
   try {
     final data = Map<String, dynamic>.from(message.data);
     if (!ChatNotifications.isChatPush(data)) return;
@@ -191,8 +199,12 @@ class PushNotificationService {
           clearChat(chat);
           return;
         }
-        // ورسالةُ المحادثة تُبنى بنمطها لا سطراً مسطَّحاً — كما تُبنى
-        // في الخلفية سواءً بسواء
+        // ورسالةُ المحادثة تُبنى بنمطها لا سطراً مسطَّحاً.
+        //
+        // وهنا يستوي النظامان: iOS لا يعرض شيئاً والتطبيقُ في المقدّمة
+        // (لم يُضبَط `setForegroundNotificationPresentationOptions`)،
+        // فالبناءُ هنا هو الذي يُري الرسالة ولا يُكرّرها. وإنّما يفترقان
+        // في الخلفية — انظر `firebaseMessagingBackgroundHandler`.
         if (ChatNotifications.isChatPush(data)) {
           ChatNotifications.show(_localNotifications, data);
           return;
