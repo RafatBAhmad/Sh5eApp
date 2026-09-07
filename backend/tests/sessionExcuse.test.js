@@ -400,7 +400,7 @@ describe('الاعتذار عن اللقاء وتأجيله', () => {
       // فيُنقَل إليه لقاءٌ من يومٍ مضى
       await SessionCancellation.create({
         group: groupId,
-        institute: fx.institute.id,
+        institute: fx.institute._id,
         date: new Date(zonedDayStart(now, ZONE).getTime() - 2 * 86400000),
         postponedTo: hhmm(z.minutes),
         postponedDate: zonedDayStart(now, ZONE),
@@ -439,7 +439,7 @@ describe('الاعتذار عن اللقاء وتأجيله', () => {
 
       // والدارُ على الرياض — فالموعدُ عندها ليس بعد ساعة
       await Institute.updateOne(
-        { _id: fx.institute.id },
+        { _id: fx.institute._id },
         { $set: { 'settings.timezone': 'Asia/Riyadh' } }
       );
       await Notification.deleteMany({ type: 'recitation_reminder' });
@@ -447,14 +447,14 @@ describe('الاعتذار عن اللقاء وتأجيله', () => {
 
       // فإذا صارت على طوكيو وقع التذكير — والموعدُ لم يتغيّر
       await Institute.updateOne(
-        { _id: fx.institute.id },
+        { _id: fx.institute._id },
         { $set: { 'settings.timezone': 'Asia/Tokyo' } }
       );
       await Notification.deleteMany({ type: 'recitation_reminder' });
       expect(await runReminderCycle(now, [60], 5)).toBeGreaterThan(0);
 
       await Institute.updateOne(
-        { _id: fx.institute.id },
+        { _id: fx.institute._id },
         { $set: { 'settings.timezone': 'Asia/Riyadh' } }
       );
     });
