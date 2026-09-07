@@ -138,10 +138,37 @@ describe('الأذكار العامة', () => {
       expect(settings.dhikrSeedVersion).toBe(VERSION);
     });
 
+    /**
+     * **ولا يُنشر نصٌّ بلا إسناد** — والإسنادُ موضعُه يختلف باختلاف
+     * الباب، والقاعدةُ واحدة.
+     *
+     * فالأذكارُ مرجعُها حقلٌ مستقلّ («رواه البخاري»، «البقرة: ٢٥٥»).
+     * وأمّا متونُ الحفظ فتخريجُها مذيَّلٌ بمتنها في أصلها المطبوع: خمسةَ
+     * عشرَ حديثاً من الأربعين النووية ينتهي متنُها بـ«[رواه مسلم]» —
+     * ولو انتُزع منه ليُوضَع في الحقل لَقُصَّ المتن، وقصُّ المتن بالحدس
+     * أخطرُ من حقلٍ فارغ.
+     *
+     * فيُختبَر المعنى لا موضعُه: لكلّ نصٍّ إسنادٌ، في حقله أو في متنه.
+     */
     it('وكلُّ ذكرٍ مُسنَد — النصوص لا تُنشر بلا مرجع', async () => {
       await seedDhikr();
-      const unsourced = await DhikrItem.find({ source: '' }).lean();
-      expect(unsourced).toEqual([]);
+
+      const paged = new Set(
+        (await DhikrCategory.find({ layout: 'page' }).select('key').lean())
+          .map((c) => c.key)
+      );
+      // نزعُ الشكل للمطابقة وحدها
+      const bare = (t) => String(t).replace(/[\u064B-\u0652\u0670\u0640]/g, '');
+      const ISNAD = /(رواه|رويناه|أخرجه|متفق عليه|الصحيحين|صحيحيهما|رواية)/;
+
+      const items = await DhikrItem.find().lean();
+      const unsourced = items.filter((i) => {
+        if (String(i.source || '').trim()) return false;
+        // والحقلُ لازمٌ لغير المتون: هو عُرفُها ولا يُستغنى عنه
+        if (!paged.has(i.category)) return true;
+        return !ISNAD.test(bare(i.text));
+      });
+      expect(unsourced.map((i) => i.key)).toEqual([]);
     });
 
     it('وكلُّ ذكرٍ في بابٍ موجود', async () => {

@@ -132,12 +132,35 @@ void main() {
       expect(bundle.categories, isNotEmpty);
       expect(bundle.items, isNotEmpty);
 
-      // كلُّ ذكرٍ في بابٍ موجود، وله نصٌّ ومرجع
+      // كلُّ ذكرٍ في بابٍ موجود، وله نصّ.
+      //
+      // **وإسنادٌ** — وموضعُه يختلف باختلاف الباب والقاعدةُ واحدة:
+      // الأذكارُ مرجعُها حقلٌ مستقلّ، ومتونُ الحفظ تخريجُها مذيَّلٌ
+      // بمتنها في أصلها المطبوع («… [رواه مسلم]»). ولو انتُزع منه
+      // ليُوضَع في الحقل لَقُصَّ المتن — وقصُّه بالحدس أخطرُ من حقلٍ
+      // فارغ. فيُختبَر المعنى لا موضعُه.
       final keys = bundle.categories.map((c) => c.key).toSet();
+      final paged = bundle.categories
+          .where((c) => c.isPaged)
+          .map((c) => c.key)
+          .toSet();
+      final isnad = RegExp(
+          r'(رواه|رويناه|أخرجه|متفق عليه|الصحيحين|صحيحيهما|رواية)');
+      final harakat = RegExp('[\u064B-\u0652\u0670\u0640]');
+      String bare(String t) => t.replaceAll(harakat, '');
+
       for (final d in bundle.items) {
         expect(keys, contains(d.category), reason: 'ذكرٌ بلا باب: ${d.key}');
         expect(d.text.trim(), isNotEmpty, reason: 'ذكرٌ بلا نصّ: ${d.key}');
-        expect(d.source.trim(), isNotEmpty, reason: 'ذكرٌ بلا مرجع: ${d.key}');
+        if (paged.contains(d.category)) {
+          expect(
+            d.source.trim().isNotEmpty || isnad.hasMatch(bare(d.text)),
+            isTrue,
+            reason: 'متنٌ بلا إسنادٍ في حقله ولا في نصّه: ${d.key}',
+          );
+        } else {
+          expect(d.source.trim(), isNotEmpty, reason: 'ذكرٌ بلا مرجع: ${d.key}');
+        }
       }
 
       // ولا مفتاحَ مكرَّر
