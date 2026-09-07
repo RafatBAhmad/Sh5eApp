@@ -348,27 +348,45 @@ async function editRoomMembers({ chatId, actor, action, userIds, allowedIds }) {
 }
 
 /**
- * وثيقةُ غرفةٍ كما هي في Firestore — أو `null` إن لم تُوجَد أو تعذّرت.
+ * وثيقةُ غرفةٍ كما هي في Firestore.
  *
  * وبها يُتحقَّق في الخادم ممّا لا يُؤخَذ من العميل: أعضاءُ الغرفة
  * واسمُها ونوعُها. والغرفُ في Firestore لا في المستودع، فلولا هذه لَما
  * كان للخادم سبيلٌ إلى معرفة من في الغرفة.
+ *
+ * **و«لم أستطع أن أعرف» غيرُ «لا غرفةَ بهذا المعرّف».** وكانت الدالّةُ
+ * تردّ `null` للحالين معاً، والمتحكّمُ يتخطّى الفحصَ عند `null` —
+ * فمعرّفٌ مختلَقٌ لا وجودَ له يُلغي فحصَ العضوية كلَّه: يُشعِر صاحبُه من
+ * شاء من أهل الدار بلا أن يكون معهم في غرفة.
+ *
+ * فيُفرَّق بينهما:
+ *   { available: false }            — تعذّر التحقّق (Firebase غير مهيّأ
+ *                                     أو عطبٌ) فيُتساهَل ولا يُحرَم الناسُ
+ *                                     إشعاراتِهم لعطبٍ في طرفٍ ثالث.
+ *   { available: true, room: null } — لا غرفةَ بهذا المعرّف، فيُردّ.
+ *   { available: true, room }       — تُفرَض العضوية.
+ *
+ * @returns {Promise<{available: boolean, room: object|null}>}
  */
 async function readRoom(chatId) {
   const firestore = db();
-  if (!firestore || !chatId) return null;
+  if (!firestore) return { available: false, room: null };
+  if (!chatId) return { available: true, room: null };
   try {
     const snap = await firestore.collection('chats').doc(String(chatId)).get();
-    if (!snap.exists) return null;
+    if (!snap.exists) return { available: true, room: null };
     const d = snap.data() || {};
     return {
-      id: String(chatId),
-      type: String(d.type || ''),
-      name: String(d.name || ''),
-      members: Array.isArray(d.members) ? d.members.map(String) : []
+      available: true,
+      room: {
+        id: String(chatId),
+        type: String(d.type || ''),
+        name: String(d.name || ''),
+        members: Array.isArray(d.members) ? d.members.map(String) : []
+      }
     };
   } catch (_) {
-    return null;
+    return { available: false, room: null };
   }
 }
 

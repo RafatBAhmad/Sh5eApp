@@ -459,7 +459,22 @@ exports.notifyMessage = async (req, res) => {
      * بهويّةٍ مشتقّةٍ من الجلسة — وهي المقصودة بالحماية — ولا يُحرَم
      * الناسُ إشعاراتِهم لعطبٍ في طرفٍ ثالث.
      */
-    const room = await readRoom(chatId);
+    if (!chatId) {
+      return res.status(400).json({
+        success: false,
+        message: 'المحادثة غير محدَّدة'
+      });
+    }
+
+    const { available, room } = await readRoom(chatId);
+    // غرفةٌ لا وجودَ لها: يُردّ ولا يُتساهَل — وإلّا كان معرّفٌ مختلَقٌ
+    // مفتاحاً يُلغي فحصَ العضوية كلَّه
+    if (available && !room) {
+      return res.status(404).json({
+        success: false,
+        message: 'المحادثة غير موجودة'
+      });
+    }
     if (room && !room.members.includes(req.user._id.toString())) {
       return res.status(403).json({
         success: false,
