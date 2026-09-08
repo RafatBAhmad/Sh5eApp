@@ -531,16 +531,43 @@ exports.rejectInstitute = async (req, res) => {
      * إلى غيرها إن كان له غيرُها.
      */
     const members = await User.find({ 'memberships.institute': institute._id });
-    const detached = [];
+
+    /**
+     * **ويُكتب السجلُّ قبل الفصل لا بعده.**
+     *
+     * فالفصلُ يقع عضواً عضواً وكلٌّ يُحفَظ في حينه. فلو كُتب السجلُّ
+     * بعد الحلقة كلِّها ثم تعثّر عضوٌ في وسطها — عطبُ حفظٍ أو انقطاعُ
+     * خدمة — لَكان من قبله قد فُصل وحُفظ فصلُه، ولم يُكتب لهم سجلّ.
+     * ثم لا تجدهم الإعادةُ لأنّها تسأل عمّن **لا يزال** موصولاً: فذهب
+     * دورُهم وحلقتُهم بلا رجعة، فلا يعودون إن قُبلت الدار.
+     *
+     * فيُقيَّد الخبرُ أوّلاً ثم يُهدَم البناء. وإن تعثّرت الحلقةُ بعده
+     * بقي مَن بعدهم موصولاً — تجده الإعادةُ فتُكمل عليه، ولا يضيع أحد.
+     *
+     * **ويُضَمّ إلى السجلّ ولا يُستبدَل به**، فإعادةُ الردّ تُكمل ما لم
+     * يتمّ ولا تمحو ما تمّ.
+     *
+     * وبهذا يصير الردُّ مستأنَفاً: يُنحّي الخبرَ ولا يُتلفه، فإن رُوجع
+     * الطلبُ فقُبل عاد أهلُها كما كانوا بأدوارهم وحلقاتهم — ولولا ذلك
+     * لَعاد المُنشئ وحدَه (وهو معلومٌ من `owner`)، وبقي من انضمّ برمز
+     * الدعوة مفصولاً بلا خبر ولا سبيلَ له إلّا رمزُ دعوةٍ قد انقضى.
+     */
+    const known = new Set(
+      (institute.detachedOnReject || []).map((d) => String(d.user))
+    );
     for (const u of members) {
       const mine = u.memberships.find(
         (m) => String(m.institute) === String(institute._id)
       );
-      if (mine) {
-        detached.push({
-          user: u._id, role: mine.role, group: mine.group || null
-        });
-      }
+      if (!mine || known.has(String(u._id))) continue;
+      institute.detachedOnReject.push({
+        user: u._id, role: mine.role, group: mine.group || null
+      });
+    }
+    await institute.save();
+
+    // ثم يُفصَلون — وقد صار لهم سجلٌّ يعودون به
+    for (const u of members) {
       u.memberships = u.memberships.filter(
         (m) => String(m.institute) !== String(institute._id)
       );
@@ -549,26 +576,6 @@ exports.rejectInstitute = async (req, res) => {
       }
       await u.save();
     }
-    /**
-     * **والردُّ يُنحّي الخبرَ ولا يُتلفه.** فإن رُوجع الطلبُ فقُبل عاد
-     * أهلُها كما كانوا بأدوارهم وحلقاتهم — ولولا هذا لَعاد المُنشئ
-     * وحدَه (وهو معلومٌ من `owner`)، وبقي من انضمّ برمز الدعوة مفصولاً
-     * بلا خبر ولا سبيلَ له إلّا رمزُ دعوةٍ قد انقضى.
-     *
-     * **ويُضَمّ إلى السجلّ ولا يُستبدَل به.** فالردُّ ليس عمليةً واحدة:
-     * تُحفَظ الوثيقةُ ثم يُفصَل الأعضاءُ واحداً واحداً، فلو تعثّر أحدُهم
-     * في الأثناء بقي مَن بعده موصولاً بدارٍ مردودة. وإعادةُ الردّ هي
-     * العلاج — تُكمل ما لم يتمّ — فيجب ألّا تمحوَ ما تمّ قبلها: لو
-     * استُبدل السجلُّ لَذهب من فُصل في المحاولة الأولى، فلا يعود إن
-     * قُبلت الدار.
-     */
-    const known = new Set(
-      (institute.detachedOnReject || []).map((d) => String(d.user))
-    );
-    for (const one of detached) {
-      if (!known.has(String(one.user))) institute.detachedOnReject.push(one);
-    }
-    await institute.save();
 
     // ويُخبَر صاحبُ الطلب — وهو `owner` إن خلا `requestedBy`
     const creatorId = institute.requestedBy || institute.owner;
