@@ -78,6 +78,17 @@ class _ProfileTabState extends State<ProfileTab> {
           ? '• التطبيق: مهيَّأ للإشعارات'
           : '• التطبيق: تعذّرت التهيئة على هذا الجهاز');
 
+      // **رمزُ آبل أوّلاً**: هو أصلُ السلسلة، وإن لم يصدر فما بعده لغو.
+      // ولا يصدر إلّا إذا أجاز ملفُّ التزويد استحقاقَ الإشعارات — انظر
+      // `PushNotificationService.apnsToken`
+      final apns = await push.apnsToken();
+      if (apns != '') {
+        lines.add(apns == null || apns.isEmpty
+            ? '• رمز آبل (APNs): لم يصدر ← خاصيّة الإشعارات غير مُجازة '
+                'في ملفّ التزويد'
+            : '• رمز آبل (APNs): صدر');
+      }
+
       final token = await push.getToken();
       fullToken = token ?? '';
       lines.add(token == null || token.isEmpty

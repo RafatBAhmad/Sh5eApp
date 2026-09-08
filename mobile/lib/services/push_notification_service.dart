@@ -365,6 +365,28 @@ class PushNotificationService {
     return false;
   }
 
+  /// **هل منحت آبلُ هذا الجهازَ رمزَ APNs؟** — على iOS وحده.
+  ///
+  /// وهذه أوثقُ علامةٍ في السلسلة كلِّها، وأقلُّها ظهوراً. فرمزُ APNs لا
+  /// يصدر إلّا إذا حملت الحزمةُ استحقاقَ `aps-environment` **وأجازه ملفُّ
+  /// التزويد** — أي أنّ خاصيّة Push Notifications مفعَّلةٌ في معرّف
+  /// التطبيق عند آبل، وأنّ الملفَّ وُلِّد بعد تفعيلها.
+  ///
+  /// فإن لم يُجزها الملفُّ فشل `registerForRemoteNotifications` صامتاً:
+  /// لا خطأ، ولا رمز، ولا إشعارَ أبداً — والإذنُ ممنوح والإعداداتُ
+  /// سليمةٌ كلُّها، فيُظنّ العطبُ في الخادم وهو في التوقيع.
+  ///
+  /// و`null` تعني «لم يصدر»، و`''` تعني أنّ هذا ليس iOS فلا شأنَ له.
+  Future<String?> apnsToken() async {
+    if (kIsWeb || !Platform.isIOS) return '';
+    try {
+      await init();
+      return await FirebaseMessaging.instance.getAPNSToken();
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// تسجيل token الجهاز في الخادم بعد تسجيل الدخول
   Future<void> registerDeviceToken() async {
     // ننتظر التهيئة المؤجَّلة إن كانت جارية (أو نبدأها) قبل قراءة الرمز
