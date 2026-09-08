@@ -352,7 +352,10 @@ exports.getPendingInstitutes = async (req, res) => {
         .limit(100),
       Institute.find({ approvalStatus: 'rejected' })
         .populate('requestedBy', 'name phoneNumber')
-        .sort({ updatedAt: -1 })
+        // بلحظة الردّ لا بآخر كتابة — كما يُعرَض في البطاقة سواء، فلا
+        // يختلف الترتيبُ عن التاريخ المكتوب فيه. و`updatedAt` تالياً
+        // لِما رُدَّ قبل أن يُكتب `rejectedAt`
+        .sort({ rejectedAt: -1, updatedAt: -1 })
         .limit(50)
     ]);
 

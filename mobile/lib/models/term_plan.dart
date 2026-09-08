@@ -238,14 +238,24 @@ class MeetingCard {
   ///
   /// ويُفضَّل يومُ انعقاده على يوم رسمه إن وقع: الرسمُ توقُّعٌ، والوقوعُ
   /// خبر. ومن انعقد لقاؤه في غير يومه (تأجيلٌ أو تعويض) يُقرأ يومُه هو.
+  ///
+  /// **والاثنان ليسا من جنسٍ واحد**، فلا يُقرآن بمِسطرةٍ واحدة:
+  ///
+  ///   `heldAt` **لحظةٌ** وقعت، فتُقرأ بساعة القارئ (`toLocal`).
+  ///
+  ///   `plannedDate` **تاريخٌ** لا لحظة — «الخميس الثاني من تمّوز» —
+  ///   يبنيه الخادمُ منتصفَ ليلٍ بتوقيت UTC. فلو قُرئ بساعة القارئ
+  ///   لَانزاح يوماً كاملاً عند من هو غربَ غرينتش، فيُكتب تاريخُ
+  ///   الأربعاء واسمُ الخميس في سطرٍ واحد. فيُقرأ كما بُني: بـUTC.
   String get whenLabel {
-    final at = heldAt ?? plannedDate;
+    final held = heldAt;
+    final at = held ?? plannedDate;
     if (at == null) return '';
-    final d = at.toLocal();
+    final d = held != null ? at.toLocal() : at.toUtc();
     final ymd = '${d.year}/${d.month.toString().padLeft(2, '0')}/'
         '${d.day.toString().padLeft(2, '0')}';
     // واسمُ اليوم من الخادم لموعد الرسم، ومن التاريخ نفسه لِما انعقد
-    final day = heldAt != null ? _dayName(d) : plannedDay;
+    final day = held != null ? _dayName(d) : plannedDay;
     return day.isEmpty ? ymd : '$day $ymd';
   }
 
