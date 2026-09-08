@@ -330,9 +330,12 @@ exports.getPendingInstitutes = async (req, res) => {
       createdAt: i.createdAt,
       approvalStatus: i.approvalStatus,
       rejectionReason: i.rejectionReason || '',
-      // ومتى بُتّ فيه. و`updatedAt` بديلٌ لِما رُدَّ قبل أن يُكتب
-      // `rejectedAt` — وهو يزيغ إن مُسّت الوثيقةُ بعد الردّ لأمرٍ آخر
-      decidedAt: i.rejectedAt || i.updatedAt || null,
+      // ومتى بُتّ فيه — للمردود وحده: المعلَّقُ لم يُبتّ فيه بعد، فلا
+      // يُكتب له تاريخُ بتٍّ يُقرأ على غير وجهه. و`updatedAt` بديلٌ
+      // لِما رُدَّ قبل أن يُكتب `rejectedAt`
+      decidedAt: i.approvalStatus === 'rejected'
+        ? (i.rejectedAt || i.updatedAt || null)
+        : null,
       requestedBy: i.requestedBy
         ? { name: i.requestedBy.name, phoneNumber: i.requestedBy.phoneNumber }
         : null
@@ -416,24 +419,44 @@ exports.approveInstitute = async (req, res) => {
      * الردّ: تُضاف عضويّتُه ولا تُجعَل نشِطةً إلّا إن لم تكن له نشِطة.
      */
     const creatorId = institute.requestedBy || institute.owner;
-    if (creatorId) {
-      const creator = await User.findById(creatorId);
-      const has = creator?.memberships?.some(
+    /**
+     * ومن نُحّي بالردّ يعود بدورِه وحلقته. فإن لم يكن ثَمَّ سِجلٌّ —
+     * دارٌ رُدَّت قبل أن يُكتب `detachedOnReject`، أو لم تُردّ أصلاً —
+     * فالمُنشئُ وحدَه، مديراً، كما كان عند الإنشاء.
+     */
+    const back = institute.detachedOnReject?.length
+      ? institute.detachedOnReject.map((d) => ({
+        user: d.user, role: d.role || 'student', group: d.group || null
+      }))
+      : (creatorId
+        ? [{ user: creatorId, role: 'super_admin', group: null }]
+        : []);
+
+    let restored = 0;
+    for (const one of back) {
+      const u = await User.findById(one.user);
+      if (!u) continue;
+      const has = u.memberships.some(
         (m) => String(m.institute) === String(institute._id)
       );
-      if (creator && !has) {
-        creator.memberships.push({
-          institute: institute._id, role: 'super_admin', group: null
-        });
-        if (!creator.institute) {
-          creator.setActiveMembership(
-            creator.memberships[creator.memberships.length - 1]
-          );
-        }
-        await creator.save();
-        syncGeneralRoomAsync(institute._id);
+      if (has) continue;
+      u.memberships.push({
+        institute: institute._id, role: one.role, group: one.group
+      });
+      // ولا تُنتزع منه دارُه العاملة إن كان قد انضمّ إلى غيرها في
+      // أثناء الانتظار: تُضاف العضويّةُ ولا تُجعَل نشِطةً إلّا لمن لا
+      // نشِطةَ له
+      if (!u.institute) {
+        u.setActiveMembership(u.memberships[u.memberships.length - 1]);
       }
+      await u.save();
+      restored += 1;
     }
+    if (institute.detachedOnReject?.length) {
+      institute.detachedOnReject = [];
+      await institute.save();
+    }
+    if (restored > 0) syncGeneralRoomAsync(institute._id);
 
     if (institute.requestedBy) {
       const trialNote = institute.subscription.plan === 'trial'
@@ -493,7 +516,16 @@ exports.rejectInstitute = async (req, res) => {
      * إلى غيرها إن كان له غيرُها.
      */
     const members = await User.find({ 'memberships.institute': institute._id });
+    const detached = [];
     for (const u of members) {
+      const mine = u.memberships.find(
+        (m) => String(m.institute) === String(institute._id)
+      );
+      if (mine) {
+        detached.push({
+          user: u._id, role: mine.role, group: mine.group || null
+        });
+      }
       u.memberships = u.memberships.filter(
         (m) => String(m.institute) !== String(institute._id)
       );
@@ -502,6 +534,12 @@ exports.rejectInstitute = async (req, res) => {
       }
       await u.save();
     }
+    // **والردُّ يُنحّي الخبرَ ولا يُتلفه.** فإن رُوجع الطلبُ فقُبل عاد
+    // أهلُها كما كانوا بأدوارهم وحلقاتهم — ولولا هذا لَعاد المُنشئ
+    // وحدَه (وهو معلومٌ من `owner`)، وبقي من انضمّ برمز الدعوة مفصولاً
+    // بلا خبر ولا سبيلَ له إلّا رمزُ دعوةٍ قد انقضى.
+    institute.detachedOnReject = detached;
+    await institute.save();
 
     // ويُخبَر صاحبُ الطلب — وهو `owner` إن خلا `requestedBy`
     const creatorId = institute.requestedBy || institute.owner;

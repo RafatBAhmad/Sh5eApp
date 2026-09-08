@@ -258,4 +258,95 @@ describe('Platform Admin API (لوحة المطوّر)', () => {
       expect(restored.statusCode).toBe(200);
     });
   });
+  /**
+   * **الردُّ يُنحّي أهلَ الدار، والقَبولُ يردّهم.**
+   *
+   * وهذا هو العطبُ الذي فُتح له هذا الطلب: دارٌ رُدَّت ثم قُبلت، فبقيت
+   * مُنشئتُها ترى «لم يُقبل طلب إنشاء دارك» وهي مقبولةٌ في اللوحة.
+   * والمسارانِ لا بدّ أن يبقيا متقابلَين: ما يفصله هذا يَصِله ذاك.
+   */
+  describe('الردُّ والقَبول — الوصلُ والفصل', () => {
+    it('الردُّ يفصل المُنشئَ والمنضمّين، والقَبولُ يعيدهم بأدوارهم', async () => {
+      const fx = await createInstituteFixture();
+      const id = fx.institute._id || fx.institute.id;
+
+      // تُعاد إلى «قيد المراجعة» — الفخُّ يعتمدها عند الإنشاء
+      await request(app)
+        .post(`/api/admin/institutes/${id}/reject`)
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ reason: 'الاسم غير واضح' });
+
+      // فُصل الجميع: المالكُ والشيخُ والطالب
+      for (const who of [fx.owner, fx.teacher, fx.student]) {
+        const me = await request(app)
+          .get('/api/auth/me')
+          .set('Authorization', `Bearer ${who.token}`);
+        expect(me.body.data.institute).toBeFalsy();
+        expect(me.body.data.needsOnboarding).toBe(true);
+      }
+
+      // وهو في سجلّ المردودة بسببه
+      const list = await request(app)
+        .get('/api/admin/institutes/pending')
+        .set('Authorization', `Bearer ${admin.token}`);
+      const logged = (list.body.rejected || [])
+        .find((r) => String(r.id) === String(id));
+      expect(logged).toBeTruthy();
+      expect(logged.rejectionReason).toBe('الاسم غير واضح');
+      expect(logged.decidedAt).toBeTruthy();
+
+      // ثم يُراجَع الطلبُ فيُقبل
+      const ok = await request(app)
+        .post(`/api/admin/institutes/${id}/approve`)
+        .set('Authorization', `Bearer ${admin.token}`);
+      expect(ok.statusCode).toBe(200);
+
+      // فيعود كلٌّ إلى داره بدورِه الذي كان
+      const back = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${fx.owner.token}`);
+      expect(String(back.body.data.institute._id || back.body.data.institute))
+        .toBe(String(id));
+      expect(back.body.data.role).toBe('super_admin');
+      expect(back.body.data.institutePending).toBe(false);
+
+      const teacherBack = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${fx.teacher.token}`);
+      expect(teacherBack.body.data.role).toBe('teacher');
+
+      const studentBack = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${fx.student.token}`);
+      expect(studentBack.body.data.needsOnboarding).toBe(false);
+
+      // ولا أثرَ للردّ بعد القَبول
+      const after = await request(app)
+        .get('/api/admin/institutes/pending')
+        .set('Authorization', `Bearer ${admin.token}`);
+      expect((after.body.rejected || [])
+        .some((r) => String(r.id) === String(id))).toBe(false);
+    });
+
+    it('ودارٌ لم تُردّ قطُّ يَصِلها القَبولُ بمُنشئها', async () => {
+      const owner = await loginUser({
+        phoneNumber: '+970590000077', name: 'صاحب الدار المعلّقة الكريم'
+      });
+      const created = await request(app)
+        .post('/api/institutes')
+        .set('Authorization', `Bearer ${owner.token}`)
+        .send({ name: 'دار تنتظر البتّ' });
+      const id = created.body.data._id || created.body.data.id;
+
+      await request(app)
+        .post(`/api/admin/institutes/${id}/approve`)
+        .set('Authorization', `Bearer ${admin.token}`);
+
+      const me = await request(app)
+        .get('/api/auth/me')
+        .set('Authorization', `Bearer ${owner.token}`);
+      expect(me.body.data.role).toBe('super_admin');
+      expect(me.body.data.institutePending).toBe(false);
+    });
+  });
 });
