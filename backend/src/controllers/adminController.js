@@ -330,8 +330,9 @@ exports.getPendingInstitutes = async (req, res) => {
       createdAt: i.createdAt,
       approvalStatus: i.approvalStatus,
       rejectionReason: i.rejectionReason || '',
-      // ومتى بُتّ فيه — آخرُ تعديلٍ على الوثيقة هو لحظةُ البتّ
-      decidedAt: i.updatedAt || null,
+      // ومتى بُتّ فيه. و`updatedAt` بديلٌ لِما رُدَّ قبل أن يُكتب
+      // `rejectedAt` — وهو يزيغ إن مُسّت الوثيقةُ بعد الردّ لأمرٍ آخر
+      decidedAt: i.rejectedAt || i.updatedAt || null,
       requestedBy: i.requestedBy
         ? { name: i.requestedBy.name, phoneNumber: i.requestedBy.phoneNumber }
         : null
@@ -380,6 +381,7 @@ exports.approveInstitute = async (req, res) => {
     // وسببُ الردّ يُمحى مع القَبول: بقاؤه يجعل الدارَ مقبولةً وفي وثيقتها
     // «رُفضت لأنّ…» — يُقرأ في اللوحة فيُظنّ الردُّ قائماً
     institute.rejectionReason = '';
+    institute.rejectedAt = null;
 
     // فترة تجريبية مجانية تبدأ لحظة الموافقة (٧ أيام افتراضياً).
     // لا نمنحها إن كانت الدار على باقة مدفوعة/معفاة أصلاً.
@@ -467,6 +469,7 @@ exports.rejectInstitute = async (req, res) => {
     }
     institute.approvalStatus = 'rejected';
     institute.isActive = false;
+    institute.rejectedAt = new Date();
     if (reason) institute.rejectionReason = reason;
     await institute.save();
 

@@ -29,6 +29,12 @@ class _ProfileTabState extends State<ProfileTab> {
   }
 
   Future<void> _loadInstitute() async {
+    // **ولا تُسأل دارٌ لِمن لا دارَ له.** الشاشةُ تُفتح الآن بلا انتساب
+    // (مسار `/account`)، و`/institutes/me` يردّ عندئذٍ ٤٠٣ يُبتلَع في
+    // `catch` — طلبٌ يُرسَل ليفشل، ويملأ السجلَّ بما لا يدلّ على عطب.
+    if (!mounted) return;
+    final user = context.read<AuthProvider>().user;
+    if (user?.instituteId == null) return;
     try {
       final response =
           await ApiService().get('/institutes/me', requiresAuth: true);
