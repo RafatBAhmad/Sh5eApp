@@ -806,10 +806,14 @@ exports.getMeetings = async (req, res) => {
 
     const plan = docs[0]?.plan || null;
     const startDate = docs[0]?.startDate || plan?.startDate || null;
+    // ويُطلَب من التواريخ ما يبلغ **أعلى رقم**، لا عددَ اللقاءات: هما
+    // سواءٌ ما دامت الأرقامُ متّصلةً من واحد، فإن انخرمت يوماً قصُرت
+    // المصفوفةُ عن آخرها فبقي بلا تاريخ
+    const lastIndex = meetings.reduce((n, m) => Math.max(n, m.index || 0), 0);
     const dates = meetingDates({
       startDate,
       days: group?.schedule || [],
-      count: meetings.length
+      count: lastIndex
     });
     // **ويُطابَق التاريخُ برقم اللقاء لا بموضعه في المصفوفة.** وهما
     // سواءٌ ما دامت الأرقامُ متّصلةً من واحد، فإن انخرمت يوماً أُعطي
