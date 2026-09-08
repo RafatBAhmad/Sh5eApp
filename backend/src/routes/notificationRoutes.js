@@ -9,7 +9,8 @@ const {
   markAllAsRead,
   sendCampaign,
   getCampaigns,
-  sendNudge
+  sendNudge,
+  selfTest
 } = require('../controllers/notificationController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
@@ -18,6 +19,10 @@ router.use(protect);
 router.get('/', getNotifications);
 router.get('/unread-count', getUnreadCount);
 router.put('/read-all', markAllAsRead);
+
+// فحصُ الإشعارات: إشعارٌ إلى أجهزة صاحب الطلب وحدها، وجوابٌ يقول ما جرى.
+// بلا `requireInstitute`: من لا دارَ له يسأل عن إشعاراته كما يسأل غيره
+router.post('/self-test', selfTest);
 
 // إشعارات مركزية مستهدفة + أرشيفها (مدير/مشرف الدار)
 router.post('/campaign', requireInstitute, authorize('super_admin', 'admin'), sendCampaign);

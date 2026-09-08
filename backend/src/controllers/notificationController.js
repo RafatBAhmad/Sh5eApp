@@ -4,6 +4,7 @@ const User = require('../models/User');
 const Group = require('../models/Group');
 const Recitation = require('../models/Recitation');
 const { notify } = require('../utils/notify');
+const { sendPush } = require('../utils/push');
 const { canViewStudent } = require('../utils/studentScope');
 const { formatDateArabic } = require('../utils/dateFormat');
 const logger = require('../utils/logger');
@@ -410,6 +411,77 @@ exports.sendNudge = async (req, res) => {
 // @desc    أرشيف الإشعارات الجماعية المرسلة في الدار
 // @route   GET /api/notifications/campaigns
 // @access  Private (super_admin, admin)
+/**
+ * **فحصُ الإشعارات: إشعارٌ إلى نفسك، وجوابٌ يقول ما جرى.**
+ *
+ * «لا يصلني إشعار» سؤالٌ لم يكن له جواب: الدفعُ يقع في الخلفية بعد
+ * الردّ (`setImmediate` في `notify`)، فما فشل منه لا يبلغ صاحبَه ولا
+ * يُسجَّل. فيبقى الشكُّ موزَّعاً بين الإذن ورمز الجهاز ومفتاح APNs
+ * واعتماد فايربيس — وكلُّها صامتة.
+ *
+ * وهذا يُرسل ويَنتظر ويردّ بما ردّ به فايربيس بعينه. وأخصُّ ما يكشفه
+ * `messaging/third-party-auth-error`: مفتاحُ APNs غائبٌ أو منتهٍ أو لا
+ * يطابق التطبيق — وعندها لا يصل آيفونَ أحدٍ شيءٌ، وأندرويد يعمل فيُظنّ
+ * الأمرُ بخير.
+ *
+ * ولا خطرَ في فتحه لكلّ مسجَّل: لا يُرسل إلا إلى أجهزة صاحبه.
+ */
+// @desc    إشعارٌ تجريبيّ إلى أجهزة صاحب الطلب، بجواب مفصَّل
+// @route   POST /api/notifications/self-test
+// @access  Private
+exports.selfTest = async (req, res) => {
+  try {
+    // أجهزةُ المالك لا أجهزةُ الملفّ: الملفّاتُ الفرعية تصل إشعاراتُها
+    // إلى هاتف مالك الحساب (انظر `notify`)
+    const ownerId = req.user.accountOwner || req.user._id;
+    const owner = await User.findById(ownerId).select('fcmTokens').lean();
+    const tokens = (owner && owner.fcmTokens) || [];
+
+    const result = await sendPush({
+      tokens,
+      title: 'فحص الإشعارات',
+      body: 'وصلك هذا فالإشعارات تعمل على هذا الجهاز.',
+      data: { deepLink: '/notifications' }
+    });
+
+    // الرموزُ الميّتة تُقلَّم هنا أيضاً: الفحصُ يُصلح ما يكشف
+    if (result.invalidTokens.length > 0) {
+      await User.updateMany(
+        { fcmTokens: { $in: result.invalidTokens } },
+        { $pull: { fcmTokens: { $in: result.invalidTokens } } }
+      );
+    }
+
+    const failures = result.failures || [];
+    let hint = 'وصل الإشعار — إن لم تره فراجع إعدادات النظام لهذا التطبيق.';
+    if (failures.includes('no-credentials')) {
+      hint = 'الخادم بلا اعتماد فايربيس — لا إشعارات لأحد.';
+    } else if (failures.includes('no-tokens')) {
+      hint = 'لا رمزَ لهذا الحساب على الخادم — افتح التطبيق بعد السماح '
+        + 'بالإشعارات ليُسجَّل، وعلى iOS قد يتأخّر رمزُ APNs لحظات.';
+    } else if (failures.includes('messaging/third-party-auth-error')) {
+      hint = 'فايربيس يرفض التسليم إلى آبل: مفتاح APNs غائبٌ أو منتهٍ أو '
+        + 'لا يطابق التطبيق — يُرفَع من لوحة فايربيس.';
+    } else if (result.sent === 0 && failures.length > 0) {
+      hint = 'تعذّر التسليم — انظر رمز الخطأ أدناه.';
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        devices: tokens.length,
+        sent: result.sent,
+        pruned: result.invalidTokens.length,
+        failures,
+        hint
+      }
+    });
+  } catch (error) {
+    logger.error('Error in selfTest:', { error: error.message });
+    res.status(500).json({ success: false, message: 'تعذّر فحص الإشعارات' });
+  }
+};
+
 exports.getCampaigns = async (req, res) => {
   try {
     const campaigns = await NotificationCampaign.find({ institute: req.user.institute })
