@@ -3,6 +3,10 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- الإشعارات (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- مواقيت الأذكار: مواعيدُ اليوم تُعاد جدولتُها بعد إقلاع الجهاز.
+         ولا نطلب SCHEDULE_EXACT_ALARM: لا يُمنَح إلا لتطبيقات المنبّه،
+         ودقيقةٌ في تذكير ذكرٍ لا تُغيّر شيئاً -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- تسجيل الملاحظات الصوتية في المحادثات -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
 

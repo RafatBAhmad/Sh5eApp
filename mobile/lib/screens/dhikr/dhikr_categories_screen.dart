@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/dhikr.dart';
 import '../../providers/dhikr_provider.dart';
+import '../../services/dhikr_reminders.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -19,19 +20,47 @@ class DhikrCategoriesScreen extends StatefulWidget {
 }
 
 class _DhikrCategoriesScreenState extends State<DhikrCategoriesScreen> {
+  Map<String, DhikrReminder> _reminders = const {};
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<DhikrProvider>().load();
     });
+    _loadReminders();
+  }
+
+  Future<void> _loadReminders() async {
+    final all = await DhikrReminders.instance.load();
+    if (mounted) setState(() => _reminders = Map.of(all));
+  }
+
+  Future<void> _openReminders() async {
+    final categories = context.read<DhikrProvider>().categories;
+    if (categories.isEmpty) return;
+    await showAppSheet<void>(
+      context,
+      scrollable: false,
+      builder: (_) => _RemindersSheet(categories: categories),
+    );
+    await _loadReminders();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text('الأذكار والأدعية')),
+      appBar: AppBar(
+        title: const Text('الأذكار والأدعية'),
+        actions: [
+          IconButton(
+            tooltip: 'مواقيت التذكير',
+            icon: const Icon(Icons.notifications_active_outlined),
+            onPressed: _openReminders,
+          ),
+        ],
+      ),
       body: Consumer<DhikrProvider>(
         builder: (context, provider, _) {
           if (provider.isLoading && provider.isEmpty) {
@@ -62,6 +91,7 @@ class _DhikrCategoriesScreenState extends State<DhikrCategoriesScreen> {
                 category: categories[i],
                 total: provider.bundle.countOf(categories[i].key),
                 done: provider.doneIn(categories[i].key),
+                reminder: _reminders[categories[i].key],
               ),
             ),
           );
@@ -106,10 +136,14 @@ class _CategoryCard extends StatelessWidget {
   final int total;
   final int done;
 
+  /// موقيتُ التذكير إن كان قائماً — ليُرى على البطاقة بلا فتح شيء
+  final DhikrReminder? reminder;
+
   const _CategoryCard({
     required this.category,
     required this.total,
     required this.done,
+    this.reminder,
   });
 
   @override
@@ -135,6 +169,18 @@ class _CategoryCard extends StatelessWidget {
               children: [
                 Icon(dhikrIcon(category.icon), color: color, size: 26),
                 const Spacer(),
+                if (reminder?.enabled == true) ...[
+                  Icon(Icons.notifications_active, color: color, size: 14),
+                  const SizedBox(width: 3),
+                  Text(
+                    reminder!.label,
+                    style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: color),
+                  ),
+                  const SizedBox(width: 6),
+                ],
                 if (complete)
                   const Icon(Icons.check_circle,
                       color: AppTheme.successColor, size: 20),
@@ -178,6 +224,157 @@ class _CategoryCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// **مواقيتُ التذكير** — لكلِّ بابٍ ساعةٌ يُنبَّه فيها.
+///
+/// والتذكيرُ يقوم على الجهاز وحده لا على الخادم: بابُ الأذكار مفتوحٌ لمن
+/// لا حسابَ له ولا دار، فلو عُلِّق تذكيرُه بالخادم لَحُرمه من فتح
+/// التطبيق ليقرأ وحده (انظر `DhikrReminders`).
+class _RemindersSheet extends StatefulWidget {
+  final List<DhikrCategory> categories;
+
+  const _RemindersSheet({required this.categories});
+
+  @override
+  State<_RemindersSheet> createState() => _RemindersSheetState();
+}
+
+class _RemindersSheetState extends State<_RemindersSheet> {
+  Map<String, DhikrReminder> _all = const {};
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final all = await DhikrReminders.instance.load();
+    if (!mounted) return;
+    setState(() {
+      _all = Map.of(all);
+      _loading = false;
+    });
+  }
+
+  DhikrReminder _of(String key) =>
+      _all[key] ?? const DhikrReminder(hour: 12, minute: 0, enabled: false);
+
+  Future<void> _save(DhikrCategory category, DhikrReminder reminder) async {
+    setState(() => _all = {..._all, category.key: reminder});
+    await DhikrReminders.instance
+        .save(category.key, reminder, title: category.title);
+  }
+
+  Future<void> _pickTime(DhikrCategory category) async {
+    final current = _of(category.key);
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: current.hour, minute: current.minute),
+    );
+    if (picked == null) return;
+    // واختيارُ الوقت إشعالٌ ضمناً: من ضبط الساعة أرادها
+    await _save(
+      category,
+      current.copyWith(
+          hour: picked.hour, minute: picked.minute, enabled: true),
+    );
+  }
+
+  /// «فعّل المواقيت المعتادة» — الصباحُ والمساءُ والنوم بساعاتها
+  Future<void> _enableDefaults() async {
+    for (final category in widget.categories) {
+      final preset = DhikrReminders.defaults[category.key];
+      if (preset == null) continue;
+      await _save(category, preset.copyWith(enabled: true));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Padding(
+        padding: EdgeInsets.all(40),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final anyOn = widget.categories.any((c) =>
+        DhikrReminders.defaults.containsKey(c.key) && _of(c.key).enabled);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 18, 20, 4),
+          child: Text('مواقيت التذكير',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+          child: Text(
+            'يُنبِّهك الجهازُ في وقته كلَّ يوم — بلا اتصالٍ ولا حساب.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+          ),
+        ),
+        if (!anyOn)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.alarm_add_outlined, size: 18),
+                label: const Text('فعّل المواقيت المعتادة'),
+                onPressed: _enableDefaults,
+              ),
+            ),
+          ),
+        const Divider(height: 1),
+        Flexible(
+          child: ListView.separated(
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: 12),
+            itemCount: widget.categories.length,
+            separatorBuilder: (_, __) => const Divider(height: 1),
+            itemBuilder: (_, i) {
+              final category = widget.categories[i];
+              final reminder = _of(category.key);
+              return ListTile(
+                leading: Icon(dhikrIcon(category.icon),
+                    color: reminder.enabled
+                        ? AppTheme.primaryColor
+                        : Colors.grey[500]),
+                title: Text(category.title,
+                    style: const TextStyle(fontSize: 14)),
+                subtitle: Text(
+                  reminder.enabled ? 'كلَّ يوم ${reminder.label}' : 'بلا تذكير',
+                  style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                ),
+                onTap: () => _pickTime(category),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(
+                      onPressed: () => _pickTime(category),
+                      child: Text(reminder.label),
+                    ),
+                    Switch(
+                      value: reminder.enabled,
+                      onChanged: (on) =>
+                          _save(category, reminder.copyWith(enabled: on)),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

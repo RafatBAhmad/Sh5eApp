@@ -1,7 +1,7 @@
 name: sh5eapp
 description: تطبيق شيخي - نظام إدارة دور القرآن الكريم
 publish_to: 'none'
-version: 1.9.7+43
+version: 1.10.0+44
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -34,6 +34,12 @@ dependencies:
   firebase_core: ^3.0.0
   firebase_messaging: ^15.0.0
   flutter_local_notifications: ^17.0.0
+
+  # مواقيت الأذكار: `zonedSchedule` لا تقبل إلا `TZDateTime`.
+  # وهي أصلاً تبعيةٌ لـflutter_local_notifications، لكنّا نستوردها
+  # صراحةً فنُصرّح بها — والاستيراد من تبعيةٍ غير مذكورة يكسر يوم
+  # ترفعها الحزمةُ الأمّ.
+  timezone: ^0.9.2
 
   # المحادثات اللحظية (Firestore + توثيق مخصّص + تخزين الوسائط)
   cloud_firestore: ^5.4.0

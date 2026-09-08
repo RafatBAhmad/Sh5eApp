@@ -21,6 +21,8 @@ import 'providers/study_plan_provider.dart';
 import 'providers/dhikr_provider.dart';
 import 'providers/ai_provider.dart';
 import 'router.dart';
+import 'services/dhikr_reminders.dart';
+import 'services/dhikr_service.dart';
 import 'services/push_notification_service.dart';
 import 'services/secure_storage_service.dart';
 import 'utils/notification_link.dart';
@@ -134,7 +136,11 @@ class _Sh5eAppState extends State<Sh5eApp> {
   Future<void> _consumePendingDeepLink() async {
     final to = _pendingDeepLink;
     if (to == null || _consuming) return;
-    if (!_authProvider.initialized || !_authProvider.isAuthenticated) return;
+    if (!_authProvider.initialized) return;
+    // والمفتوحةُ تُنفَّذ بلا جلسة: تذكيرُ الأذكار يقوم على الجهاز وحده
+    // ويصل من لم يسجّل دخولاً — فلو اشترطنا له جلسةً لَبقيت ضغطتُه
+    // معلّقةً أبداً ولم تفتح شيئاً
+    if (!_authProvider.isAuthenticated && !isPublicRoute(to)) return;
 
     _consuming = true;
     try {
@@ -163,6 +169,23 @@ class _Sh5eAppState extends State<Sh5eApp> {
       if (to != '/') _router.push(to);
     } finally {
       _consuming = false;
+    }
+  }
+
+  /// **مواقيتُ الأذكار تُعاد جدولتُها في كلّ إقلاع.**
+  ///
+  /// فالنظامُ يمحو ما جُدول عند التحديث وعند إفراغ بيانات التطبيق، ولأنّ
+  /// الجدولة تقع بتوقيت غرينتش فإنّ إعادتها تُصلح انحرافَ الساعة الذي
+  /// يُحدثه تبديلُ التوقيت الصيفيّ. والعناوينُ تُقرأ من الأصل المرفق
+  /// فلا تنتظر شبكةً ولا حساباً.
+  Future<void> _rescheduleDhikrReminders() async {
+    try {
+      final bundle = await DhikrService.instance.load();
+      await DhikrReminders.instance.rescheduleAll({
+        for (final c in bundle.categories) c.key: c.title,
+      });
+    } catch (_) {
+      // تذكيرٌ فات لا يُسقط إقلاعاً
     }
   }
 
@@ -196,6 +219,7 @@ class _Sh5eAppState extends State<Sh5eApp> {
     // تهيئة الإشعارات بعد رسم أول إطار حتى لا تُبطئ ظهور الواجهة
     WidgetsBinding.instance.addPostFrameCallback((_) {
       PushNotificationService().init();
+      _rescheduleDhikrReminders();
     });
   }
 
