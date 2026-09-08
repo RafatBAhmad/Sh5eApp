@@ -811,8 +811,12 @@ exports.getMeetings = async (req, res) => {
       days: group?.schedule || [],
       count: meetings.length
     });
-    meetings.forEach((m, i) => {
-      const at = dates[i] || null;
+    // **ويُطابَق التاريخُ برقم اللقاء لا بموضعه في المصفوفة.** وهما
+    // سواءٌ ما دامت الأرقامُ متّصلةً من واحد، فإن انخرمت يوماً أُعطي
+    // اللقاءُ تاريخَ غيره بلا خطأٍ يُرى — والخطأُ الصامتُ في المواعيد
+    // يُحضِر الطالبَ في غير يومه
+    meetings.forEach((m) => {
+      const at = dates[m.index - 1] || null;
       m.plannedDate = at ? at.toISOString() : null;
       m.plannedDay = at ? dayName(at) : '';
     });

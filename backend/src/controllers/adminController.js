@@ -493,6 +493,21 @@ exports.rejectInstitute = async (req, res) => {
     if (!institute) {
       return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
     }
+    /**
+     * **ولا يقع الردُّ على دارٍ مقبولة.**
+     *
+     * فالردُّ صار يفصل أهلَ الدار كلَّهم — مالكَها وشيوخَها وطلابَها —
+     * بعد أن كان يفصل صاحبَ الطلب وحده. وذاك صوابٌ في الطلب المعلَّق،
+     * وهلاكٌ في الدار العاملة: معرّفٌ خاطئ أو طلبٌ مُعاد يُفرغ داراً
+     * قائمة من أهلها. فحُرِس البابُ بالحال: يُردّ ما لم يُبتّ فيه، ولا
+     * تُهدَم دارٌ قُبلت — ومن أراد تعطيلها فبابُه التجميد لا الردّ.
+     */
+    if (institute.approvalStatus === 'approved') {
+      return res.status(400).json({
+        success: false,
+        message: 'هذه الدار مقبولةٌ وعاملة — لا تُردّ. جمّدها إن أردت تعطيلها'
+      });
+    }
     institute.approvalStatus = 'rejected';
     institute.isActive = false;
     institute.rejectedAt = new Date();
