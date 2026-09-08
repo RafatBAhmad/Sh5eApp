@@ -432,6 +432,14 @@ exports.approveInstitute = async (req, res) => {
         ? [{ user: creatorId, role: 'super_admin', group: null }]
         : []);
 
+    /**
+     * ولا يُفرَغ السجلُّ إلّا بعد تمام الردّ — عكسُ ما يقع في الفصل.
+     *
+     * فالوصلُ يزيد ولا ينقص: لو تعثّر في وسطه بقي السجلُّ كما هو، فتعيد
+     * المحاولةُ على الجميع — ومن عاد قبلها يتخطّاه فحصُ العضويّة
+     * (`has`) فلا يُضاعَف. والترتيبُ هنا مقصودٌ كما هناك: يُحفَظ الخبرُ
+     * حتى يتمّ العمل الذي يُغني عنه.
+     */
     let restored = 0;
     for (const one of back) {
       const u = await User.findById(one.user);

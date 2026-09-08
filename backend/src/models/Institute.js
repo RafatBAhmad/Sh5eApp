@@ -149,7 +149,13 @@ const instituteSchema = new mongoose.Schema({
    */
   detachedOnReject: [{
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-    role: { type: String },
+    // ويُقيَّد الدورُ بما تقبله العضويّةُ نفسُها: لو كُتب هنا دورٌ لا
+    // تعرفه لَسقط عند الردّ — أي عند إعادة العضويّة — لا عند كتابته،
+    // فيُطلَب العطبُ في غير موضعه
+    role: {
+      type: String,
+      enum: ['super_admin', 'admin', 'teacher', 'student', 'parent']
+    },
     group: { type: mongoose.Schema.Types.ObjectId, ref: 'Group', default: null }
   }],
   // المطبعة المرتبطة بهذه الدار (لطباعة الشهادات) — null إن لم ترتبط بمطبعة.

@@ -422,84 +422,84 @@ class _MeetingCardTile extends StatelessWidget {
     return GestureDetector(
       onLongPress: onEdit,
       child: Container(
-      decoration: BoxDecoration(
-        color: meeting.isPending && !meeting.isNext
-            ? Theme.of(context).cardColor
-            : color.withValues(alpha: dark ? 0.16 : 0.08),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: meeting.isNext
-              ? color
-              : color.withValues(alpha: meeting.isPending ? 0.25 : 0.5),
-          // إشارةُ اللقاء القادم: إطارٌ أعرض — تُرى قبل أن يُقرأ النص
-          width: meeting.isNext ? 2 : 1,
-        ),
-      ),
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(_icon, color: color, size: 22),
-              const SizedBox(width: 8),
-              Text('اللقاء ${meeting.index}',
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 15)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  meeting.statusLabel,
-                  style: TextStyle(
-                      fontSize: 12,
-                      color: color,
-                      fontWeight: FontWeight.bold),
-                ),
-              ),
-              if (meeting.score != null)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text('${meeting.score}',
-                      style: TextStyle(
-                          fontSize: 12,
-                          color: color,
-                          fontWeight: FontWeight.bold)),
-                ),
-            ],
+        decoration: BoxDecoration(
+          color: meeting.isPending && !meeting.isNext
+              ? Theme.of(context).cardColor
+              : color.withValues(alpha: dark ? 0.16 : 0.08),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: meeting.isNext
+                ? color
+                : color.withValues(alpha: meeting.isPending ? 0.25 : 0.5),
+            // إشارةُ اللقاء القادم: إطارٌ أعرض — تُرى قبل أن يُقرأ النص
+            width: meeting.isNext ? 2 : 1,
           ),
-          // **وموعدُ اللقاء تحت رقمه**: «الخميس ٢٠٢٦/٠٧/٠٢». وكان يُقرأ
-          // «اللقاء ٧» ولا يُدرى متى هو، وإنّما كان يظهر تاريخُ ما انعقد
-          // منها فقط — فالباقي أرقامٌ بلا مواعيد.
-          if (when.isNotEmpty) ...[
-            const SizedBox(height: 4),
+        ),
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Row(
               children: [
-                Icon(Icons.event_outlined, size: 13, color: Colors.grey[600]),
-                const SizedBox(width: 4),
-                Text(
-                  when,
-                  style: TextStyle(fontSize: 11.5, color: Colors.grey[600]),
+                Icon(_icon, color: color, size: 22),
+                const SizedBox(width: 8),
+                Text('اللقاء ${meeting.index}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 15)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    meeting.statusLabel,
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: color,
+                        fontWeight: FontWeight.bold),
+                  ),
                 ),
+                if (meeting.score != null)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text('${meeting.score}',
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: color,
+                            fontWeight: FontWeight.bold)),
+                  ),
               ],
             ),
+            // **وموعدُ اللقاء تحت رقمه**: «الخميس ٢٠٢٦/٠٧/٠٢». وكان يُقرأ
+            // «اللقاء ٧» ولا يُدرى متى هو، وإنّما كان يظهر تاريخُ ما انعقد
+            // منها فقط — فالباقي أرقامٌ بلا مواعيد.
+            if (when.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Icon(Icons.event_outlined, size: 13, color: Colors.grey[600]),
+                  const SizedBox(width: 4),
+                  Text(
+                    when,
+                    style: TextStyle(fontSize: 11.5, color: Colors.grey[600]),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 10),
+            _side('الحفظ', Icons.menu_book_outlined, meeting.memorize),
+            if (meeting.memorize != null && meeting.review != null)
+              const SizedBox(height: 8),
+            _side('المراجعة', Icons.replay_outlined, meeting.review),
+            if (onEdit != null) ...[
+              const SizedBox(height: 6),
+              Text('اضغط مطوّلاً للتعديل',
+                  style: TextStyle(fontSize: 10.5, color: Colors.grey[500])),
+            ],
           ],
-          const SizedBox(height: 10),
-          _side('الحفظ', Icons.menu_book_outlined, meeting.memorize),
-          if (meeting.memorize != null && meeting.review != null)
-            const SizedBox(height: 8),
-          _side('المراجعة', Icons.replay_outlined, meeting.review),
-          if (onEdit != null) ...[
-            const SizedBox(height: 6),
-            Text('اضغط مطوّلاً للتعديل',
-                style: TextStyle(fontSize: 10.5, color: Colors.grey[500])),
-          ],
-        ],
-      ),
+        ),
       ),
     );
   }
