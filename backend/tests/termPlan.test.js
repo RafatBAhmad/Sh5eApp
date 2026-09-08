@@ -615,8 +615,13 @@ describe('الخطة الفصلية', () => {
       expect(res.statusCode).toBe(200);
       const row = res.body.data.students
         .find((s) => s.student._id === fx.student.id);
-      expect(row.plan.memorize.due.label).toBe('الصفحات 1-2');
-      expect(row.plan.memorize.next.label).toBe('الصفحة 3');
+      // **ومعه اسمُ السورة.** كان المقدارُ «الصفحات ١-٢» وحدها، فيفتح
+      // الشيخُ الكشفَ ليُسجّل ولا يعرف ما يُسمَّع حتى يفتح المصحف —
+      // وبطاقةُ اللقاء تقولها كاملةً منذ اليوم الأول، فاختلف الوصفان
+      // على الشيء الواحد.
+      expect(row.plan.memorize.due.label).toBe('الصفحات 1-2 — الفاتحة، البقرة');
+      expect(row.plan.memorize.due.surahs).toBe('الفاتحة، البقرة');
+      expect(row.plan.memorize.next.label).toBe('الصفحة 3 — البقرة');
       expect(row.plan.review.due).toBeTruthy();
     });
   });
