@@ -100,10 +100,12 @@ async function advanceDocs(docs, { date, status, session } = {}) {
     // ولا يُعاد التوزيع إلا في الجدول الكمّي: الجدول المدَويّ عددُ
     // لقاءاته تابعٌ للمادّة، فمن غاب فيه انزاح ولم تُرفع كميّته
     if ((doc.config || {}).mode === 'quantity') {
-      const { changed } = redistribute(doc.items, {
-        firstPage: Number(doc.config.firstPage),
-        lastPage: Number(doc.config.lastPage)
-      });
+      // **ويُمرَّر الإعدادُ كلُّه لا حقولٌ منتقاة** — كما في `rebalance`.
+      // فانتقاءُ `firstPage` و`lastPage` يُسقط `sequence` و`unitKind`
+      // و`direction`: يُبنى لجدولِ المراجعة المُدارِ على وعاءٍ تسلسلٌ
+      // آخرُ غيرُ الذي أُسند، ويُقسَم بالصفحات ما قُسّم بالآيات. وهذا
+      // هو المسارُ المطروق: يقع في كلّ تسجيل حضورٍ لا في التعديل وحده.
+      const { changed } = redistribute(doc.items, doc.config);
       redistributed += changed;
     }
 

@@ -6,25 +6,12 @@ const User = require('../models/User');
 const Recitation = require('../models/Recitation');
 const logger = require('../utils/logger');
 const { canViewStudent } = require('../utils/studentScope');
-const { surahLabel, ayahLabel } = require('../utils/surahs');
-const { surahAyahOf, pageAyahs } = require('../utils/ayahs');
+const { pageAyahs } = require('../utils/ayahs');
 
-/**
- * وصفُ مقرَّر اللقاء بالسور — والآياتُ معها إن كانت هي المكيال.
- *
- * فمن قُسّم له بالصفحة يكفيه «المجادلة»، ومن قُسّم له بالآية لا يكفيه:
- * «الصفحة ٥٤٢ — المجادلة» لا تقول له أيَّ ستٍّ من آياتها يُسمّع.
- */
-const labelOf = (item) => {
-  if (!(Number(item.pages) > 0) && !(Number(item.units) > 0)) return '';
-  if (item.fromAyah && item.toAyah) {
-    const from = surahAyahOf(item.fromAyah);
-    const to = surahAyahOf(item.toAyah);
-    const named = ayahLabel(from, to);
-    if (named) return named;
-  }
-  return surahLabel(item.fromPage, item.toPage);
-};
+// وصفُ مقرَّر اللقاء — مشتركٌ مع كشف الحضور في `planLabel`، فلا يقول
+// أحدُهما «الصفحة ٥٤٢ — المجادلة» ويقول الآخرُ «الصفحة ٥٤٢»
+const { surahsOf: labelOf } = require('../utils/planLabel');
+const { meetingDates, dayName } = require('../utils/meetingDates');
 const {
   generateSchedule,
   pageSequence,
@@ -765,6 +752,23 @@ exports.getMeetings = async (req, res) => {
       isActive: true
     }).populate('plan', 'title period scope term startDate endDate');
 
+    /**
+     * **ولكلّ لقاءٍ يومُه وتاريخُه.**
+     *
+     * فاللقاءُ ليس رقماً مجرّداً: حلقةٌ دوامُها السبتَ والثلاثاءَ
+     * والخميس، وفصلُها يبدأ في يومٍ معلوم — فاللقاءُ الأوّل أوّلُ يومٍ
+     * من أيامها يقع في ذلك اليوم أو بعده، والثاني ما يليه. وكان
+     * الطالبُ يقرأ «اللقاء ٧» ولا يدري متى هو، والشيخُ يعدّ على أصابعه
+     * أيَّ لقاءٍ يُسجّل اليوم.
+     *
+     * ويُحسَب ولا يُخزَّن: لو خُزّن لَتجمّد عند تبديل أيام الدوام أو
+     * تاريخِ البدء، فيبقى في الجدول تاريخٌ لا يوافق حلقتَه.
+     */
+    const groupId = docs.find((d) => d.group)?.group || null;
+    const group = groupId
+      ? await Group.findById(groupId).select('schedule').lean()
+      : null;
+
     const byIndex = new Map();
     for (const doc of docs) {
       const track = doc.track === 'review' ? 'review' : 'memorize';
@@ -801,6 +805,18 @@ exports.getMeetings = async (req, res) => {
     if (next) next.isNext = true;
 
     const plan = docs[0]?.plan || null;
+    const startDate = docs[0]?.startDate || plan?.startDate || null;
+    const dates = meetingDates({
+      startDate,
+      days: group?.schedule || [],
+      count: meetings.length
+    });
+    meetings.forEach((m, i) => {
+      const at = dates[i] || null;
+      m.plannedDate = at ? at.toISOString() : null;
+      m.plannedDay = at ? dayName(at) : '';
+    });
+
     res.status(200).json({
       success: true,
       data: {
@@ -821,7 +837,7 @@ exports.getMeetings = async (req, res) => {
         })),
         term: {
           title: plan?.title || '',
-          startDate: docs[0]?.startDate || plan?.startDate || null,
+          startDate,
           endDate: docs[0]?.endDate || plan?.endDate || null,
           totalMeetings: plan?.term?.totalMeetings ?? null
         }

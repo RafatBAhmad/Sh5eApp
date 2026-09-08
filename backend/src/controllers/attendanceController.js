@@ -3,6 +3,7 @@ const Group = require('../models/Group');
 const Institute = require('../models/Institute');
 const User = require('../models/User');
 const logger = require('../utils/logger');
+const { fullLabel, surahsOf } = require('../utils/planLabel');
 const { scoreFromErrors, cleanErrors, rulesOf } = require('../utils/grading');
 const { notify } = require('../utils/notify');
 const SessionExcuse = require('../models/SessionExcuse');
@@ -446,15 +447,6 @@ exports.getAttendance = async (req, res) => {
   }
 };
 
-/** مدى اللقاء كما يُكتب في خانة المقدار: «الصفحات ٢٢-٢٥» أو «الصفحة ٢٢» */
-const rangeLabel = (item) => {
-  if (!item) return '';
-  const from = item.newFromPage || item.fromPage;
-  const to = item.newToPage || item.toPage;
-  if (!from || !to || item.pages === 0) return '';
-  return from === to ? `الصفحة ${from}` : `الصفحات ${from}-${to}`;
-};
-
 /** ما يُعرَض من لقاءٍ في كشف الحضور */
 const plannedItem = (item) => (item
   ? {
@@ -467,7 +459,12 @@ const plannedItem = (item) => (item
       pages: item.pages,
       part: item.part,
       testNumber: item.testNumber,
-      label: rangeLabel(item)
+      // **ومعه اسمُ السورة.** كان المقدارُ يُكتب «الصفحة ٥٤٢» وحدها،
+      // فيفتح الشيخُ الكشفَ ليُسجّل ولا يعرف ما يُسمَّع حتى يفتح المصحف.
+      // وبطاقةُ اللقاء تقولها كاملةً منذ اليوم الأول — فاختلف الوصفان
+      // على الشيء الواحد. ووصفُهما اليومَ واحدٌ في `planLabel`.
+      label: fullLabel(item),
+      surahs: surahsOf(item)
     }
   : null);
 

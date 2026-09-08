@@ -185,6 +185,16 @@ class MeetingCard {
   final MeetingSide? memorize;
   final MeetingSide? review;
 
+  /// **موعدُ اللقاء المرسوم** — يحسبه الخادم من أيام دوام الحلقة وتاريخِ
+  /// بدء الفصل: حلقةٌ دوامُها السبتَ والثلاثاءَ والخميس، فاللقاء الأوّل
+  /// أوّلُ يومٍ منها يقع في البدء أو بعده، والثاني ما يليه.
+  ///
+  /// وهو غيرُ `heldAt`: ذاك يومُ انعقاده فعلاً، وهذا يومُه في الرسم.
+  /// وما لا يُحسَب لا يُخمَّن: حلقةٌ بلا أيام دوامٍ تبقى بطاقتُها بلا
+  /// تاريخ ولا يُكتب لها يومٌ من عندنا.
+  final DateTime? plannedDate;
+  final String plannedDay;
+
   const MeetingCard({
     required this.index,
     this.status = 'pending',
@@ -192,6 +202,8 @@ class MeetingCard {
     this.isNext = false,
     this.memorize,
     this.review,
+    this.plannedDate,
+    this.plannedDay = '',
   });
 
   factory MeetingCard.fromJson(Map<String, dynamic> j) => MeetingCard(
@@ -208,6 +220,10 @@ class MeetingCard {
         review: j['review'] is Map
             ? MeetingSide.fromJson(Map<String, dynamic>.from(j['review'] as Map))
             : null,
+        plannedDate: j['plannedDate'] == null
+            ? null
+            : DateTime.tryParse('${j['plannedDate']}'),
+        plannedDay: '${j['plannedDay'] ?? ''}',
       );
 
   bool get isDone => status == 'done';
@@ -217,6 +233,28 @@ class MeetingCard {
 
   /// يوم انعقاد اللقاء — يُقرأ من أيّ مسارٍ سجّله
   DateTime? get heldAt => memorize?.doneAt ?? review?.doneAt;
+
+  /// موعدُ اللقاء كما يُقرأ: «الخميس ٢٠٢٦/٠٧/٠٢».
+  ///
+  /// ويُفضَّل يومُ انعقاده على يوم رسمه إن وقع: الرسمُ توقُّعٌ، والوقوعُ
+  /// خبر. ومن انعقد لقاؤه في غير يومه (تأجيلٌ أو تعويض) يُقرأ يومُه هو.
+  String get whenLabel {
+    final at = heldAt ?? plannedDate;
+    if (at == null) return '';
+    final d = at.toLocal();
+    final ymd = '${d.year}/${d.month.toString().padLeft(2, '0')}/'
+        '${d.day.toString().padLeft(2, '0')}';
+    // واسمُ اليوم من الخادم لموعد الرسم، ومن التاريخ نفسه لِما انعقد
+    final day = heldAt != null ? _dayName(d) : plannedDay;
+    return day.isEmpty ? ymd : '$day $ymd';
+  }
+
+  static const _days = [
+    'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس',
+    'الجمعة', 'السبت', 'الأحد'
+  ];
+
+  static String _dayName(DateTime d) => _days[(d.weekday - 1) % 7];
 
   String get statusLabel {
     if (isDone) return 'منجَز';
