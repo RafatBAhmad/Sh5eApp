@@ -22,15 +22,54 @@ describe('Institute API (onboarding flow)', () => {
     expect(me.body.data.needsOnboarding).toBe(false);
   });
 
-  it('user already in an institute cannot create another', async () => {
-    const { owner } = await createInstituteFixture();
+  /**
+   * **الدُورُ تُملَك عدداً — والذي يُمنَع طلبٌ على طلب.**
+   *
+   * وكان المنعُ على مِلكِ دارٍ أصلاً («أنت مدير دار بالفعل»)، وذاك منعُ
+   * ما لا وجهَ لمنعه: للواحد أن يُنشئ أكثر من دارٍ ويديرهنّ جميعاً.
+   * إنّما لا يُقدَّم طلبٌ جديد وطلبُه الأوّل لم يُبتّ فيه — إذ تصير
+   * الدارُ المُنشأة دارَه النشِطة، فلو تراكمت المعلّقةُ تراكمت شاشاتُ
+   * الانتظار عليه، وراجعت الإدارةُ دارَه الأولى فلا يرى أثر موافقتها.
+   */
+  it('صاحبُ دارٍ مقبولةٍ يُنشئ أخرى ويديرهما', async () => {
+    const { owner } = await createInstituteFixture(); // مقبولةٌ في الفخّ
 
     const res = await request(app)
       .post('/api/institutes')
       .set('Authorization', `Bearer ${owner.token}`)
       .send({ name: 'دار ثانية' });
 
-    expect(res.statusCode).toBe(400);
+    expect(res.statusCode).toBe(201);
+  });
+
+  it('ولا يُقدَّم طلبٌ وطلبُه الأوّل قيد المراجعة', async () => {
+    const { token } = await loginUser({
+      phoneNumber: '+966500000012', name: 'صاحب الطلب المعلّق الكريم'
+    });
+
+    // الأولى تُنشأ «قيد المراجعة» ولا تُعتمَد
+    const first = await request(app)
+      .post('/api/institutes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'دار أولى معلّقة' });
+    expect(first.statusCode).toBe(201);
+
+    const second = await request(app)
+      .post('/api/institutes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'دار ثانية' });
+
+    expect(second.statusCode).toBe(400);
+    // ويُسمَّى له سببُ المنع بالاسم لا بعبارةٍ مبهمة
+    expect(second.body.message).toContain('دار أولى معلّقة');
+
+    // فإن قُبلت الأولى انفتح البابُ للثانية
+    await approveInstitute(first.body.data._id || first.body.data.id);
+    const third = await request(app)
+      .post('/api/institutes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'دار ثالثة' });
+    expect(third.statusCode).toBe(201);
   });
 
   it('registered user can join an institute with invite code', async () => {

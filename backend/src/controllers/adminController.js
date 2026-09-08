@@ -7,6 +7,7 @@ const PlatformSettings = require('../models/PlatformSettings');
 const { notify } = require('../utils/notify');
 const { isPlatformAdmin } = require('../utils/platformAdmin');
 const { deleteAccount: deleteAccountData } = require('../services/accountDeletion');
+const { syncGeneralRoomAsync } = require('../services/chatRooms');
 const logger = require('../utils/logger');
 
 /**
@@ -322,22 +323,49 @@ exports.setSubscription = async (req, res) => {
 // @access  Platform Admin
 exports.getPendingInstitutes = async (req, res) => {
   try {
-    const pending = await Institute.find({ approvalStatus: 'pending' })
-      .populate('requestedBy', 'name phoneNumber')
-      .sort({ createdAt: -1 })
-      .limit(100);
+    const card = (i) => ({
+      id: i._id,
+      name: i.name,
+      description: i.description,
+      createdAt: i.createdAt,
+      approvalStatus: i.approvalStatus,
+      rejectionReason: i.rejectionReason || '',
+      // ومتى بُتّ فيه — للمردود وحده: المعلَّقُ لم يُبتّ فيه بعد، فلا
+      // يُكتب له تاريخُ بتٍّ يُقرأ على غير وجهه. و`updatedAt` بديلٌ
+      // لِما رُدَّ قبل أن يُكتب `rejectedAt`
+      decidedAt: i.approvalStatus === 'rejected'
+        ? (i.rejectedAt || i.updatedAt || null)
+        : null,
+      requestedBy: i.requestedBy
+        ? { name: i.requestedBy.name, phoneNumber: i.requestedBy.phoneNumber }
+        : null
+    });
+
+    /**
+     * **والمردودُ يخرج من الطابور إلى سجلّ.**
+     *
+     * كان يُردّ الطلبُ فيختفي أثرُه من اللوحة: لا يُعرَف من رُدَّ ولا
+     * متى ولا بأيّ سبب، ولا يُراجَع الردُّ إن تبيّن أنّه في غير موضعه.
+     * وصاحبُه يُخبَر بالردّ، فمن حقّ الإدارة أن ترى ما أخبرَته به.
+     */
+    const [pending, rejected] = await Promise.all([
+      Institute.find({ approvalStatus: 'pending' })
+        .populate('requestedBy', 'name phoneNumber')
+        .sort({ createdAt: -1 })
+        .limit(100),
+      Institute.find({ approvalStatus: 'rejected' })
+        .populate('requestedBy', 'name phoneNumber')
+        // بلحظة الردّ لا بآخر كتابة — كما يُعرَض في البطاقة سواء، فلا
+        // يختلف الترتيبُ عن التاريخ المكتوب فيه. و`updatedAt` تالياً
+        // لِما رُدَّ قبل أن يُكتب `rejectedAt`
+        .sort({ rejectedAt: -1, updatedAt: -1 })
+        .limit(50)
+    ]);
 
     res.status(200).json({
       success: true,
-      data: pending.map((i) => ({
-        id: i._id,
-        name: i.name,
-        description: i.description,
-        createdAt: i.createdAt,
-        requestedBy: i.requestedBy
-          ? { name: i.requestedBy.name, phoneNumber: i.requestedBy.phoneNumber }
-          : null
-      }))
+      data: pending.map(card),
+      rejected: rejected.map(card)
     });
   } catch (error) {
     logger.error('Error in getPendingInstitutes:', { error: error.message });
@@ -356,6 +384,10 @@ exports.approveInstitute = async (req, res) => {
     }
     institute.approvalStatus = 'approved';
     institute.isActive = true;
+    // وسببُ الردّ يُمحى مع القَبول: بقاؤه يجعل الدارَ مقبولةً وفي وثيقتها
+    // «رُفضت لأنّ…» — يُقرأ في اللوحة فيُظنّ الردُّ قائماً
+    institute.rejectionReason = '';
+    institute.rejectedAt = null;
 
     // فترة تجريبية مجانية تبدأ لحظة الموافقة (٧ أيام افتراضياً).
     // لا نمنحها إن كانت الدار على باقة مدفوعة/معفاة أصلاً.
@@ -374,6 +406,65 @@ exports.approveInstitute = async (req, res) => {
     }
 
     await institute.save();
+
+    /**
+     * **والقَبولُ يَصِل من فصله الردُّ.**
+     *
+     * الردُّ يفصل صاحبَ الدار عنها كي يعود إلى شاشة الإعداد. فإن رُدّت
+     * دارٌ ثم قُبلت — وهو ما يقع: يُراجَع الطلبُ ثانيةً فيُقبل — كانت
+     * تُقبل الدارُ ولا يُعاد وصلُ صاحبها بها. فيقف على بابِ دارٍ صارت
+     * له ولا يدخلها، والإدارةُ تراها مقبولةً في اللوحة ولا تفهم شكواه.
+     *
+     * ولا تُنتزع منه دارُه العاملة إن كان قد انضمّ إلى غيرها في أثناء
+     * الردّ: تُضاف عضويّتُه ولا تُجعَل نشِطةً إلّا إن لم تكن له نشِطة.
+     */
+    const creatorId = institute.requestedBy || institute.owner;
+    /**
+     * ومن نُحّي بالردّ يعود بدورِه وحلقته. فإن لم يكن ثَمَّ سِجلٌّ —
+     * دارٌ رُدَّت قبل أن يُكتب `detachedOnReject`، أو لم تُردّ أصلاً —
+     * فالمُنشئُ وحدَه، مديراً، كما كان عند الإنشاء.
+     */
+    const back = institute.detachedOnReject?.length
+      ? institute.detachedOnReject.map((d) => ({
+        user: d.user, role: d.role || 'student', group: d.group || null
+      }))
+      : (creatorId
+        ? [{ user: creatorId, role: 'super_admin', group: null }]
+        : []);
+
+    /**
+     * ولا يُفرَغ السجلُّ إلّا بعد تمام الردّ — عكسُ ما يقع في الفصل.
+     *
+     * فالوصلُ يزيد ولا ينقص: لو تعثّر في وسطه بقي السجلُّ كما هو، فتعيد
+     * المحاولةُ على الجميع — ومن عاد قبلها يتخطّاه فحصُ العضويّة
+     * (`has`) فلا يُضاعَف. والترتيبُ هنا مقصودٌ كما هناك: يُحفَظ الخبرُ
+     * حتى يتمّ العمل الذي يُغني عنه.
+     */
+    let restored = 0;
+    for (const one of back) {
+      const u = await User.findById(one.user);
+      if (!u) continue;
+      const has = u.memberships.some(
+        (m) => String(m.institute) === String(institute._id)
+      );
+      if (has) continue;
+      u.memberships.push({
+        institute: institute._id, role: one.role, group: one.group
+      });
+      // ولا تُنتزع منه دارُه العاملة إن كان قد انضمّ إلى غيرها في
+      // أثناء الانتظار: تُضاف العضويّةُ ولا تُجعَل نشِطةً إلّا لمن لا
+      // نشِطةَ له
+      if (!u.institute) {
+        u.setActiveMembership(u.memberships[u.memberships.length - 1]);
+      }
+      await u.save();
+      restored += 1;
+    }
+    if (institute.detachedOnReject?.length) {
+      institute.detachedOnReject = [];
+      await institute.save();
+    }
+    if (restored > 0) syncGeneralRoomAsync(institute._id);
 
     if (institute.requestedBy) {
       const trialNote = institute.subscription.plan === 'trial'
@@ -410,27 +501,95 @@ exports.rejectInstitute = async (req, res) => {
     if (!institute) {
       return res.status(404).json({ success: false, message: 'الدار غير موجودة' });
     }
+    /**
+     * **ولا يقع الردُّ على دارٍ مقبولة.**
+     *
+     * فالردُّ صار يفصل أهلَ الدار كلَّهم — مالكَها وشيوخَها وطلابَها —
+     * بعد أن كان يفصل صاحبَ الطلب وحده. وذاك صوابٌ في الطلب المعلَّق،
+     * وهلاكٌ في الدار العاملة: معرّفٌ خاطئ أو طلبٌ مُعاد يُفرغ داراً
+     * قائمة من أهلها. فحُرِس البابُ بالحال: يُردّ ما لم يُبتّ فيه، ولا
+     * تُهدَم دارٌ قُبلت — ومن أراد تعطيلها فبابُه التجميد لا الردّ.
+     */
+    if (institute.approvalStatus === 'approved') {
+      return res.status(400).json({
+        success: false,
+        message: 'هذه الدار مقبولةٌ وعاملة — لا تُردّ. جمّدها إن أردت تعطيلها'
+      });
+    }
     institute.approvalStatus = 'rejected';
     institute.isActive = false;
+    institute.rejectedAt = new Date();
     if (reason) institute.rejectionReason = reason;
     await institute.save();
 
-    // فصل المُنشئ عن الدار المرفوضة كي يعود لشاشة الإعداد
-    if (institute.requestedBy) {
-      const creator = await User.findById(institute.requestedBy);
-      if (creator) {
-        creator.memberships = creator.memberships.filter(
-          (m) => m.institute.toString() !== institute._id.toString()
-        );
-        if (creator.institute &&
-            creator.institute.toString() === institute._id.toString()) {
-          const next = creator.memberships[0] || null;
-          creator.setActiveMembership(next);
-        }
-        await creator.save();
+    /**
+     * **ويُفصَل عن الدار المردودة أهلُها كلُّهم — لا مُنشئُها وحده.**
+     *
+     * كان يُفصل `requestedBy` فقط، وفيه عطبان:
+     *
+     *   أوّلهما أنّ الحقل قد يخلو — الدورُ التي أُنشئت قبل أن يُوضَع،
+     *   أو أُنشئت من غير المسار المعتاد — فلا يُفصَل أحد، فيبقى صاحبُها
+     *   ملصَقاً بدارٍ مردودةٍ لا تُفتح: يرى شاشةَ الردّ كلَّما فتح
+     *   التطبيق ولا يخرج منها. وهذا الذي وقع فعلاً.
+     *
+     *   وثانيهما أنّ من انضمّ إليها برمز الدعوة قبل البتّ في طلبها يبقى
+     *   فيها بعد ردِّها — عضوٌ في دارٍ لا وجودَ لها.
+     *
+     * فيُفصَل كلُّ من له فيها عضويّة، ويُنقَل من كانت هي دارَه النشِطة
+     * إلى غيرها إن كان له غيرُها.
+     */
+    const members = await User.find({ 'memberships.institute': institute._id });
+
+    /**
+     * **ويُكتب السجلُّ قبل الفصل لا بعده.**
+     *
+     * فالفصلُ يقع عضواً عضواً وكلٌّ يُحفَظ في حينه. فلو كُتب السجلُّ
+     * بعد الحلقة كلِّها ثم تعثّر عضوٌ في وسطها — عطبُ حفظٍ أو انقطاعُ
+     * خدمة — لَكان من قبله قد فُصل وحُفظ فصلُه، ولم يُكتب لهم سجلّ.
+     * ثم لا تجدهم الإعادةُ لأنّها تسأل عمّن **لا يزال** موصولاً: فذهب
+     * دورُهم وحلقتُهم بلا رجعة، فلا يعودون إن قُبلت الدار.
+     *
+     * فيُقيَّد الخبرُ أوّلاً ثم يُهدَم البناء. وإن تعثّرت الحلقةُ بعده
+     * بقي مَن بعدهم موصولاً — تجده الإعادةُ فتُكمل عليه، ولا يضيع أحد.
+     *
+     * **ويُضَمّ إلى السجلّ ولا يُستبدَل به**، فإعادةُ الردّ تُكمل ما لم
+     * يتمّ ولا تمحو ما تمّ.
+     *
+     * وبهذا يصير الردُّ مستأنَفاً: يُنحّي الخبرَ ولا يُتلفه، فإن رُوجع
+     * الطلبُ فقُبل عاد أهلُها كما كانوا بأدوارهم وحلقاتهم — ولولا ذلك
+     * لَعاد المُنشئ وحدَه (وهو معلومٌ من `owner`)، وبقي من انضمّ برمز
+     * الدعوة مفصولاً بلا خبر ولا سبيلَ له إلّا رمزُ دعوةٍ قد انقضى.
+     */
+    const known = new Set(
+      (institute.detachedOnReject || []).map((d) => String(d.user))
+    );
+    for (const u of members) {
+      const mine = u.memberships.find(
+        (m) => String(m.institute) === String(institute._id)
+      );
+      if (!mine || known.has(String(u._id))) continue;
+      institute.detachedOnReject.push({
+        user: u._id, role: mine.role, group: mine.group || null
+      });
+    }
+    await institute.save();
+
+    // ثم يُفصَلون — وقد صار لهم سجلٌّ يعودون به
+    for (const u of members) {
+      u.memberships = u.memberships.filter(
+        (m) => String(m.institute) !== String(institute._id)
+      );
+      if (u.institute && String(u.institute) === String(institute._id)) {
+        u.setActiveMembership(u.memberships[0] || null);
       }
+      await u.save();
+    }
+
+    // ويُخبَر صاحبُ الطلب — وهو `owner` إن خلا `requestedBy`
+    const creatorId = institute.requestedBy || institute.owner;
+    if (creatorId) {
       notify({
-        recipient: institute.requestedBy,
+        recipient: creatorId,
         sender: req.user._id,
         type: 'general',
         title: 'رُفض طلب إنشاء الدار',

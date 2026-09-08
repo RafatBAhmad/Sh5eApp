@@ -212,6 +212,12 @@ class _InstitutesTab extends StatelessWidget {
               final owner = (inst['owner'] as Map?) ?? {};
               final deletion = (inst['deletion'] as Map?) ?? {};
               final pendingDeletion = deletion['scheduledFor'] != null;
+              // **وحالُ الموافقة تُقرأ على البطاقة.** كانت لا تُعرَض هنا
+              // ألبتّة، فتُقرأ الدارُ المردودةُ كالمقبولة: تُضبَط باقتُها
+              // ويُظنّ أنّها فُتحت لصاحبها — وصاحبُها لا يزال يرى شاشةَ
+              // الردّ ولا يُفهَم سببُ شكواه.
+              final approval = '${inst['approvalStatus'] ?? 'approved'}';
+              final notApproved = approval != 'approved';
               // عدّاد الأيام المتبقية (سالب = منتهٍ)
               final daysLeft = expiresAt == null
                   ? null
@@ -220,10 +226,21 @@ class _InstitutesTab extends StatelessWidget {
               return Card(
                 child: ListTile(
                   leading: CircleAvatar(
-                    backgroundColor: (suspended ? Colors.red : _planColor(plan)).withOpacity(0.12),
+                    backgroundColor: (suspended || notApproved
+                            ? Colors.red
+                            : _planColor(plan))
+                        .withValues(alpha: 0.12),
                     child: Icon(
-                      suspended ? Icons.block : Icons.mosque,
-                      color: suspended ? Colors.red : _planColor(plan),
+                      approval == 'rejected'
+                          ? Icons.cancel_outlined
+                          : approval == 'pending'
+                              ? Icons.hourglass_top_rounded
+                              : suspended
+                                  ? Icons.block
+                                  : Icons.mosque,
+                      color: suspended || notApproved
+                          ? Colors.red
+                          : _planColor(plan),
                     ),
                   ),
                   title: Text(inst['name'] ?? '',
@@ -285,6 +302,16 @@ class _InstitutesTab extends StatelessWidget {
                               '${inst['membersCount'] ?? 0} عضواً',
                               Colors.blueGrey,
                             ),
+                            if (notApproved)
+                              _countChip(
+                                approval == 'rejected'
+                                    ? Icons.cancel_outlined
+                                    : Icons.hourglass_top_rounded,
+                                approval == 'rejected'
+                                    ? 'مردودة — لا تُفتح لصاحبها'
+                                    : 'قيد المراجعة',
+                                Colors.red,
+                              ),
                           ],
                         ),
                       ),
@@ -1101,10 +1128,11 @@ class _PendingTabState extends State<_PendingTab> {
   Widget build(BuildContext context) {
     final provider = context.watch<DeveloperProvider>();
     final pending = provider.pending;
+    final rejected = provider.rejectedRequests;
 
     return RefreshIndicator(
       onRefresh: () => context.read<DeveloperProvider>().fetchPending(),
-      child: pending.isEmpty
+      child: (pending.isEmpty && rejected.isEmpty)
           ? ListView(
               children: const [
                 SizedBox(height: 120),
@@ -1113,57 +1141,46 @@ class _PendingTabState extends State<_PendingTab> {
                 Center(child: Text('لا توجد طلبات إنشاء دور')),
               ],
             )
-          : ListView.builder(
+          : ListView(
               padding: const EdgeInsets.all(12),
-              itemCount: pending.length,
-              itemBuilder: (context, i) {
-                final r = pending[i];
-                final by = (r['requestedBy'] as Map?) ?? {};
-                return Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(r['name'] ?? '',
-                            style: const TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 4),
-                        Text(
-                          'الطالب: ${by['name'] ?? '—'} • ${by['phoneNumber'] ?? ''}',
-                          style: TextStyle(
-                              fontSize: 12, color: Colors.grey[600]),
-                          textDirection: TextDirection.rtl,
-                        ),
-                        if ((r['description'] ?? '').toString().isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(r['description'],
-                              style: const TextStyle(fontSize: 13)),
-                        ],
-                        const SizedBox(height: 10),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            TextButton.icon(
-                              style: TextButton.styleFrom(
-                                  foregroundColor: Colors.red),
-                              icon: const Icon(Icons.close),
-                              label: const Text('رفض'),
-                              onPressed: () => _reject(r['id']),
-                            ),
-                            const SizedBox(width: 8),
-                            ElevatedButton.icon(
-                              icon: const Icon(Icons.check),
-                              label: const Text('موافقة'),
-                              onPressed: () => _approve(r['id']),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+              children: [
+                if (pending.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Center(child: Text('لا طلبات تنتظر البتّ')),
                   ),
-                );
-              },
+                for (final r in pending)
+                  _RequestCard(
+                    request: r,
+                    onApprove: () => _approve('${r['id']}'),
+                    onReject: () => _reject('${r['id']}'),
+                  ),
+
+                // **وسجلُّ المردودة تحتها.** الردُّ قرارٌ يُخبَر به صاحبُه،
+                // فلا يُمحى أثرُه من اللوحة: يُعرَف من رُدَّ ومتى وبأيّ
+                // سبب، ويُراجَع إن تبيّن أنّه في غير موضعه — والموافقةُ
+                // بعد الردّ تُعيد وصلَ صاحبها بدارِه.
+                if (rejected.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      const Icon(Icons.history, size: 18, color: Colors.grey),
+                      const SizedBox(width: 6),
+                      Text('سجلّ الطلبات المردودة (${rejected.length})',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: Colors.grey[600])),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  for (final r in rejected)
+                    _RequestCard(
+                      request: r,
+                      isRejected: true,
+                      onApprove: () => _approve('${r['id']}'),
+                    ),
+                ],
+              ],
             ),
     );
   }
@@ -1207,6 +1224,118 @@ class _PendingTabState extends State<_PendingTab> {
     if (mounted) {
       showAppSnackBar(context, err ?? 'تم رفض الطلب', isError: err != null);
     }
+  }
+}
+
+/// بطاقةُ طلبِ دار — في الطابور أو في السجلّ.
+///
+/// وهي واحدةٌ للحالين عمداً: المردودُ يُقرأ كما يُقرأ المنتظِر، ويُفتح
+/// له بابُ الموافقة كذلك — فالردُّ قد يقع سهواً أو يُستدرَك، والقَبولُ
+/// بعده يُعيد وصلَ صاحبها بدارِه.
+class _RequestCard extends StatelessWidget {
+  final Map request;
+  final bool isRejected;
+  final VoidCallback? onApprove;
+  final VoidCallback? onReject;
+
+  const _RequestCard({
+    required this.request,
+    this.isRejected = false,
+    this.onApprove,
+    this.onReject,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final by = (request['requestedBy'] as Map?) ?? {};
+    final reason = '${request['rejectionReason'] ?? ''}';
+    final decided = _decidedAt(request['decidedAt']);
+
+    return Card(
+      color: isRejected
+          ? Theme.of(context).colorScheme.surfaceContainerHighest
+          : null,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text('${request['name'] ?? ''}',
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.bold)),
+                ),
+                if (isRejected)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: Colors.red.withValues(alpha: .12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text('مردود',
+                        style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.red[700])),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'الطالب: ${by['name'] ?? '—'} • ${by['phoneNumber'] ?? ''}',
+              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+              textDirection: TextDirection.rtl,
+            ),
+            if ('${request['description'] ?? ''}'.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text('${request['description']}',
+                  style: const TextStyle(fontSize: 13)),
+            ],
+            if (isRejected && reason.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text('السبب: $reason',
+                  style: TextStyle(fontSize: 12.5, color: Colors.red[700])),
+            ],
+            if (isRejected && decided.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text('رُدَّ في $decided',
+                  style: TextStyle(fontSize: 11.5, color: Colors.grey[600])),
+            ],
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (onReject != null) ...[
+                  TextButton.icon(
+                    style: TextButton.styleFrom(foregroundColor: Colors.red),
+                    icon: const Icon(Icons.close),
+                    label: const Text('رفض'),
+                    onPressed: onReject,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.check),
+                  label: Text(isRejected ? 'قَبولٌ بعد الردّ' : 'موافقة'),
+                  onPressed: onApprove,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String _decidedAt(dynamic raw) {
+    final at = DateTime.tryParse('$raw');
+    if (at == null) return '';
+    final d = at.toLocal();
+    return '${d.year}/${d.month.toString().padLeft(2, '0')}/'
+        '${d.day.toString().padLeft(2, '0')}';
   }
 }
 

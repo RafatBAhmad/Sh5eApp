@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/term_plan.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/study_plan_provider.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
@@ -38,6 +39,233 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  /// من يعدّل اللقاء: المدير والمشرف والشيخ — والخادمُ يفصل، وإخفاءُ
+  /// الزرّ راحةٌ للعين لا حماية
+  bool get _canEdit {
+    final role = context.read<AuthProvider>().user?.role ?? '';
+    return role == 'super_admin' || role == 'admin' || role == 'teacher';
+  }
+
+  /// **تعديلُ اللقاء بكبسةٍ مطوّلة على بطاقته.**
+  ///
+  /// وكان لا يُعدَّل إلّا من شاشة الخطة: يقرأ الشيخُ البطاقةَ فيرى فيها
+  /// ما يريد تصحيحه ولا سبيلَ له إليه من موضعه. واللقاءُ مسارانِ قد
+  /// يفترقان، فيُسأل عن أيّهما قبل أن يُعدَّل.
+  Future<void> _edit(MeetingCard meeting) async {
+    final sides = <String, MeetingSide>{
+      if (meeting.memorize != null) 'الحفظ': meeting.memorize!,
+      if (meeting.review != null) 'المراجعة': meeting.review!,
+    };
+    if (sides.isEmpty) return;
+
+    MeetingSide? side;
+    if (sides.length == 1) {
+      side = sides.values.first;
+    } else {
+      side = await showModalBottomSheet<MeetingSide>(
+        context: context,
+        useSafeArea: true,
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                child: Text('اللقاء ${meeting.index} — أيَّ مسارٍ تعدّل؟',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+              ),
+              const Divider(height: 1),
+              for (final e in sides.entries)
+                ListTile(
+                  leading: Icon(
+                    e.key == 'الحفظ'
+                        ? Icons.menu_book_outlined
+                        : Icons.replay_outlined,
+                    color: AppTheme.primaryColor,
+                  ),
+                  title: Text(e.key),
+                  subtitle: Text(e.value.rangeWithSurah),
+                  onTap: () => Navigator.pop(ctx, e.value),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+    if (side == null || !mounted) return;
+    await _sideActions(meeting, side);
+  }
+
+  Future<void> _sideActions(MeetingCard meeting, MeetingSide side) async {
+    final provider = context.read<StudyPlanProvider>();
+    await showModalBottomSheet(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Text(
+                'اللقاء ${meeting.index} — ${side.rangeWithSurah}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.grade_outlined,
+                  color: AppTheme.primaryColor),
+              title: const Text('وضع العلامة'),
+              subtitle: Text(side.score != null
+                  ? 'العلامة الآن ${side.score}'
+                  : 'من صفر إلى مئة — والكسور مقبولة'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _scoreDialog(meeting, side);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_outlined,
+                  color: AppTheme.primaryColor),
+              title: const Text('تعديل المدى'),
+              subtitle: Text('المدى الآن ${side.rangeLabel}'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _rangeDialog(meeting, side);
+              },
+            ),
+            ListTile(
+              leading:
+                  const Icon(Icons.event_busy_outlined, color: Colors.orange),
+              title: const Text('تسجيل غياب'),
+              subtitle: const Text(
+                  'المادّة لا تضيع — تُقسَم على اللقاءات المتبقية',
+                  style: TextStyle(fontSize: 12)),
+              onTap: () {
+                Navigator.pop(ctx);
+                _apply(() => provider.updateItem(
+                    side.progressId, meeting.index, status: 'absent'));
+              },
+            ),
+            if (side.status != 'pending')
+              ListTile(
+                leading: const Icon(Icons.undo, color: Colors.grey),
+                title: const Text('إرجاعه غير منفَّذ'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _apply(() => provider.updateItem(
+                      side.progressId, meeting.index,
+                      status: 'pending', clearScore: true));
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _scoreDialog(MeetingCard meeting, MeetingSide side) async {
+    final controller =
+        TextEditingController(text: side.score?.toString() ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('علامة اللقاء ${meeting.index}'),
+        content: TextField(
+          controller: controller,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'من ١٠٠'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final text = controller.text.trim();
+    final n = num.tryParse(text);
+    if (text.isNotEmpty && (n == null || n < 0 || n > 100)) {
+      showAppSnackBar(context, 'العلامة من صفر إلى مئة', isError: true);
+      return;
+    }
+    final provider = context.read<StudyPlanProvider>();
+    await _apply(() => provider.updateItem(side.progressId, meeting.index,
+        score: n, clearScore: text.isEmpty));
+  }
+
+  Future<void> _rangeDialog(MeetingCard meeting, MeetingSide side) async {
+    final from = TextEditingController(
+        text: '${side.newFromPage ?? side.fromPage}');
+    final to =
+        TextEditingController(text: '${side.newToPage ?? side.toPage}');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('مدى اللقاء ${meeting.index}'),
+        content: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: from,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'من صفحة'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextField(
+                controller: to,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'إلى صفحة'),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('حفظ')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final a = int.tryParse(from.text.trim());
+    final b = int.tryParse(to.text.trim());
+    if (a == null || b == null || a < 1 || b > 604 || a > b) {
+      showAppSnackBar(context, 'المدى من ١ إلى ٦٠٤ والبداية قبل النهاية',
+          isError: true);
+      return;
+    }
+    final provider = context.read<StudyPlanProvider>();
+    await _apply(() => provider.updateItem(side.progressId, meeting.index,
+        fromPage: a, toPage: b));
+  }
+
+  /// يُنفَّذ التعديلُ ثم يُعاد تحميلُ البطاقات: إعادةُ التوزيع قد تُزحزح
+  /// لقاءاتٍ أخرى، فلا تُحدَّث بطاقةٌ ويبقى ما حولها على قديمه
+  Future<void> _apply(Future<bool> Function() action) async {
+    final ok = await action();
+    if (!mounted) return;
+    if (!ok) {
+      showAppSnackBar(
+          context,
+          context.read<StudyPlanProvider>().error ?? 'تعذّر التعديل',
+          isError: true);
+      return;
+    }
+    await _load();
+    if (mounted) showAppSnackBar(context, 'تم الحفظ');
   }
 
   Future<void> _load() async {
@@ -91,7 +319,10 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
         separatorBuilder: (_, __) => const SizedBox(height: 10),
         itemBuilder: (_, i) => i == 0
             ? _Summary(report: report)
-            : _MeetingCardTile(meeting: report.meetings[i - 1]),
+            : _MeetingCardTile(
+                meeting: report.meetings[i - 1],
+                onEdit: _canEdit ? () => _edit(report.meetings[i - 1]) : null,
+              ),
       ),
     );
   }
@@ -160,7 +391,11 @@ class _Summary extends StatelessWidget {
 /// بطاقةُ لقاءٍ واحد: حالُه ولونُه، وتفاصيلُ مسارَيه داخلَه
 class _MeetingCardTile extends StatelessWidget {
   final MeetingCard meeting;
-  const _MeetingCardTile({required this.meeting});
+
+  /// كبسةٌ مطوّلة تفتح تعديلَ اللقاء — و`null` لمن لا يملك التعديل
+  final VoidCallback? onEdit;
+
+  const _MeetingCardTile({required this.meeting, this.onEdit});
 
   /// لونُ الحال: الأخضر للمنجَز، والأحمر للغياب، والذهبي للجزئي،
   /// واللون العاديّ لما لم يأتِ بعد
@@ -182,72 +417,89 @@ class _MeetingCardTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final color = _color;
-    final held = meeting.heldAt;
+    final when = meeting.whenLabel;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: meeting.isPending && !meeting.isNext
-            ? Theme.of(context).cardColor
-            : color.withValues(alpha: dark ? 0.16 : 0.08),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: meeting.isNext
-              ? color
-              : color.withValues(alpha: meeting.isPending ? 0.25 : 0.5),
-          // إشارةُ اللقاء القادم: إطارٌ أعرض — تُرى قبل أن يُقرأ النص
-          width: meeting.isNext ? 2 : 1,
-        ),
-      ),
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(_icon, color: color, size: 22),
-              const SizedBox(width: 8),
-              Text('اللقاء ${meeting.index}',
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 15)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  meeting.statusLabel,
-                  style: TextStyle(
-                      fontSize: 12,
-                      color: color,
-                      fontWeight: FontWeight.bold),
-                ),
-              ),
-              if (meeting.score != null)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text('${meeting.score}',
-                      style: TextStyle(
-                          fontSize: 12,
-                          color: color,
-                          fontWeight: FontWeight.bold)),
-                ),
-            ],
+    return GestureDetector(
+      onLongPress: onEdit,
+      child: Container(
+        decoration: BoxDecoration(
+          color: meeting.isPending && !meeting.isNext
+              ? Theme.of(context).cardColor
+              : color.withValues(alpha: dark ? 0.16 : 0.08),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: meeting.isNext
+                ? color
+                : color.withValues(alpha: meeting.isPending ? 0.25 : 0.5),
+            // إشارةُ اللقاء القادم: إطارٌ أعرض — تُرى قبل أن يُقرأ النص
+            width: meeting.isNext ? 2 : 1,
           ),
-          if (held != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              '${held.year}/${held.month}/${held.day}',
-              style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+        ),
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(_icon, color: color, size: 22),
+                const SizedBox(width: 8),
+                Text('اللقاء ${meeting.index}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 15)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    meeting.statusLabel,
+                    style: TextStyle(
+                        fontSize: 12,
+                        color: color,
+                        fontWeight: FontWeight.bold),
+                  ),
+                ),
+                if (meeting.score != null)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text('${meeting.score}',
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: color,
+                            fontWeight: FontWeight.bold)),
+                  ),
+              ],
             ),
+            // **وموعدُ اللقاء تحت رقمه**: «الخميس ٢٠٢٦/٠٧/٠٢». وكان يُقرأ
+            // «اللقاء ٧» ولا يُدرى متى هو، وإنّما كان يظهر تاريخُ ما انعقد
+            // منها فقط — فالباقي أرقامٌ بلا مواعيد.
+            if (when.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Icon(Icons.event_outlined, size: 13, color: Colors.grey[600]),
+                  const SizedBox(width: 4),
+                  Text(
+                    when,
+                    style: TextStyle(fontSize: 11.5, color: Colors.grey[600]),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 10),
+            _side('الحفظ', Icons.menu_book_outlined, meeting.memorize),
+            if (meeting.memorize != null && meeting.review != null)
+              const SizedBox(height: 8),
+            _side('المراجعة', Icons.replay_outlined, meeting.review),
+            if (onEdit != null) ...[
+              const SizedBox(height: 6),
+              Text('اضغط مطوّلاً للتعديل',
+                  style: TextStyle(fontSize: 10.5, color: Colors.grey[500])),
+            ],
           ],
-          const SizedBox(height: 10),
-          _side('الحفظ', Icons.menu_book_outlined, meeting.memorize),
-          if (meeting.memorize != null && meeting.review != null)
-            const SizedBox(height: 8),
-          _side('المراجعة', Icons.replay_outlined, meeting.review),
-        ],
+        ),
       ),
     );
   }

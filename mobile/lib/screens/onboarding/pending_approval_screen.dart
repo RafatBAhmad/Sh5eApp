@@ -207,6 +207,18 @@ class _PendingApprovalScreenState extends State<PendingApprovalScreen> {
                 color: AppTheme.accentColor,
                 onTap: _busy ? null : () => context.push('/ai'),
               ),
+              const SizedBox(height: 12),
+              // **وحسابُه حسابُه وإن لم يكن له دار.** اسمُه وصورتُه وكلمةُ
+              // سرّه وملفّاتُه وحذفُ حسابه — كلُّها تخصّه هو، ولا وجهَ
+              // لحبسها خلف انتسابٍ لم يتمّ بعد. وكان لا يبلغها إلّا بعد
+              // القبول، فمن طالت مراجعتُه لم يستطع تغيير كلمة سرّه.
+              _Way(
+                icon: Icons.person_outline,
+                title: 'حسابي',
+                subtitle: 'الاسم والصورة وكلمة السر — يخصّك أنت',
+                color: AppTheme.primaryColor,
+                onTap: _busy ? null : () => context.push('/account'),
+              ),
             ],
           ),
         ),

@@ -364,12 +364,19 @@ class DeveloperProvider with ChangeNotifier {
   List<dynamic> _pending = [];
   List<dynamic> get pending => _pending;
 
+  /// سجلُّ المردودة — والردُّ كان يُنفَّذ فيختفي أثرُه من اللوحة: لا
+  /// يُعرَف من رُدَّ ولا متى ولا بأيّ سبب، ولا يُراجَع إن تبيّن أنّه في
+  /// غير موضعه. وصاحبُه يُخبَر به، فمن حقّ الإدارة أن ترى ما أخبرَته به.
+  List<dynamic> _rejectedRequests = [];
+  List<dynamic> get rejectedRequests => _rejectedRequests;
+
   Future<void> fetchPending() async {
     try {
       final response = await _apiService.get(
           '/admin/institutes/pending', requiresAuth: true);
       if (response['success'] == true) {
         _pending = response['data'] ?? [];
+        _rejectedRequests = response['rejected'] ?? [];
         notifyListeners();
       }
     } catch (_) {}
