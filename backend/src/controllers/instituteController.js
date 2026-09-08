@@ -38,29 +38,49 @@ exports.createInstitute = async (req, res) => {
       });
     }
 
-    // لا يمكن إدارة أكثر من دار واحدة كمدير (super_admin) بنفس الحساب
+    /**
+     * **الدُورُ تُملَك عدداً — والذي يُمنَع طلبٌ على طلب.**
+     *
+     * فللواحد أن يُنشئ أكثر من دارٍ ويديرهنّ جميعاً؛ إنّما لا يُقدّم
+     * طلباً جديداً وطلبُه الأوّل لم يُبتّ فيه بعد. وعلّتُه أنّ الدار
+     * المُنشأة تصير دارَه النشِطة، فلو تراكمت الطلباتُ المعلّقة تراكمت
+     * شاشاتُ الانتظار عليه، وراجعت الإدارةُ دارَه الأولى فلا يرى أثر
+     * موافقتها لأنّه واقفٌ على الثانية.
+     *
+     * وكان المنعُ على مِلكِ دارٍ أصلاً («أنت مدير دار بالفعل») — وذاك
+     * منعُ ما لا وجهَ لمنعه.
+     */
     const user = await User.findById(req.user._id);
     const adminOf = user.memberships.filter((m) => m.role === 'super_admin');
-    // **والمردودةُ لا تُعَدُّ داراً يُديرها.** طلبُه قد فُصل فيه بالردّ، فلا
-    // موافقةَ تُنتظَر بعده؛ فلو حُسبت عليه لَبقي مديرَ دارٍ لا تُفتح، وقد
-    // أُغلق عنه بابُ الإنشاء، فلا يبلغ داراً إلّا برمز دعوةٍ قد لا يملكه.
+    const waiting = adminOf.length
+      ? await Institute.findOne({
+        _id: { $in: adminOf.map((m) => m.institute) },
+        approvalStatus: 'pending'
+      }).select('name').lean()
+      : null;
+    if (waiting) {
+      return res.status(400).json({
+        success: false,
+        message: `طلبُ دار «${waiting.name}» قيد المراجعة — انتظر البتَّ فيه `
+          + 'قبل طلب دارٍ أخرى'
+      });
+    }
+
+    /**
+     * وتُطوى عضويّةُ المردودة إن بقيت.
+     *
+     * والردُّ يفصل عنها أهلَها اليوم، فلا يبقى منها شيء. وإنّما هذا
+     * لِما رُدَّ قبل ذلك فبقي صاحبُه ملصَقاً بها: يُنظَّف حالُه عند أوّل
+     * طلبٍ جديد بدل أن يبقى مديرَ دارٍ لا تُفتح.
+     */
     const rejected = adminOf.length
       ? await Institute.find({
         _id: { $in: adminOf.map((m) => m.institute) },
         approvalStatus: 'rejected'
       }).select('_id').lean()
       : [];
-    const rejectedIds = new Set(rejected.map((i) => String(i._id)));
-    if (adminOf.some((m) => !rejectedIds.has(String(m.institute)))) {
-      return res.status(400).json({
-        success: false,
-        message: 'أنت مدير دار بالفعل — لا يمكن إدارة أكثر من دار بنفس الحساب'
-      });
-    }
-
-    // وتُطوى عضويّةُ المردودة مع إنشاء البديلة: لا تبقى في قائمة دُوره
-    // دارٌ مردودةٌ يُحسب مديراً لها ولا يدخلها
-    if (rejectedIds.size > 0) {
+    if (rejected.length > 0) {
+      const rejectedIds = new Set(rejected.map((i) => String(i._id)));
       user.memberships = user.memberships.filter(
         (m) => !(m.role === 'super_admin' && rejectedIds.has(String(m.institute)))
       );

@@ -7,6 +7,7 @@ const PlatformSettings = require('../models/PlatformSettings');
 const { notify } = require('../utils/notify');
 const { isPlatformAdmin } = require('../utils/platformAdmin');
 const { deleteAccount: deleteAccountData } = require('../services/accountDeletion');
+const { syncGeneralRoomAsync } = require('../services/chatRooms');
 const logger = require('../utils/logger');
 
 /**
@@ -322,22 +323,42 @@ exports.setSubscription = async (req, res) => {
 // @access  Platform Admin
 exports.getPendingInstitutes = async (req, res) => {
   try {
-    const pending = await Institute.find({ approvalStatus: 'pending' })
-      .populate('requestedBy', 'name phoneNumber')
-      .sort({ createdAt: -1 })
-      .limit(100);
+    const card = (i) => ({
+      id: i._id,
+      name: i.name,
+      description: i.description,
+      createdAt: i.createdAt,
+      approvalStatus: i.approvalStatus,
+      rejectionReason: i.rejectionReason || '',
+      // ومتى بُتّ فيه — آخرُ تعديلٍ على الوثيقة هو لحظةُ البتّ
+      decidedAt: i.updatedAt || null,
+      requestedBy: i.requestedBy
+        ? { name: i.requestedBy.name, phoneNumber: i.requestedBy.phoneNumber }
+        : null
+    });
+
+    /**
+     * **والمردودُ يخرج من الطابور إلى سجلّ.**
+     *
+     * كان يُردّ الطلبُ فيختفي أثرُه من اللوحة: لا يُعرَف من رُدَّ ولا
+     * متى ولا بأيّ سبب، ولا يُراجَع الردُّ إن تبيّن أنّه في غير موضعه.
+     * وصاحبُه يُخبَر بالردّ، فمن حقّ الإدارة أن ترى ما أخبرَته به.
+     */
+    const [pending, rejected] = await Promise.all([
+      Institute.find({ approvalStatus: 'pending' })
+        .populate('requestedBy', 'name phoneNumber')
+        .sort({ createdAt: -1 })
+        .limit(100),
+      Institute.find({ approvalStatus: 'rejected' })
+        .populate('requestedBy', 'name phoneNumber')
+        .sort({ updatedAt: -1 })
+        .limit(50)
+    ]);
 
     res.status(200).json({
       success: true,
-      data: pending.map((i) => ({
-        id: i._id,
-        name: i.name,
-        description: i.description,
-        createdAt: i.createdAt,
-        requestedBy: i.requestedBy
-          ? { name: i.requestedBy.name, phoneNumber: i.requestedBy.phoneNumber }
-          : null
-      }))
+      data: pending.map(card),
+      rejected: rejected.map(card)
     });
   } catch (error) {
     logger.error('Error in getPendingInstitutes:', { error: error.message });
@@ -356,6 +377,9 @@ exports.approveInstitute = async (req, res) => {
     }
     institute.approvalStatus = 'approved';
     institute.isActive = true;
+    // وسببُ الردّ يُمحى مع القَبول: بقاؤه يجعل الدارَ مقبولةً وفي وثيقتها
+    // «رُفضت لأنّ…» — يُقرأ في اللوحة فيُظنّ الردُّ قائماً
+    institute.rejectionReason = '';
 
     // فترة تجريبية مجانية تبدأ لحظة الموافقة (٧ أيام افتراضياً).
     // لا نمنحها إن كانت الدار على باقة مدفوعة/معفاة أصلاً.
@@ -374,6 +398,37 @@ exports.approveInstitute = async (req, res) => {
     }
 
     await institute.save();
+
+    /**
+     * **والقَبولُ يَصِل من فصله الردُّ.**
+     *
+     * الردُّ يفصل صاحبَ الدار عنها كي يعود إلى شاشة الإعداد. فإن رُدّت
+     * دارٌ ثم قُبلت — وهو ما يقع: يُراجَع الطلبُ ثانيةً فيُقبل — كانت
+     * تُقبل الدارُ ولا يُعاد وصلُ صاحبها بها. فيقف على بابِ دارٍ صارت
+     * له ولا يدخلها، والإدارةُ تراها مقبولةً في اللوحة ولا تفهم شكواه.
+     *
+     * ولا تُنتزع منه دارُه العاملة إن كان قد انضمّ إلى غيرها في أثناء
+     * الردّ: تُضاف عضويّتُه ولا تُجعَل نشِطةً إلّا إن لم تكن له نشِطة.
+     */
+    const creatorId = institute.requestedBy || institute.owner;
+    if (creatorId) {
+      const creator = await User.findById(creatorId);
+      const has = creator?.memberships?.some(
+        (m) => String(m.institute) === String(institute._id)
+      );
+      if (creator && !has) {
+        creator.memberships.push({
+          institute: institute._id, role: 'super_admin', group: null
+        });
+        if (!creator.institute) {
+          creator.setActiveMembership(
+            creator.memberships[creator.memberships.length - 1]
+          );
+        }
+        await creator.save();
+        syncGeneralRoomAsync(institute._id);
+      }
+    }
 
     if (institute.requestedBy) {
       const trialNote = institute.subscription.plan === 'trial'
@@ -415,22 +470,38 @@ exports.rejectInstitute = async (req, res) => {
     if (reason) institute.rejectionReason = reason;
     await institute.save();
 
-    // فصل المُنشئ عن الدار المرفوضة كي يعود لشاشة الإعداد
-    if (institute.requestedBy) {
-      const creator = await User.findById(institute.requestedBy);
-      if (creator) {
-        creator.memberships = creator.memberships.filter(
-          (m) => m.institute.toString() !== institute._id.toString()
-        );
-        if (creator.institute &&
-            creator.institute.toString() === institute._id.toString()) {
-          const next = creator.memberships[0] || null;
-          creator.setActiveMembership(next);
-        }
-        await creator.save();
+    /**
+     * **ويُفصَل عن الدار المردودة أهلُها كلُّهم — لا مُنشئُها وحده.**
+     *
+     * كان يُفصل `requestedBy` فقط، وفيه عطبان:
+     *
+     *   أوّلهما أنّ الحقل قد يخلو — الدورُ التي أُنشئت قبل أن يُوضَع،
+     *   أو أُنشئت من غير المسار المعتاد — فلا يُفصَل أحد، فيبقى صاحبُها
+     *   ملصَقاً بدارٍ مردودةٍ لا تُفتح: يرى شاشةَ الردّ كلَّما فتح
+     *   التطبيق ولا يخرج منها. وهذا الذي وقع فعلاً.
+     *
+     *   وثانيهما أنّ من انضمّ إليها برمز الدعوة قبل البتّ في طلبها يبقى
+     *   فيها بعد ردِّها — عضوٌ في دارٍ لا وجودَ لها.
+     *
+     * فيُفصَل كلُّ من له فيها عضويّة، ويُنقَل من كانت هي دارَه النشِطة
+     * إلى غيرها إن كان له غيرُها.
+     */
+    const members = await User.find({ 'memberships.institute': institute._id });
+    for (const u of members) {
+      u.memberships = u.memberships.filter(
+        (m) => String(m.institute) !== String(institute._id)
+      );
+      if (u.institute && String(u.institute) === String(institute._id)) {
+        u.setActiveMembership(u.memberships[0] || null);
       }
+      await u.save();
+    }
+
+    // ويُخبَر صاحبُ الطلب — وهو `owner` إن خلا `requestedBy`
+    const creatorId = institute.requestedBy || institute.owner;
+    if (creatorId) {
       notify({
-        recipient: institute.requestedBy,
+        recipient: creatorId,
         sender: req.user._id,
         type: 'general',
         title: 'رُفض طلب إنشاء الدار',

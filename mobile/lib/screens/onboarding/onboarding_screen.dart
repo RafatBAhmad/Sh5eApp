@@ -188,6 +188,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         ),
         const SizedBox(height: 16),
         _ChoiceCard(
+          icon: Icons.person_outline,
+          title: 'حسابي',
+          subtitle: 'الاسم والصورة وكلمة السر — يخصّك أنت',
+          color: AppTheme.primaryColor,
+          onTap: () => context.push('/account'),
+        ),
+        const SizedBox(height: 16),
+        _ChoiceCard(
           icon: Icons.auto_awesome_motion_outlined,
           title: 'شيخي AI',
           subtitle: 'تسميعٌ ومحادثةٌ صوتية — اشتراكٌ يخصّك أنت',

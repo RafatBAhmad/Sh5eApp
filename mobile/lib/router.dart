@@ -19,6 +19,7 @@ import 'screens/certificates/term_certificate_screen.dart';
 import 'screens/developer/developer_screen.dart';
 import 'screens/press/press_screen.dart';
 import 'screens/press/dar_press_screen.dart';
+import 'screens/profile/profile_tab.dart';
 import 'screens/profile/profiles_screen.dart';
 import 'screens/profile/delete_account_screen.dart';
 import 'screens/profile/blocked_users_screen.dart';
@@ -56,6 +57,18 @@ const _publicPrefixes = ['/dhikr'];
 /// هل هذا المسار من المفتوحة؟ — يُطابَق البادئةَ ليشمل `/dhikr/morning`
 bool isPublicRoute(String location) =>
     _publicPrefixes.any((p) => location == p || location.startsWith('$p/'));
+
+/// **حسابُ المستخدم — يخصّه هو لا دارَه.**
+///
+/// اسمُه وصورتُه وكلمةُ سرّه وملفّاتُه وحذفُ حسابه: كلُّها تخصّ صاحبَها،
+/// فلا تُحبَس خلف انتسابٍ لم يتمّ ولا خلف مراجعةٍ لم تُبَتّ. ومن طالت
+/// مراجعةُ داره كان لا يستطيع تغيير كلمة سرّه ولا حذفَ حسابه — وحذفُ
+/// الحساب حقٌّ تشترطه المتاجر أن يكون في متناوله.
+///
+/// وهي بخلاف المفتوحة: تشترط تسجيلَ الدخول، ولا تشترط داراً.
+const _accountRoutes = ['/account', '/profiles', '/delete-account'];
+
+bool isAccountRoute(String location) => _accountRoutes.contains(location);
 
 /// إنشاء الـ router مع حراسة المسارات حسب حالة المصادقة والـ onboarding
 GoRouter createRouter(AuthProvider authProvider) {
@@ -96,6 +109,8 @@ GoRouter createRouter(AuthProvider authProvider) {
         // والأذكارُ مرّت قبل هذا كلِّه مع المسارات العامة.
         if (location == '/onboarding') return null;
         if (location == '/ai' || location.startsWith('/ai/')) return null;
+        //   - `/account` — حسابُه يخصّه هو لا دارَه
+        if (isAccountRoute(location)) return null;
         return location == '/pending' ? null : '/pending';
       }
 
@@ -108,6 +123,8 @@ GoRouter createRouter(AuthProvider authProvider) {
         //
         // وبالبادئة لا بالمساواة، ليشمل شاشاتِه الداخلية كمنبّه الصلاة
         if (location == '/ai' || location.startsWith('/ai/')) return null;
+        // وحسابُه كذلك — انظر `/pending` أعلاه
+        if (isAccountRoute(location)) return null;
         final isDevRoute = location == '/developer';
         if (isDevRoute && authProvider.user?.isPlatformAdmin == true) {
           return null;
@@ -242,6 +259,17 @@ GoRouter createRouter(AuthProvider authProvider) {
       GoRoute(
         path: '/dar-press',
         builder: (context, state) => const DarPressScreen(),
+      ),
+      // **حسابي — يُفتح بلا دار.** اسمُ صاحبه وصورتُه وكلمةُ سرّه
+      // وملفّاتُه وحذفُ حسابه كلُّها تخصّه هو لا دارَه، فلا تُحبَس خلف
+      // انتسابٍ لم يتمّ. و`ProfileTab` نفسُها تُعرَض هنا في إطارها: هي
+      // تُخفي بطاقةَ الدار حين لا دار، فلا تُكتب مرّتين فتفترقا.
+      GoRoute(
+        path: '/account',
+        builder: (context, state) => Scaffold(
+          appBar: AppBar(title: const Text('حسابي')),
+          body: const ProfileTab(),
+        ),
       ),
       GoRoute(
         path: '/profiles',
