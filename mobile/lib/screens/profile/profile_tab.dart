@@ -487,6 +487,15 @@ class _ProfileTabState extends State<ProfileTab> {
     final auth = context.watch<AuthProvider>();
     final user = auth.user!;
 
+    // **ومن دارُه لم تُقبل بعدُ ليس مديراً لها اليوم.**
+    //
+    // الشاشةُ تُفتح الآن بلا انتساب (مسار `/account`)، وأبوابُ الإدارة
+    // فيها معلَّقةٌ بالدور وحده. فيراها صاحبُ الدار المعلَّقة — إعلاناتُ
+    // الدار ورمزُ الدعوة والاشتراكُ والدعمُ الفنّي — والخادمُ يردُّها
+    // بـ٤٠٣، فيُقرأ الردُّ «تعذّر… حاول لاحقاً» وليس فيها عطبٌ ولا
+    // تأخير: دارُه لم تُقبل، وهذا كلُّ ما في الأمر.
+    final manages = user.canManage && !auth.institutePending;
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -645,7 +654,7 @@ class _ProfileTabState extends State<ProfileTab> {
                     children: [
                       // شعار الدار — قابل للتغيير من المشرف/المدير
                       GestureDetector(
-                        onTap: (user.canManage && !_uploadingLogo)
+                        onTap: (manages && !_uploadingLogo)
                             ? _changeInstituteLogo
                             : null,
                         child: Stack(
@@ -656,7 +665,7 @@ class _ProfileTabState extends State<ProfileTab> {
                               imageData: _institute!['logo'],
                               radius: 22,
                             ),
-                            if (user.canManage)
+                            if (manages)
                               Container(
                                 padding: const EdgeInsets.all(3),
                                 decoration: BoxDecoration(
@@ -696,7 +705,7 @@ class _ProfileTabState extends State<ProfileTab> {
                   ],
 
                   // رمز الدعوة (للمشرفين) — صالح 24 ساعة من توليده
-                  if (user.canManage &&
+                  if (manages &&
                       _institute!['inviteCode'] != null) ...[
                     const Divider(height: 24),
                     Row(
@@ -869,10 +878,10 @@ class _ProfileTabState extends State<ProfileTab> {
           ),
 
         // بطاقة الاشتراك والرسوم (لمدير/مشرف الدار)
-        if (user.canManage && _institute != null) _buildSubscriptionCard(),
+        if (manages && _institute != null) _buildSubscriptionCard(),
 
         // إعدادات الدار (الفصل، الإعلان، القوانين) — للمدير/المشرف
-        if (user.canManage)
+        if (manages)
           Card(
             child: ListTile(
               leading: const Icon(Icons.tune, color: AppTheme.primaryColor),
@@ -886,7 +895,7 @@ class _ProfileTabState extends State<ProfileTab> {
 
         // بلاغات المحادثات — للمدير/المشرف. لا يكفي أن يُبلِّغ العضو:
         // تشترط المتاجر أن يكون للبلاغ من ينظر فيه.
-        if (user.canManage)
+        if (manages)
           Card(
             child: ListTile(
               leading: const Icon(Icons.flag_outlined, color: Colors.orange),
@@ -899,7 +908,7 @@ class _ProfileTabState extends State<ProfileTab> {
           ),
 
         // إشعارات الدار المستهدفة — للمدير/المشرف
-        if (user.canManage)
+        if (manages)
           Card(
             child: ListTile(
               leading: const Icon(Icons.notifications_active_outlined,
@@ -913,7 +922,7 @@ class _ProfileTabState extends State<ProfileTab> {
           ),
 
         // الدعم الفني — لإدارة الدار وحدها (المشرف ومدير الدار)
-        if (user.canManage)
+        if (manages)
           Card(
             child: ListTile(
               leading: const Icon(Icons.support_agent,
@@ -927,7 +936,7 @@ class _ProfileTabState extends State<ProfileTab> {
           ),
 
         // مطبعة الدار (لمدير/مشرف الدار) — ربط الشهادات بمطبعة
-        if (user.canManage)
+        if (manages)
           Card(
             child: ListTile(
               leading:

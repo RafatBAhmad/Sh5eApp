@@ -184,4 +184,47 @@ void main() {
       expect(kpis.elapsedPercent, isNull);
     });
   });
+  // **موعدُ اللقاء — والموعدُ تاريخٌ لا لحظة.**
+  //
+  // يبنيه الخادمُ منتصفَ ليلٍ بـUTC من أيام دوام الحلقة، فيجب أن يُقرأ
+  // كما بُني. ولو قُرئ بساعة القارئ لَانزاح يوماً كاملاً عند من هو غربَ
+  // غرينتش، فيُكتب تاريخُ الأربعاء واسمُ الخميس في سطرٍ واحد — وهذا
+  // بالضبط ما يَنكسر صامتاً: لا يظهر في بلادٍ شرقَ غرينتش أبداً.
+  group('موعد اللقاء', () {
+    MeetingCard card(Map<String, dynamic> extra) =>
+        MeetingCard.fromJson({'index': 1, ...extra});
+
+    test('يُقرأ باليوم والتاريخ كما رسمه الخادم', () {
+      final m = card(const {
+        'plannedDate': '2026-07-02T00:00:00.000Z',
+        'plannedDay': 'الخميس',
+      });
+      expect(m.whenLabel, 'الخميس 2026/07/02');
+    });
+
+    test('وما انعقد يُقرأ بيومه هو لا بيوم رسمه', () {
+      final m = MeetingCard.fromJson({
+        'index': 1,
+        'plannedDate': '2026-07-02T00:00:00.000Z',
+        'plannedDay': 'الخميس',
+        'memorize': {
+          'progressId': 'p1',
+          'type': 'new',
+          'fromPage': 1,
+          'toPage': 1,
+          'pages': 1,
+          // انعقد في غير يومه — تأجيلٌ أو تعويض
+          'doneAt': DateTime(2026, 7, 5, 12).toIso8601String(),
+        },
+      });
+      expect(m.whenLabel, contains('2026/07/05'));
+      expect(m.whenLabel, isNot(contains('07/02')));
+      // واسمُه يُشتقّ من تاريخه لا من رسم الخادم
+      expect(m.whenLabel, contains('الأحد'));
+    });
+
+    test('وبلا موعدٍ ولا انعقادٍ لا يُكتب شيء', () {
+      expect(card(const {}).whenLabel, '');
+    });
+  });
 }
