@@ -142,6 +142,59 @@ class StatCard extends StatelessWidget {
   }
 }
 
+/// **قائمةٌ سفليّة لا يُحجَب آخرُها.**
+///
+/// و`showModalBottomSheet` بحالها الأصلية تقف عند تسعةِ أجزاءٍ من ستةَ
+/// عشرَ من الشاشة، ثم تمتدّ تحت شريط تنقّل النظام. فالقائمةُ التي فيها
+/// ستّةُ خيارات — والحذفُ آخرُها كعادته — يُقصّ سطرُها الأخير فلا
+/// يُكبَس: يراه صاحبُه ولا يبلغه.
+///
+/// وكان هذا في مواضعَ كثيرةٍ من التطبيق، لأنّ الصوابَ يحتاج ثلاثةَ
+/// أمورٍ مجتمعةً يُنسى منها واحد:
+///
+///   `isScrollControlled` — فتعلو القائمةُ بقدر ما فيها لا بقدرٍ مفروض.
+///   `useSafeArea` و`SafeArea` — فلا تدخل تحت شريط النظام.
+///   ومُمَرِّرٌ — فما زاد على الشاشة يُمرَّر ولا يُقصّ.
+///
+/// فجُمعت الثلاثةُ في بابٍ واحد: من دخل منه أصاب، ولا تُنسى لأنّها لم
+/// تعد تُكتب في كل موضع.
+///
+/// و`SafeArea` في المحتوى لا تضرّ إن بقيت: الثانيةُ لا تجد ما تتّقيه.
+/// أمّا من كان محتواه مُمَرِّراً بنفسه (`ListView` وأخواته) فيُمرَّر له
+/// `scrollable: false`، وإلّا وقع مُمَرِّرٌ في مُمَرِّرٍ فانفلت الارتفاع.
+Future<T?> showAppSheet<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+  bool scrollable = true,
+  bool isDismissible = true,
+  bool showDragHandle = false,
+  Color? backgroundColor,
+  ShapeBorder? shape,
+}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    isDismissible: isDismissible,
+    enableDrag: isDismissible,
+    showDragHandle: showDragHandle,
+    backgroundColor: backgroundColor,
+    shape: shape,
+    builder: (sheetContext) => SafeArea(
+      child: ConstrainedBox(
+        // وحدٌّ أعلى كي لا تبتلع الشاشةَ كلَّها: يبقى منها ما يُكبَس
+        // للإغلاق، وما زاد عليه يُمرَّر
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(sheetContext).size.height * 0.9,
+        ),
+        child: scrollable
+            ? SingleChildScrollView(child: builder(sheetContext))
+            : builder(sheetContext),
+      ),
+    ),
+  );
+}
+
 /// إظهار SnackBar موحّد
 void showAppSnackBar(BuildContext context, String message,
     {bool isError = false}) {

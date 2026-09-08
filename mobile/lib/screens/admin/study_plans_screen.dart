@@ -53,10 +53,9 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
   }
 
   Future<void> _createPlan() async {
-    final created = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final created = await showAppSheet<bool>(
+      context,
+      scrollable: false,
       builder: (_) => PlanForm(groupId: widget.groupId),
     );
     if (created == true && mounted) {
@@ -65,10 +64,9 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
   }
 
   Future<void> _editPlan(Map<String, dynamic> plan) async {
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final saved = await showAppSheet<bool>(
+      context,
+      scrollable: false,
       builder: (_) => PlanForm(groupId: widget.groupId, existing: plan),
     );
     if (saved == true && mounted) {
@@ -86,10 +84,9 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
           isError: true);
       return;
     }
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    await showAppSheet<void>(
+      context,
+      scrollable: false,
       builder: (_) => _KpisSheet(kpis: kpis),
     );
   }
@@ -131,10 +128,9 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
     }
 
     final picked = <String>{};
-    final go = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final go = await showAppSheet<bool>(
+      context,
+      scrollable: false,
       builder: (ctx) => StatefulBuilder(
         builder: (c, setSheet) => SafeArea(
           child: SizedBox(

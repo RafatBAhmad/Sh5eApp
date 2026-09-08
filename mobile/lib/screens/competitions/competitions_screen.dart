@@ -49,10 +49,9 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
     DateTime? end;
     String? image;
 
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final saved = await showAppSheet<bool>(
+      context,
+      scrollable: false,
       builder: (sheetContext) => StatefulBuilder(
         builder: (ctx, setSheet) => Padding(
           padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
@@ -226,10 +225,9 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
     String? image = c['image']?.toString();
     var imageTouched = false;
 
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final saved = await showAppSheet<bool>(
+      context,
+      scrollable: false,
       builder: (sheetContext) => StatefulBuilder(
         builder: (ctx, setSheet) => Padding(
           padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
@@ -514,10 +512,9 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
         (details['leaderboard'] as List? ?? [])
             .map((e) => Map<String, dynamic>.from(e)));
 
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    await showAppSheet(
+      context,
+      scrollable: false,
       builder: (ctx) => DraggableScrollableSheet(
         initialChildSize: 0.75,
         expand: false,

@@ -67,10 +67,9 @@ class _PlanScheduleScreenState extends State<PlanScheduleScreen> {
   Future<void> _itemActions(PlanProgress s, PlanItem item) async {
     if (!_canEdit) return;
     final provider = context.read<StudyPlanProvider>();
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    await showAppSheet(
+      context,
+      scrollable: false,
       builder: (sheetCtx) => SafeArea(
         child: SingleChildScrollView(
           child: Column(

@@ -99,10 +99,9 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
   /// تعديل نتيجة سُجّلت بالخطأ (تُزامَن الشهادة مع النتيجة الجديدة)
   Future<void> _amendResult() async {
     final r = _recitation!;
-    final edited = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final edited = await showAppSheet<Map<String, dynamic>>(
+      context,
+      scrollable: false,
       builder: (context) => _ResultSheet(
         initialPassed: r.result?.passed ?? true,
         initialGrade: r.result?.grade,
@@ -244,10 +243,9 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
         .where((u) => '${u['_id']}' != r.studentId)
         .toList();
 
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final saved = await showAppSheet<bool>(
+      context,
+      scrollable: false,
       builder: (ctx) => StatefulBuilder(
         builder: (c, setSheet) => SafeArea(
           child: SingleChildScrollView(
@@ -417,10 +415,9 @@ class _RecitationDetailsScreenState extends State<RecitationDetailsScreen> {
   }
 
   Future<void> _recordResult() async {
-    final result = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final result = await showAppSheet<Map<String, dynamic>>(
+      context,
+      scrollable: false,
       builder: (context) => _ResultSheet(rules: _rules),
     );
     if (result == null || !mounted) return;

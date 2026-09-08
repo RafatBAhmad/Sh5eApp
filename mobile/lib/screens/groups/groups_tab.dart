@@ -46,10 +46,8 @@ class _GroupsTabState extends State<GroupsTab> {
     final nameController = TextEditingController();
     String? teacherId = teachers.first.id;
 
-    final confirmed = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final confirmed = await showAppSheet<bool>(
+      context,
       builder: (sheetContext) => Padding(
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(sheetContext).viewInsets.bottom,

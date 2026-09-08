@@ -78,8 +78,8 @@ class _ProfileTabState extends State<ProfileTab> {
       return;
     }
 
-    final choice = await showModalBottomSheet<String>(
-      context: context,
+    final choice = await showAppSheet<String>(
+      context,
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,

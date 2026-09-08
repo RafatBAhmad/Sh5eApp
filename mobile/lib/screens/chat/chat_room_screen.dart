@@ -437,12 +437,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   }
 
   void _attachMenu() {
-    showModalBottomSheet(
-      context: context,
+    showAppSheet(
+      context,
+      scrollable: false,
       // القائمة صارت ستّة بنودٍ بعد التصوير المباشر، والورقة المعتادة
       // تُقصَر على تسعة أسداس الشاشة فتُقتطع — فنطلقها ونجعلها تُمرَّر
-      isScrollControlled: true,
-      useSafeArea: true,
       builder: (_) => SafeArea(
         child: SingleChildScrollView(
           child: Column(
@@ -527,8 +526,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   /// اختيار خلفية المحادثات — تخصّ الجهاز وتسري على كل المحادثات
   Future<void> _backgroundSheet() async {
     final settings = context.read<SettingsProvider>();
-    await showModalBottomSheet(
-      context: context,
+    await showAppSheet(
+      context,
       builder: (sheetCtx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -600,10 +599,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     var presetsTab = stickers.isEmpty;
     if (!mounted) return;
 
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    await showAppSheet(
+      context,
+      scrollable: false,
       builder: (sheetCtx) => StatefulBuilder(
         builder: (ctx, setSheet) {
           Future<void> importInto(
@@ -894,10 +892,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
         '📿', '🕌', '🕋', '📖', '🌙', '☪️',
       ],
     };
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    showAppSheet(
+      context,
+      scrollable: false,
       builder: (_) => SafeArea(
         child: SizedBox(
           // نصف الشاشة: تكفي لعرض بابٍ كاملٍ بلا أن تحجب المحادثة كلّها
@@ -956,8 +953,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
         ? [m.pollQuestion ?? '', ...m.pollOptions].join('\n').trim()
         : m.text.trim();
     final links = extractLinks(copyable);
-    showModalBottomSheet(
-      context: context,
+    showAppSheet(
+      context,
       builder: (_) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1250,10 +1247,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     }
 
     var query = '';
-    final chosen = await showModalBottomSheet<ChatRoom>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final chosen = await showAppSheet<ChatRoom>(
+      context,
+      scrollable: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) {
           final shown = query.isEmpty
@@ -1349,8 +1345,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
 
   /// إبلاغ عن رسالة: يختار السبب ثم يُرسل إلى إدارة الدار.
   Future<void> _reportMessage(ChatMessage m) async {
-    final reason = await showModalBottomSheet<String>(
-      context: context,
+    final reason = await showAppSheet<String>(
+      context,
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1523,10 +1519,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
       );
     }
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    showAppSheet(
+      context,
+      scrollable: false,
       builder: (_) => SafeArea(
         child: ListView(
           shrinkWrap: true,
@@ -1571,10 +1566,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
         .where((uid) => !voted.contains(uid))
         .toList();
 
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    showAppSheet(
+      context,
+      scrollable: false,
       builder: (_) => SafeArea(
         child: ListView(
           shrinkWrap: true,
@@ -1643,8 +1637,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   void _showReactors(ChatMessage m) {
     final groups = m.reactionGroups;
     final names = _room?.memberNames ?? const {};
-    showModalBottomSheet(
-      context: context,
+    showAppSheet(
+      context,
+      scrollable: false,
       builder: (_) => SafeArea(
         child: ListView(
           shrinkWrap: true,
@@ -1712,8 +1707,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     if (r == null) return;
     // الخروج متاح في المحادثات الجماعية فقط — الثنائية ليست "مجموعة" تُغادَر
     final canLeave = r.type != 'private';
-    await showModalBottomSheet(
-      context: context,
+    await showAppSheet(
+      context,
       builder: (_) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1849,8 +1844,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   void _showMembers(ChatRoom r) {
     // منشئ المجموعة يضمّ ويُخرج بلا حاجة لصلاحية إشراف على الدار
     final canEdit = r.type == 'custom' && _isRoomAdmin;
-    showModalBottomSheet(
-      context: context,
+    showAppSheet(
+      context,
+      scrollable: false,
       builder: (_) => SafeArea(
         child: ListView(
           shrinkWrap: true,

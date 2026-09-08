@@ -54,10 +54,9 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
   /// و[existing] تصل كاملةً من `getStudentPlan` (بلا `select`)، فتُفتح
   /// في المحرّر كما تُفتح خطةُ الحلقة تماماً.
   Future<void> _editIndividualPlan([Map<String, dynamic>? existing]) async {
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final saved = await showAppSheet<bool>(
+      context,
+      scrollable: false,
       builder: (_) => PlanForm(
         studentId: widget.studentId,
         existing: existing,
