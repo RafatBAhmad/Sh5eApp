@@ -295,6 +295,26 @@ instituteSchema.methods.subscriptionSummary = function() {
   };
 };
 
+/**
+ * **طلبٌ معلَّقٌ واحدٌ لكلّ صاحب — بحُكم القاعدة لا بفحصٍ في الشيفرة.**
+ *
+ * فالفحصُ قبل الإنشاء «انظر أله طلبٌ معلَّق ثم أنشئ» سباقٌ مكشوف:
+ * طلبان متزامنان يجتازانه معاً قبل أن توجد الدارُ الأولى، فيصير له
+ * معلَّقان — وهي الحالُ بعينها التي وُضعت القاعدةُ لمنعها. والفهرسُ
+ * الفريد يحسمها حيث لا يُسبَق: في قاعدة البيانات.
+ *
+ * وهو جزئيٌّ على المعلَّقة وحدها، فلا يمنع أحداً أن يملك دُوراً مقبولةً
+ * عدداً — وذاك مقصود.
+ */
+instituteSchema.index(
+  { owner: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { approvalStatus: 'pending' },
+    name: 'one_pending_request_per_owner'
+  }
+);
+
 const Institute = mongoose.model('Institute', instituteSchema);
 
 module.exports = Institute;

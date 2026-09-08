@@ -86,16 +86,34 @@ exports.createInstitute = async (req, res) => {
       );
     }
 
-    const institute = await Institute.create({
-      name: name.trim(),
-      description,
-      logo,
-      inviteCode: await newUniqueInviteCode(),
-      inviteCodeExpiresAt: inviteExpiry(),
-      owner: req.user._id,
-      approvalStatus: 'pending',      // بانتظار موافقة إدارة التطبيق
-      requestedBy: req.user._id
-    });
+    /**
+     * **والفحصُ أعلاه ليس ذرّياً مع الإنشاء.** طلبان متزامنان من صاحبٍ
+     * واحد يجتازانه معاً قبل أن توجد الدارُ الأولى، فيصير له معلَّقان —
+     * وهي الحالُ بعينها التي وُضعت القاعدةُ لمنعها. والفهرسُ الجزئيُّ
+     * الفريد على `(owner, pending)` يحسمها في القاعدة، فيسقط الثاني
+     * على مفتاحٍ مكرَّر — وهو ليس خطأَ خادمٍ بل الجوابُ نفسُه.
+     */
+    let institute;
+    try {
+      institute = await Institute.create({
+        name: name.trim(),
+        description,
+        logo,
+        inviteCode: await newUniqueInviteCode(),
+        inviteCodeExpiresAt: inviteExpiry(),
+        owner: req.user._id,
+        approvalStatus: 'pending',      // بانتظار موافقة إدارة التطبيق
+        requestedBy: req.user._id
+      });
+    } catch (error) {
+      if (error.code === 11000) {
+        return res.status(400).json({
+          success: false,
+          message: 'لك طلبُ دارٍ قيد المراجعة — انتظر البتَّ فيه قبل طلب أخرى'
+        });
+      }
+      throw error;
+    }
 
     // إضافة عضوية المدير وتفعيلها كدار نشطة (لكنها معطّلة حتى الموافقة)
     const membership = { institute: institute._id, role: 'super_admin', group: null };

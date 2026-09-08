@@ -37,12 +37,21 @@ const surahsOf = (item) => {
   return surahLabel(item.fromPage, item.toPage);
 };
 
-/** المدى ومعه السورة: «الصفحة ٥٤٢ — المجادلة» */
-const fullLabel = (item) => {
+/**
+ * الوصفُ بأجزائه في قراءةٍ واحدة: المدى، والسور، والمجموعُ بينهما.
+ *
+ * ومن أراد الاثنين معاً — كما يفعل كشفُ الحضور — أخذهما من هنا ولم
+ * يُعِد الحساب: قراءةُ السور فيها بحثٌ في جدول الصفحات، فمضاعفتُها
+ * لكل طالبٍ في الكشف عملٌ بلا ثمرة.
+ */
+const labelParts = (item) => {
   const range = rangeOf(item);
-  if (!range) return '';
+  if (!range) return { range: '', surahs: '', label: '' };
   const surahs = surahsOf(item);
-  return surahs ? `${range} — ${surahs}` : range;
+  return { range, surahs, label: surahs ? `${range} — ${surahs}` : range };
 };
 
-module.exports = { rangeOf, surahsOf, fullLabel };
+/** المدى ومعه السورة: «الصفحة ٥٤٢ — المجادلة» */
+const fullLabel = (item) => labelParts(item).label;
+
+module.exports = { rangeOf, surahsOf, fullLabel, labelParts };

@@ -3,7 +3,7 @@ const Group = require('../models/Group');
 const Institute = require('../models/Institute');
 const User = require('../models/User');
 const logger = require('../utils/logger');
-const { fullLabel, surahsOf } = require('../utils/planLabel');
+const { labelParts } = require('../utils/planLabel');
 const { scoreFromErrors, cleanErrors, rulesOf } = require('../utils/grading');
 const { notify } = require('../utils/notify');
 const SessionExcuse = require('../models/SessionExcuse');
@@ -448,8 +448,12 @@ exports.getAttendance = async (req, res) => {
 };
 
 /** ما يُعرَض من لقاءٍ في كشف الحضور */
-const plannedItem = (item) => (item
-  ? {
+const plannedItem = (item) => {
+  if (!item) return null;
+  // قراءةٌ واحدة للوصف: الكشفُ يبني هذا لكل طالبٍ في الحلقة مرّتين
+  // (مقرَّرُ اليوم وواجبُ ما بعده)، فحسابُ السور مرّتين لكلٍّ عبثٌ
+  const { label, surahs } = labelParts(item);
+  return {
       index: item.index,
       type: item.type,
       fromPage: item.fromPage,
@@ -463,10 +467,10 @@ const plannedItem = (item) => (item
       // فيفتح الشيخُ الكشفَ ليُسجّل ولا يعرف ما يُسمَّع حتى يفتح المصحف.
       // وبطاقةُ اللقاء تقولها كاملةً منذ اليوم الأول — فاختلف الوصفان
       // على الشيء الواحد. ووصفُهما اليومَ واحدٌ في `planLabel`.
-      label: fullLabel(item),
-      surahs: surahsOf(item)
-    }
-  : null);
+      label,
+      surahs
+  };
+};
 
 /**
  * مقرّرُ اليوم من الخطة لكل طالبٍ في الكشف، ومعه واجبُ ما بعده.
