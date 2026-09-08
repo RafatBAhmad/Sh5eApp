@@ -68,6 +68,9 @@ class _ProfileTabState extends State<ProfileTab> {
 
     final lines = <String>[];
     String hint = '';
+    // الرمزُ كاملاً يُنسَخ ولا يُعرَض: به يُرسَل إشعارٌ تجريبيّ من لوحة
+    // فايربيس مباشرةً، فيُعرَف أفي الخادم العلّةُ أم في ما قبله
+    String fullToken = '';
     try {
       final push = PushNotificationService();
       await push.init();
@@ -76,9 +79,10 @@ class _ProfileTabState extends State<ProfileTab> {
           : '• التطبيق: تعذّرت التهيئة على هذا الجهاز');
 
       final token = await push.getToken();
+      fullToken = token ?? '';
       lines.add(token == null || token.isEmpty
           ? '• رمز الجهاز: لم يصدر بعدُ'
-          : '• رمز الجهاز: صدر');
+          : '• رمز الجهاز: صدر (${token.length} حرفاً)');
 
       // ويُعاد تسجيلُه قبل السؤال: رمزٌ صدر ولم يبلغ الخادمَ يبدو غياباً
       await push.registerDeviceToken();
@@ -129,8 +133,9 @@ class _ProfileTabState extends State<ProfileTab> {
           TextButton(
             onPressed: () {
               Clipboard.setData(ClipboardData(
-                  text: '${lines.join('\n')}\n$hint'));
-              showAppSnackBar(ctx, 'نُسخت نتيجةُ الفحص');
+                  text: '${lines.join('\n')}\n$hint'
+                      '${fullToken.isEmpty ? '' : '\n\nرمز الجهاز:\n$fullToken'}'));
+              showAppSnackBar(ctx, 'نُسخت نتيجةُ الفحص ورمزُ الجهاز');
             },
             child: const Text('انسخ'),
           ),

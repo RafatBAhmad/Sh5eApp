@@ -219,7 +219,22 @@ class _Sh5eAppState extends State<Sh5eApp> {
     _authProvider.addListener(_consumePendingDeepLink);
 
     // التحقق من الجلسة المحفوظة عند الإقلاع، ثم تنفيذ وجهة مؤجَّلة إن وُجدت
-    _authProvider.checkAuth().then((_) => _consumePendingDeepLink());
+    _authProvider.checkAuth().then((_) {
+      _consumePendingDeepLink();
+      // **ورمزُ الجهاز يُجدَّد في كلّ إقلاع لا عند الدخول وحده.**
+      //
+      // كان لا يُسجَّل إلا في لحظة تسجيل الدخول، ومن دخل مرّةً وبقي
+      // داخلاً سنةً لا يُسجَّل رمزُه ثانيةً أبداً. وفي تلك اللحظة بعينها
+      // قد لا يكون الرمزُ صالحاً: iOS يمنح رمزَ APNs بعد الإقلاع بلحظات
+      // (انظر `_awaitApnsToken`)، وقد يتبدّل الرمزُ بعدها فلا يبلغ
+      // الخادمَ إن كان التطبيق مغلقاً حين تبدّل.
+      //
+      // فيبقى عند الخادم رمزٌ ميّت، ويُرسِل إليه فلا يصل شيء — والتطبيق
+      // في يد صاحبه يعمل ويعرض إشعاراته من الواجهة فيظنّ الأمرَ بخير.
+      if (_authProvider.isAuthenticated) {
+        PushNotificationService().registerDeviceToken();
+      }
+    });
 
     // تهيئة الإشعارات بعد رسم أول إطار حتى لا تُبطئ ظهور الواجهة
     WidgetsBinding.instance.addPostFrameCallback((_) {
