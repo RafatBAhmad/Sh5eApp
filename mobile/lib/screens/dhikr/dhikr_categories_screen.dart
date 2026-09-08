@@ -285,7 +285,8 @@ class _RemindersSheetState extends State<_RemindersSheet> {
     );
   }
 
-  /// «فعّل المواقيت المعتادة» — الصباحُ والمساءُ والنوم بساعاتها
+  /// ردُّ الصباحِ والمساءِ والنومِ إلى ساعاتها المعتادة — لمن أطفأها
+  /// كلَّها ثم عاد يريدها
   Future<void> _enableDefaults() async {
     for (final category in widget.categories) {
       final preset = DhikrReminders.defaults[category.key];
@@ -317,7 +318,8 @@ class _RemindersSheetState extends State<_RemindersSheet> {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
           child: Text(
-            'يُنبِّهك الجهازُ في وقته كلَّ يوم — بلا اتصالٍ ولا حساب.',
+            'يُنبِّهك الجهازُ في وقته كلَّ يوم — بلا اتصالٍ ولا حساب.\n'
+            'والمواقيتُ المعتادة قائمةٌ، فبدِّلها أو أطفئها كما تشاء.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12, color: Colors.grey[600]),
           ),
@@ -329,7 +331,7 @@ class _RemindersSheetState extends State<_RemindersSheet> {
               width: double.infinity,
               child: OutlinedButton.icon(
                 icon: const Icon(Icons.alarm_add_outlined, size: 18),
-                label: const Text('فعّل المواقيت المعتادة'),
+                label: const Text('أعِد المواقيت المعتادة'),
                 onPressed: _enableDefaults,
               ),
             ),

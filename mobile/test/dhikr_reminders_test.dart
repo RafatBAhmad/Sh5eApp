@@ -95,11 +95,20 @@ void main() {
       expect(DhikrReminders.defaults['sleep']!.label, '10:00 م');
     });
 
-    // تذكيرٌ في الخامسة فجراً لم يطلبه أحدٌ إزعاجٌ لا خدمة
-    test('معطَّلةٌ حتى يُشعلها صاحبُها', () {
+    // هذه أوقاتُها المعروفة: تقوم من أوّل مرّة، ومن لم يُردها أطفأها
+    test('قائمةٌ لا تنتظر إشعالاً', () {
       for (final r in DhikrReminders.defaults.values) {
-        expect(r.enabled, isFalse);
+        expect(r.enabled, isTrue);
       }
+    });
+
+    // والإطفاءُ المحفوظ يعلو الافتراضيَّ، وإلّا عاد في كلّ إقلاع
+    test('الإطفاءُ يُكتب صريحاً فيَغلِب', () {
+      final off = DhikrReminders.defaults['sleep']!.copyWith(enabled: false);
+      final saved = DhikrReminder.fromJson(off.toJson());
+      expect(saved!.enabled, isFalse);
+      expect(({...DhikrReminders.defaults, 'sleep': saved})['sleep']!.enabled,
+          isFalse);
     });
   });
 }

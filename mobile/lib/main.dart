@@ -178,8 +178,13 @@ class _Sh5eAppState extends State<Sh5eApp> {
   /// الجدولة تقع بتوقيت غرينتش فإنّ إعادتها تُصلح انحرافَ الساعة الذي
   /// يُحدثه تبديلُ التوقيت الصيفيّ. والعناوينُ تُقرأ من الأصل المرفق
   /// فلا تنتظر شبكةً ولا حساباً.
+  ///
+  /// **وبعد تهيئة الإشعارات لا قبلها**: المواقيتُ المعتادة قائمةٌ من أوّل
+  /// مرّة، والتهيئةُ هي التي تستأذن النظامَ في العرض. فلو سبقتها الجدولةُ
+  /// لَجُدولت مواعيدُ اليوم الأوّل قبل أن يُبَتّ الإذن.
   Future<void> _rescheduleDhikrReminders() async {
     try {
+      await PushNotificationService().init();
       final bundle = await DhikrService.instance.load();
       await DhikrReminders.instance.rescheduleAll({
         for (final c in bundle.categories) c.key: c.title,
@@ -219,6 +224,8 @@ class _Sh5eAppState extends State<Sh5eApp> {
     // تهيئة الإشعارات بعد رسم أول إطار حتى لا تُبطئ ظهور الواجهة
     WidgetsBinding.instance.addPostFrameCallback((_) {
       PushNotificationService().init();
+      // وهذه تنتظر تلك في داخلها — و`init` تُنفَّذ مرّةً واحدة مهما
+      // نودِيت، فنداؤها هنا إفصاحٌ لا تكرار
       _rescheduleDhikrReminders();
     });
   }
