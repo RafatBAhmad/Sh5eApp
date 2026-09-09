@@ -521,8 +521,12 @@ class ChatService {
     }, preview: '🎬 فيديو', room: room);
   }
 
+  /// و[waveform] أعمدةُ الصوت كما التُقطت عند التسجيل (٠–١٠٠).
+  ///
+  /// تُرسَل مع الرسالة لأنّ اشتقاقها عند العرض يقتضي فكَّ ترميز الصوت في
+  /// كلّ هاتفٍ يفتح المحادثة. وأربعون عدداً صغيراً ثمنٌ زهيدٌ لذلك.
   Future<void> sendVoice(String chatId, File file, int durationMs,
-      {ChatRoom? room, ChatMessage? replyTo}) async {
+      {ChatRoom? room, ChatMessage? replyTo, List<int> waveform = const []}) async {
     final url = await _upload(chatId, file, 'voice', 'm4a');
     await _appendMessage(chatId, {
       'senderId': myUid,
@@ -531,6 +535,7 @@ class ChatService {
       'type': 'voice',
       'mediaUrl': url,
       'durationMs': durationMs,
+      if (waveform.isNotEmpty) 'waveform': waveform,
       'createdAt': FieldValue.serverTimestamp(),
       'readBy': [myUid],
       'reactions': {},
