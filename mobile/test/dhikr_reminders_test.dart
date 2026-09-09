@@ -70,12 +70,22 @@ void main() {
           DhikrReminders.notificationId('morning'));
     });
 
+    // **وأبوابُ البذرة كلُّها** لا عيّنةٌ منها: تصادمُ معرّفين يجعل
+    // موعداً يمحو موعداً بلا خطأ يظهر — فيُقاس على الأسماء الحقيقيّة،
+    // ومن زاد باباً في `dhikrSeed.js` زاده هنا فيُقاس معها
     test('يفترق بافتراق الأبواب', () {
-      final ids = {
-        for (final k in ['morning', 'evening', 'sleep', 'jazariyyah', 'nawawi40'])
-          DhikrReminders.notificationId(k)
-      };
-      expect(ids, hasLength(5));
+      const keys = [
+        'morning',
+        'evening',
+        'after_prayer',
+        'sleep',
+        'istikhara',
+        'tasbih',
+        'nawawi40',
+        'jazariyyah',
+      ];
+      final ids = {for (final k in keys) DhikrReminders.notificationId(k)};
+      expect(ids, hasLength(keys.length));
     });
 
     // مدىً خاصّ لا تزاحمه إشعاراتُ المحادثات ولا الدار
