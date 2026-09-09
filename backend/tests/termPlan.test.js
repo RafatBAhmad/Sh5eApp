@@ -449,7 +449,7 @@ describe('الخطة الفصلية', () => {
       expect(res.body.data.unitKind).toBe('page');
       for (const item of res.body.data.items) {
         expect(item.pages).toBe(1);
-        expect(item.fromHalf).toBeUndefined();
+        expect(item.fromHalf == null).toBe(true);
       }
     });
   });

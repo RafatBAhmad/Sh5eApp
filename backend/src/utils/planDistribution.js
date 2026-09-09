@@ -204,8 +204,33 @@ function halfSequence(pages) {
   return out;
 }
 
+/**
+ * **مسحُ وسومِ المكاييل** — يسبق كلَّ وسمٍ جديد.
+ *
+ * فالمكاييلُ الثلاثة تتبادل على اللقاء الواحد: `unitKind` يُشتقّ في كلّ
+ * إعادة توليدٍ من الكمية وعدد اللقاءات، فخطةٌ بالأنصاف تعود صفحاتٍ إن
+ * قلّت لقاءاتُها. وكان كلُّ واسمٍ يكتب وسمَه ولا يمحو وسمَ غيره، فيبقى
+ * على اللقاء وسمُ مكيالٍ لم يعد له — ووصفُه يُقرأ من الوسم لا من
+ * `unitKind`: `rangeOf` تراه موسوماً بنصفٍ فتقول «الصفحات ٣٤٢
+ * (الأسفل)-٣٤٥» لمدىً صار صفحاتٍ كاملة، و`surahsOf` تراه موسوماً بآيةٍ
+ * فتقول «المجادلة ١–٦» لمثله.
+ *
+ * فيُمحى ما كان قبل أن يُكتب ما صار: لا يجتمع على لقاءٍ وسمان.
+ */
+const clearMarks = (item) => {
+  item.fromAyah = null;
+  item.toAyah = null;
+  item.newFromAyah = null;
+  item.newToAyah = null;
+  item.fromHalf = null;
+  item.toHalf = null;
+  item.newFromHalf = null;
+  item.newToHalf = null;
+};
+
 /** لقاءٌ فارغ: بقي في الجدول ولم يبقَ له مقرّر (أتمّ الطالب كميته مبكراً) */
 const emptyAt = (item, page) => {
+  clearMarks(item);
   item.fromPage = page;
   item.toPage = page;
   item.newFromPage = page;
@@ -241,6 +266,7 @@ const emptyHalfAt = (item, id) => {
  * كلّ الشاشات. و`units` عددُ الأنصاف، وبه وحده تُقسَم المواضع.
  */
 const stampHalves = (item, fromId, toId, size) => {
+  clearMarks(item);
   item.fromHalf = halfIndexOf(fromId);
   item.toHalf = halfIndexOf(toId);
   item.newFromHalf = item.fromHalf;
@@ -256,6 +282,7 @@ const stampHalves = (item, fromId, toId, size) => {
 
 /** ووسمُ لقاءٍ بمقرَّرِه آياتٍ: من آيةٍ إلى آية، وصفحاتُه كسرٌ منها */
 const stampAyahs = (item, fromAyah, toAyah, size) => {
+  clearMarks(item);
   item.fromAyah = fromAyah;
   item.toAyah = toAyah;
   item.newFromAyah = fromAyah;
@@ -539,6 +566,8 @@ function redistribute(items, cfg = {}) {
       cursor += size;
       left -= size;
     } else {
+      // والقسمةُ بالصفحات لا وسمَ لها — فيُمحى ما كان من وسمِ غيرها
+      clearMarks(item);
       const from = seq[cursor];
       const to = seq[cursor + size - 1];
       item.fromPage = from;

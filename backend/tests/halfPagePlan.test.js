@@ -92,7 +92,11 @@ describe('توزيع الأنصاف', () => {
   it('والقسمةُ بالصفحات لا تُوسَم بأنصاف', () => {
     const r = buildMeetings({ firstPage: 342, lastPage: 344, meetings: 3 });
     for (const item of r.items) {
-      expect(item.fromHalf).toBeUndefined();
+      // ولا فرقَ بين `null` و`undefined` هنا: كلاهما «لا وسمَ»، والحكمُ
+      // في الوصف لا في شكل الحقل
+      expect(item.fromHalf == null).toBe(true);
+      expect(item.toHalf == null).toBe(true);
+      expect(rangeOf(item)).toBe(`الصفحة ${item.fromPage}`);
       expect(item.pages).toBe(1);
     }
   });
@@ -132,6 +136,69 @@ describe('إعادةُ التوزيع بالأنصاف', () => {
   it('ولا يُغيَّر شيءٌ إن لم يتعثّر شيء', () => {
     const r = buildMeetings(cfg);
     expect(redistribute(r.items, cfg).changed).toBe(0);
+  });
+});
+
+/**
+ * **ولا يجتمع على لقاءٍ وسمان.**
+ *
+ * المكاييلُ الثلاثة تتبادل على الجدول الواحد: `unitKind` يُشتقّ في كلّ
+ * إعادة توليدٍ من الكمية وعدد اللقاءات، فخطةٌ بالأنصاف تعود صفحاتٍ إن
+ * قلّت لقاءاتُها وتعود أنصافاً إن كثرت. وكان كلُّ واسمٍ يكتب وسمَه ولا
+ * يمحو وسمَ غيره، فيبقى على اللقاء وسمُ مكيالٍ لم يعد له.
+ *
+ * والوصفُ يُقرأ من الوسم لا من `unitKind` — في الخادم وفي الهاتف سواءً —
+ * فيُقال «الصفحات ٣٤٢ (الأسفل)-٣٤٥» لمدىً صار صفحاتٍ كاملة.
+ */
+describe('تبادلُ المكاييل على الجدول', () => {
+  // والمكيالُ يُشتقّ لا يُكتب: `regenerate` يمحو `unitKind` حين تكفي
+  // الصفحات ويكتبه حين تفيض اللقاءات — فهكذا يُصاغ الطرفان هنا
+  const half = { firstPage: 342, lastPage: 346, meetings: 8, unitKind: 'half' };
+  const page = { firstPage: 342, lastPage: 346, meetings: 3 };
+
+  it('من الأنصاف إلى الصفحات: يُمحى وسمُ النصف', () => {
+    const r = buildMeetings(half);
+    expect(r.items[0].fromHalf).toBe(0);
+
+    // ثمّ تقلّ اللقاءاتُ عن الصفحات فيعود المكيالُ صفحةً
+    redistribute(r.items, page);
+    for (const item of r.items) {
+      expect(item.fromHalf == null).toBe(true);
+      expect(item.toHalf == null).toBe(true);
+      // ولا يبقى في الوصف أثرُ نصف
+      expect(rangeOf(item)).not.toContain('نصف');
+      expect(rangeOf(item)).not.toContain('الأعلى');
+      expect(rangeOf(item)).not.toContain('الأسفل');
+    }
+  });
+
+  it('ومن الصفحات إلى الأنصاف: يُوسَم ما لم يكن موسوماً', () => {
+    const r = buildMeetings(page);
+    for (const item of r.items) expect(item.fromHalf == null).toBe(true);
+
+    // ثمّ تكثر اللقاءاتُ فتُقسَم الصفحةُ نصفين
+    const many = { ...half, meetings: r.items.length };
+    redistribute(r.items, many);
+    for (const item of r.items) {
+      expect(item.fromHalf == null).toBe(false);
+      expect(item.toHalf == null).toBe(false);
+    }
+  });
+
+  // والآيةُ كذلك: لا تجتمع مع النصف على لقاءٍ واحد
+  it('ولا يجتمع وسمُ الآية ووسمُ النصف', () => {
+    const ayah = { firstPage: 342, lastPage: 346, meetings: 40, unitKind: 'ayah' };
+    const r = buildMeetings(ayah);
+    expect(r.items[0].fromAyah).toBeTruthy();
+
+    redistribute(r.items, half);
+    for (const item of r.items) {
+      expect(item.fromAyah == null).toBe(true);
+      expect(item.toAyah == null).toBe(true);
+    }
+
+    redistribute(r.items, ayah);
+    for (const item of r.items) expect(item.fromHalf == null).toBe(true);
   });
 });
 

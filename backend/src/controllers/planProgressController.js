@@ -986,24 +986,54 @@ exports.updateItem = async (req, res) => {
       item.toPage = to;
       item.pages = to - from + 1;
       item.part = partOfPage(to);
-      // **والآياتُ تتبع المدى المكتوب.** الجدولُ المقسومُ بالآيات يحمل
-      // `fromAyah`/`toAyah`/`units`، فلو أُبقيت على قديمها بعد تحرير
-      // المدى بيد الشيخ لَبقي الوصفُ يقول «المجادلة ١–٦» وقد صار المدى
-      // صفحتين — والوصفُ يُقرأ من الآيتين قبل الصفحتين. فإن حُرِّر المدى
-      // فالمقرَّرُ صفحاتٌ كاملة: من أوّل آيةٍ في أوّلها إلى آخر آيةٍ في
-      // آخرها، وعددُ الآيات بينهما هو المكيال.
-      if (item.fromAyah || item.toAyah || item.units != null) {
+      /**
+       * **والوسمُ يتبع المدى المكتوب.**
+       *
+       * الجدولُ المقسومُ بآيةٍ أو بنصفٍ يحمل وسمَه، فلو أُبقي على قديمه
+       * بعد تحرير المدى بيد الشيخ لَبقي الوصفُ يقول «المجادلة ١–٦» وقد
+       * صار المدى صفحتين — والوصفُ يُقرأ من الوسم قبل الصفحتين.
+       *
+       * وكان المكيالُ يُعرَف بـ`units != null`، وهو **ليس علامةَ آيات**:
+       * القسمةُ بالصفحات تكتبه أيضاً (عددَ صفحات)، والقسمةُ بالأنصاف
+       * تكتبه (عددَ أنصاف). فكان تحريرُ مدىً في جدولٍ مقسومٍ بالصفحات
+       * يَسِمُه بآياتٍ لم تكن فيه — فيصير وصفُه «المجادلة ١–٦»؛ وتحريرُ
+       * مدىً في جدولٍ مقسومٍ بالأنصاف يكتب في `units` **عددَ آيات**
+       * (مئاتٍ) وهو يُقرأ في إعادة التوزيع عددَ أنصاف، فتفسد القسمةُ
+       * كلُّها بعده.
+       *
+       * فيُعرَف المكيالُ بوسمِه هو، والمكتوبُ صفحاتٌ كاملة:
+       *   بالآيات — من أوّل آيةٍ في أوّل صفحةٍ إلى آخر آيةٍ في آخرها.
+       *   بالأنصاف — لا نصفَ في صفحاتٍ كاملة، فيُمحى الوسمُ ويبقى
+       *              المكيالُ أنصافاً (صفحةٌ = نصفان) كي تستقيم القسمة.
+       *   بالصفحات — عددُ صفحاته.
+       */
+      const pageCount = to - from + 1;
+      const wasAyah = item.fromAyah != null || item.toAyah != null;
+      const wasHalf = item.fromHalf != null || item.toHalf != null;
+      if (wasAyah) {
         const head = pageAyahs(from);
         const tail = pageAyahs(to);
         if (head && tail) {
           item.fromAyah = head.first;
           item.toAyah = tail.last;
+          item.newFromAyah = head.first;
+          item.newToAyah = tail.last;
           item.units = tail.last - head.first + 1;
         } else {
           item.fromAyah = null;
           item.toAyah = null;
+          item.newFromAyah = null;
+          item.newToAyah = null;
           item.units = null;
         }
+      } else if (wasHalf) {
+        item.fromHalf = null;
+        item.toHalf = null;
+        item.newFromHalf = null;
+        item.newToHalf = null;
+        item.units = pageCount * 2;
+      } else if (item.units != null) {
+        item.units = pageCount;
       }
       if (item.type === 'new') {
         // الجديد لا يتجاوز المدى المعروض
