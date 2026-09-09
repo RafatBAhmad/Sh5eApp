@@ -107,6 +107,35 @@ jobs:
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
           echo "$PROFILE_B64" | base64 --decode > ~/Library/MobileDevice/Provisioning\ Profiles/sh5e.mobileprovision
 
+      # ملفُّ التزويد لقطةٌ تُؤخَذ يومَ يُولَّد، لا مرآةٌ لحال معرّف
+      # التطبيق اليوم. فتفعيلُ خاصيّة الإشعارات عند آبل لا يدخل ملفّاً
+      # وُلِّد قبله — ويبقى ذلك الملفُّ يُوقِّع ويُبنى ويُرفَع ويُنشَر في
+      # المتجر بلا شكوى من أحد، ثم يفشل `registerForRemoteNotifications`
+      # على الجهاز صامتاً: لا خطأ، ولا رمزَ APNs، ولا إشعارَ أبداً.
+      #
+      # فيُقرأ الاستحقاقُ من الملفّ نفسه ويُوقَف البناءُ دونه: صياحٌ في
+      # الدقيقة الأولى خيرٌ من نسخةٍ في المتجر لا تُشعِر أحداً.
+      - name: Verify the profile grants push notifications
+        run: |
+          set -euo pipefail
+          PROFILE=~/Library/MobileDevice/Provisioning\ Profiles/sh5e.mobileprovision
+          security cms -D -i "$PROFILE" > /tmp/profile.plist
+          APS=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:aps-environment' \
+            /tmp/profile.plist 2>/dev/null || true)
+          if [ -z "$APS" ]; then
+            echo "::error::ملفُّ التزويد لا يحمل aps-environment — خاصيّةُ الإشعارات غير مُجازة فيه."
+            echo "::error::فعّل Push Notifications في معرّف التطبيق عند آبل، ثم أعد توليد ملفّ التوزيع"
+            echo "::error::وحدّث السرّ IOS_PROVISIONING_PROFILE. وتفعيلُ الخاصيّة وحده لا يكفي:"
+            echo "::error::الملفُّ لقطةٌ تُؤخَذ يومَ يُولَّد."
+            exit 1
+          fi
+          if [ "$APS" != "production" ]; then
+            echo "::error::aps-environment في ملفّ التزويد = '$APS' والمطلوب 'production'."
+            echo "::error::ملفُّ تطويرٍ لا يُسلِّم إشعاراتِ TestFlight ولا المتجر."
+            exit 1
+          fi
+          echo "✅ ملفُّ التزويد يُجيز الإشعارات (aps-environment=$APS)"
+
       - name: Create ExportOptions.plist
         env:
           TEAM_ID: ${{ secrets.IOS_EXPORT_TEAM_ID }}
