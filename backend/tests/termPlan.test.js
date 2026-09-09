@@ -529,6 +529,60 @@ describe('الخطة الفصلية', () => {
       expect(res.statusCode).toBe(200);
       expect(res.body.data.meetings).toHaveLength(20);
     });
+
+    /**
+     * **وموضعُ النصف يبلغ البطاقة.**
+     *
+     * وهذه البطاقةُ تُنتقى حقولُها بيد (`cardSide`)، فما لم يُكتب فيها
+     * لا يصل وإن كان في الوثيقة. وهي أقربُ شاشةٍ إلى الشيخ في الدرس:
+     * منها يقرأ المقرَّرَ وهو يُسجّل الحضور. فبلا الأنصاف يقرأ «الصفحة
+     * ٣٤٢» لطالبٍ مقرَّرُه نصفُها، ويقرؤها مرّتين متطابقتين في لقاءين
+     * — والهاتفُ يبني المدى من هذه الأرقام لا يقرؤه من الخادم.
+     *
+     * ويُشهَد على **صفرِ** الأعلى خاصّةً: `||` يُسقطه إلى `null` فيصير
+     * النصفُ الأوّلُ بلا وسمٍ والثاني موسوماً، فيُقرأ المدى «الصفحات
+     * ٣٤٢-٣٤٢ (الأسفل)» — وهو أسوأُ من إسقاطهما جميعاً.
+     */
+    it('وبطاقةُ اللقاء تحمل موضعَ النصف — والأعلى صفرٌ لا يسقط', async () => {
+      const term = await makeTermPlan();
+      // ثلاثُ صفحاتٍ على عشرين لقاءً: تفيض اللقاءاتُ فتُقسَم أنصافاً
+      const halfPlan = (await makeCirclePlan(term._id, {
+        tracks: {
+          memorize: {
+            enabled: true,
+            mode: 'quantity',
+            amount: 3,
+            amountUnit: 'page',
+            unit: 'page',
+            from: 342,
+            splitBy: 'half',
+            startFrom: 'plan'
+          },
+          review: { enabled: false }
+        }
+      })).body.data._id;
+      await auth(request(app).post('/api/plan-progress/assign'), fx.teacher)
+        .send({ planId: halfPlan, studentIds: [fx.student.id] });
+
+      const res = await auth(
+        request(app).get(`/api/plan-progress/meetings/${fx.student.id}`),
+        fx.teacher
+      );
+      expect(res.statusCode).toBe(200);
+
+      const sides = res.body.data.meetings
+        .map((m) => m.memorize)
+        .filter((s) => s && Number(s.pages) > 0);
+      expect(sides.length).toBeGreaterThan(0);
+
+      // أعلى الصفحة صفرٌ صريح لا `null`
+      expect(sides[0].fromHalf).toBe(0);
+      expect(sides[0].toHalf).toBe(0);
+      expect(sides[1].fromHalf).toBe(1);
+      // ولا يُقرأ النصفان لقاءين متطابقين
+      expect(sides[0].fromPage).toBe(sides[1].fromPage);
+      expect(sides[0].toHalf).not.toBe(sides[1].toHalf);
+    });
   });
 
   describe('إعادة التوزيع بمضيّ الجلسات', () => {

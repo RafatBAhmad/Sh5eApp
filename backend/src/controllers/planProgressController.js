@@ -743,6 +743,22 @@ const cardSide = (progress, item) => ({
   // ومقرَّرُ الآيات يُرسَل صريحاً ليُعرَض ويُحرَّر
   fromAyah: item.fromAyah || null,
   toAyah: item.toAyah || null,
+  /**
+   * **وموضعُ النصف مثلُه** — وهذه بطاقةٌ تُنتقى حقولُها بيد، فما لم
+   * يُكتب فيها لا يصل وإن كان في الوثيقة.
+   *
+   * وبها يقرأ الشيخُ مقرَّرَ اللقاء وهو يُسجّل الحضور — أقربُ شاشةٍ
+   * إليه في الدرس. فبلا هذه الأربعة يقرأ «الصفحة ٣٤٢» لطالبٍ مقرَّرُه
+   * نصفُها، ويقرؤها مرّتين متطابقتين في لقاءين.
+   *
+   * و`??` لا `||`: أعلى الصفحة **صفر**، فيُسقطه `||` إلى `null` فيصير
+   * النصفُ الأوّلُ بلا وسمٍ والثاني موسوماً — وهو أسوأُ من إسقاطهما
+   * جميعاً، إذ يُقرأ المدى حينئذٍ «الصفحات ٣٤٢-٣٤٢ (الأسفل)».
+   */
+  fromHalf: item.fromHalf ?? null,
+  toHalf: item.toHalf ?? null,
+  newFromHalf: item.newFromHalf ?? null,
+  newToHalf: item.newToHalf ?? null,
   units: item.units == null ? null : item.units,
   testNumber: item.testNumber,
   status: item.status,
