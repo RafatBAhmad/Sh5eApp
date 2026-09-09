@@ -176,7 +176,9 @@ describe('التنبيه اليدويّ', () => {
 
       const his = await notesFor(parent.user.id);
       expect(his).toHaveLength(1);
-      expect(his[0].data.deepLink).toBeFalsy();
+      // و`data` نفسُها تغيب لا تُكتب فارغةً: منغوس لا يحفظ `{}` في حقل
+      // `Mixed`. والمقصودُ ألّا تكون ثَمَّ وجهة، وغيابُ الحقل كلِّه أبلغُ
+      expect(his[0].data?.deepLink).toBeFalsy();
       expect(his[0].title).toContain('محمد');
       expect(his[0].title).toContain('أنس');
     });
