@@ -265,7 +265,12 @@ class _RemindersSheetState extends State<_RemindersSheet> {
       _all[key] ?? const DhikrReminder(hour: 12, minute: 0, enabled: false);
 
   Future<void> _save(DhikrCategory category, DhikrReminder reminder) async {
-    setState(() => _all = {..._all, category.key: reminder});
+    // وقد تُغلق اللوحةُ والاختيارُ في الطريق — منتقي الوقت فوقها،
+    // أو «أعِد المواقيت» يمرّ على الأبواب واحداً بعد واحد. فلا يُرسَم
+    // ما لا شاشةَ له، **ويُحفَظ الاختيارُ على كلّ حال**: إغلاقُ اللوحة
+    // ليس عدولاً عمّا اختار.
+    _all = {..._all, category.key: reminder};
+    if (mounted) setState(() {});
     await DhikrReminders.instance
         .save(category.key, reminder, title: category.title);
   }
