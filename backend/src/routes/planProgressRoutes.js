@@ -36,12 +36,11 @@ router.post(
       .withMessage('الكمية رقمٌ صحيح (١ فأكثر)'),
     body('amountUnit').optional().isIn(['page', 'part'])
       .withMessage('وحدة الكمية غير معروفة'),
-    // isInt لا isFloat: كتلة الاختبار تُقاس بالصفحات فلا تُقبل الكسور
     body('pagesPerMeeting').optional()
       .isFloat({ min: 0.5, max: 20 })
       // نصفاً نصفاً: `isFloat` وحدها تقبل ٠٫٣ وهي لا تُقال في الدرس
       .custom((v) => Number.isInteger(Number(v) * 2))
-      .withMessage('الكمية صفحاتٌ صحيحة من ١ إلى ٢٠'),
+      .withMessage('الكمية أنصافُ صفحاتٍ من نصفٍ إلى عشرين'),
     body('testsPerPart').optional().isInt({ min: 0, max: 10 })
       .withMessage('اختبارات الجزء من صفر إلى عشرة'),
     body('meetings').optional().isInt({ min: 1 })
@@ -119,7 +118,7 @@ router.post(
       .isFloat({ min: 0.5, max: 20 })
       // نصفاً نصفاً: `isFloat` وحدها تقبل ٠٫٣ وهي لا تُقال في الدرس
       .custom((v) => Number.isInteger(Number(v) * 2))
-      .withMessage('الكمية صفحاتٌ صحيحة من ١ إلى ٢٠'),
+      .withMessage('الكمية أنصافُ صفحاتٍ من نصفٍ إلى عشرين'),
     body('testsPerPart').optional().isInt({ min: 0, max: 10 })
       .withMessage('اختبارات الجزء من صفر إلى عشرة'),
     body('to').optional().isInt({ min: 1, max: 604 })

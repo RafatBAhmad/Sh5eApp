@@ -530,7 +530,7 @@ exports.previewSchedule = async (req, res) => {
     if (result.items.length === 0) {
       return res.status(400).json({
         success: false,
-        message: 'راجع المدى والكمية — الكمية صفحاتٌ صحيحة (١ فأكثر)'
+        message: 'راجع المدى والكمية — الكمية أنصافُ صفحاتٍ (نصفُ صفحةٍ فأكثر)'
       });
     }
     res.status(200).json({ success: true, data: result });
@@ -1230,7 +1230,7 @@ exports.regenerate = async (req, res) => {
     if (items.length === 0) {
       return res.status(400).json({
         success: false,
-        message: 'راجع المدى والكمية — الكمية صفحاتٌ صحيحة (١ فأكثر)'
+        message: 'راجع المدى والكمية — الكمية أنصافُ صفحاتٍ (نصفُ صفحةٍ فأكثر)'
       });
     }
 
