@@ -11,6 +11,39 @@ const { surahAyahOf } = require('./ayahs');
  * فجُمع الوصفان في موضعٍ واحد: لا يفترقان بعد اليوم.
  */
 
+/** أوصافُ نصفَي الصفحة كما تُقال */
+const HALF_NAME = ['الأعلى', 'الأسفل'];
+
+/**
+ * **ومقرَّرُ نصفِ الصفحة يُقال نصفاً لا صفحة.**
+ *
+ * أقلُّ ما يُطلَب من طالبٍ نصفُ صفحة، فلا يُكتب له «الصفحة ٣٤٢» وهو
+ * إنّما يحفظ سبعةَ أسطرٍ منها — ولا «الصفحات ٣٤٢-٣٤٣» لمن يحفظ صفحةً
+ * ونصفاً، فيظنّها صفحتين.
+ *
+ * فيُوصَف بما يُطابقه: «نصف صفحة ٣٤٢ (الأعلى)»، و«صفحة ونصف: ٣٤٢
+ * (الأسفل) – ٣٤٣».
+ */
+const halfRange = (item) => {
+  const from = item.newFromPage || item.fromPage;
+  const to = item.newToPage || item.toPage;
+  const fromHalf = item.newFromHalf ?? item.fromHalf;
+  const toHalf = item.newToHalf ?? item.toHalf;
+
+  // نصفٌ واحدٌ في صفحةٍ واحدة
+  if (from === to && fromHalf === toHalf) {
+    return `نصف صفحة ${from} (${HALF_NAME[fromHalf] || ''})`;
+  }
+  // صفحةٌ كاملةٌ لا تُقال نصفين
+  if (from === to && fromHalf === 0 && toHalf === 1) {
+    return `الصفحة ${from}`;
+  }
+  // ومدىً يبدأ أو ينتهي بنصف: يُسمّى طرفاه بأنصافهما
+  const head = fromHalf === 0 ? `${from}` : `${from} (${HALF_NAME[1]})`;
+  const tail = toHalf === 1 ? `${to}` : `${to} (${HALF_NAME[0]})`;
+  return `الصفحات ${head}-${tail}`;
+};
+
 /** مدى اللقاء: «الصفحة ٥٤٢» أو «الصفحات ٥٤٢-٥٤٥»، و`''` لما لا مقرَّرَ له */
 const rangeOf = (item) => {
   if (!item) return '';
@@ -18,6 +51,10 @@ const rangeOf = (item) => {
   const to = item.newToPage || item.toPage;
   const empty = !(Number(item.pages) > 0) && !(Number(item.units) > 0);
   if (!from || !to || empty) return '';
+  // ولا يُوصَف بالأنصاف إلّا من قُسّم بها — وعلامتُه أنّ طرفيه موسومان
+  const halved = (item.newFromHalf ?? item.fromHalf) !== undefined
+    && (item.newToHalf ?? item.toHalf) !== undefined;
+  if (halved) return halfRange(item);
   return from === to ? `الصفحة ${from}` : `الصفحات ${from}-${to}`;
 };
 

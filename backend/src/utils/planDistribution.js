@@ -44,6 +44,10 @@ function sequenceOf(cfg = {}) {
   if (cfg.unitKind === 'ayah') {
     return ayahSequence(sequenceOf({ ...cfg, unitKind: 'page' }));
   }
+  // وبالأنصاف كذلك: المادّةُ واحدةٌ والمكيالُ يدقّ — كلُّ صفحةٍ نصفان
+  if (cfg.unitKind === 'half') {
+    return halfSequence(sequenceOf({ ...cfg, unitKind: 'page' }));
+  }
   /**
    * تسلسلٌ مكتوبٌ صراحةً يسبق كلَّ اشتقاق.
    *
@@ -179,6 +183,27 @@ function pagesOfAyahs(fromAyah, toAyah) {
   return Math.round(sum * 100) / 100;
 }
 
+/**
+ * **مُعرِّفُ نصف الصفحة**: `2P` لأعلاها و`2P+1` لأسفلها.
+ *
+ * وبه يستقيم كلُّ ما بُني على التسلسل بلا تبديل: نصفا الصفحة متتاليان
+ * (`2P` ثم `2P+1`)، وأسفلُ صفحةٍ يليه أعلى التي بعدها (`2P+1` ثم
+ * `2P+2`) — فشرطُ الاتّصال الذي يمنع اللقاءَ أن يعبر بين جزأين يعمل
+ * على الأنصاف كما عمل على الصفحات، وهو `+1` لا غير.
+ */
+const halfId = (page, half) => page * 2 + (half ? 1 : 0);
+const pageOfHalf = (id) => Math.floor(id / 2);
+const halfIndexOf = (id) => id % 2;
+
+/** تسلسلُ الأنصاف من تسلسل الصفحات — لكلِّ صفحةٍ أعلاها ثمّ أسفلها */
+function halfSequence(pages) {
+  const out = [];
+  for (const p of pages) {
+    out.push(halfId(p, 0), halfId(p, 1));
+  }
+  return out;
+}
+
 /** لقاءٌ فارغ: بقي في الجدول ولم يبقَ له مقرّر (أتمّ الطالب كميته مبكراً) */
 const emptyAt = (item, page) => {
   item.fromPage = page;
@@ -198,6 +223,35 @@ const emptyAyahAt = (item, ayah) => {
   item.toAyah = ayah;
   item.newFromAyah = ayah;
   item.newToAyah = ayah;
+};
+
+/** ولقاءٌ فارغ في القسمة بالأنصاف: يُوسَم بنصفه كي لا يلتبس بما بعده */
+const emptyHalfAt = (item, id) => {
+  emptyAt(item, pageOfHalf(id));
+  item.fromHalf = halfIndexOf(id);
+  item.toHalf = item.fromHalf;
+  item.newFromHalf = item.fromHalf;
+  item.newToHalf = item.fromHalf;
+};
+
+/**
+ * ووسمُ لقاءٍ بمقرَّرِه أنصافاً: من نصفٍ إلى نصف.
+ *
+ * و`pages` كسرٌ — نصفٌ لكلّ وحدة — وهو ما تُقاس به السرعةُ وما بقي في
+ * كلّ الشاشات. و`units` عددُ الأنصاف، وبه وحده تُقسَم المواضع.
+ */
+const stampHalves = (item, fromId, toId, size) => {
+  item.fromHalf = halfIndexOf(fromId);
+  item.toHalf = halfIndexOf(toId);
+  item.newFromHalf = item.fromHalf;
+  item.newToHalf = item.toHalf;
+  item.fromPage = pageOfHalf(fromId);
+  item.toPage = pageOfHalf(toId);
+  item.newFromPage = item.fromPage;
+  item.newToPage = item.toPage;
+  item.units = size;
+  item.pages = size / 2;
+  item.part = partOfPage(item.toPage);
 };
 
 /** ووسمُ لقاءٍ بمقرَّرِه آياتٍ: من آيةٍ إلى آية، وصفحاتُه كسرٌ منها */
@@ -237,6 +291,8 @@ function redistribute(items, cfg = {}) {
   const first = Math.trunc(Number(firstPage));
   /** أبالآيات يُقسَم أم بالصفحات؟ — والخوارزمية واحدة، والمكيالُ يختلف */
   const ayahMode = cfg.unitKind === 'ayah';
+  /** أم بالأنصاف؟ — والخوارزميةُ هي هي، والمكيالُ نصفُ صفحة */
+  const halfMode = cfg.unitKind === 'half';
   /**
    * التسلسلُ هو المرجع لا رقمُ الصفحة.
    *
@@ -271,7 +327,7 @@ function redistribute(items, cfg = {}) {
    * وفي الآيات `units` وحده: `pages` كسرٌ لا يُعدّ به موضع.
    */
   const unitsOf = (item) => Math.max(0, Math.trunc(
-    Number(ayahMode ? item.units : item.pages) || 0
+    Number(ayahMode || halfMode ? item.units : item.pages) || 0
   ));
 
   const startOrd = new Map();
@@ -316,9 +372,19 @@ function redistribute(items, cfg = {}) {
 
   // والتغطيةُ تُقرأ بالوحدة نفسِها التي يُقسَم بها: من قُسّم له بالآيات
   // تُقرأ آياتُه، وإلّا تُرجم موضعُه بصفحةٍ لا وجودَ لها في تسلسل الآيات
-  const coverOf = (i) => (ayahMode
-    ? [i.newFromAyah || i.fromAyah, i.newToAyah || i.toAyah]
-    : [i.newFromPage || i.fromPage, i.newToPage || i.toPage]);
+  const coverOf = (i) => {
+    if (ayahMode) return [i.newFromAyah || i.fromAyah, i.newToAyah || i.toAyah];
+    // وبالأنصاف يُبنى المعرّفُ من الصفحة ونصفِها معاً: الصفحةُ وحدها
+    // تصف نصفين، فتُرجَّح بينهما ترجيحاً لا معنى له
+    if (halfMode) {
+      const fromPage = i.newFromPage || i.fromPage;
+      const toPage = i.newToPage || i.toPage;
+      const fromHalf = i.newFromHalf ?? i.fromHalf ?? 0;
+      const toHalf = i.newToHalf ?? i.toHalf ?? 1;
+      return [halfId(fromPage, fromHalf), halfId(toPage, toHalf)];
+    }
+    return [i.newFromPage || i.fromPage, i.newToPage || i.toPage];
+  };
 
   const doneRanges = items
     .filter((i) => i.status === 'done' && unitsOf(i) !== 0)
@@ -339,7 +405,11 @@ function redistribute(items, cfg = {}) {
 
   /** الترتيبُ يعود رقمَ صفحةٍ ليُقرأ — وبالآيات تُردّ صفحةُ الآية */
   const at = (ord) => seq[Math.min(Math.max(0, ord), total - 1)];
-  const pageAt = (ord) => (ayahMode ? pageOfAyah(at(ord)) : at(ord));
+  const pageAt = (ord) => {
+    if (ayahMode) return pageOfAyah(at(ord));
+    if (halfMode) return pageOfHalf(at(ord));
+    return at(ord);
+  };
 
   /**
    * ما بقي من الفصل بالصفحات — وإن قُسّم بالآيات.
@@ -349,6 +419,8 @@ function redistribute(items, cfg = {}) {
    */
   const leftPages = (from) => {
     if (from >= total) return 0;
+    // والنصفُ نصفُ صفحة: عشرون نصفاً عشرُ صفحات
+    if (halfMode) return Math.round((total - from) * 50) / 100;
     if (!ayahMode) return total - from;
     // ولا يُطرَح طرفٌ من طرف: التسلسلُ يقفز بين الأجزاء ويعود على نفسه
     // في دورة المراجعة، فيُمشى عليه آيةً آية
@@ -451,11 +523,17 @@ function redistribute(items, cfg = {}) {
 
     const stateOf = () =>
       `${item.fromPage}-${item.toPage}-${item.pages}`
-      + `-${item.fromAyah || 0}-${item.toAyah || 0}`;
+      + `-${item.fromAyah || 0}-${item.toAyah || 0}`
+      + `-${item.fromHalf ?? ''}-${item.toHalf ?? ''}`;
     const before = stateOf();
     if (size <= 0) {
       if (ayahMode) emptyAyahAt(item, at(cursor));
+      else if (halfMode) emptyHalfAt(item, at(cursor));
       else emptyAt(item, pageAt(cursor));
+    } else if (halfMode) {
+      stampHalves(item, seq[cursor], seq[cursor + size - 1], size);
+      cursor += size;
+      left -= size;
     } else if (ayahMode) {
       stampAyahs(item, seq[cursor], seq[cursor + size - 1], size);
       cursor += size;
@@ -500,17 +578,22 @@ function buildMeetings(cfg = {}) {
     return { items: [], totalPages: 0, totalUnits: 0 };
   }
   const ayahMode = cfg.unitKind === 'ayah';
+  const halfMode = cfg.unitKind === 'half';
   const firstAyah = ayahMode ? seq[0] : null;
+  // موضعُ البداية بالصفحة، أيَّ مكيالٍ كان — فالبطاقةُ تُقرأ بالصفحة
+  const startPage = ayahMode
+    ? (pageOfAyah(firstAyah) || first)
+    : (halfMode ? pageOfHalf(seq[0]) : first);
 
   const items = [];
   for (let n = 1; n <= count; n += 1) {
     items.push({
       index: n,
       type: 'new',
-      fromPage: ayahMode ? (pageOfAyah(firstAyah) || first) : first,
-      toPage: ayahMode ? (pageOfAyah(firstAyah) || first) : first,
-      newFromPage: ayahMode ? (pageOfAyah(firstAyah) || first) : first,
-      newToPage: ayahMode ? (pageOfAyah(firstAyah) || first) : first,
+      fromPage: startPage,
+      toPage: startPage,
+      newFromPage: startPage,
+      newToPage: startPage,
       ...(ayahMode
         ? {
             fromAyah: firstAyah,
@@ -519,18 +602,21 @@ function buildMeetings(cfg = {}) {
             newToAyah: firstAyah
           }
         : {}),
+      ...(halfMode
+        ? { fromHalf: 0, toHalf: 0, newFromHalf: 0, newToHalf: 0 }
+        : {}),
       pages: 0,
       units: 0,
-      part: partOfPage(ayahMode ? (pageOfAyah(firstAyah) || first) : first),
+      part: partOfPage(startPage),
       status: 'pending',
       edited: false
     });
   }
   redistribute(items, cfg);
-  // `totalPages` يبقى بالصفحات في المكيالين: عليه تُبنى «كمية الفصل»
+  // `totalPages` يبقى بالصفحات في المكاييل كلِّها: عليه تُبنى «كمية الفصل»
   const totalPages = ayahMode
     ? items.reduce((s, i) => s + (Number(i.pages) || 0), 0)
-    : seq.length;
+    : (halfMode ? seq.length / 2 : seq.length);
   return {
     items,
     totalPages: Math.round(totalPages * 100) / 100,
@@ -570,5 +656,9 @@ module.exports = {
   partsSpanPages,
   meetingsPerWeek,
   ayahSequence,
-  pagesOfAyahs
+  pagesOfAyahs,
+  halfSequence,
+  halfId,
+  pageOfHalf,
+  halfIndexOf
 };
