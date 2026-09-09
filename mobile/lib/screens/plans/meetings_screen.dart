@@ -64,9 +64,8 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
     if (sides.length == 1) {
       side = sides.values.first;
     } else {
-      side = await showModalBottomSheet<MeetingSide>(
-        context: context,
-        useSafeArea: true,
+      side = await showAppSheet<MeetingSide>(
+        context,
         builder: (ctx) => SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -100,9 +99,8 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
 
   Future<void> _sideActions(MeetingCard meeting, MeetingSide side) async {
     final provider = context.read<StudyPlanProvider>();
-    await showModalBottomSheet(
-      context: context,
-      useSafeArea: true,
+    await showAppSheet(
+      context,
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,

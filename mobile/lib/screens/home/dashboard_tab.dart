@@ -157,8 +157,8 @@ class _DashboardTabState extends State<DashboardTab> {
     final profiles = auth.profiles;
     final activeId = auth.user?.id;
 
-    await showModalBottomSheet(
-      context: context,
+    await showAppSheet(
+      context,
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -240,8 +240,8 @@ class _DashboardTabState extends State<DashboardTab> {
       return;
     }
 
-    final selected = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
+    final selected = await showAppSheet<Map<String, dynamic>>(
+      context,
       showDragHandle: true,
       builder: (_) => SafeArea(
         child: Column(
@@ -803,8 +803,8 @@ class _DashboardTabState extends State<DashboardTab> {
   }
 
   void _showBannerModal(String title, String body) {
-    showModalBottomSheet(
-      context: context,
+    showAppSheet(
+      context,
       showDragHandle: true,
       // لا نُثبّت الأبيض: في الوضع الليلي يصير النصّ الفاتح فوقه غير مقروء
       backgroundColor: Theme.of(context).cardColor,

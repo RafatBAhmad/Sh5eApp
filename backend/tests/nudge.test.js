@@ -124,6 +124,75 @@ describe('التنبيه اليدويّ', () => {
       expect(await notesFor(parent.user.id)).toHaveLength(1);
     });
 
+    it('الطالبُ يُساق إلى الحلقة، ووليُّه إلى تقرير ابنه', async () => {
+      await nudge(fx.teacher, { subject: 'group', id: groupId });
+
+      const [mine] = await notesFor(fx.student.id);
+      expect(mine.data.deepLink).toBe(`/groups/${groupId}`);
+
+      // صفحةُ الحلقة محجوبةٌ عن الوليّ، فسَوقُه إليها ضغطةٌ تنتهي إلى منع
+      const [his] = await notesFor(parent.user.id);
+      expect(his.data.deepLink).toBe(`/reports/student/${fx.student.id}`);
+      expect(his.title).toContain('محمد');
+    });
+
+    it('مشرفُ الدار عَلِقت به الحلقةُ لا يُنبَّه برسالة شيخها', async () => {
+      // مشرفٌ أُسندت إليه الحلقة في عضويّته — والإسنادُ مباحٌ لكلّ دور
+      const admin = await loginUser({
+        phoneNumber: '+966500000060',
+        name: 'خالد وليد ناصر المشرف'
+      });
+      await request(app)
+        .post('/api/institutes/join')
+        .set('Authorization', `Bearer ${admin.token}`)
+        .send({ inviteCode: fx.institute.inviteCode });
+      await auth(request(app).put(`/api/users/${admin.user.id}/role`), fx.owner)
+        .send({ role: 'admin' });
+      await auth(request(app).put(`/api/users/${admin.user.id}`), fx.owner)
+        .send({ groupIds: [groupId] });
+
+      await nudge(fx.teacher, { subject: 'group', id: groupId });
+      expect(await notesFor(admin.user.id)).toHaveLength(0);
+      // ولم يُحرَم الطلابُ من أجله
+      expect(await notesFor(fx.student.id)).toHaveLength(1);
+    });
+
+    it('وليٌّ له ابنان في الحلقة يُنبَّه مرّةً بلا وجهةٍ لأحدهما', async () => {
+      const brother = await loginUser({
+        phoneNumber: '+966500000061',
+        name: 'أنس محمد أديب عثمان'
+      });
+      await request(app)
+        .post('/api/institutes/join')
+        .set('Authorization', `Bearer ${brother.token}`)
+        .send({ inviteCode: fx.institute.inviteCode });
+      await auth(request(app).post(`/api/groups/${groupId}/students`), fx.owner)
+        .send({ studentIds: [brother.user.id] });
+      await User.findByIdAndUpdate(brother.user.id, {
+        parentId: parent.user.id
+      });
+
+      await nudge(fx.teacher, { subject: 'group', id: groupId });
+
+      const his = await notesFor(parent.user.id);
+      expect(his).toHaveLength(1);
+      // و`data` نفسُها تغيب لا تُكتب فارغةً: منغوس لا يحفظ `{}` في حقل
+      // `Mixed`. والمقصودُ ألّا تكون ثَمَّ وجهة، وغيابُ الحقل كلِّه أبلغُ
+      expect(his[0].data?.deepLink).toBeFalsy();
+      expect(his[0].title).toContain('محمد');
+      expect(his[0].title).toContain('أنس');
+    });
+
+    it('النصّ المكتوب يبلغ الوليَّ كما بلغ ابنَه', async () => {
+      await nudge(fx.teacher, {
+        subject: 'group',
+        id: groupId,
+        body: 'التسميع غداً بعد العصر'
+      });
+      const [his] = await notesFor(parent.user.id);
+      expect(his.message).toBe('التسميع غداً بعد العصر');
+    });
+
     it('لا يصل المرسِلَ نفسه', async () => {
       await nudge(fx.teacher, { subject: 'group', id: groupId });
       expect(await notesFor(fx.teacher.id)).toHaveLength(0);

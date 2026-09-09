@@ -4,6 +4,7 @@ const User = require('../models/User');
 const Group = require('../models/Group');
 const Recitation = require('../models/Recitation');
 const { notify } = require('../utils/notify');
+const { sendPush } = require('../utils/push');
 const { canViewStudent } = require('../utils/studentScope');
 const { formatDateArabic } = require('../utils/dateFormat');
 const logger = require('../utils/logger');
@@ -199,6 +200,28 @@ exports.sendCampaign = async (req, res) => {
  */
 const NUDGE_SUBJECTS = ['recitation', 'group', 'student'];
 
+/**
+ * الأدوارُ التي تُخاطبها رسالةُ الحلقة.
+ *
+ * وهي الأدوارُ كلُّها إلا إدارةَ الدار: الحلقةُ تُسنَد في العضوية لأيّ
+ * دور، فمشرفٌ أو مديرٌ عَلِقت به حلقةٌ يوماً يبقى في قائمة مستلميها
+ * أبداً. والشيخُ المنتسبُ لحلقة غيره طالباً يبقى — فذاك انتسابٌ حقيقيّ
+ * (انظر تعليق `memberships.groups` في نموذج المستخدم).
+ */
+const CIRCLE_AUDIENCE = ['student', 'teacher', 'parent'];
+
+/**
+ * «محمد» أو «محمد وأنس» — واوٌ بين كلِّ اسمين.
+ *
+ * وبالاسم الأول وحده: الأسماءُ في الدار رباعيّة، وعنوانُ الإشعار سطرٌ
+ * يقصّه الدرجُ — فـ«محمد أديب عثمان الأحمد وأنس أديب عثمان الأحمد» لا
+ * يُقرأ منه إلا أوّلُه.
+ */
+const arabicList = (names) => names
+  .map((n) => String(n || '').trim().split(/\s+/)[0])
+  .filter(Boolean)
+  .join(' و');
+
 /** مستلمو التنبيه ونصُّه الافتراضي، حسب موضوعه — أو null إن لم يُصرَّح به */
 const resolveNudge = async (req, subject, id) => {
   const instituteId = req.user.institute;
@@ -237,19 +260,44 @@ const resolveNudge = async (req, subject, id) => {
       return { error: 403, message: 'حلقتك أنت فقط' };
     }
 
+    // **من تُخاطبهم رسالةُ الحلقة**: من انتسب إليها، لا كلُّ من حملها
+    // في عضويّته. فالحلقةُ تُسنَد لأيّ دورٍ عند إنشاء العضو
+    // (`createUser`) وعند تعديل حلقاته، فقد تعلق بمشرفِ الدار أو
+    // بمديرها — ثم تصله «رسالةٌ من شيخ حلقةٍ» لا شأن له بها، ولا هو
+    // في محادثتها أصلاً. والإدارةُ تُبلَّغ بغير هذا الباب.
     const members = await User.find(
-      User.inGroupQuery(instituteId, group._id)
-    ).select('_id parentId').lean();
+      User.inGroupQuery(instituteId, group._id, CIRCLE_AUDIENCE)
+    ).select('_id name parentId').lean();
+
+    // وأولياءُ الأمور يُنبَّهون — لكن لا كما يُنبَّه أبناؤهم: صفحةُ
+    // الحلقة محجوبةٌ عن الوليّ (`getGroup` يشترط انتسابَه هو إليها)،
+    // فكانت ضغطتُه على الإشعار تنتهي إلى «لا تملك صلاحية عرض هذه
+    // الحلقة». فيُساق إلى تقرير ابنه، ويُوسَم العنوانُ باسمه ليعرف
+    // لِمَ وصله الخبر.
+    const guardians = new Map();
     const recipients = [];
     members.forEach((m) => {
       recipients.push(m._id);
-      if (m.parentId) recipients.push(m.parentId);
+      if (!m.parentId) return;
+      const key = m.parentId.toString();
+      if (!guardians.has(key)) guardians.set(key, []);
+      guardians.get(key).push({ id: m._id.toString(), name: m.name });
     });
+
     return {
       recipients,
       title: `تنبيه من حلقة ${group.name}`,
       body: `رسالة من شيخ حلقة ${group.name}`,
-      deepLink: `/groups/${group._id}`
+      deepLink: `/groups/${group._id}`,
+      guardians: [...guardians.entries()].map(([parentId, children]) => ({
+        recipients: [parentId],
+        titleSuffix: arabicList(children.map((c) => c.name)),
+        // ولا يُساق إلى ابنٍ بعينه من له فيها ابنان: أيُّهما يُختار
+        // ظلمٌ للآخر، فيُترك الإشعار بلا وجهة ويُقرأ في مكانه
+        deepLink: children.length === 1
+          ? `/reports/student/${children[0].id}`
+          : null
+      }))
     };
   }
 
@@ -293,30 +341,69 @@ exports.sendNudge = async (req, res) => {
         .json({ success: false, message: resolved.message });
     }
 
+    const me = req.user._id.toString();
     // المرسِل لا يُنبِّه نفسه، ولا يتكرّر مستلم
     const recipients = [...new Set(
       resolved.recipients.filter(Boolean).map((r) => r.toString())
-    )].filter((r) => r !== req.user._id.toString());
+    )].filter((r) => r !== me);
 
-    if (recipients.length === 0) {
+    // وأولياءُ الأمور لهم وجهتُهم وعنوانُهم — ومن كان منهم مستلماً
+    // أصلاً (وليٌّ هو نفسُه طالبٌ في الحلقة) لا يُنبَّه مرّتين
+    const guardians = (resolved.guardians || [])
+      .map((g) => ({
+        ...g,
+        recipients: g.recipients
+          .map((r) => r.toString())
+          .filter((r) => r !== me && !recipients.includes(r))
+      }))
+      .filter((g) => g.recipients.length > 0);
+
+    if (recipients.length === 0 && guardians.length === 0) {
       return res.status(400).json({ success: false, message: 'لا يوجد من يُنبَّه' });
     }
 
-    await notify({
-      recipient: recipients,
-      sender: req.user._id,
-      type: 'general',
-      title: String(title || '').trim().slice(0, 120) || resolved.title,
-      message: String(body || '').trim().slice(0, 500) || resolved.body,
-      data: { deepLink: resolved.deepLink },
-      // تنبيهٌ عابر كإعلان الدار: يُكبَس ثانيةً متى لزم
-      expiresInHours: 24
-    });
+    const finalTitle =
+      String(title || '').trim().slice(0, 120) || resolved.title;
+    const message = String(body || '').trim().slice(0, 500) || resolved.body;
+
+    // ومتوازيةً لا متتابعة: كتابةُ كلِّ وليٍّ مستقلّةٌ عن أختها، ولو
+    // تُوبعت لَطال الانتظارُ بعدد الأولياء في حلقةٍ فيها ثلاثون
+    await Promise.all([
+      recipients.length > 0
+        ? notify({
+          recipient: recipients,
+          sender: req.user._id,
+          type: 'general',
+          title: finalTitle,
+          message,
+          data: { deepLink: resolved.deepLink },
+          // تنبيهٌ عابر كإعلان الدار: يُكبَس ثانيةً متى لزم
+          expiresInHours: 24
+        })
+        : null,
+      ...guardians.map((g) => {
+        // والوسمُ يسقط كلُّه إن لم يسعْه العنوان، ولا يُقصّ في وسط
+        // اسمٍ: «— محمد وأن» أسوأُ من لا وسم
+        const tagged = g.titleSuffix ? `${finalTitle} — ${g.titleSuffix}` : '';
+        return notify({
+          recipient: g.recipients,
+          sender: req.user._id,
+          type: 'general',
+          title: tagged && tagged.length <= 180 ? tagged : finalTitle,
+          message,
+          data: g.deepLink ? { deepLink: g.deepLink } : {},
+          expiresInHours: 24
+        });
+      })
+    ]);
+
+    const count = recipients.length
+      + guardians.reduce((n, g) => n + g.recipients.length, 0);
 
     res.status(200).json({
       success: true,
-      message: `تم إرسال التنبيه إلى ${recipients.length} مستلماً`,
-      data: { recipientCount: recipients.length }
+      message: `تم إرسال التنبيه إلى ${count} مستلماً`,
+      data: { recipientCount: count }
     });
   } catch (error) {
     logger.error('Error in sendNudge:', { error: error.message });
@@ -327,6 +414,77 @@ exports.sendNudge = async (req, res) => {
 // @desc    أرشيف الإشعارات الجماعية المرسلة في الدار
 // @route   GET /api/notifications/campaigns
 // @access  Private (super_admin, admin)
+/**
+ * **فحصُ الإشعارات: إشعارٌ إلى نفسك، وجوابٌ يقول ما جرى.**
+ *
+ * «لا يصلني إشعار» سؤالٌ لم يكن له جواب: الدفعُ يقع في الخلفية بعد
+ * الردّ (`setImmediate` في `notify`)، فما فشل منه لا يبلغ صاحبَه ولا
+ * يُسجَّل. فيبقى الشكُّ موزَّعاً بين الإذن ورمز الجهاز ومفتاح APNs
+ * واعتماد فايربيس — وكلُّها صامتة.
+ *
+ * وهذا يُرسل ويَنتظر ويردّ بما ردّ به فايربيس بعينه. وأخصُّ ما يكشفه
+ * `messaging/third-party-auth-error`: مفتاحُ APNs غائبٌ أو منتهٍ أو لا
+ * يطابق التطبيق — وعندها لا يصل آيفونَ أحدٍ شيءٌ، وأندرويد يعمل فيُظنّ
+ * الأمرُ بخير.
+ *
+ * ولا خطرَ في فتحه لكلّ مسجَّل: لا يُرسل إلا إلى أجهزة صاحبه.
+ */
+// @desc    إشعارٌ تجريبيّ إلى أجهزة صاحب الطلب، بجواب مفصَّل
+// @route   POST /api/notifications/self-test
+// @access  Private
+exports.selfTest = async (req, res) => {
+  try {
+    // أجهزةُ المالك لا أجهزةُ الملفّ: الملفّاتُ الفرعية تصل إشعاراتُها
+    // إلى هاتف مالك الحساب (انظر `notify`)
+    const ownerId = req.user.accountOwner || req.user._id;
+    const owner = await User.findById(ownerId).select('fcmTokens').lean();
+    const tokens = (owner && owner.fcmTokens) || [];
+
+    const result = await sendPush({
+      tokens,
+      title: 'فحص الإشعارات',
+      body: 'وصلك هذا فالإشعارات تعمل على هذا الجهاز.',
+      data: { deepLink: '/notifications' }
+    });
+
+    // الرموزُ الميّتة تُقلَّم هنا أيضاً: الفحصُ يُصلح ما يكشف
+    if (result.invalidTokens.length > 0) {
+      await User.updateMany(
+        { fcmTokens: { $in: result.invalidTokens } },
+        { $pull: { fcmTokens: { $in: result.invalidTokens } } }
+      );
+    }
+
+    const failures = result.failures || [];
+    let hint = 'وصل الإشعار — إن لم تره فراجع إعدادات النظام لهذا التطبيق.';
+    if (failures.includes('no-credentials')) {
+      hint = 'الخادم بلا اعتماد فايربيس — لا إشعارات لأحد.';
+    } else if (failures.includes('no-tokens')) {
+      hint = 'لا رمزَ لهذا الحساب على الخادم — افتح التطبيق بعد السماح '
+        + 'بالإشعارات ليُسجَّل، وعلى iOS قد يتأخّر رمزُ APNs لحظات.';
+    } else if (failures.includes('messaging/third-party-auth-error')) {
+      hint = 'فايربيس يرفض التسليم إلى آبل: مفتاح APNs غائبٌ أو منتهٍ أو '
+        + 'لا يطابق التطبيق — يُرفَع من لوحة فايربيس.';
+    } else if (result.sent === 0 && failures.length > 0) {
+      hint = 'تعذّر التسليم — انظر رمز الخطأ أدناه.';
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        devices: tokens.length,
+        sent: result.sent,
+        pruned: result.invalidTokens.length,
+        failures,
+        hint
+      }
+    });
+  } catch (error) {
+    logger.error('Error in selfTest:', { error: error.message });
+    res.status(500).json({ success: false, message: 'تعذّر فحص الإشعارات' });
+  }
+};
+
 exports.getCampaigns = async (req, res) => {
   try {
     const campaigns = await NotificationCampaign.find({ institute: req.user.institute })

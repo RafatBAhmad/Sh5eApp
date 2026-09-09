@@ -67,10 +67,9 @@ class _MembersScreenState extends State<MembersScreen> {
   }
 
   Future<void> _showAddMemberSheet() async {
-    final result = await showModalBottomSheet<Map<String, String>>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final result = await showAppSheet<Map<String, String>>(
+      context,
+      scrollable: false,
       builder: (context) => const _AddMemberSheet(),
     );
     if (result == null || !mounted) return;
@@ -122,10 +121,9 @@ class _MembersScreenState extends State<MembersScreen> {
     // الشيخ والمشرف والمدير يسجّلون السلوك
     final canRecordBehavior = canManage || auth.user?.role == 'teacher';
 
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    await showAppSheet(
+      context,
+      scrollable: false,
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => _GlassSheet(
         child: Column(
@@ -403,8 +401,8 @@ class _MembersScreenState extends State<MembersScreen> {
 
     // منتسب لحلقة وله أبناء معاً: يختار أيّ التقريرين
     if (isLearner && hasChildren) {
-      final choice = await showModalBottomSheet<String>(
-        context: context,
+      final choice = await showAppSheet<String>(
+        context,
         builder: (ctx) => SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -452,10 +450,9 @@ class _MembersScreenState extends State<MembersScreen> {
     }
 
     // عدّة أبناء — قائمة اختيار
-    final selected = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final selected = await showAppSheet<Map<String, dynamic>>(
+      context,
+      scrollable: false,
       backgroundColor: Colors.transparent,
       builder: (_) => _GlassSheet(
         child: Column(
@@ -679,10 +676,9 @@ class _MembersScreenState extends State<MembersScreen> {
     }
 
     final selected = member.groupIds.toSet();
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final saved = await showAppSheet<bool>(
+      context,
+      scrollable: false,
       builder: (sheetContext) => StatefulBuilder(
         builder: (ctx, setSheet) => SafeArea(
           child: Column(

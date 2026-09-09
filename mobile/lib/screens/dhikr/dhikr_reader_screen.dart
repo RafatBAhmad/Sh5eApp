@@ -61,10 +61,9 @@ class _DhikrReaderScreenState extends State<DhikrReaderScreen> {
 
   /// القفزُ إلى نصٍّ بعينه — ومن حفظ ثلاثين حديثاً لا يُمرَّر إليها
   Future<void> _jump(List<Dhikr> items) async {
-    final picked = await showModalBottomSheet<int>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final picked = await showAppSheet<int>(
+      context,
+      scrollable: false,
       builder: (c) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,

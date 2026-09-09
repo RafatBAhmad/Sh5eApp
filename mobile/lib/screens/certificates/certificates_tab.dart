@@ -109,8 +109,8 @@ class _CertificatesTabState extends State<CertificatesTab> {
     final auth = context.read<AuthProvider>();
     final canManage = auth.user?.canManage == true;
 
-    await showModalBottomSheet(
-      context: context,
+    await showAppSheet(
+      context,
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,

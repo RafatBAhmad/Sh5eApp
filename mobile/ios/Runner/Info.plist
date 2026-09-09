@@ -6,8 +6,19 @@
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<!-- الاسمُ تحت الأيقونة على الجهاز. وكان «Sh5eapp» — وهو اسمُ المشروع
+	     لا اسمُ التطبيق: اسمُ المتجر يأتي من App Store Connect ولا ينزل
+	     مع الحزمة، فيراه صاحبُ الآيفون «شيخي» في المتجر و«Sh5eapp» على
+	     شاشته. وأندرويد كان على الصواب (`android:label` في المانيفست). -->
 	<key>CFBundleDisplayName</key>
-	<string>Sh5eapp</string>
+	<string>شيخي</string>
+	<!-- ولغاتُ الحزمة تُعلَن صراحةً: المتجر كان يقول «English» وحدها
+	     لأنّ التطبيق لم يُعلن العربية، وواجهتُه كلُّها عربية. -->
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>ar</string>
+		<string>en</string>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

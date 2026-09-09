@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/api_service.dart';
 import '../../services/chat_service.dart';
+import '../../services/push_notification_service.dart';
 import '../../utils/image_helper.dart';
 import '../../utils/theme.dart';
 import '../../utils/whatsapp.dart';
@@ -49,6 +50,121 @@ class _ProfileTabState extends State<ProfileTab> {
 
   /// الدعم الفني: يختار المشرف/المدير بين محادثة داخل التطبيق مع المطوّر
   /// أو محادثة واتساب معه
+  /// **فحصُ الإشعارات — يقول أين تنقطع لا أنّها منقطعة.**
+  ///
+  /// «سمحتُ بالإشعارات ولا يصلني شيء» شكوى لا يُجاب عنها بالظنّ:
+  /// السلسلةُ فيها أربعُ حلقاتٍ صامتة — إذنُ النظام، ورمزُ APNs من آبل،
+  /// ورمزُ فايربيس المسجَّل في الخادم، ومفتاحُ APNs في لوحة فايربيس.
+  /// وانقطاعُ أيّها يُنتج الصمتَ نفسَه بلا خطأ في مكان.
+  ///
+  /// فيُقرأ ما على الجهاز هنا، ويُسأل الخادمُ عمّا عنده، ويُجمَعان في
+  /// لوحةٍ واحدة يقرؤها صاحبُ الهاتف ويُرسلها إن شاء.
+  Future<void> _runNotificationTest() async {
+    // ويُمسَك الموجِّهُ قبل الانتظار: الدوّارُ لا يُصرَف إلّا به، ولو
+    // انتُظر ثم سُئل `context` بعد زوال الشاشة لَبقي الدوّار معلّقاً على
+    // المكدّس — شاشةٌ سوداء تدور ولا تنتهي
+    final navigator = Navigator.of(context);
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+
+    final lines = <String>[];
+    String hint = '';
+    // الرمزُ كاملاً يُنسَخ ولا يُعرَض: به يُرسَل إشعارٌ تجريبيّ من لوحة
+    // فايربيس مباشرةً، فيُعرَف أفي الخادم العلّةُ أم في ما قبله
+    String fullToken = '';
+    try {
+      final push = PushNotificationService();
+      await push.init();
+      lines.add(push.isEnabled
+          ? '• التطبيق: مهيَّأ للإشعارات'
+          : '• التطبيق: تعذّرت التهيئة على هذا الجهاز');
+
+      // **رمزُ آبل أوّلاً**: هو أصلُ السلسلة، وإن لم يصدر فما بعده لغو.
+      // ولا يصدر إلّا إذا أجاز ملفُّ التزويد استحقاقَ الإشعارات — انظر
+      // `PushNotificationService.apnsToken`
+      final apns = await push.apnsToken();
+      if (apns != '') {
+        lines.add(apns == null || apns.isEmpty
+            ? '• رمز آبل (APNs): لم يصدر ← خاصيّة الإشعارات غير مُجازة '
+                'في ملفّ التزويد'
+            : '• رمز آبل (APNs): صدر');
+      }
+
+      final token = await push.getToken();
+      fullToken = token ?? '';
+      lines.add(token == null || token.isEmpty
+          ? '• رمز الجهاز: لم يصدر بعدُ'
+          : '• رمز الجهاز: صدر (${token.length} حرفاً)');
+
+      // ويُعاد تسجيلُه قبل السؤال: رمزٌ صدر ولم يبلغ الخادمَ يبدو غياباً
+      await push.registerDeviceToken();
+
+      final res = await ApiService().post(
+        '/notifications/self-test',
+        const {},
+        requiresAuth: true,
+      );
+      final data = res['data'] as Map<String, dynamic>?;
+      if (res['success'] == true && data != null) {
+        lines.add('• أجهزةٌ مسجَّلة للحساب: ${data['devices']}');
+        lines.add('• أُرسل إلى: ${data['sent']}');
+        final failures = (data['failures'] as List?) ?? const [];
+        if (failures.isNotEmpty) lines.add('• الخطأ: ${failures.join('، ')}');
+        hint = '${data['hint'] ?? ''}';
+      } else {
+        hint = '${res['message'] ?? 'تعذّر سؤال الخادم'}';
+      }
+    } catch (e) {
+      hint = 'تعذّر الفحص: $e';
+    }
+
+    // الدوّارُ يُصرَف على كلّ حال — نجح الفحصُ أو تعثّر، بقيت الشاشةُ أو
+    // زالت. أمّا عرضُ النتيجة فيحتاج شاشةً قائمة
+    if (navigator.mounted) navigator.pop();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('فحص الإشعارات'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final line in lines)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(line, style: const TextStyle(fontSize: 13)),
+              ),
+            if (hint.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(hint,
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.bold)),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(
+                  text: '${lines.join('\n')}\n$hint'
+                      '${fullToken.isEmpty ? '' : '\n\nرمز الجهاز:\n$fullToken'}'));
+              showAppSnackBar(ctx, 'نُسخت نتيجةُ الفحص ورمزُ الجهاز');
+            },
+            child: const Text('انسخ'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إغلاق'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _openSupport() async {
     Map<String, dynamic>? contact;
     try {
@@ -78,8 +194,8 @@ class _ProfileTabState extends State<ProfileTab> {
       return;
     }
 
-    final choice = await showModalBottomSheet<String>(
-      context: context,
+    final choice = await showAppSheet<String>(
+      context,
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -920,6 +1036,20 @@ class _ProfileTabState extends State<ProfileTab> {
               onTap: () => context.push('/broadcast'),
             ),
           ),
+
+        // فحصُ الإشعارات — لكلّ أحد: يخصّ جهازَه هو
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.notifications_paused_outlined,
+                color: AppTheme.secondaryColor),
+            title: const Text('فحص الإشعارات',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle:
+                const Text('لا تصلك الإشعارات؟ اكبس ليُرسَل إشعارٌ تجريبيّ'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: _runNotificationTest,
+          ),
+        ),
 
         // الدعم الفني — لإدارة الدار وحدها (المشرف ومدير الدار)
         if (manages)

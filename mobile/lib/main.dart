@@ -21,6 +21,8 @@ import 'providers/study_plan_provider.dart';
 import 'providers/dhikr_provider.dart';
 import 'providers/ai_provider.dart';
 import 'router.dart';
+import 'services/dhikr_reminders.dart';
+import 'services/dhikr_service.dart';
 import 'services/push_notification_service.dart';
 import 'services/secure_storage_service.dart';
 import 'utils/notification_link.dart';
@@ -134,7 +136,11 @@ class _Sh5eAppState extends State<Sh5eApp> {
   Future<void> _consumePendingDeepLink() async {
     final to = _pendingDeepLink;
     if (to == null || _consuming) return;
-    if (!_authProvider.initialized || !_authProvider.isAuthenticated) return;
+    if (!_authProvider.initialized) return;
+    // والمفتوحةُ تُنفَّذ بلا جلسة: تذكيرُ الأذكار يقوم على الجهاز وحده
+    // ويصل من لم يسجّل دخولاً — فلو اشترطنا له جلسةً لَبقيت ضغطتُه
+    // معلّقةً أبداً ولم تفتح شيئاً
+    if (!_authProvider.isAuthenticated && !isPublicRoute(to)) return;
 
     _consuming = true;
     try {
@@ -166,6 +172,28 @@ class _Sh5eAppState extends State<Sh5eApp> {
     }
   }
 
+  /// **مواقيتُ الأذكار تُعاد جدولتُها في كلّ إقلاع.**
+  ///
+  /// فالنظامُ يمحو ما جُدول عند التحديث وعند إفراغ بيانات التطبيق، ولأنّ
+  /// الجدولة تقع بتوقيت غرينتش فإنّ إعادتها تُصلح انحرافَ الساعة الذي
+  /// يُحدثه تبديلُ التوقيت الصيفيّ. والعناوينُ تُقرأ من الأصل المرفق
+  /// فلا تنتظر شبكةً ولا حساباً.
+  ///
+  /// **وبعد تهيئة الإشعارات لا قبلها**: المواقيتُ المعتادة قائمةٌ من أوّل
+  /// مرّة، والتهيئةُ هي التي تستأذن النظامَ في العرض. فلو سبقتها الجدولةُ
+  /// لَجُدولت مواعيدُ اليوم الأوّل قبل أن يُبَتّ الإذن.
+  Future<void> _rescheduleDhikrReminders() async {
+    try {
+      await PushNotificationService().init();
+      final bundle = await DhikrService.instance.load();
+      await DhikrReminders.instance.rescheduleAll({
+        for (final c in bundle.categories) c.key: c.title,
+      });
+    } catch (_) {
+      // تذكيرٌ فات لا يُسقط إقلاعاً
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -191,11 +219,29 @@ class _Sh5eAppState extends State<Sh5eApp> {
     _authProvider.addListener(_consumePendingDeepLink);
 
     // التحقق من الجلسة المحفوظة عند الإقلاع، ثم تنفيذ وجهة مؤجَّلة إن وُجدت
-    _authProvider.checkAuth().then((_) => _consumePendingDeepLink());
+    _authProvider.checkAuth().then((_) {
+      _consumePendingDeepLink();
+      // **ورمزُ الجهاز يُجدَّد في كلّ إقلاع لا عند الدخول وحده.**
+      //
+      // كان لا يُسجَّل إلا في لحظة تسجيل الدخول، ومن دخل مرّةً وبقي
+      // داخلاً سنةً لا يُسجَّل رمزُه ثانيةً أبداً. وفي تلك اللحظة بعينها
+      // قد لا يكون الرمزُ صالحاً: iOS يمنح رمزَ APNs بعد الإقلاع بلحظات
+      // (انظر `_awaitApnsToken`)، وقد يتبدّل الرمزُ بعدها فلا يبلغ
+      // الخادمَ إن كان التطبيق مغلقاً حين تبدّل.
+      //
+      // فيبقى عند الخادم رمزٌ ميّت، ويُرسِل إليه فلا يصل شيء — والتطبيق
+      // في يد صاحبه يعمل ويعرض إشعاراته من الواجهة فيظنّ الأمرَ بخير.
+      if (_authProvider.isAuthenticated) {
+        PushNotificationService().registerDeviceToken();
+      }
+    });
 
     // تهيئة الإشعارات بعد رسم أول إطار حتى لا تُبطئ ظهور الواجهة
     WidgetsBinding.instance.addPostFrameCallback((_) {
       PushNotificationService().init();
+      // وهذه تنتظر تلك في داخلها — و`init` تُنفَّذ مرّةً واحدة مهما
+      // نودِيت، فنداؤها هنا إفصاحٌ لا تكرار
+      _rescheduleDhikrReminders();
     });
   }
 

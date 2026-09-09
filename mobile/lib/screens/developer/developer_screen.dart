@@ -584,10 +584,8 @@ class _InstitutesTab extends StatelessWidget {
     final feeController =
         TextEditingController(text: '${sub['monthlyFee'] ?? 0}');
 
-    final confirmed = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final confirmed = await showAppSheet<bool>(
+      context,
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setSheetState) => Padding(
           padding: EdgeInsets.only(

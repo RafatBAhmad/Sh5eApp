@@ -80,8 +80,8 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
   /// لم يبلغها أبداً. وهذه علّةٌ تتكرّر هنا: بابٌ يُبنى ولا يُدَلّ عليه.
   void _openStudent(String studentId, String name) {
     final encoded = Uri.encodeComponent(name);
-    showModalBottomSheet<void>(
-      context: context,
+    showAppSheet<void>(
+      context,
       builder: (sheetCtx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -218,8 +218,8 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
 
   /// اختيار صورة للحلقة أو حذفها
   Future<void> _editImage(Group group) async {
-    final choice = await showModalBottomSheet<String>(
-      context: context,
+    final choice = await showAppSheet<String>(
+      context,
       builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -285,10 +285,9 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
           '${t.minute.toString().padLeft(2, '0')}';
     }
 
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final saved = await showAppSheet<bool>(
+      context,
+      scrollable: false,
       builder: (sheetContext) => StatefulBuilder(
         builder: (ctx, setSheet) => SafeArea(
           child: SingleChildScrollView(

@@ -32,10 +32,10 @@ Future<PickerItem?> showMemberPicker(
   required String title,
   String? selectedId,
 }) {
-  return showModalBottomSheet<PickerItem>(
-    context: context,
-    isScrollControlled: true,
-      useSafeArea: true,
+  return showAppSheet<PickerItem>(
+    context,
+    scrollable: false,
+    capHeight: false,
     builder: (ctx) => _PickerSheet(
       items: items,
       title: title,
@@ -53,10 +53,10 @@ Future<Set<String>?> showMembersPicker(
   Set<String> initial = const {},
   String confirmText = 'تم',
 }) {
-  return showModalBottomSheet<Set<String>>(
-    context: context,
-    isScrollControlled: true,
-      useSafeArea: true,
+  return showAppSheet<Set<String>>(
+    context,
+    scrollable: false,
+    capHeight: false,
     builder: (ctx) => _PickerSheet(
       items: items,
       title: title,

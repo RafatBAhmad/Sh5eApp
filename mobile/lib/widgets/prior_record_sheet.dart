@@ -37,10 +37,9 @@ Future<PriorRecord?> showPriorRecordSheet(
   final noteC = TextEditingController(text: note);
   final sardNoteC = TextEditingController(text: sardNote);
 
-  final saved = await showModalBottomSheet<bool>(
-    context: context,
-    isScrollControlled: true,
-      useSafeArea: true,
+  final saved = await showAppSheet<bool>(
+    context,
+    scrollable: false,
     builder: (sheetContext) => StatefulBuilder(
       builder: (context, setSheet) => Padding(
         padding: EdgeInsets.only(

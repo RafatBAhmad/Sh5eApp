@@ -113,6 +113,52 @@ class PushNotificationService {
   /// تهيئة Firebase وFCM — آمنة للاستدعاء أكثر من مرة (تُنفَّذ مرة واحدة)
   Future<void> init() => _initFuture ??= _doInit();
 
+  Future<void>? _localFuture;
+
+  /// **تهيئةُ حزمة الإشعارات المحلّية وحدها — بلا Firebase.**
+  ///
+  /// وهي هنا لا في كلّ خدمة، لأنّ `FlutterLocalNotificationsPlugin()`
+  /// كائنٌ واحدٌ في التطبيق كلّه: من ناداها ثانيةً بمعالِجات فارغة محا
+  /// معالِجاتِ الأولى — فتضيع أزرارُ «مقروءة» و«كتم» وتضيع وجهةُ الضغط.
+  /// فتُجمَع هنا مرّةً بمعالِجاتها، وتُنادى ممّن احتاجها.
+  ///
+  /// ويحتاجها من لا Firebase له: مواقيتُ الأذكار تعمل لمن لم يسجّل
+  /// دخولاً أصلاً (انظر `DhikrReminders`).
+  Future<void> initLocalOnly() => _localFuture ??= _doInitLocal();
+
+  Future<void> _doInitLocal() async {
+    const androidSettings =
+        AndroidInitializationSettings('@mipmap/ic_launcher');
+    const iosSettings = DarwinInitializationSettings();
+    await _localNotifications.initialize(
+      const InitializationSettings(android: androidSettings, iOS: iosSettings),
+      onDidReceiveNotificationResponse: (response) {
+        // زرٌّ من أزرار الإشعار: يُصرَف في مكانه ولا يفتح شيئاً
+        final action = response.actionId;
+        if (action == 'chat_read' || action == 'chat_mute') {
+          // والتطبيقُ قائمٌ هنا وجلسةُ المحادثات معه، فلا تُؤجَّل
+          // القراءةُ إلى الإقلاع القادم: يُقيّدها المعالجُ ثم تُنفَّذ
+          // من فورها. وترتيبُهما لازم — ولذلك تُنتظَر
+          notificationActionHandler(response)
+              .then((_) => ChatService.instance.flushPendingReads());
+          return;
+        }
+        // الضغط على إشعار محلي (foreground) — نمرر البيانات للراوتر
+        final payload = response.payload;
+        if (payload != null && payload.isNotEmpty) {
+          try {
+            final data = jsonDecode(payload) as Map<String, dynamic>;
+            onNotificationTap?.call(data);
+          } catch (_) {}
+        }
+      },
+      // وضغطةُ الزرّ والتطبيقُ مغلق تصل إلى عزلةٍ أخرى، فتلزمها دالّةٌ
+      // عليا موسومةٌ بـ`vm:entry-point` — وبلا هذا يُفتح التطبيق كلُّه
+      // لأجل «تمييز كمقروءة»
+      onDidReceiveBackgroundNotificationResponse: notificationActionHandler,
+    );
+  }
+
   Future<void> _doInit() async {
     try {
       await Firebase.initializeApp();
@@ -137,37 +183,7 @@ class PushNotificationService {
       }
 
       // إعداد الإشعارات المحلية لعرض إشعارات foreground
-      const androidSettings =
-          AndroidInitializationSettings('@mipmap/ic_launcher');
-      const iosSettings = DarwinInitializationSettings();
-      await _localNotifications.initialize(
-        const InitializationSettings(
-            android: androidSettings, iOS: iosSettings),
-        onDidReceiveNotificationResponse: (response) {
-          // زرٌّ من أزرار الإشعار: يُصرَف في مكانه ولا يفتح شيئاً
-          final action = response.actionId;
-          if (action == 'chat_read' || action == 'chat_mute') {
-            // والتطبيقُ قائمٌ هنا وجلسةُ المحادثات معه، فلا تُؤجَّل
-            // القراءةُ إلى الإقلاع القادم: يُقيّدها المعالجُ ثم تُنفَّذ
-            // من فورها. وترتيبُهما لازم — ولذلك تُنتظَر
-            notificationActionHandler(response)
-                .then((_) => ChatService.instance.flushPendingReads());
-            return;
-          }
-          // الضغط على إشعار محلي (foreground) — نمرر البيانات للراوتر
-          final payload = response.payload;
-          if (payload != null && payload.isNotEmpty) {
-            try {
-              final data = jsonDecode(payload) as Map<String, dynamic>;
-              onNotificationTap?.call(data);
-            } catch (_) {}
-          }
-        },
-        // وضغطةُ الزرّ والتطبيقُ مغلق تصل إلى عزلةٍ أخرى، فتلزمها دالّةٌ
-        // عليا موسومةٌ بـ`vm:entry-point` — وبلا هذا يُفتح التطبيق كلُّه
-        // لأجل «تمييز كمقروءة»
-        onDidReceiveBackgroundNotificationResponse: notificationActionHandler,
-      );
+      await initLocalOnly();
 
       // معرّف القناة مُرقَّم عمداً: أندرويد يُثبّت إعدادات القناة عند أول
       // إنشاء ولا يقبل تعديلها بعدها، فمن ثبتت عنده القناة القديمة بلا
@@ -347,6 +363,28 @@ class PushNotificationService {
       debugPrint('⚠️ لم يصل رمز APNs — تحقّق من الإذن ومن مفتاح APNs في Firebase');
     }
     return false;
+  }
+
+  /// **هل منحت آبلُ هذا الجهازَ رمزَ APNs؟** — على iOS وحده.
+  ///
+  /// وهذه أوثقُ علامةٍ في السلسلة كلِّها، وأقلُّها ظهوراً. فرمزُ APNs لا
+  /// يصدر إلّا إذا حملت الحزمةُ استحقاقَ `aps-environment` **وأجازه ملفُّ
+  /// التزويد** — أي أنّ خاصيّة Push Notifications مفعَّلةٌ في معرّف
+  /// التطبيق عند آبل، وأنّ الملفَّ وُلِّد بعد تفعيلها.
+  ///
+  /// فإن لم يُجزها الملفُّ فشل `registerForRemoteNotifications` صامتاً:
+  /// لا خطأ، ولا رمز، ولا إشعارَ أبداً — والإذنُ ممنوح والإعداداتُ
+  /// سليمةٌ كلُّها، فيُظنّ العطبُ في الخادم وهو في التوقيع.
+  ///
+  /// و`null` تعني «لم يصدر»، و`''` تعني أنّ هذا ليس iOS فلا شأنَ له.
+  Future<String?> apnsToken() async {
+    if (kIsWeb || !Platform.isIOS) return '';
+    try {
+      await init();
+      return await FirebaseMessaging.instance.getAPNSToken();
+    } catch (_) {
+      return null;
+    }
   }
 
   /// تسجيل token الجهاز في الخادم بعد تسجيل الدخول

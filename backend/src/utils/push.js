@@ -50,8 +50,11 @@ const initFirebase = () => {
  */
 exports.sendPush = async ({ tokens, title, body, data = {}, silent = false }) => {
   const fcm = initFirebase();
-  if (!fcm || !tokens || tokens.length === 0) {
-    return { sent: 0, invalidTokens: [] };
+  // ويُسمّى الامتناعُ كذلك: «لا اعتمادَ لفايربيس» غيرُ «لا جهازَ مسجَّل»،
+  // وكلاهما كان يعود صفراً صامتاً لا يُفرَّق بينهما
+  if (!fcm) return { sent: 0, invalidTokens: [], failures: ['no-credentials'] };
+  if (!tokens || tokens.length === 0) {
+    return { sent: 0, invalidTokens: [], failures: ['no-tokens'] };
   }
 
   try {
@@ -159,20 +162,47 @@ exports.sendPush = async ({ tokens, title, body, data = {}, silent = false }) =>
     const response = await fcm.sendEachForMulticast(message);
 
     const invalidTokens = [];
+    const failures = [];
     response.responses.forEach((res, idx) => {
-      if (!res.success) {
-        const code = res.error && res.error.code;
-        if (code === 'messaging/registration-token-not-registered' ||
-            code === 'messaging/invalid-registration-token' ||
-            code === 'messaging/invalid-argument') {
-          invalidTokens.push(tokens[idx]);
-        }
+      if (res.success) return;
+      const code = (res.error && res.error.code) || 'unknown';
+      failures.push(code);
+      if (code === 'messaging/registration-token-not-registered' ||
+          code === 'messaging/invalid-registration-token' ||
+          code === 'messaging/invalid-argument') {
+        invalidTokens.push(tokens[idx]);
       }
     });
 
-    return { sent: response.successCount, invalidTokens };
+    /**
+     * **وما فشل يُسمَّى — وكان يُبتلَع.**
+     *
+     * كانت الأخطاءُ تُصنَّف: ما دلّ على رمزٍ ميّت يُقلَّم، وما سواه
+     * يُطرَح ولا يُسجَّل. فإذا تعذّر التسليمُ لسببٍ في الإعداد لم يظهر
+     * لذلك أثرٌ في مكان: لا خطأ في الخادم ولا في الجهاز ولا في الحساب.
+     *
+     * وأخطرُ ما يُبتلَع `messaging/third-party-auth-error`: وهو قولُ
+     * فايربيس إنّ مفتاح APNs غائبٌ أو منتهٍ أو لا يطابق التطبيق — أي
+     * أنّ إشعارات الآيفون كلَّها لا تصل، وأندرويد يعمل فيُظنّ الأمرُ
+     * بخير. فيُسجَّل باسمه ليُقرأ.
+     */
+    if (failures.length > 0) {
+      const counts = failures.reduce((acc, code) => {
+        acc[code] = (acc[code] || 0) + 1;
+        return acc;
+      }, {});
+      const apns = counts['messaging/third-party-auth-error'] > 0;
+      logger[apns ? 'error' : 'warn'](
+        apns
+          ? 'FCM refused APNs delivery — check the APNs key in Firebase'
+          : 'FCM delivery failures',
+        { counts, sent: response.successCount, of: tokens.length }
+      );
+    }
+
+    return { sent: response.successCount, invalidTokens, failures };
   } catch (error) {
     logger.error('Error sending push notification:', { error: error.message });
-    return { sent: 0, invalidTokens: [] };
+    return { sent: 0, invalidTokens: [], failures: ['exception'] };
   }
 };
