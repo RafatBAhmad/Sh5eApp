@@ -86,6 +86,22 @@ const repeatOf = (v) => {
   return Math.min(1000, n);
 };
 
+/**
+ * أقصى ما يُقبَل في طلب ترتيبٍ واحد.
+ *
+ * والمسارُ خلف حارس اللوحة، فليس هذا حرزاً من غريب — إنّما من عميلٍ
+ * معطوبٍ أو رمزٍ مسروق يُرسل قائمةً بلا آخر، فتُكتب دفعةٌ إلى القاعدة
+ * بقدرها. وأبوابُ الأذكار وأذكارُها لا تبلغ هذا العدد.
+ */
+const MAX_ORDER_KEYS = 500;
+
+/** حدُّ الترتيب المكتوب باليد — ولا سالبَ فيه ولا ما لا نهاية له */
+const orderOf = (v) => {
+  const n = Math.trunc(Number(v));
+  if (!Number.isFinite(n)) return null;
+  return Math.min(100000, Math.max(0, n));
+};
+
 const bad = (res, message) => res.status(400).json({ success: false, message });
 const missing = (res, message) => res.status(404).json({ success: false, message });
 
@@ -174,9 +190,7 @@ exports.createCategory = async (req, res) => {
       icon: icon || 'auto_awesome',
       layout: b.layout === 'page' ? 'page' : 'list',
       kind: b.kind === 'verse' ? 'verse' : 'prose',
-      order: Number.isFinite(Number(b.order))
-        ? Math.trunc(Number(b.order))
-        : (last ? last.order + 10 : 100),
+      order: orderOf(b.order) ?? (last ? last.order + 10 : 100),
       isActive: b.isActive !== false
     });
 
@@ -215,8 +229,9 @@ exports.updateCategory = async (req, res) => {
     if (icon !== undefined) category.icon = icon || 'auto_awesome';
     if (b.layout !== undefined) category.layout = b.layout === 'page' ? 'page' : 'list';
     if (b.kind !== undefined) category.kind = b.kind === 'verse' ? 'verse' : 'prose';
-    if (b.order !== undefined && Number.isFinite(Number(b.order))) {
-      category.order = Math.trunc(Number(b.order));
+    if (b.order !== undefined) {
+      const at = orderOf(b.order);
+      if (at !== null) category.order = at;
     }
     if (b.isActive !== undefined) category.isActive = b.isActive !== false;
 
@@ -312,9 +327,7 @@ exports.createItem = async (req, res) => {
       source: source || '',
       virtue: virtue || '',
       audioUrl: audioUrl || '',
-      order: Number.isFinite(Number(b.order))
-        ? Math.trunc(Number(b.order))
-        : (last ? last.order + 10 : 100),
+      order: orderOf(b.order) ?? (last ? last.order + 10 : 100),
       isActive: b.isActive !== false
     });
 
@@ -369,8 +382,9 @@ exports.updateItem = async (req, res) => {
     if (virtue !== undefined) item.virtue = virtue;
     if (audioUrl !== undefined) item.audioUrl = audioUrl;
     if (b.repeat !== undefined) item.repeat = repeatOf(b.repeat);
-    if (b.order !== undefined && Number.isFinite(Number(b.order))) {
-      item.order = Math.trunc(Number(b.order));
+    if (b.order !== undefined) {
+      const at = orderOf(b.order);
+      if (at !== null) item.order = at;
     }
     if (b.isActive !== undefined) item.isActive = b.isActive !== false;
 
@@ -418,7 +432,7 @@ exports.removeItem = async (req, res) => {
 const applyOrder = async (Model, keys, extraFilter = {}) => {
   const clean = [...new Set(
     (Array.isArray(keys) ? keys : []).map(cleanKey).filter((k) => ITEM_KEY_RE.test(k))
-  )];
+  )].slice(0, MAX_ORDER_KEYS);
   if (clean.length === 0) return { ordered: 0, keys: [] };
 
   const now = new Date();
@@ -444,7 +458,9 @@ exports.reorderCategories = async (req, res) => {
     const out = await applyOrder(DhikrCategory, keys);
     res.status(200).json({
       success: true,
-      message: `رُتِّب ${out.keys.length} باباً`,
+      // ويُقال ما وقع لا ما طُلب: مفتاحٌ قديمٌ أو مُخفىً في القائمة
+      // المُرسَلة لا يُكتب له شيء، فعدُّه في الجواب دعوى نجاحٍ لم يقع
+      message: `رُتِّب ${out.ordered} باباً`,
       data: out
     });
   } catch (error) {

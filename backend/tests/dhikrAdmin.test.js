@@ -220,6 +220,23 @@ describe('أذكارُ لوحة المطوّر', () => {
      * ونقلُ الذكر إلى بابٍ آخر يُذيَّله فيه لا يُقحمه في وسطه — وإلا
      * ساوى ترتيبُه ترتيبَ ذكرٍ قائم، فوقعا في موضعٍ واحد.
      */
+    // ولا يُنقَل إلى بابٍ لا وجودَ له: يبقى حيث هو ولا يضيع
+    it('ولا يُنقَل إلى بابٍ لا وجودَ له', async () => {
+      const key = (await makeItem()).body.data.key;
+      const res = await put(`/dhikr/items/${key}`, { category: 'nothing' });
+      expect(res.statusCode).toBe(404);
+      const doc = await DhikrItem.findOne({ key }).lean();
+      expect(doc.category).toBe('morning');
+    });
+
+    it('ولا إلى مفتاحِ بابٍ معطوب', async () => {
+      const key = (await makeItem()).body.data.key;
+      const res = await put(`/dhikr/items/${key}`, { category: 'A B!' });
+      expect(res.statusCode).toBe(400);
+      const doc = await DhikrItem.findOne({ key }).lean();
+      expect(doc.category).toBe('morning');
+    });
+
     it('ويُنقَل إلى بابٍ آخر فيُذيَّل فيه', async () => {
       await post('/dhikr/categories', { key: 'evening', title: 'أذكار المساء' });
       await post('/dhikr/items', {
@@ -362,6 +379,25 @@ describe('أذكارُ لوحة المطوّر', () => {
       const other = await DhikrItem.findOne({ key: stranger }).lean();
       expect(other.order).toBe(70);
       expect(other.category).toBe('evening');
+    });
+
+    /**
+     * **ويُقال ما وقع لا ما طُلب.**
+     *
+     * كان جوابُ ترتيب الأبواب يعدّ المفاتيحَ المُرسَلة، فمفتاحٌ قديمٌ أو
+     * مُخفىً في القائمة يُعَدّ في الجواب وهو لم يُكتب له شيء — دعوى
+     * نجاحٍ لم يقع. (وترتيبُ الأذكار كان يقول الصوابَ، فافترقا.)
+     */
+    it('وجوابُ الترتيب يعدّ ما كُتب لا ما أُرسل', async () => {
+      await makeCategory();
+      await post('/dhikr/categories', { key: 'evening', title: 'أذكار المساء' });
+
+      const res = await put('/dhikr/categories/order', {
+        keys: ['evening', 'morning', 'ghost-key']
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.ordered).toBe(2);
+      expect(res.body.message).toContain('2');
     });
 
     it('وترتيبٌ فارغ يُردّ', async () => {
