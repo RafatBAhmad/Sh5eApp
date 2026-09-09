@@ -54,12 +54,44 @@ describe('جدول الخطة الدراسية', () => {
       expect(await PlanProgress.countDocuments()).toBe(0);
     });
 
-    it('ترفض كسر الصفحة: يجعل اختباراً بعد كل لقاء', async () => {
+    /**
+     * **ونصفُ الصفحة يُقبَل** — وكان يُردّ.
+     *
+     * حُجّةُ الردّ أنّ كتلة الاختبار تُقاس بالصفحات، فنصفُ صفحةٍ في
+     * اللقاء يجعل الكتلة لقاءً واحداً فيقع اختبارٌ بعد كلّ لقاء. وهي
+     * حجّةٌ لا تقع: الكتلةُ تُقسَم على **عدد اختبارات الجزء** لا على
+     * الخطوة (`ceil(partPages/step)` مسقوفٌ بأربعة)، فالجزءُ الأوّلُ
+     * إحدى وعشرون صفحةً تبقى أربعَ كتلٍ مهما صغرت الخطوة.
+     *
+     * فيُثبَت هنا ما كان يُنفى: أربعةُ اختباراتٍ للجزء بالنصف كما
+     * بالصفحة، وآخرُها يبلغ آخرَ الجزء.
+     */
+    it('تقبل نصف الصفحة ولا تزيد اختبارات الجزء', async () => {
       const res = await auth(
         request(app).post('/api/plan-progress/preview'), fx.owner
       ).send({ from: 1, to: 21, pagesPerMeeting: 0.5 });
 
-      expect(res.statusCode).toBe(400);
+      expect(res.statusCode).toBe(200);
+      // اثنان وأربعون نصفاً وأربعةُ اختبارات
+      expect(res.body.data.items).toHaveLength(46);
+      const tests = res.body.data.items.filter((i) => i.type === 'test');
+      expect(tests).toHaveLength(4);
+      expect(tests[3].toPage).toBe(21);
+
+      // وأوّلُ لقاءٍ نصفُ الصفحة الأولى: أعلاها وحدَه
+      expect(res.body.data.items[0]).toMatchObject({
+        type: 'new', pages: 0.5, newFromPage: 1, newFromHalf: 0, newToHalf: 0
+      });
+    });
+
+    // ودونَ النصف لا يُقبَل: ثلثُ صفحةٍ لا يراه الطالبُ في مصحفه
+    it('وترفض ما دون النصف وما لا ينقسم عليه', async () => {
+      for (const step of [0.3, 0.75, 0.25, 0]) {
+        const res = await auth(
+          request(app).post('/api/plan-progress/preview'), fx.owner
+        ).send({ from: 1, to: 21, pagesPerMeeting: step });
+        expect(res.statusCode).toBe(400);
+      }
     });
 
     it('تقبل صفحتين وثلاثاً — الكمية بحسب حاجة الشيخ', async () => {

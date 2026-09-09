@@ -37,7 +37,18 @@ const printOrderSchema = new mongoose.Schema({
   timestamps: true
 });
 
-printOrderSchema.index({ press: 1, status: 1 });
+/**
+ * كشفُ المطبعة يُقرأ مرتَّباً مُصفَّحاً — والفهرسُ يتبع القراءة.
+ *
+ * وهو `press` ثم `createdAt` نازلاً ثمّ `_id` نازلاً: بترتيب الفرز نفسِه
+ * الذي يُصفَّح به الكشف. ولولا `_id` في آخره لَبقي فرزُ المتساوياتِ في
+ * الذاكرة — ومطبعةٌ خدمت الدورَ حولاً تُجاوز طلباتُها ما تسعه، فيسقط
+ * الاستعلامُ كلُّه بحدّ الفرز لا بنقصٍ في البيانات.
+ */
+printOrderSchema.index({ press: 1, createdAt: -1, _id: -1 });
+// والتصفيةُ بالحالة تسبق الترتيب في مفتاحها — و`{press, status}` وحدَه
+// يبقى مُغطّىً ببادئة هذا الفهرس، فلا يُحتاج إليه منفرداً
+printOrderSchema.index({ press: 1, status: 1, createdAt: -1, _id: -1 });
 printOrderSchema.index({ institute: 1 });
 
 const PrintOrder = mongoose.model('PrintOrder', printOrderSchema);

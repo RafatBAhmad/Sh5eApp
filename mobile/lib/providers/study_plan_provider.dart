@@ -469,7 +469,7 @@ class StudyPlanProvider with ChangeNotifier {
   /// وفي الجدول الكمّي تُعدَّل حدودُه بدل سرعته: [amount] كميةُ الفصل،
   /// و[meetings] عددُ لقاءاته، ثم تُقسَم البقيّةُ على البقيّة.
   Future<bool> regenerate(String progressId,
-      {int? pagesPerMeeting,
+      {double? pagesPerMeeting,
       int? testsPerPart,
       int? to,
       int? amount,

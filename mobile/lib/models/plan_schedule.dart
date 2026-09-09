@@ -1,5 +1,18 @@
 /// جدول الخطة: إعدادات المسار، ولقاءاته، وحال الطالب منه.
 
+import '../utils/arabic_plural.dart';
+
+/// **الكميةُ تُقوَّم أنصافاً** — والقديمُ يبقى على حاله: خطةٌ حُفظت
+/// بصفحتين تُقرأ صفحتين، وما جاء كسراً لا يُقال (٠٫٣) يُقوَّم نصفاً.
+///
+/// وهي عليا لا داخل صنف: يقرؤها إعدادُ المسار وحالُ الجدول معاً.
+double _halfSteps(dynamic v) {
+  final n = v is num ? v.toDouble() : double.tryParse('$v');
+  if (n == null || n <= 0) return 1;
+  final steps = (n * 2).round();
+  return (steps < 1 ? 1 : (steps > 40 ? 40 : steps)) / 2;
+}
+
 /// إعدادات مسارٍ واحد (حفظ أو مراجعة) يُولَّد منه الجدول
 class PlanTrack {
   final bool enabled;
@@ -9,10 +22,9 @@ class PlanTrack {
   final int? from;
   final int? to;
 
-  /// الجديد في كل لقاء: صفحة أو صفحتان أو ثلاث — حسب حاجة الشيخ.
-  /// صحيحةٌ لا كسرية: كتلة الاختبار تُقاس بالصفحات، فنصفُ صفحةٍ يجعل
-  /// الكتلة صفحةً واحدة فيقع اختبارٌ بعد كل لقاء.
-  final int pagesPerMeeting;
+
+  /// الجديد في كل لقاء — نصفُ صفحةٍ أو صفحةٌ أو صفحةٌ ونصف
+  final double pagesPerMeeting;
 
   /// اختبارات كل جزء (٤ في عُرف الدار، ٠ = بلا اختبارات)
   final int testsPerPart;
@@ -37,6 +49,7 @@ class PlanTrack {
 
   /// مكيالُ القسمة حين تفيض اللقاءات عن المادّة:
   ///   'page' الصفحةُ أصغرُ ما يُقسَم، فما فاض بلا مقرَّر (الأصل)
+  ///   'half' تُقسَم الصفحةُ نصفين بأسطرها هي — أقلُّ ما يُطلَب من مبتدئ
   ///   'ayah' تُقسَم الصفحاتُ آياتٍ فلا يبقى لقاءٌ فارغ
   final String splitBy;
 
@@ -91,7 +104,7 @@ class PlanTrack {
       unit: m['unit'] == 'part' ? 'part' : 'page',
       from: _int(m['from']),
       to: _int(m['to']),
-      pagesPerMeeting: _int(m['pagesPerMeeting']) ?? 1,
+      pagesPerMeeting: _halfSteps(m['pagesPerMeeting']),
       testsPerPart: _int(m['testsPerPart']) ?? 4,
       meetings: _int(m['meetings']),
       startFrom: m['startFrom'] == 'student' ? 'student' : 'plan',
@@ -100,7 +113,9 @@ class PlanTrack {
       amountUnit: const ['page', 'memorized'].contains(m['amountUnit'])
           ? '${m['amountUnit']}'
           : 'part',
-      splitBy: m['splitBy'] == 'ayah' ? 'ayah' : 'page',
+      splitBy: const ['ayah', 'half'].contains(m['splitBy'])
+          ? '${m['splitBy']}'
+          : 'page',
       direction: const ['asc', 'desc'].contains(m['direction'])
           ? '${m['direction']}'
           : 'auto',
@@ -130,7 +145,7 @@ class PlanTrack {
     String? unit,
     int? from,
     int? to,
-    int? pagesPerMeeting,
+    double? pagesPerMeeting,
     int? testsPerPart,
     int? meetings,
     String? startFrom,
@@ -180,6 +195,11 @@ class PlanItem {
   /// («المجادلة ١–٦»)، فلا يُترجَم الرقمُ في الهاتف.
   final int? fromAyah;
   final int? toAyah;
+
+  /// وموضعُ النصف حين يكون النصفُ مكيالَ القسمة: صفرٌ لأعلى الصفحة
+  /// وواحدٌ لأسفلها. ولا يُرسَلان إلا لمن قُسّم بالأنصاف
+  final int? fromHalf;
+  final int? toHalf;
   final int? part;
   final int? testNumber;
 
@@ -208,6 +228,8 @@ class PlanItem {
     this.newToPage,
     this.fromAyah,
     this.toAyah,
+    this.fromHalf,
+    this.toHalf,
     this.part,
     this.testNumber,
     this.status = 'pending',
@@ -234,6 +256,8 @@ class PlanItem {
         pages: (j['pages'] is num) ? j['pages'] as num : 0,
         fromAyah: _int(j['fromAyah']),
         toAyah: _int(j['toAyah']),
+        fromHalf: _int(j['newFromHalf'] ?? j['fromHalf']),
+        toHalf: _int(j['newToHalf'] ?? j['toHalf']),
         part: _int(j['part']),
         testNumber: _int(j['testNumber']),
         status: const ['pending', 'done', 'absent'].contains(j['status'])
@@ -276,10 +300,8 @@ class PlanItem {
     if (isRest) return 'لا مقرّر';
     // وبالآيات تُذكَر الصفحةُ ويُذكَر معها موضعُها منها: «ص٥٤٢» وحدها
     // لا تقول للطالب أيَّ ستٍّ من آياتها يُسمّع
-    final page = fromPage == toPage
-        ? 'الصفحة $fromPage'
-        : 'الصفحات $fromPage-$toPage';
-    return page;
+    return pageRangeLabel(fromPage, toPage,
+        fromHalf: fromHalf, toHalf: toHalf);
   }
 
   /// المدى ومعه السورة: «الصفحة ٥٤٢ — المجادلة».
@@ -351,7 +373,8 @@ class PlanProgress {
   final PlanPace pace;
   final DateTime? startDate;
   final DateTime? endDate;
-  final int pagesPerMeeting;
+  /// الجديد في كل لقاء — نصفُ صفحةٍ أو صفحةٌ أو صفحةٌ ونصف
+  final double pagesPerMeeting;
 
   /// نمطُ الجدول من إعداداته: 'quantity' عددُ لقاءاته مُلزِم والكميةُ
   /// تُقسَم عليه، و'range' المدى يقود
@@ -398,7 +421,7 @@ class PlanProgress {
       endDate:
           j['endDate'] != null ? DateTime.tryParse('${j['endDate']}') : null,
       pagesPerMeeting: cfg['pagesPerMeeting'] is num
-          ? (cfg['pagesPerMeeting'] as num).toInt()
+          ? _halfSteps(cfg['pagesPerMeeting'])
           : 1,
       mode: cfg['mode'] == 'quantity' ? 'quantity' : 'range',
       amount: cfg['amount'] is num ? (cfg['amount'] as num).toInt() : null,

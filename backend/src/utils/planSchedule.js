@@ -111,11 +111,11 @@ const toPageRange = ({ unit, from, to }) => {
  * @param {'page'|'part'} cfg.unit         وحدة الإدخال
  * @param {number} cfg.from                أول صفحة/جزء
  * @param {number} cfg.to                  آخر صفحة/جزء
- * @param {number} cfg.pagesPerMeeting     الجديد في كل لقاء — صفحاتٌ صحيحة.
- *   والكسر مرفوض عن قصد: كتلة الاختبار تُقاس بالصفحات، فنصفُ صفحةٍ في
- *   اللقاء يجعل الكتلة صفحةً واحدة فيقع اختبارٌ بعد كل لقاء. ولو أرادت
- *   الدار خطّة نصف صفحة لزم أن تُقاس الكتلة باللقاءات لا بالصفحات —
- *   وذلك يغيّر التقسيم المطلوب (٥ ثم ١٠ ثم ١٥) فلا يُفعل ضمناً.
+ * @param {number} cfg.pagesPerMeeting     الجديد في كل لقاء — أنصافُ صفحات:
+ *   نصفٌ، أو صفحة، أو صفحةٌ ونصف. ودونَ النصف يُردّ.
+ *   وكان الكسرُ مرفوضاً كلُّه بحجّة أنّ كتلة الاختبار تُقاس بالصفحات
+ *   فيقع اختبارٌ بعد كلّ لقاء — وهي حجّةٌ لا تقع: الكتلةُ تُقسَم على
+ *   عدد اختبارات الجزء لا على الخطوة، فتبقى أربعاً مهما صغرت.
  * @param {number} cfg.testsPerPart        اختبارات كل جزء (٤ في عُرف الدار، ٠ = بلا اختبارات)
  * @param {number|null} cfg.meetings       حدّ لقاءات الفصل (يُقصّ الجدول عنده)
  * @returns {{items: Array, totalPages: number, truncated: boolean}}
@@ -131,10 +131,20 @@ function generateSchedule({
   const range = toPageRange({ unit, from, to });
   if (!range) return { items: [], totalPages: 0, truncated: false };
 
+  /**
+   * **الخطوةُ تقبل النصف**: نصفُ صفحة، أو صفحة، أو صفحةٌ ونصف.
+   *
+   * وكانت صحيحةً لا كسرية، فأقلُّ ما يُطلَب من طالبٍ صفحةٌ كاملة —
+   * ولا يجد الشيخُ ما يُعطيه المبتدئ. فصار المكيالُ نصفاً، ولا يُقبَل
+   * دونه: ثلثُ صفحةٍ لا يراه الطالبُ في مصحفه ولا يُقال في الدرس.
+   */
   const step = Number(pagesPerMeeting);
-  if (!Number.isInteger(step) || step < 1) {
+  const halfStep = Math.round(step * 2);
+  if (!Number.isFinite(step) || halfStep < 1 || halfStep !== step * 2) {
     return { items: [], totalPages: 0, truncated: false };
   }
+  // ولا يُوسَم بالأنصاف إلّا ما قُسّم بها: الصفحةُ الصحيحةُ تبقى صفحة
+  const halved = !Number.isInteger(step);
   const perPart = Math.max(0, Math.trunc(Number(testsPerPart) || 0));
   const cap = Number.isFinite(Number(meetings)) && Number(meetings) > 0
     ? Math.trunc(Number(meetings))
@@ -187,19 +197,34 @@ function generateSchedule({
       const block = blocks[b];
       let cursor = block.start;
 
-      while (cursor <= block.end && !stopped) {
-        const newTo = Math.min(cursor + step - 1, block.end);
+      // والمشيُ بالأنصاف: نصفُ الصفحة `2P` لأعلاها و`2P+1` لأسفلها،
+      // فالصفحةُ الصحيحةُ نصفان والخطوةُ الكسريّةُ عددٌ منها
+      let half = block.start * 2;
+      const blockLastHalf = block.end * 2 + 1;
+
+      while (half <= blockLastHalf && !stopped) {
+        const lastHalf = Math.min(half + halfStep - 1, blockLastHalf);
         // يُسمّع ما تراكم في الكتلة ومعه جديد هذا اللقاء
         push({
           type: 'new',
-          fromPage: Math.ceil(block.start),
-          toPage: Math.ceil(newTo),
-          newFromPage: Math.ceil(cursor),
-          newToPage: Math.ceil(newTo),
-          pages: Math.round((newTo - block.start + 1) * 100) / 100,
+          fromPage: block.start,
+          toPage: Math.floor(lastHalf / 2),
+          newFromPage: Math.floor(half / 2),
+          newToPage: Math.floor(lastHalf / 2),
+          ...(halved
+            ? {
+              fromHalf: 0,
+              toHalf: lastHalf % 2,
+              newFromHalf: half % 2,
+              newToHalf: lastHalf % 2
+            }
+            : {}),
+          pages: Math.round(
+            ((lastHalf - block.start * 2 + 1) / 2) * 100
+          ) / 100,
           part: partNo
         });
-        cursor = newTo + 1;
+        half = lastHalf + 1;
       }
 
       // اختبارُ الكتلة يجمع الجزء من أوّله إلى آخرها: ٥ ثم ١٠ ثم ١٥ ثم

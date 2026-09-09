@@ -91,9 +91,33 @@ function halfOf(page, half) {
   };
 }
 
+/**
+ * **تقويمُ كميةِ اللقاء إلى أنصافٍ صحيحة.**
+ *
+ * تُقرأ من الشيخ أو من طلبٍ قديم، فتُقوَّم إلى أقرب نصفٍ ولا تُبتَر:
+ * `Math.trunc` كانت تُسقط النصفَ فتعود ٠٫٥ صفحةً كاملة — أي ضِعفَ ما
+ * أراد. ودونَ النصف لا يُقبَل: ثلثُ صفحةٍ لا يراه الطالبُ في مصحفه.
+ *
+ * @param {*} value ما جاء
+ * @param {number} [fallback] ما يُرجَع إليه إن لم يصحّ — والأصلُ صفحة
+ */
+const halfSteps = (value, fallback = 1) => {
+  // والحدُّ واحدٌ للطريقين: كان التقويمُ يُطبَّق على المُعطى وحدَه دون
+  // ما يُرجَع إليه، فيمرّ من الباب الثاني ما رُدَّ من الأوّل — ولو كان
+  // المرجَعُ ٠٫١ لعاد صفراً: خطةٌ بلا مقرَّرٍ أصلاً
+  const clamp = (x) => Math.min(20, Math.max(0.5, Math.round(x * 2) / 2));
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) {
+    const f = Number(fallback);
+    return Number.isFinite(f) && f > 0 ? clamp(f) : 1;
+  }
+  return clamp(n);
+};
+
 module.exports = {
   FULL_LINES,
   AT_TAWBAH,
+  halfSteps,
   linesOnPage,
   halvesOfPage,
   halfOf,

@@ -11,6 +11,7 @@ const { pageAyahs } = require('../utils/ayahs');
 // وصفُ مقرَّر اللقاء — مشتركٌ مع كشف الحضور في `planLabel`، فلا يقول
 // أحدُهما «الصفحة ٥٤٢ — المجادلة» ويقول الآخرُ «الصفحة ٥٤٢»
 const { surahsOf: labelOf } = require('../utils/planLabel');
+const { halfSteps } = require('../utils/pageLines');
 const { meetingDates, dayName } = require('../utils/meetingDates');
 const {
   generateSchedule,
@@ -40,6 +41,34 @@ const TRACKS = ['memorize', 'review'];
 
 /** الجدول كمّيٌّ (عددُ لقاءاته مُلزِم) لا مدَويّ */
 const isQuantity = (cfg) => (cfg || {}).mode === 'quantity';
+
+/**
+ * **مكيالُ القسمة في الجدول الكمّيّ: الصفحةُ، أم نصفُها، أم الآية.**
+ *
+ * والقاعدةُ واحدةٌ لا ثِنتان: **لا يُفتَّت إلا حين تفيض اللقاءاتُ عن
+ * الصفحات.** فمن له أربعون لقاءً وأربعون صفحةً لا حاجةَ به إلى تفتيتٍ،
+ * وتفتيتُها حينئذٍ يُثقل البطاقة بأرقامٍ لا تُفيد. فإذا فاضت — عشرون
+ * صفحةً على أربعين لقاءً — فنصفُ اللقاءات فارغ، وهذا موضعُ المكيال
+ * الأصغر.
+ *
+ * وبين الصفحة والآية درجةٌ كانت ناقصة: **النصف**. فالشيخُ الذي فاضت
+ * لقاءاتُه لم يكن أمامه إلا تفتيتُ الصفحة آياتٍ — وهو مكيالٌ لا يقوله
+ * الشيخُ في الدرس ولا يراه الطالبُ في مصحفه بحدٍّ ظاهر. وأمّا النصفُ
+ * فيراه: سبعةُ أسطرٍ ثمّ ستّة.
+ *
+ * وهو المطلوبُ نفسُه الذي صار في جدول المدى (`pagesPerMeeting`) نصفاً،
+ * فلا يستقيم أن يُقبَل هناك ويُمنَع هنا — والجدولُ الكمّيُّ أحوجُ إليه:
+ * هو الذي يقسم كميةً ثابتةً على عددٍ ثابت، فيقع الكسرُ فيه بلا قصد.
+ */
+const unitKindOf = (splitBy, meetings, pages) => {
+  if (!(Number(meetings) > Number(pages))) return 'page';
+  if (splitBy === 'ayah') return 'ayah';
+  if (splitBy === 'half') return 'half';
+  return 'page';
+};
+
+/** ما يُحفَظ من اختيار الشيخ — لا ما اشتُقّ منه */
+const splitByOf = (v) => (['ayah', 'half'].includes(v) ? v : 'page');
 
 /**
  * إعادةُ توزيع ما بقي على ما بقي — بعد كل تغيّرٍ في حال لقاء.
@@ -351,6 +380,7 @@ const configFor = async (plan, track, studentId, cache) => {
      * ٥٤١ — وهي **قبل** بدايته. فلو حُسبت `lastPage - firstPage + 1`
      * لخرج عددٌ سالب. والتسلسلُ هو المرجع، وطولُه هو العدد.
      */
+    const unitKind = unitKindOf(cfg.splitBy, meetings, span.pages);
     return {
       mode: 'quantity',
       firstPage,
@@ -364,20 +394,12 @@ const configFor = async (plan, track, studentId, cache) => {
       // في كل إسناد، فلو كُتبت صفحاتٍ وحدها لجمدت على محفوظ اليوم
       ...(wantsMemorized ? { amountSource: 'memorized' } : {}),
       startFrom,
-      /**
-       * ومكيالُ القسمة: الصفحةُ أم الآية.
-       *
-       * ولا يُكتب `ayah` إلا حيث ينفع — حين تفيض اللقاءاتُ عن الصفحات.
-       * فمن له أربعون لقاءً وأربعون صفحةً لا حاجةَ به إلى تفتيت الصفحة،
-       * وتفتيتُها يُثقل البطاقة بأرقامٍ لا تُفيد.
-       */
-      ...(cfg.splitBy === 'ayah' && meetings > span.pages
-        ? { unitKind: 'ayah' }
-        : {}),
+      // ومكيالُ القسمة — يُشتقّ ولا يُكتب إلا حيث ينفع (`unitKindOf`)
+      ...(unitKind === 'page' ? {} : { unitKind }),
       // ويُحفَظ القصدُ لا أثرُه وحده: تُعدَّل الكميةُ أو عددُ اللقاءات
       // بعد الإسناد فيتبدّل الحكمُ («أتفيض اللقاءاتُ عن الصفحات؟»)،
       // ولا سبيلَ إلى إعادة اشتقاقه إن لم يُحفَظ ما أراده الشيخ
-      splitBy: cfg.splitBy === 'ayah' ? 'ayah' : 'page',
+      splitBy: splitByOf(cfg.splitBy),
       // والدورانُ يُحفَظ مع الجدول لا في الخطة وحدها: تُعدَّل كميةُ الفصل
       // بعد الإسناد (`regenerate`)، فيُحتاج حينها أن يُعرَف أيُدار الوعاءُ
       // على الكمية الجديدة أم يُقصَر عليها — ولا تُقرأ الخطةُ هناك.
@@ -487,9 +509,7 @@ exports.previewSchedule = async (req, res) => {
       const last = span.lastPage;
       const meetings = Number(b.meetings);
       // والمكيالُ كما في الإسناد سواءً: لا يُفتَّت إلا حين تفيض اللقاءات
-      const unitKind = (b.splitBy === 'ayah' && meetings > span.pages)
-        ? 'ayah'
-        : 'page';
+      const unitKind = unitKindOf(b.splitBy, meetings, span.pages);
       const out = buildMeetings({
         firstPage,
         lastPage: last,
@@ -529,7 +549,7 @@ exports.previewSchedule = async (req, res) => {
     if (result.items.length === 0) {
       return res.status(400).json({
         success: false,
-        message: 'راجع المدى والكمية — الكمية صفحاتٌ صحيحة (١ فأكثر)'
+        message: 'راجع المدى والكمية — الكمية أنصافُ صفحاتٍ (نصفُ صفحةٍ فأكثر)'
       });
     }
     res.status(200).json({ success: true, data: result });
@@ -723,6 +743,22 @@ const cardSide = (progress, item) => ({
   // ومقرَّرُ الآيات يُرسَل صريحاً ليُعرَض ويُحرَّر
   fromAyah: item.fromAyah || null,
   toAyah: item.toAyah || null,
+  /**
+   * **وموضعُ النصف مثلُه** — وهذه بطاقةٌ تُنتقى حقولُها بيد، فما لم
+   * يُكتب فيها لا يصل وإن كان في الوثيقة.
+   *
+   * وبها يقرأ الشيخُ مقرَّرَ اللقاء وهو يُسجّل الحضور — أقربُ شاشةٍ
+   * إليه في الدرس. فبلا هذه الأربعة يقرأ «الصفحة ٣٤٢» لطالبٍ مقرَّرُه
+   * نصفُها، ويقرؤها مرّتين متطابقتين في لقاءين.
+   *
+   * و`??` لا `||`: أعلى الصفحة **صفر**، فيُسقطه `||` إلى `null` فيصير
+   * النصفُ الأوّلُ بلا وسمٍ والثاني موسوماً — وهو أسوأُ من إسقاطهما
+   * جميعاً، إذ يُقرأ المدى حينئذٍ «الصفحات ٣٤٢-٣٤٢ (الأسفل)».
+   */
+  fromHalf: item.fromHalf ?? null,
+  toHalf: item.toHalf ?? null,
+  newFromHalf: item.newFromHalf ?? null,
+  newToHalf: item.newToHalf ?? null,
   units: item.units == null ? null : item.units,
   testNumber: item.testNumber,
   status: item.status,
@@ -950,24 +986,54 @@ exports.updateItem = async (req, res) => {
       item.toPage = to;
       item.pages = to - from + 1;
       item.part = partOfPage(to);
-      // **والآياتُ تتبع المدى المكتوب.** الجدولُ المقسومُ بالآيات يحمل
-      // `fromAyah`/`toAyah`/`units`، فلو أُبقيت على قديمها بعد تحرير
-      // المدى بيد الشيخ لَبقي الوصفُ يقول «المجادلة ١–٦» وقد صار المدى
-      // صفحتين — والوصفُ يُقرأ من الآيتين قبل الصفحتين. فإن حُرِّر المدى
-      // فالمقرَّرُ صفحاتٌ كاملة: من أوّل آيةٍ في أوّلها إلى آخر آيةٍ في
-      // آخرها، وعددُ الآيات بينهما هو المكيال.
-      if (item.fromAyah || item.toAyah || item.units != null) {
+      /**
+       * **والوسمُ يتبع المدى المكتوب.**
+       *
+       * الجدولُ المقسومُ بآيةٍ أو بنصفٍ يحمل وسمَه، فلو أُبقي على قديمه
+       * بعد تحرير المدى بيد الشيخ لَبقي الوصفُ يقول «المجادلة ١–٦» وقد
+       * صار المدى صفحتين — والوصفُ يُقرأ من الوسم قبل الصفحتين.
+       *
+       * وكان المكيالُ يُعرَف بـ`units != null`، وهو **ليس علامةَ آيات**:
+       * القسمةُ بالصفحات تكتبه أيضاً (عددَ صفحات)، والقسمةُ بالأنصاف
+       * تكتبه (عددَ أنصاف). فكان تحريرُ مدىً في جدولٍ مقسومٍ بالصفحات
+       * يَسِمُه بآياتٍ لم تكن فيه — فيصير وصفُه «المجادلة ١–٦»؛ وتحريرُ
+       * مدىً في جدولٍ مقسومٍ بالأنصاف يكتب في `units` **عددَ آيات**
+       * (مئاتٍ) وهو يُقرأ في إعادة التوزيع عددَ أنصاف، فتفسد القسمةُ
+       * كلُّها بعده.
+       *
+       * فيُعرَف المكيالُ بوسمِه هو، والمكتوبُ صفحاتٌ كاملة:
+       *   بالآيات — من أوّل آيةٍ في أوّل صفحةٍ إلى آخر آيةٍ في آخرها.
+       *   بالأنصاف — لا نصفَ في صفحاتٍ كاملة، فيُمحى الوسمُ ويبقى
+       *              المكيالُ أنصافاً (صفحةٌ = نصفان) كي تستقيم القسمة.
+       *   بالصفحات — عددُ صفحاته.
+       */
+      const pageCount = to - from + 1;
+      const wasAyah = item.fromAyah != null || item.toAyah != null;
+      const wasHalf = item.fromHalf != null || item.toHalf != null;
+      if (wasAyah) {
         const head = pageAyahs(from);
         const tail = pageAyahs(to);
         if (head && tail) {
           item.fromAyah = head.first;
           item.toAyah = tail.last;
+          item.newFromAyah = head.first;
+          item.newToAyah = tail.last;
           item.units = tail.last - head.first + 1;
         } else {
           item.fromAyah = null;
           item.toAyah = null;
+          item.newFromAyah = null;
+          item.newToAyah = null;
           item.units = null;
         }
+      } else if (wasHalf) {
+        item.fromHalf = null;
+        item.toHalf = null;
+        item.newFromHalf = null;
+        item.newToHalf = null;
+        item.units = pageCount * 2;
+      } else if (item.units != null) {
+        item.units = pageCount;
       }
       if (item.type === 'new') {
         // الجديد لا يتجاوز المدى المعروض
@@ -1172,15 +1238,13 @@ exports.regenerate = async (req, res) => {
        * إلى خمسٍ على خمسةَ عشرَ لقاءً، فتعود اللقاءاتُ الفارغةُ التي
        * وُضعت القسمةُ بالآيات لرفعها.
        *
-       * ويُقلَب في الوجهين: يصير آياتٍ إن فاضت، ويعود صفحاتٍ إن كفت —
-       * فتفتيتُ الصفحة حيث لا حاجةَ إليه يُثقل البطاقة بلا فائدة.
+       * ويُقلَب في الوجهين: يصير أنصافاً أو آياتٍ إن فاضت، ويعود صفحاتٍ
+       * إن كفت — فتفتيتُ الصفحة حيث لا حاجةَ إليه يُثقل البطاقة بلا
+       * فائدة.
        */
-      if (cfg.splitBy === 'ayah'
-          && Number(cfg.meetings) > Number(cfg.pages)) {
-        cfg.unitKind = 'ayah';
-      } else {
-        delete cfg.unitKind;
-      }
+      const kind = unitKindOf(cfg.splitBy, cfg.meetings, cfg.pages);
+      if (kind === 'page') delete cfg.unitKind;
+      else cfg.unitKind = kind;
 
       progress.config = cfg;
       const moved = rebalance(progress);
@@ -1209,7 +1273,8 @@ exports.regenerate = async (req, res) => {
       unit: 'page',
       from: resumeFrom,
       to: Number(req.body.to) || Number(old.toPage) || Number(old.to) || 604,
-      pagesPerMeeting: Math.max(1, Math.trunc(Number(req.body.pagesPerMeeting) || old.pagesPerMeeting || 1)),
+      // نصفاً نصفاً لا بتراً: `trunc` كانت تُسقط النصفَ فتعود صفحة
+      pagesPerMeeting: halfSteps(req.body.pagesPerMeeting, old.pagesPerMeeting),
       testsPerPart: req.body.testsPerPart == null
         ? (old.testsPerPart == null ? 4 : old.testsPerPart)
         : Math.max(0, Math.trunc(Number(req.body.testsPerPart))),
@@ -1228,7 +1293,7 @@ exports.regenerate = async (req, res) => {
     if (items.length === 0) {
       return res.status(400).json({
         success: false,
-        message: 'راجع المدى والكمية — الكمية صفحاتٌ صحيحة (١ فأكثر)'
+        message: 'راجع المدى والكمية — الكمية أنصافُ صفحاتٍ (نصفُ صفحةٍ فأكثر)'
       });
     }
 

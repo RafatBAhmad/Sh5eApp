@@ -204,17 +204,25 @@ exports.unlinkDarFromPress = async (req, res) => {
 /**
  * وصف الطلب كما تقرؤه المطبعة: اسم صاحبه وما يُنقش له.
  *
- * يُقرأ من الشهادة إن بقيت، وإلا فمن نصّ الطلب المحفوظ عند إرساله —
- * فالشهادة قد تُحذف من الدار بعد إرسال طلبها، وطلبٌ بلا وصفٍ لا يُعرف
- * صاحبه ولا ما يُنقش فيه.
+ * **والمكتوبُ يُقدَّم على المستنبَط.** نصُّ الطلب هو ما كتبه مديرُ الدار
+ * حين أرسله — «بخطّ الثلث على ورقٍ مقوّى» — وكان يُبنى الوصفُ من الشهادة
+ * دائماً فيُطمَس ما كُتب: بطاقةُ الطلب في شاشة المطبعة لا تعرض غيرَ هذا
+ * السطر، فما كتبه الدارُ لا يبلغ المطبعةَ أبداً وإن حُفظ في قاعدة
+ * البيانات. وهو نفسُه الذي يُسمّى به الطلبُ في إشعار تحديث الحالة، فلا
+ * يستقيم أن يكون للطلب اسمان: اسمٌ في الكشف واسمٌ في الإشعار.
+ *
+ * ومن لم يكتب شيئاً فنصُّه المحفوظُ هو الوصفُ المستنبَط نفسُه (يُكتب عند
+ * الإرسال)، والشهادةُ تبقى مرجعاً لطلبٍ قديمٍ حُفظ بلا نصّ.
  */
 const orderLabel = (order) => {
+  const written = String(order.notes || '').trim();
+  if (written) return written;
   const cert = order.certificate;
   if (cert) {
     const parts = [cert.student?.name, cert.title].filter(Boolean);
     if (parts.length > 0) return parts.join(' — ');
   }
-  return String(order.notes || '').trim() || 'طلب طباعة';
+  return 'طلب طباعة';
 };
 
 exports.getPressOrders = async (req, res) => {
@@ -227,19 +235,51 @@ exports.getPressOrders = async (req, res) => {
     const query = { press: press._id };
     if (status) query.status = status;
 
-    const orders = await PrintOrder.find(query)
-      .populate('institute', 'name logo')
-      .populate({
-        path: 'certificate',
-        // kind وawardParts وawardRange وpartsCompleted يبني منها الوصف
-        select: 'certificateNumber kind awardParts awardRange partsCompleted student',
-        populate: { path: 'student', select: 'name' }
-      })
-      .sort({ createdAt: -1 })
-      .limit(200);
+    /**
+     * **وتُصفَّح ولا تُقَصّ.**
+     *
+     * كان يُؤخَذ أحدثُ مئتَي طلبٍ ويُسكَت عمّا وراءها: لا عددَ يُقال ولا
+     * صفحةَ تُطلَب. فمطبعةٌ خدمت دوراً عدّةً حولاً كاملاً تُجاوز
+     * المئتين، فتغيب عنها أقدمُ طلباتها **بلا خبر** — لا رسالةَ ولا
+     * زرَّ «المزيد»، إنّما تنقص الشهاداتُ من الكشف وكأنّها لم تُرسَل.
+     * وهي شكوى المطبعة بعينها: «لا تظهر لنا كلُّ الشهادات».
+     *
+     * فصار يُصفَّح، ويُردّ معه `total` — فالتطبيق يعرف أبقي شيءٌ أم لا،
+     * ولا يظنّ الكشفَ تامّاً وهو ناقص.
+     *
+     * **والترتيبُ يُحسَم بفاصلٍ ثانٍ**: `createdAt` وحده لا يفصل بين
+     * طلباتٍ أُرسلت في اللحظة نفسِها — والدارُ تُرسل دفعةً من الشهادات
+     * بكبسةٍ واحدة فتتساوى تواريخُها إلى المللي ثانية. وما لا يفصله
+     * الترتيبُ يُرتّبه المحرّكُ كيف شاء في كلّ استعلام، فيظهر الطلبُ
+     * الواحد في الصفحتين ويغيب غيرُه عنهما جميعاً — فتشكو المطبعةُ
+     * النقصَ ثانيةً وقد صُفِّح الكشف. و`_id` مُصاعِدٌ في الزمن لا يتكرّر،
+     * فهو الفاصلُ الذي يستقرّ عليه الترتيب بين الصفحات.
+     */
+    const page = Math.max(1, Math.trunc(Number(req.query.page) || 1));
+    const limit = Math.min(200, Math.max(1,
+      Math.trunc(Number(req.query.limit) || 100)));
+
+    const [total, orders] = await Promise.all([
+      PrintOrder.countDocuments(query),
+      PrintOrder.find(query)
+        .populate('institute', 'name logo')
+        .populate({
+          path: 'certificate',
+          // kind وawardParts وawardRange وpartsCompleted يبني منها الوصف
+          select: 'certificateNumber kind awardParts awardRange partsCompleted student',
+          populate: { path: 'student', select: 'name' }
+        })
+        .sort({ createdAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+    ]);
 
     res.status(200).json({
       success: true,
+      total,
+      page,
+      pages: Math.max(1, Math.ceil(total / limit)),
+      hasMore: page * limit < total,
       data: orders.map((o) => ({
         id: o._id,
         status: o.status,
