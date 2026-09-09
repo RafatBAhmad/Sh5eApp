@@ -137,13 +137,48 @@ describe('الحدود والمدخلات المعطوبة', () => {
     expect(generateSchedule({ unit: 'page', from: 1, to: 700 }).items).toHaveLength(0);
   });
 
-  it('كسرُ الصفحة مرفوض: يجعل الكتلة صفحةً فيقع اختبارٌ بعد كل لقاء', () => {
-    expect(
-      generateSchedule({ from: 1, to: 5, pagesPerMeeting: 0.5 }).items
-    ).toHaveLength(0);
-    expect(
-      generateSchedule({ from: 1, to: 5, pagesPerMeeting: 0 }).items
-    ).toHaveLength(0);
+  /**
+   * **والنصفُ صار مقبولاً** — وكان مرفوضاً.
+   *
+   * فأقلُّ ما يُطلَب من طالبٍ كان صفحةً كاملة، ولا يجد الشيخُ ما
+   * يُعطيه المبتدئ. وخشيةُ «اختبارٍ بعد كل لقاء» التي رُدّ بها النصفُ
+   * أوّلاً لم تكن من النصف: الكتلُ تُقاس بالصفحات لا بالخطوة، فجزءٌ
+   * كاملٌ بأربعة اختبارات يبقى أربعةً وإن قُسّم أنصافاً — وإنّما تكثر
+   * في مدىً قصيرٍ جدّاً، وذاك حالُه بالصفحة الكاملة سواء.
+   */
+  it('نصفُ الصفحة مقبول، ولا يُكثِر الاختبارات', () => {
+    const half = generateSchedule({
+      unit: 'part', from: 1, to: 1, pagesPerMeeting: 0.5, testsPerPart: 4
+    });
+    const whole = generateSchedule({
+      unit: 'part', from: 1, to: 1, pagesPerMeeting: 1, testsPerPart: 4
+    });
+    const tests = (r) => r.items.filter((i) => i.type === 'test').length;
+
+    // الجزءُ الأول إحدى وعشرون صفحة: اثنان وأربعون نصفاً
+    expect(half.items.filter((i) => i.type === 'new')).toHaveLength(42);
+    expect(whole.items.filter((i) => i.type === 'new')).toHaveLength(21);
+    // والاختباراتُ أربعةٌ في الحالين: الكتلُ بالصفحات لا بالخطوة
+    expect(tests(half)).toBe(4);
+    expect(tests(whole)).toBe(4);
+  });
+
+  // وما دون النصف يبقى مردوداً: ثلثُ صفحةٍ لا يراه الطالبُ في مصحفه
+  it('وما ليس نصفاً ولا صحيحاً مردود', () => {
+    for (const step of [0, -1, 0.3, 0.75, 1.2, NaN, 'صفحة']) {
+      expect(
+        generateSchedule({ from: 1, to: 5, pagesPerMeeting: step }).items
+      ).toHaveLength(0);
+    }
+  });
+
+  // ولا يُوسَم بالأنصاف ما قُسّم بالصفحات الصحيحة
+  it('والصحيحُ لا يُوسَم بأنصاف', () => {
+    const r = generateSchedule({ from: 1, to: 3, pagesPerMeeting: 1, testsPerPart: 0 });
+    for (const item of r.items) {
+      expect(item.fromHalf).toBeUndefined();
+      expect(item.newToHalf).toBeUndefined();
+    }
   });
 });
 

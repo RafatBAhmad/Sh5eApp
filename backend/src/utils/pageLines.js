@@ -91,9 +91,29 @@ function halfOf(page, half) {
   };
 }
 
+/**
+ * **تقويمُ كميةِ اللقاء إلى أنصافٍ صحيحة.**
+ *
+ * تُقرأ من الشيخ أو من طلبٍ قديم، فتُقوَّم إلى أقرب نصفٍ ولا تُبتَر:
+ * `Math.trunc` كانت تُسقط النصفَ فتعود ٠٫٥ صفحةً كاملة — أي ضِعفَ ما
+ * أراد. ودونَ النصف لا يُقبَل: ثلثُ صفحةٍ لا يراه الطالبُ في مصحفه.
+ *
+ * @param {*} value ما جاء
+ * @param {number} [fallback] ما يُرجَع إليه إن لم يصحّ — والأصلُ صفحة
+ */
+const halfSteps = (value, fallback = 1) => {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) {
+    const f = Number(fallback);
+    return Number.isFinite(f) && f > 0 ? Math.min(20, Math.round(f * 2) / 2) : 1;
+  }
+  return Math.min(20, Math.max(0.5, Math.round(n * 2) / 2));
+};
+
 module.exports = {
   FULL_LINES,
   AT_TAWBAH,
+  halfSteps,
   linesOnPage,
   halvesOfPage,
   halfOf,

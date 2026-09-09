@@ -1470,11 +1470,12 @@ class _TrackEditorState extends State<_TrackEditor> {
                     style: TextStyle(fontSize: 13)),
               ),
               const SizedBox(height: 4),
+              // النصفُ أوّلُ الخيارات: أقلُّ ما يُطلَب من مبتدئ
               Wrap(
                 spacing: 8,
-                children: [1, 2, 3, 4, 5]
+                children: const [0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0]
                     .map((n) => ChoiceChip(
-                          label: Text('$n'),
+                          label: Text(planAmountLabel(n)),
                           selected: t.pagesPerMeeting == n,
                           onSelected: (_) =>
                               _emit(t.copyWith(pagesPerMeeting: n)),

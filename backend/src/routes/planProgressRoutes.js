@@ -37,7 +37,10 @@ router.post(
     body('amountUnit').optional().isIn(['page', 'part'])
       .withMessage('وحدة الكمية غير معروفة'),
     // isInt لا isFloat: كتلة الاختبار تُقاس بالصفحات فلا تُقبل الكسور
-    body('pagesPerMeeting').optional().isInt({ min: 1, max: 20 })
+    body('pagesPerMeeting').optional()
+      .isFloat({ min: 0.5, max: 20 })
+      // نصفاً نصفاً: `isFloat` وحدها تقبل ٠٫٣ وهي لا تُقال في الدرس
+      .custom((v) => Number.isInteger(Number(v) * 2))
       .withMessage('الكمية صفحاتٌ صحيحة من ١ إلى ٢٠'),
     body('testsPerPart').optional().isInt({ min: 0, max: 10 })
       .withMessage('اختبارات الجزء من صفر إلى عشرة'),
@@ -112,7 +115,10 @@ router.post(
   authorize('super_admin', 'admin', 'teacher'),
   [
     param('id').isMongoId().withMessage('معرف غير صحيح'),
-    body('pagesPerMeeting').optional().isInt({ min: 1, max: 20 })
+    body('pagesPerMeeting').optional()
+      .isFloat({ min: 0.5, max: 20 })
+      // نصفاً نصفاً: `isFloat` وحدها تقبل ٠٫٣ وهي لا تُقال في الدرس
+      .custom((v) => Number.isInteger(Number(v) * 2))
       .withMessage('الكمية صفحاتٌ صحيحة من ١ إلى ٢٠'),
     body('testsPerPart').optional().isInt({ min: 0, max: 10 })
       .withMessage('اختبارات الجزء من صفر إلى عشرة'),

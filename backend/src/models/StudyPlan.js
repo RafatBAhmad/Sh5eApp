@@ -12,9 +12,24 @@ const trackSchema = new mongoose.Schema({
   unit: { type: String, enum: ['page', 'part'], default: 'page' },
   from: { type: Number, default: null, min: 1 },
   to: { type: Number, default: null, min: 1 },
-  // الجديد في كل لقاء: صفحة أو صفحتان أو ثلاث — حسب حاجة الشيخ.
-  // صحيحةٌ لا كسرية: كتلة الاختبار تُقاس بالصفحات (انظر planSchedule).
-  pagesPerMeeting: { type: Number, default: 1, min: 1, max: 20 },
+  /**
+   * الجديد في كل لقاء: نصفُ صفحة، أو صفحة، أو صفحةٌ ونصف — حسب حاجة
+   * الشيخ. وكانت صحيحةً لا كسرية، فأقلُّ ما يُطلَب من طالبٍ صفحةٌ
+   * كاملة ولا يجد الشيخُ ما يُعطيه المبتدئ.
+   *
+   * ولا يُقبَل دون النصف: ثلثُ صفحةٍ لا يراه الطالبُ في مصحفه ولا
+   * يُقال في الدرس. والحارسُ في `validate` لا في `min` وحده.
+   */
+  pagesPerMeeting: {
+    type: Number,
+    default: 1,
+    min: 0.5,
+    max: 20,
+    validate: {
+      validator: (v) => v == null || Number.isInteger(v * 2),
+      message: 'الكمية بالصفحة أو نصفها لا بأقلّ منه'
+    }
+  },
   // اختبارات كل جزء (٤ في عُرف الدار، ٠ = بلا اختبارات)
   testsPerPart: { type: Number, default: 4, min: 0, max: 10 },
   // عدد اللقاءات في الفصل — يُقصّ الجدول عنده إن طال

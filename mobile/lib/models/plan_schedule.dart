@@ -1,5 +1,16 @@
 /// جدول الخطة: إعدادات المسار، ولقاءاته، وحال الطالب منه.
 
+/// **الكميةُ تُقوَّم أنصافاً** — والقديمُ يبقى على حاله: خطةٌ حُفظت
+/// بصفحتين تُقرأ صفحتين، وما جاء كسراً لا يُقال (٠٫٣) يُقوَّم نصفاً.
+///
+/// وهي عليا لا داخل صنف: يقرؤها إعدادُ المسار وحالُ الجدول معاً.
+double _halfSteps(dynamic v) {
+  final n = v is num ? v.toDouble() : double.tryParse('$v');
+  if (n == null || n <= 0) return 1;
+  final steps = (n * 2).round();
+  return (steps < 1 ? 1 : (steps > 40 ? 40 : steps)) / 2;
+}
+
 /// إعدادات مسارٍ واحد (حفظ أو مراجعة) يُولَّد منه الجدول
 class PlanTrack {
   final bool enabled;
@@ -9,10 +20,9 @@ class PlanTrack {
   final int? from;
   final int? to;
 
-  /// الجديد في كل لقاء: صفحة أو صفحتان أو ثلاث — حسب حاجة الشيخ.
-  /// صحيحةٌ لا كسرية: كتلة الاختبار تُقاس بالصفحات، فنصفُ صفحةٍ يجعل
-  /// الكتلة صفحةً واحدة فيقع اختبارٌ بعد كل لقاء.
-  final int pagesPerMeeting;
+
+  /// الجديد في كل لقاء — نصفُ صفحةٍ أو صفحةٌ أو صفحةٌ ونصف
+  final double pagesPerMeeting;
 
   /// اختبارات كل جزء (٤ في عُرف الدار، ٠ = بلا اختبارات)
   final int testsPerPart;
@@ -91,7 +101,7 @@ class PlanTrack {
       unit: m['unit'] == 'part' ? 'part' : 'page',
       from: _int(m['from']),
       to: _int(m['to']),
-      pagesPerMeeting: _int(m['pagesPerMeeting']) ?? 1,
+      pagesPerMeeting: _halfSteps(m['pagesPerMeeting']),
       testsPerPart: _int(m['testsPerPart']) ?? 4,
       meetings: _int(m['meetings']),
       startFrom: m['startFrom'] == 'student' ? 'student' : 'plan',
@@ -130,7 +140,7 @@ class PlanTrack {
     String? unit,
     int? from,
     int? to,
-    int? pagesPerMeeting,
+    double? pagesPerMeeting,
     int? testsPerPart,
     int? meetings,
     String? startFrom,
@@ -351,7 +361,8 @@ class PlanProgress {
   final PlanPace pace;
   final DateTime? startDate;
   final DateTime? endDate;
-  final int pagesPerMeeting;
+  /// الجديد في كل لقاء — نصفُ صفحةٍ أو صفحةٌ أو صفحةٌ ونصف
+  final double pagesPerMeeting;
 
   /// نمطُ الجدول من إعداداته: 'quantity' عددُ لقاءاته مُلزِم والكميةُ
   /// تُقسَم عليه، و'range' المدى يقود
@@ -398,7 +409,7 @@ class PlanProgress {
       endDate:
           j['endDate'] != null ? DateTime.tryParse('${j['endDate']}') : null,
       pagesPerMeeting: cfg['pagesPerMeeting'] is num
-          ? (cfg['pagesPerMeeting'] as num).toInt()
+          ? _halfSteps(cfg['pagesPerMeeting'])
           : 1,
       mode: cfg['mode'] == 'quantity' ? 'quantity' : 'range',
       amount: cfg['amount'] is num ? (cfg['amount'] as num).toInt() : null,

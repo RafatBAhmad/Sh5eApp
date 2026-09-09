@@ -8,6 +8,7 @@ const logger = require('../utils/logger');
 const { canViewStudent } = require('../utils/studentScope');
 const { meetingsPerWeek } = require('../utils/planDistribution');
 const { LAST_PAGE } = require('../utils/planSchedule');
+const { halfSteps } = require('../utils/pageLines');
 
 /** متوسط طول الجزء — به تُترجَم الصفحاتُ أجزاءً في الأهداف الكليّة */
 const PAGES_PER_PART = LAST_PAGE / 30;
@@ -71,7 +72,7 @@ const pickPlanFields = (body) => {
       unit: t.unit === 'part' ? 'part' : 'page',
       from: num(t.from),
       to: num(t.to),
-      pagesPerMeeting: Math.max(1, Math.trunc(num(t.pagesPerMeeting, 1))),
+      pagesPerMeeting: halfSteps(t.pagesPerMeeting),
       testsPerPart: Math.min(10, Math.max(0, Math.trunc(num(t.testsPerPart, 4)))),
       meetings: num(t.meetings),
       startFrom: t.startFrom === 'student' ? 'student' : 'plan',

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/plan_schedule.dart';
+import '../../utils/arabic_plural.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/study_plan_provider.dart';
 import '../../utils/theme.dart';
@@ -332,7 +333,7 @@ class _PlanScheduleScreenState extends State<PlanScheduleScreen> {
   Future<void> _regenerate(PlanProgress s) async {
     if (s.isQuantity) return _editQuantity(s);
     var step = s.pagesPerMeeting;
-    final confirmed = await showDialog<int>(
+    final confirmed = await showDialog<double>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (c, setD) => AlertDialog(
@@ -352,11 +353,12 @@ class _PlanScheduleScreenState extends State<PlanScheduleScreen> {
               const SizedBox(height: 16),
               const Text('الجديد في كل لقاء:',
                   style: TextStyle(fontWeight: FontWeight.bold)),
+              // النصفُ أوّلُ الخيارات: أقلُّ ما يُطلَب من مبتدئ
               Wrap(
                 spacing: 8,
-                children: [1, 2, 3, 4, 5]
+                children: const [0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0]
                     .map((n) => ChoiceChip(
-                          label: Text('$n'),
+                          label: Text(planAmountLabel(n)),
                           selected: step == n,
                           onSelected: (_) => setD(() => step = n),
                         ))
@@ -474,7 +476,7 @@ class _PlanScheduleScreenState extends State<PlanScheduleScreen> {
                       child: Text(
                         'ليُتمّ الفصل في موعده يلزمه '
                         '${pace.requiredPerMeeting} صفحة في اللقاء '
-                        'بدل ${s.pagesPerMeeting}',
+                        'بدل ${planAmountLabel(s.pagesPerMeeting)}',
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),

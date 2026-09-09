@@ -11,6 +11,7 @@ const { pageAyahs } = require('../utils/ayahs');
 // وصفُ مقرَّر اللقاء — مشتركٌ مع كشف الحضور في `planLabel`، فلا يقول
 // أحدُهما «الصفحة ٥٤٢ — المجادلة» ويقول الآخرُ «الصفحة ٥٤٢»
 const { surahsOf: labelOf } = require('../utils/planLabel');
+const { halfSteps } = require('../utils/pageLines');
 const { meetingDates, dayName } = require('../utils/meetingDates');
 const {
   generateSchedule,
@@ -1209,7 +1210,8 @@ exports.regenerate = async (req, res) => {
       unit: 'page',
       from: resumeFrom,
       to: Number(req.body.to) || Number(old.toPage) || Number(old.to) || 604,
-      pagesPerMeeting: Math.max(1, Math.trunc(Number(req.body.pagesPerMeeting) || old.pagesPerMeeting || 1)),
+      // نصفاً نصفاً لا بتراً: `trunc` كانت تُسقط النصفَ فتعود صفحة
+      pagesPerMeeting: halfSteps(req.body.pagesPerMeeting, old.pagesPerMeeting),
       testsPerPart: req.body.testsPerPart == null
         ? (old.testsPerPart == null ? 4 : old.testsPerPart)
         : Math.max(0, Math.trunc(Number(req.body.testsPerPart))),
