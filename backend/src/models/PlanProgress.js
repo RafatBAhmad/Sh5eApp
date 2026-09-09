@@ -207,8 +207,12 @@ const newPagesOf = (item) => {
   if (fromHalf != null && toHalf != null) {
     return Math.max(0, (halfId(to, toHalf) - halfId(from, fromHalf) + 1) / 2);
   }
-  // وبالآيات: كسرُ الصفحة محفوظٌ في `pages`، ولقاءُ الكمية نصيبُه وحدَه
-  if (item.fromAyah != null && item.toAyah != null) {
+  // وبالآيات: كسرُ الصفحة محفوظٌ في `pages`، ولقاءُ الكمية نصيبُه وحدَه.
+  // ويُقرأ الوسمُ من `new*` قبل الأصل كما في الفرعين قبله — وهما اليومَ
+  // سواءٌ (`stampAyahs` يكتبهما معاً)، وإنّما تُسوَّى الفروعُ الثلاثة كي
+  // لا يُقرأ الفرعُ الثالثُ يوماً على غير ما يُقرأ أخواه
+  if ((item.newFromAyah ?? item.fromAyah) != null
+      && (item.newToAyah ?? item.toAyah) != null) {
     return Math.max(0, Number(item.pages) || 0);
   }
   return Math.max(0, to - from + 1);
