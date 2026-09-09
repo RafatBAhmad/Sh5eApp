@@ -162,10 +162,14 @@ class StatCard extends StatelessWidget {
 /// و`SafeArea` في المحتوى لا تضرّ إن بقيت: الثانيةُ لا تجد ما تتّقيه.
 /// أمّا من كان محتواه مُمَرِّراً بنفسه (`ListView` وأخواته) فيُمرَّر له
 /// `scrollable: false`، وإلّا وقع مُمَرِّرٌ في مُمَرِّرٍ فانفلت الارتفاع.
+/// و`capHeight: false` لمن يقيس ارتفاعَه بكسرٍ من الشاشة
+/// (`DraggableScrollableSheet`): حدُّنا يصير هو مرجعَ كسره، فثلاثةُ
+/// أرباعٍ تعود سبعةً وستّين بالمئة. فيُرفَع عنه الحدُّ ويُترك على قدره.
 Future<T?> showAppSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
   bool scrollable = true,
+  bool capHeight = true,
   bool isDismissible = true,
   bool showDragHandle = false,
   Color? backgroundColor,
@@ -180,18 +184,22 @@ Future<T?> showAppSheet<T>(
     showDragHandle: showDragHandle,
     backgroundColor: backgroundColor,
     shape: shape,
-    builder: (sheetContext) => SafeArea(
-      child: ConstrainedBox(
-        // وحدٌّ أعلى كي لا تبتلع الشاشةَ كلَّها: يبقى منها ما يُكبَس
-        // للإغلاق، وما زاد عليه يُمرَّر
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(sheetContext).size.height * 0.9,
-        ),
-        child: scrollable
-            ? SingleChildScrollView(child: builder(sheetContext))
-            : builder(sheetContext),
-      ),
-    ),
+    builder: (sheetContext) {
+      final content =
+          scrollable ? SingleChildScrollView(child: builder(sheetContext)) : builder(sheetContext);
+      return SafeArea(
+        child: capHeight
+            ? ConstrainedBox(
+                // وحدٌّ أعلى كي لا تبتلع الشاشةَ كلَّها: يبقى منها ما
+                // يُكبَس للإغلاق، وما زاد عليه يُمرَّر
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(sheetContext).size.height * 0.9,
+                ),
+                child: content,
+              )
+            : content,
+      );
+    },
   );
 }
 

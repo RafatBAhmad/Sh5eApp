@@ -515,6 +515,7 @@ class _CompetitionsScreenState extends State<CompetitionsScreen> {
     await showAppSheet(
       context,
       scrollable: false,
+      capHeight: false,
       builder: (ctx) => DraggableScrollableSheet(
         initialChildSize: 0.75,
         expand: false,

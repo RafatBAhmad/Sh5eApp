@@ -125,7 +125,16 @@ class DhikrReminders {
   ///
   /// ومن رفض لا يُلَحّ عليه — النظامُ لا يعيد السؤال بعد الرفض أصلاً،
   /// والموعدُ يبقى مكتوباً فإن أَذِن يوماً وجده قائماً.
-  Future<void> _askPermission() async {
+  ///
+  /// **ويُسأل مرّةً في العمر** لا مع كلّ موقيت: «أعِد المواقيت المعتادة»
+  /// كبسةٌ واحدةٌ تُشعل ثلاثةَ أبواب، فكانت ثلاثةَ استئذاناتٍ متتابعة
+  /// لأمرٍ واحد. والنظامُ لا يُري نافذتَه إلّا أوّلَ مرّة، لكنّ الرحلةَ
+  /// إليه تقع في كلّ نداء.
+  Future<void>? _permissionFuture;
+
+  Future<void> _askPermission() => _permissionFuture ??= _doAskPermission();
+
+  Future<void> _doAskPermission() async {
     try {
       await _prepare();
       if (Platform.isAndroid) {

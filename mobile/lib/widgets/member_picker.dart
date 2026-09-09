@@ -35,6 +35,7 @@ Future<PickerItem?> showMemberPicker(
   return showAppSheet<PickerItem>(
     context,
     scrollable: false,
+    capHeight: false,
     builder: (ctx) => _PickerSheet(
       items: items,
       title: title,
@@ -55,6 +56,7 @@ Future<Set<String>?> showMembersPicker(
   return showAppSheet<Set<String>>(
     context,
     scrollable: false,
+    capHeight: false,
     builder: (ctx) => _PickerSheet(
       items: items,
       title: title,
