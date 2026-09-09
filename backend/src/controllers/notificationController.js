@@ -385,9 +385,12 @@ exports.sendNudge = async (req, res) => {
         recipient: g.recipients,
         sender: req.user._id,
         type: 'general',
-        title: g.titleSuffix
-          ? `${finalTitle} — ${g.titleSuffix}`.slice(0, 180)
-          : finalTitle,
+        // والوسمُ يسقط كلُّه إن لم يسعْه العنوان، ولا يُقصّ في وسط
+        // اسمٍ: «— محمد وأن» أسوأُ من لا وسم
+        title: g.titleSuffix &&
+                `${finalTitle} — ${g.titleSuffix}`.length <= 180
+            ? `${finalTitle} — ${g.titleSuffix}`
+            : finalTitle,
         message,
         data: g.deepLink ? { deepLink: g.deepLink } : {},
         expiresInHours: 24
