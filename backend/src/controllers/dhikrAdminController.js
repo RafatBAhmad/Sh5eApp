@@ -30,8 +30,17 @@ const logger = require('../utils/logger');
  * الطرفُ الآخر.
  */
 
-/** حروفُ المفتاح: لاتينيةٌ صغيرة وأرقامٌ وشرطتان */
-const KEY_RE = /^[a-z0-9_-]{2,60}$/;
+/**
+ * حروفُ المفتاح: لاتينيةٌ صغيرة وأرقامٌ وشرطتان.
+ *
+ * **وطولُه يتبع نموذجَه ولا يُوحَّد**: البابُ أربعون حرفاً والذكرُ ستّون،
+ * كما في `DhikrCategory` و`DhikrItem`. ولو وُحّدا هنا على الأوسع لَمرّ
+ * مفتاحُ بابٍ من واحدٍ وأربعين حرفاً من الحارس ثمّ ردّه النموذج، فيخرج
+ * **خطأُ خادمٍ (٥٠٠)** في موضعِ ردٍّ مفهوم (٤٠٠) — والحارسُ إنّما وُضع
+ * ليقول للمُرسِل ما أخطأ فيه لا ليُحيله على عطبٍ لا يفهمه.
+ */
+const CATEGORY_KEY_RE = /^[a-z0-9_-]{2,40}$/;
+const ITEM_KEY_RE = /^[a-z0-9_-]{2,60}$/;
 
 const cleanKey = (raw) => String(raw || '').trim().toLowerCase();
 
@@ -42,15 +51,33 @@ const cleanKey = (raw) => String(raw || '').trim().toLowerCase();
  * ليُقرأ في القاعدة فيُعرَف موضعُه: `morning-9f3a1c2b`.
  */
 const newKey = (prefix) => {
-  const head = KEY_RE.test(cleanKey(prefix)) ? cleanKey(prefix) : 'dhikr';
+  const head = ITEM_KEY_RE.test(cleanKey(prefix)) ? cleanKey(prefix) : 'dhikr';
+  // أربعون للرأس وتسعةٌ للذيل: تسعةٌ وأربعون — دون حدّ الذكر (٦٠)
   return `${head.slice(0, 40)}-${crypto.randomBytes(4).toString('hex')}`;
 };
 
-/** نصٌّ مُقلَّم بحدٍّ أعلى — و`undefined` لما لم يُذكر فلا يُدهَس */
-const text = (v, max) => {
+/** نصٌّ مُقلَّم — و`undefined` لما لم يُذكر فلا يُدهَس */
+const text = (v) => {
   if (v === undefined) return undefined;
-  return String(v == null ? '' : v).trim().slice(0, max);
+  return String(v == null ? '' : v).trim();
 };
+
+/**
+ * **والطويلُ يُردّ ولا يُبتَر.**
+ *
+ * كان يُقصّ إلى حدّ النموذج **قبل أن يبلغه**، فلا يعمل `maxlength` أصلاً
+ * ولا يُنبَّه المحرِّر. ونصُّ الذكر يُلصَق لصقاً من مصدرٍ آخر — فذكرٌ زاد
+ * على أربعة آلاف حرفٍ كان يُحفَظ مبتوراً في آخره بلا خبر، ويقرؤه الناسُ
+ * ناقصاً ولا يدري المحرِّرُ أنّه نقص.
+ *
+ * فيُقال له كم جاوز ويُترك النصُّ في يده يختصره: البترُ قرارٌ في نصٍّ
+ * يُتعبَّد به، ولا يُتّخذ عن صاحبه.
+ */
+const tooLong = (label, value, max) => (
+  value !== undefined && value.length > max
+    ? `${label} أطول من ${max} حرفاً (جاء ${value.length}) — اختصره`
+    : null
+);
 
 /** عددُ المرّات — والصفرُ ليس ذكراً، والألفُ حدُّ النموذج */
 const repeatOf = (v) => {
@@ -118,12 +145,18 @@ exports.listAll = async (req, res) => {
 exports.createCategory = async (req, res) => {
   try {
     const b = req.body || {};
-    const title = text(b.title, 120);
+    const title = text(b.title);
+    const subtitle = text(b.subtitle);
+    const icon = text(b.icon);
     if (!title) return bad(res, 'عنوان الباب مطلوب');
+    const long = tooLong('عنوان الباب', title, 120)
+      || tooLong('وصف الباب', subtitle, 200)
+      || tooLong('اسم الأيقونة', icon, 60);
+    if (long) return bad(res, long);
 
     const key = b.key ? cleanKey(b.key) : newKey('bab');
-    if (!KEY_RE.test(key)) {
-      return bad(res, 'مفتاح الباب حروفٌ لاتينية صغيرة وأرقام (٢-٦٠)');
+    if (!CATEGORY_KEY_RE.test(key)) {
+      return bad(res, 'مفتاح الباب حروفٌ لاتينية صغيرة وأرقام (٢-٤٠)');
     }
     if (await DhikrCategory.exists({ key })) {
       return bad(res, 'هذا المفتاح مستعمَل في بابٍ آخر');
@@ -137,8 +170,8 @@ exports.createCategory = async (req, res) => {
     const category = await DhikrCategory.create({
       key,
       title,
-      subtitle: text(b.subtitle, 200) || '',
-      icon: text(b.icon, 60) || 'auto_awesome',
+      subtitle: subtitle || '',
+      icon: icon || 'auto_awesome',
       layout: b.layout === 'page' ? 'page' : 'list',
       kind: b.kind === 'verse' ? 'verse' : 'prose',
       order: Number.isFinite(Number(b.order))
@@ -168,13 +201,17 @@ exports.updateCategory = async (req, res) => {
      * يُنسَب إليه كلُّ ذكرٍ في الباب. فلو بُدِّل لَظهر البابُ بابين في
      * الأجهزة القديمة — قديمٌ لا يصله تعديل، وجديدٌ بلا أذكار.
      */
-    const title = text(b.title, 120);
+    const title = text(b.title);
+    const subtitle = text(b.subtitle);
+    const icon = text(b.icon);
     if (title !== undefined && !title) return bad(res, 'عنوان الباب مطلوب');
-    if (title) category.title = title;
+    const long = tooLong('عنوان الباب', title, 120)
+      || tooLong('وصف الباب', subtitle, 200)
+      || tooLong('اسم الأيقونة', icon, 60);
+    if (long) return bad(res, long);
 
-    const subtitle = text(b.subtitle, 200);
+    if (title) category.title = title;
     if (subtitle !== undefined) category.subtitle = subtitle;
-    const icon = text(b.icon, 60);
     if (icon !== undefined) category.icon = icon || 'auto_awesome';
     if (b.layout !== undefined) category.layout = b.layout === 'page' ? 'page' : 'list';
     if (b.kind !== undefined) category.kind = b.kind === 'verse' ? 'verse' : 'prose';
@@ -235,16 +272,29 @@ exports.createItem = async (req, res) => {
   try {
     const b = req.body || {};
     const category = cleanKey(b.category);
-    if (!KEY_RE.test(category)) return bad(res, 'مفتاح الباب غير صحيح');
+    if (!CATEGORY_KEY_RE.test(category)) return bad(res, 'مفتاح الباب غير صحيح');
+
+    // وما يُفحَص بلا قاعدةٍ يُفحَص قبلها: نصٌّ ناقصٌ أو طويلٌ يُردّ بلا
+    // استعلامٍ عن بابٍ لن يُكتب فيه شيء
+    const body = text(b.text);
+    const title = text(b.title);
+    const source = text(b.source);
+    const virtue = text(b.virtue);
+    const audioUrl = text(b.audioUrl);
+    if (!body) return bad(res, 'نصّ الذكر مطلوب');
+    const long = tooLong('نصّ الذكر', body, 4000)
+      || tooLong('عنوان الذكر', title, 160)
+      || tooLong('المرجع', source, 200)
+      || tooLong('الفضل', virtue, 600)
+      || tooLong('رابط التلاوة', audioUrl, 500);
+    if (long) return bad(res, long);
+
     if (!(await DhikrCategory.exists({ key: category }))) {
       return missing(res, 'الباب غير موجود');
     }
 
-    const body = text(b.text, 4000);
-    if (!body) return bad(res, 'نصّ الذكر مطلوب');
-
     const key = b.key ? cleanKey(b.key) : newKey(category);
-    if (!KEY_RE.test(key)) {
+    if (!ITEM_KEY_RE.test(key)) {
       return bad(res, 'مفتاح الذكر حروفٌ لاتينية صغيرة وأرقام (٢-٦٠)');
     }
     if (await DhikrItem.exists({ key })) {
@@ -256,12 +306,12 @@ exports.createItem = async (req, res) => {
     const item = await DhikrItem.create({
       key,
       category,
-      title: text(b.title, 160) || '',
+      title: title || '',
       text: body,
       repeat: repeatOf(b.repeat),
-      source: text(b.source, 200) || '',
-      virtue: text(b.virtue, 600) || '',
-      audioUrl: text(b.audioUrl, 500) || '',
+      source: source || '',
+      virtue: virtue || '',
+      audioUrl: audioUrl || '',
       order: Number.isFinite(Number(b.order))
         ? Math.trunc(Number(b.order))
         : (last ? last.order + 10 : 100),
@@ -284,14 +334,24 @@ exports.updateItem = async (req, res) => {
     const item = await DhikrItem.findOne({ key: cleanKey(req.params.key) });
     if (!item) return missing(res, 'الذكر غير موجود');
 
-    const body = text(b.text, 4000);
+    const body = text(b.text);
+    const title = text(b.title);
+    const source = text(b.source);
+    const virtue = text(b.virtue);
+    const audioUrl = text(b.audioUrl);
     if (body !== undefined && !body) return bad(res, 'نصّ الذكر مطلوب');
+    const long = tooLong('نصّ الذكر', body, 4000)
+      || tooLong('عنوان الذكر', title, 160)
+      || tooLong('المرجع', source, 200)
+      || tooLong('الفضل', virtue, 600)
+      || tooLong('رابط التلاوة', audioUrl, 500);
+    if (long) return bad(res, long);
     if (body) item.text = body;
 
     // ونقلُ الذكر إلى بابٍ آخر تعديلٌ كغيره — والمفتاحُ وحده لا يُبدَّل
     if (b.category !== undefined) {
       const category = cleanKey(b.category);
-      if (!KEY_RE.test(category)) return bad(res, 'مفتاح الباب غير صحيح');
+      if (!CATEGORY_KEY_RE.test(category)) return bad(res, 'مفتاح الباب غير صحيح');
       if (!(await DhikrCategory.exists({ key: category }))) {
         return missing(res, 'الباب غير موجود');
       }
@@ -304,13 +364,9 @@ exports.updateItem = async (req, res) => {
       }
     }
 
-    const title = text(b.title, 160);
     if (title !== undefined) item.title = title;
-    const source = text(b.source, 200);
     if (source !== undefined) item.source = source;
-    const virtue = text(b.virtue, 600);
     if (virtue !== undefined) item.virtue = virtue;
-    const audioUrl = text(b.audioUrl, 500);
     if (audioUrl !== undefined) item.audioUrl = audioUrl;
     if (b.repeat !== undefined) item.repeat = repeatOf(b.repeat);
     if (b.order !== undefined && Number.isFinite(Number(b.order))) {
@@ -361,7 +417,7 @@ exports.removeItem = async (req, res) => {
  */
 const applyOrder = async (Model, keys, extraFilter = {}) => {
   const clean = [...new Set(
-    (Array.isArray(keys) ? keys : []).map(cleanKey).filter((k) => KEY_RE.test(k))
+    (Array.isArray(keys) ? keys : []).map(cleanKey).filter((k) => ITEM_KEY_RE.test(k))
   )];
   if (clean.length === 0) return { ordered: 0, keys: [] };
 
@@ -404,7 +460,7 @@ exports.reorderItems = async (req, res) => {
   try {
     const { category, keys } = req.body || {};
     const key = cleanKey(category);
-    if (!KEY_RE.test(key)) return bad(res, 'مفتاح الباب غير صحيح');
+    if (!CATEGORY_KEY_RE.test(key)) return bad(res, 'مفتاح الباب غير صحيح');
     if (!Array.isArray(keys) || keys.length === 0) {
       return bad(res, 'أرسل ترتيب الأذكار');
     }

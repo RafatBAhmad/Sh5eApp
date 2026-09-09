@@ -199,8 +199,12 @@ router.delete('/accounts/:id',
  * `order` فقُرئت مفتاحَ بابٍ اسمُه «order»، فيُردّ «الباب غير موجود»
  * على كلّ محاولة ترتيب.
  */
-const keyRule = (where) => where.trim().toLowerCase()
-  .matches(/^[a-z0-9_-]{2,60}$/).withMessage('المفتاح حروفٌ لاتينية صغيرة وأرقام');
+// وطولُ المفتاح يتبع نموذجَه: البابُ أربعون والذكرُ ستّون. ولو وُحّدا
+// على الأوسع لَمرّ مفتاحُ بابٍ طويلٌ من الحارس ثمّ ردّه النموذج، فيخرج
+// خطأُ خادمٍ في موضعِ ردٍّ مفهوم
+const keyRule = (where, max = 60) => where.trim().toLowerCase()
+  .matches(new RegExp(`^[a-z0-9_-]{2,${max}}$`))
+  .withMessage(`المفتاح حروفٌ لاتينية صغيرة وأرقام (٢-${max})`);
 
 router.get('/dhikr', listDhikr);
 
@@ -211,19 +215,19 @@ router.post('/dhikr/categories',
   [body('title').trim().notEmpty().withMessage('عنوان الباب مطلوب')],
   validate, createCategory);
 router.put('/dhikr/categories/:key',
-  [keyRule(param('key'))], validate, updateCategory);
+  [keyRule(param('key'), 40)], validate, updateCategory);
 router.delete('/dhikr/categories/:key',
-  [keyRule(param('key'))], validate, removeCategory);
+  [keyRule(param('key'), 40)], validate, removeCategory);
 
 router.put('/dhikr/items/order',
   [
-    keyRule(body('category')),
+    keyRule(body('category'), 40),
     body('keys').isArray({ min: 1 }).withMessage('أرسل ترتيب الأذكار')
   ],
   validate, reorderItems);
 router.post('/dhikr/items',
   [
-    keyRule(body('category')),
+    keyRule(body('category'), 40),
     body('text').trim().notEmpty().withMessage('نصّ الذكر مطلوب')
   ],
   validate, createItem);

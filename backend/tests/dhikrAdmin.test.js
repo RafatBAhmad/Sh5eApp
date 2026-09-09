@@ -125,6 +125,37 @@ describe('أذكارُ لوحة المطوّر', () => {
       expect(doc.icon).toBe('wb_sunny');
     });
 
+    /**
+     * **وحدُّ المفتاح يُردّ ردّاً مفهوماً لا خطأَ خادم.**
+     *
+     * البابُ أربعون حرفاً في نموذجه والذكرُ ستّون. وكان الحارسُ يقبل
+     * الستّين للاثنين، فمفتاحُ بابٍ من واحدٍ وأربعين يمرّ منه ثمّ يردّه
+     * النموذج — فيخرج ٥٠٠ في موضعِ ٤٠٠، ولا يعرف المُرسِل ما أخطأ فيه.
+     */
+    it('ومفتاحٌ يجاوز حدَّ الباب يُردّ لا يُعطِب', async () => {
+      const res = await makeCategory({ key: 'b'.repeat(41) });
+      expect(res.statusCode).toBe(400);
+      expect(await DhikrCategory.countDocuments({})).toBe(0);
+    });
+
+    it('وأربعون حرفاً تمرّ', async () => {
+      expect((await makeCategory({ key: 'b'.repeat(40) })).statusCode).toBe(201);
+    });
+
+    /**
+     * **والطويلُ يُردّ ولا يُبتَر.**
+     *
+     * كان النصُّ يُقصّ إلى حدّ النموذج قبل أن يبلغه، فلا يُنبَّه المحرِّر
+     * ولا يعمل `maxlength`. ونصُّ الذكر يُلصَق لصقاً من مصدرٍ آخر، فيُحفَظ
+     * مبتوراً في آخره ويقرؤه الناسُ ناقصاً ولا يدري المحرِّرُ أنّه نقص.
+     */
+    it('وعنوانٌ يجاوز حدَّه يُردّ ولا يُبتَر', async () => {
+      const res = await makeCategory({ title: 'ع'.repeat(121) });
+      expect(res.statusCode).toBe(400);
+      expect(res.body.message).toContain('اختصره');
+      expect(await DhikrCategory.countDocuments({})).toBe(0);
+    });
+
     it('وبابٌ لا وجودَ له يُردّ', async () => {
       expect((await put('/dhikr/categories/nothing', { title: 'x' })).statusCode).toBe(404);
     });
@@ -157,6 +188,22 @@ describe('أذكارُ لوحة المطوّر', () => {
     it('وعددُ المرّات لا ينزل عن واحدة', async () => {
       const res = await makeItem({ repeat: 0 });
       expect(res.body.data.repeat).toBe(1);
+    });
+
+    // ونصُّ الذكر مثلُه: يُردّ ولا يُحفَظ ناقصاً
+    it('ونصٌّ يجاوز أربعة آلافٍ يُردّ ولا يُبتَر', async () => {
+      const res = await makeItem({ text: 'ذ'.repeat(4001) });
+      expect(res.statusCode).toBe(400);
+      expect(res.body.message).toContain('اختصره');
+      expect(await DhikrItem.countDocuments({})).toBe(0);
+    });
+
+    it('وأربعةُ آلافٍ تمرّ كاملةً بلا نقص', async () => {
+      const body = 'ذ'.repeat(4000);
+      const res = await makeItem({ text: body });
+      expect(res.statusCode).toBe(201);
+      const doc = await DhikrItem.findOne({ key: res.body.data.key }).lean();
+      expect(doc.text).toHaveLength(4000);
     });
 
     it('ويُعدَّل نصُّه ومرجعُه', async () => {
