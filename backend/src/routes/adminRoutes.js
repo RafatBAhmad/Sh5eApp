@@ -33,6 +33,17 @@ const {
   deleteChatMedia,
   purgeChatMedia
 } = require('../controllers/storageController');
+const {
+  listAll: listDhikr,
+  createCategory,
+  updateCategory,
+  removeCategory,
+  reorderCategories,
+  createItem,
+  updateItem,
+  removeItem,
+  reorderItems
+} = require('../controllers/dhikrAdminController');
 const ChatMedia = require('../models/ChatMedia');
 const { protect, requirePlatformAdmin } = require('../middlewares/auth');
 
@@ -176,5 +187,49 @@ router.post('/accounts/:id/cancel-deletion',
   [param('id').isMongoId()], validate, cancelAccountDeletion);
 router.delete('/accounts/:id',
   [param('id').isMongoId()], validate, deleteAccountNow);
+
+/**
+ * ===== الأذكار: تحريرُها من اللوحة =====
+ *
+ * وقراءتُها للناس مفتوحةٌ بلا توثيق (`/api/public/dhikr`)، وتحريرُها
+ * هنا خلف حارس اللوحة — فالنصُّ يقرؤه الناسُ كلَّ صباحٍ ومساء، ولا
+ * يكتبه إلا مطوّرُ المنصّة.
+ *
+ * **والترتيبُ قبل `:key`**: لولا ذلك لَابتلع المسارُ المتغيّر كلمةَ
+ * `order` فقُرئت مفتاحَ بابٍ اسمُه «order»، فيُردّ «الباب غير موجود»
+ * على كلّ محاولة ترتيب.
+ */
+const keyRule = (where) => where.trim().toLowerCase()
+  .matches(/^[a-z0-9_-]{2,60}$/).withMessage('المفتاح حروفٌ لاتينية صغيرة وأرقام');
+
+router.get('/dhikr', listDhikr);
+
+router.put('/dhikr/categories/order',
+  [body('keys').isArray({ min: 1 }).withMessage('أرسل ترتيب الأبواب')],
+  validate, reorderCategories);
+router.post('/dhikr/categories',
+  [body('title').trim().notEmpty().withMessage('عنوان الباب مطلوب')],
+  validate, createCategory);
+router.put('/dhikr/categories/:key',
+  [keyRule(param('key'))], validate, updateCategory);
+router.delete('/dhikr/categories/:key',
+  [keyRule(param('key'))], validate, removeCategory);
+
+router.put('/dhikr/items/order',
+  [
+    keyRule(body('category')),
+    body('keys').isArray({ min: 1 }).withMessage('أرسل ترتيب الأذكار')
+  ],
+  validate, reorderItems);
+router.post('/dhikr/items',
+  [
+    keyRule(body('category')),
+    body('text').trim().notEmpty().withMessage('نصّ الذكر مطلوب')
+  ],
+  validate, createItem);
+router.put('/dhikr/items/:key',
+  [keyRule(param('key'))], validate, updateItem);
+router.delete('/dhikr/items/:key',
+  [keyRule(param('key'))], validate, removeItem);
 
 module.exports = router;
