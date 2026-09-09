@@ -339,9 +339,18 @@ Future<void> _editCategory(
                   layout: layout,
                   kind: kind,
                 );
+                // **ولا تُغلَق الورقةُ على خطأ.**
+                //
+                // النموذجُ يحمل ما كتبه المحرِّر، فإغلاقُه يُتلفه. والخادمُ
+                // يردّ ليُصلح — «اختصره» — فإن أُغلقت الورقةُ لم يبقَ في
+                // يده ما يختصره، وهو نقضُ الوعد الذي رُدَّ من أجله.
+                if (error != null) {
+                  if (context.mounted) _toast(context, error);
+                  return;
+                }
                 if (navigator.mounted) navigator.pop();
                 if (context.mounted) {
-                  _toast(context, error ?? (category == null ? 'أُضيف الباب' : 'حُفظ الباب'));
+                  _toast(context, category == null ? 'أُضيف الباب' : 'حُفظ الباب');
                 }
               },
               child: const Text('حفظ'),
@@ -607,9 +616,14 @@ Future<void> _editItem(
                   source: source.text.trim(),
                   virtue: virtue.text.trim(),
                 );
+                // ولا تُغلَق الورقةُ على خطأ — انظر `_editCategory`
+                if (error != null) {
+                  if (context.mounted) _toast(context, error);
+                  return;
+                }
                 if (navigator.mounted) navigator.pop();
                 if (context.mounted) {
-                  _toast(context, error ?? (item == null ? 'أُضيف الذكر' : 'حُفظ الذكر'));
+                  _toast(context, item == null ? 'أُضيف الذكر' : 'حُفظ الذكر');
                 }
               },
               child: const Text('حفظ'),

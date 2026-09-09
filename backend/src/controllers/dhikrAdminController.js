@@ -299,10 +299,34 @@ exports.updateCategory = async (req, res) => {
       const at = orderOf(b.order);
       if (at !== null) category.order = at;
     }
+    const restoring = b.isActive === true && category.isActive === false;
     if (b.isActive !== undefined) category.isActive = b.isActive !== false;
 
     await category.save();
-    res.status(200).json({ success: true, message: 'حُفظ الباب', data: category });
+
+    /**
+     * **وردُّ الباب يردّ ما أُخفي تبعاً له.**
+     *
+     * وإلّا كان الوعدُ نصفَ وعد: يُخفى البابُ وأذكارُه، ثمّ يُردّ وحدَه
+     * فيجده المحرِّرُ فارغاً ويلتمس أذكارَه واحداً واحداً.
+     *
+     * ولا يُردّ ما أخفاه بذاته قبل ذلك — وعلامتُه أنّه بلا وسم التبعيّة.
+     */
+    let restored = 0;
+    if (restoring) {
+      const back = await DhikrItem.updateMany(
+        { category: category.key, hiddenWithCategory: true },
+        { $set: { isActive: true, hiddenWithCategory: false, updatedAt: new Date() } }
+      );
+      restored = back.modifiedCount || 0;
+    }
+
+    res.status(200).json({
+      success: true,
+      message: restored > 0 ? `حُفظ الباب وعاد ${restored} من أذكاره` : 'حُفظ الباب',
+      data: category,
+      ...(restored > 0 ? { restoredItems: restored } : {})
+    });
   } catch (error) {
     logger.error('Error in updateCategory:', { error: error.message });
     res.status(500).json({ success: false, message: 'تعذّر حفظ الباب' });
@@ -328,7 +352,7 @@ exports.removeCategory = async (req, res) => {
      */
     const hidden = await DhikrItem.updateMany(
       { category: key, isActive: true },
-      { $set: { isActive: false, updatedAt: new Date() } }
+      { $set: { isActive: false, hiddenWithCategory: true, updatedAt: new Date() } }
     );
 
     res.status(200).json({
@@ -457,7 +481,11 @@ exports.updateItem = async (req, res) => {
       const at = orderOf(b.order);
       if (at !== null) item.order = at;
     }
-    if (b.isActive !== undefined) item.isActive = b.isActive !== false;
+    if (b.isActive !== undefined) {
+      item.isActive = b.isActive !== false;
+      // ومن رُدَّ بذاته لم يعد تابعاً في إخفائه
+      item.hiddenWithCategory = false;
+    }
 
     await item.save();
     res.status(200).json({ success: true, message: 'حُفظ الذكر', data: item });
@@ -475,6 +503,8 @@ exports.removeItem = async (req, res) => {
     const item = await DhikrItem.findOne({ key: cleanKey(req.params.key) });
     if (!item) return missing(res, 'الذكر غير موجود');
     item.isActive = false;
+    // وما أُخفي بذاته لا يعود بردّ بابه: أراد المحرِّرُ إخفاءه
+    item.hiddenWithCategory = false;
     await item.save();
     res.status(200).json({ success: true, message: 'أُخفي الذكر', data: item });
   } catch (error) {

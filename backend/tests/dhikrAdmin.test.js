@@ -355,6 +355,43 @@ describe('أذكارُ لوحة المطوّر', () => {
       expect(await DhikrItem.countDocuments({ isActive: true })).toBe(0);
     });
 
+    /**
+     * **وردُّ الباب يردّ ما أُخفي تبعاً له.**
+     *
+     * وإلّا كان الوعدُ في شاشة التأكيد نصفَ وعد: «يُخفى البابُ وأذكارُه…
+     * ويُمكن ردُّه» — ثمّ يُردّ وحدَه فيجده المحرِّرُ فارغاً ويلتمس
+     * أذكارَه واحداً واحداً.
+     */
+    it('وردُّ الباب يردّ أذكارَه التي أُخفيت به', async () => {
+      await makeItem();
+      await makeItem({ text: 'ذكرٌ ثانٍ' });
+      await del('/dhikr/categories/morning');
+      expect(await DhikrItem.countDocuments({ isActive: true })).toBe(0);
+
+      const res = await put('/dhikr/categories/morning', { isActive: true });
+      expect(res.statusCode).toBe(200);
+      expect(res.body.restoredItems).toBe(2);
+      expect(await DhikrItem.countDocuments({ isActive: true })).toBe(2);
+    });
+
+    /**
+     * **ولا يُردّ ما أخفاه المحرِّرُ بذاته.**
+     *
+     * أراد إخفاءه فيبقى مخفيّاً وإن رُدَّ بابُه — فالرَّدُّ يُعيد ما
+     * أُخفي تبعاً، لا ما قُصد إخفاؤه.
+     */
+    it('ولا يُردّ ما أُخفي بذاته قبل بابه', async () => {
+      const mine = (await makeItem()).body.data.key;
+      await makeItem({ text: 'ذكرٌ ثانٍ' });
+      await del(`/dhikr/items/${mine}`);
+      await del('/dhikr/categories/morning');
+
+      await put('/dhikr/categories/morning', { isActive: true });
+      const doc = await DhikrItem.findOne({ key: mine }).lean();
+      expect(doc.isActive).toBe(false);
+      expect(await DhikrItem.countDocuments({ isActive: true })).toBe(1);
+    });
+
     // ويُردّ ما حُذف خطأً — وهي ثمرةُ الإبقاء
     it('ويُردّ ما أُخفي خطأً', async () => {
       const key = (await makeItem()).body.data.key;
