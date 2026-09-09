@@ -160,6 +160,43 @@ planProgressSchema.methods.nextItem = function nextItem() {
 };
 
 /**
+ * **جديدُ اللقاء بالصفحات** — والمكيالُ قد يكون أدقَّ من الصفحة.
+ *
+ * وكان يُحسَب بطرح الطرفين `إلى − من + ١`، وهو صادقٌ في القسمة
+ * بالصفحات وحدَها. فلقاءُ نصفٍ طرفاه صفحةٌ واحدة، فيُحسَب **صفحةً
+ * كاملة** — ضِعفَ ما فيه؛ وستةُ أنصافٍ على ثلاث صفحاتٍ تُقرأ ستَّ صفحات.
+ * وكذلك القسمةُ بالآيات: ستُّ آياتٍ في صفحةٍ تُحسَب صفحةً تامّة.
+ *
+ * وليس هذا رقماً يُقرأ ويُنسى: عليه تُبنى «السرعةُ اللازمة»، وبها يُوسَم
+ * الطالبُ متأخّراً في شاشة الجدول (`requiredPerMeeting > pagesPerMeeting`)
+ * — فمن هو على قدر خطته تماماً كان يُوسَم متأخّراً، ويُقال له إنّ عليه
+ * صفحةً وإنّما عليه نصفُها.
+ *
+ * فيُؤخَذ بمكيال اللقاء نفسِه: بالأنصاف يُعَدّ نصفاً نصفاً، وبالآيات
+ * يُؤخَذ كسرُ الصفحة المحفوظ في `pages` (وهو ما تساويه آياتُه)، وبالصفحات
+ * يبقى الطرحُ كما كان.
+ *
+ * و`pages` لا يُؤخَذ في القسمة بالصفحات: في الجدول المدَويّ هو **مجموعٌ
+ * متراكم** (يُسمّع اللقاءُ ما قبله معه) لا نصيبُ اللقاء وحدَه.
+ */
+const newPagesOf = (item) => {
+  const from = item.newFromPage || item.fromPage;
+  const to = item.newToPage || item.toPage;
+  const fromHalf = item.newFromHalf ?? item.fromHalf;
+  const toHalf = item.newToHalf ?? item.toHalf;
+  if ((fromHalf === 0 || fromHalf === 1) && (toHalf === 0 || toHalf === 1)) {
+    const first = from * 2 + fromHalf;
+    const last = to * 2 + toHalf;
+    return Math.max(0, (last - first + 1) / 2);
+  }
+  // وبالآيات: كسرُ الصفحة محفوظٌ في `pages`، ولقاءُ الكمية نصيبُه وحدَه
+  if (item.fromAyah != null && item.toAyah != null) {
+    return Math.max(0, Number(item.pages) || 0);
+  }
+  return Math.max(0, to - from + 1);
+};
+
+/**
  * حال الطالب من فصله: كم بقي عليه وكم بقي له من لقاءات، وبكم صفحةً
  * في اللقاء يُتمّه في موعده.
  *
@@ -176,10 +213,9 @@ planProgressSchema.methods.pace = function pace() {
     : null;
 
   const newRemaining = remaining.filter((i) => i.type === 'new');
-  const pagesLeft = newRemaining.reduce(
-    (sum, i) => sum + ((i.newToPage || i.toPage) - (i.newFromPage || i.fromPage) + 1),
-    0
-  );
+  const pagesLeft = Math.round(
+    newRemaining.reduce((sum, i) => sum + newPagesOf(i), 0) * 100
+  ) / 100;
 
   return {
     total: this.items.length,

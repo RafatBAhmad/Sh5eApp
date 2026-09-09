@@ -202,6 +202,64 @@ describe('تبادلُ المكاييل على الجدول', () => {
   });
 });
 
+/**
+ * **والسرعةُ اللازمة تُقاس بمكيال اللقاء لا بطرح طرفيه.**
+ *
+ * `pace()` كانت تحسب ما بقي بطرح الطرفين `إلى − من + ١`، وهو صادقٌ في
+ * القسمة بالصفحات وحدَها. فلقاءُ نصفٍ طرفاه صفحةٌ واحدة فيُحسَب صفحةً
+ * كاملة — ضِعفَ ما فيه.
+ *
+ * وليس رقماً يُقرأ ويُنسى: عليه تُبنى «السرعةُ اللازمة»، وبها يُوسَم
+ * الطالبُ متأخّراً في شاشة الجدول. فمن هو على قدر خطته تماماً — نصفُ
+ * صفحةٍ في اللقاء — كان يُقال له إنّ اللازم صفحةٌ فيُوسَم متأخّراً أبداً،
+ * ولا يبلغ خطتَه ولو أتمّها.
+ */
+describe('السرعةُ اللازمة بالأنصاف', () => {
+  const paceOf = (items) => new PlanProgress({
+    student: new mongoose.Types.ObjectId(),
+    institute: new mongoose.Types.ObjectId(),
+    track: 'memorize',
+    items
+  }).pace();
+
+  it('ستّةُ أنصافٍ ثلاثُ صفحاتٍ لا ستّ', () => {
+    const r = buildMeetings({
+      firstPage: 342, lastPage: 344, meetings: 6, unitKind: 'half'
+    });
+    const p = paceOf(r.items);
+    expect(p.pagesLeft).toBe(3);
+    // ومن خطتُه نصفٌ في اللقاء فاللازمُ نصف — فلا يُوسَم متأخّراً
+    expect(p.requiredPerMeeting).toBe(0.5);
+  });
+
+  it('وصفحةٌ ونصفٌ في اللقاء تُقرأ صفحةً ونصفاً', () => {
+    const r = buildMeetings({
+      firstPage: 342, lastPage: 347, meetings: 4, unitKind: 'half'
+    });
+    const p = paceOf(r.items);
+    expect(p.pagesLeft).toBe(6);
+    expect(p.requiredPerMeeting).toBe(1.5);
+  });
+
+  // ولا يُكسَر ما كان: القسمةُ بالصفحات على حسابها الأوّل
+  it('والقسمةُ بالصفحات لا يتغيّر حسابُها', () => {
+    const r = buildMeetings({ firstPage: 342, lastPage: 344, meetings: 3 });
+    const p = paceOf(r.items);
+    expect(p.pagesLeft).toBe(3);
+    expect(p.requiredPerMeeting).toBe(1);
+  });
+
+  // والمنفَّذُ يخرج من الحساب: ما بقي هو المقصود
+  it('وما نُفِّذ لا يُعَدّ فيما بقي', () => {
+    const r = buildMeetings({
+      firstPage: 342, lastPage: 344, meetings: 6, unitKind: 'half'
+    });
+    r.items[0].status = 'done';
+    r.items[1].status = 'done';
+    expect(paceOf(r.items).pagesLeft).toBe(2);
+  });
+});
+
 describe('وصفُ مقرَّر النصف', () => {
   const first = (cfg) => buildMeetings(cfg).items;
 
