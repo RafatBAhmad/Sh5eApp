@@ -156,6 +156,36 @@ describe('أذكارُ لوحة المطوّر', () => {
       expect(await DhikrCategory.countDocuments({})).toBe(0);
     });
 
+    /**
+     * **وما يُخرج غيرَ ما أراد المُرسِل يُردّ، لا يُقوَّم صامتاً.**
+     *
+     * وكان النصُّ الطويل يُردّ و«الهيئةُ» المعطوبة تعود إلى الأصل
+     * صامتاً — فمن طلب «صفحةً لكلّ نصّ» وأخطأ حرفاً أخذ قائمةً ويُقال
+     * له «حُفظ». وكذلك الترتيبُ المعطوب: يُترَك ويُقال «حُفظ».
+     */
+    it('وهيئةٌ لا تُعرَف تُردّ ولا تعود إلى الأصل صامتة', async () => {
+      const res = await makeCategory({ layout: 'paeg' });
+      expect(res.statusCode).toBe(400);
+      expect(await DhikrCategory.countDocuments({})).toBe(0);
+    });
+
+    it('وصنعةٌ لا تُعرَف تُردّ', async () => {
+      expect((await makeCategory({ kind: 'verses' })).statusCode).toBe(400);
+    });
+
+    it('وترتيبٌ معطوبٌ يُردّ ولا يُتجاهَل', async () => {
+      await makeCategory();
+      const res = await put('/dhikr/categories/morning', { order: 'كثير' });
+      expect(res.statusCode).toBe(400);
+    });
+
+    // ويُقوَّم ما كان حكماً في المادّة لا غلطاً في الطلب — انظر `repeat`
+    it('والسالبُ يُقوَّم إلى صفرٍ ولا يُردّ', async () => {
+      const res = await makeCategory({ order: -5 });
+      expect(res.statusCode).toBe(201);
+      expect(res.body.data.order).toBe(0);
+    });
+
     it('وبابٌ لا وجودَ له يُردّ', async () => {
       expect((await put('/dhikr/categories/nothing', { title: 'x' })).statusCode).toBe(404);
     });

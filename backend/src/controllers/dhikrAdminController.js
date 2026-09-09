@@ -102,6 +102,48 @@ const orderOf = (v) => {
   return Math.min(100000, Math.max(0, n));
 };
 
+/**
+ * **وأينَ الحدُّ بين ما يُقوَّم وما يُردّ؟**
+ *
+ * قيل هنا: النصُّ الطويل يُردّ ولا يُبتَر. ثمّ كان `layout` الخطأ يعود
+ * إلى الأصل صامتاً، و`order` المعطوب يُترَك ويُقال «حُفظ» — فتفاوت
+ * العقدُ في الوثيقة الواحدة.
+ *
+ * والحدُّ الذي استقرّ عليه:
+ *
+ *   **يُردّ** ما كان غلطاً من المُرسِل يُخرج له غيرَ ما أراد: نصٌّ
+ *   يُبتَر، أو هيئةٌ تُقلَب من «صفحة» إلى «قائمة»، أو ترتيبٌ يُطلَب فلا
+ *   يقع ثمّ يُقال «حُفظ». فالسكوتُ عنها يُوهمه أنّ ما أراد وقع.
+ *
+ *   **ويُقوَّم** ما كان حكماً في المادّة نفسِها لا غلطاً في الطلب: عددُ
+ *   المرّات لا ينزل عن واحدة — فذكرٌ يُقال صفرَ مرّةٍ ليس ذكراً — وهو
+ *   تقويمٌ مقصودٌ له اختبارُه، لا سكوتٌ عن غلط.
+ */
+const oneOf = (label, value, allowed) => (
+  value !== undefined && !allowed.includes(value)
+    ? `${label}: القيمة غير معروفة (${allowed.join(' أو ')})`
+    : null
+);
+
+/** ترتيبٌ أُرسل ولم يصحّ — يُردّ ولا يُتجاهَل */
+const badOrder = (label, v) => (
+  v !== undefined && orderOf(v) === null ? `${label} رقمٌ صحيح` : null
+);
+
+/**
+ * **ومفتاحٌ سبق إليه غيرُه يُردّ ردّاً مفهوماً.**
+ *
+ * الفحصُ (`exists`) ثمّ الكتابة (`create`) خطوتان لا واحدة، فبينهما
+ * فُرجة. وليس السباقُ بين مطوّرَين أخشى ما يقع فيها — إنّما الطلبُ
+ * يُعاد: تنقطع الشبكةُ بعد أن كُتب الباب، فيُعيد المحرِّرُ الكبسة
+ * فيصطدم بالفهرس الفريد. فيخرج خطأُ خادمٍ (٥٠٠) في موضعٍ جوابُه معروف:
+ * «هذا المفتاح مستعمَل».
+ */
+const DUPLICATE = 11000;
+const isDuplicate = (error) => error && (
+  error.code === DUPLICATE || error.cause?.code === DUPLICATE
+);
+
 const bad = (res, message) => res.status(400).json({ success: false, message });
 const missing = (res, message) => res.status(404).json({ success: false, message });
 
@@ -167,7 +209,10 @@ exports.createCategory = async (req, res) => {
     if (!title) return bad(res, 'عنوان الباب مطلوب');
     const long = tooLong('عنوان الباب', title, 120)
       || tooLong('وصف الباب', subtitle, 200)
-      || tooLong('اسم الأيقونة', icon, 60);
+      || tooLong('اسم الأيقونة', icon, 60)
+      || oneOf('هيئة الباب', b.layout, ['list', 'page'])
+      || oneOf('صنعة النصّ', b.kind, ['prose', 'verse'])
+      || badOrder('ترتيب الباب', b.order);
     if (long) return bad(res, long);
 
     const key = b.key ? cleanKey(b.key) : newKey('bab');
@@ -196,6 +241,7 @@ exports.createCategory = async (req, res) => {
 
     res.status(201).json({ success: true, message: 'أُضيف الباب', data: category });
   } catch (error) {
+    if (isDuplicate(error)) return bad(res, 'هذا المفتاح مستعمَل في بابٍ آخر');
     logger.error('Error in createCategory:', { error: error.message });
     res.status(500).json({ success: false, message: 'تعذّر إضافة الباب' });
   }
@@ -221,7 +267,10 @@ exports.updateCategory = async (req, res) => {
     if (title !== undefined && !title) return bad(res, 'عنوان الباب مطلوب');
     const long = tooLong('عنوان الباب', title, 120)
       || tooLong('وصف الباب', subtitle, 200)
-      || tooLong('اسم الأيقونة', icon, 60);
+      || tooLong('اسم الأيقونة', icon, 60)
+      || oneOf('هيئة الباب', b.layout, ['list', 'page'])
+      || oneOf('صنعة النصّ', b.kind, ['prose', 'verse'])
+      || badOrder('ترتيب الباب', b.order);
     if (long) return bad(res, long);
 
     if (title) category.title = title;
@@ -301,7 +350,8 @@ exports.createItem = async (req, res) => {
       || tooLong('عنوان الذكر', title, 160)
       || tooLong('المرجع', source, 200)
       || tooLong('الفضل', virtue, 600)
-      || tooLong('رابط التلاوة', audioUrl, 500);
+      || tooLong('رابط التلاوة', audioUrl, 500)
+      || badOrder('ترتيب الذكر', b.order);
     if (long) return bad(res, long);
 
     if (!(await DhikrCategory.exists({ key: category }))) {
@@ -333,6 +383,7 @@ exports.createItem = async (req, res) => {
 
     res.status(201).json({ success: true, message: 'أُضيف الذكر', data: item });
   } catch (error) {
+    if (isDuplicate(error)) return bad(res, 'هذا المفتاح مستعمَل في ذكرٍ آخر');
     logger.error('Error in createItem:', { error: error.message });
     res.status(500).json({ success: false, message: 'تعذّر إضافة الذكر' });
   }
@@ -357,7 +408,8 @@ exports.updateItem = async (req, res) => {
       || tooLong('عنوان الذكر', title, 160)
       || tooLong('المرجع', source, 200)
       || tooLong('الفضل', virtue, 600)
-      || tooLong('رابط التلاوة', audioUrl, 500);
+      || tooLong('رابط التلاوة', audioUrl, 500)
+      || badOrder('ترتيب الذكر', b.order);
     if (long) return bad(res, long);
     if (body) item.text = body;
 
