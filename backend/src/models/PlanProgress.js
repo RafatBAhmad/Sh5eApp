@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { halfId } = require('../utils/planDistribution');
 
 /**
  * جدول طالبٍ واحد في مسارٍ واحد من خطّة.
@@ -201,10 +202,10 @@ const newPagesOf = (item) => {
   const to = item.newToPage || item.toPage;
   const fromHalf = item.newFromHalf ?? item.fromHalf;
   const toHalf = item.newToHalf ?? item.toHalf;
-  if ((fromHalf === 0 || fromHalf === 1) && (toHalf === 0 || toHalf === 1)) {
-    const first = from * 2 + fromHalf;
-    const last = to * 2 + toHalf;
-    return Math.max(0, (last - first + 1) / 2);
+  // ومعرّفُ النصف يُؤخَذ من موضعه (`halfId`) لا يُعاد حسابُه هنا: صيغةٌ
+  // واحدةٌ في موضعين تفترقان يوماً ولا يُدرى أيُّهما الصواب
+  if (fromHalf != null && toHalf != null) {
+    return Math.max(0, (halfId(to, toHalf) - halfId(from, fromHalf) + 1) / 2);
   }
   // وبالآيات: كسرُ الصفحة محفوظٌ في `pages`، ولقاءُ الكمية نصيبُه وحدَه
   if (item.fromAyah != null && item.toAyah != null) {
