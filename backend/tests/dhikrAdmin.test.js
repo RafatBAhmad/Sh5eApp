@@ -214,6 +214,26 @@ describe('أذكارُ لوحة المطوّر', () => {
       expect(await DhikrItem.countDocuments({})).toBe(0);
     });
 
+    // ولا يتكرّر مفتاحُ ذكرٍ كما لا يتكرّر مفتاحُ باب
+    it('ولا يتكرّر مفتاحُ ذكر', async () => {
+      expect((await makeItem({ key: 'ayat-alkursi' })).statusCode).toBe(201);
+      const again = await makeItem({ key: 'ayat-alkursi', text: 'نصٌّ آخر' });
+      expect(again.statusCode).toBe(400);
+      expect(await DhikrItem.countDocuments({})).toBe(1);
+    });
+
+    /**
+     * **وما ليس رقماً غلطٌ في الطلب لا حكمٌ في المادّة.**
+     *
+     * فمن كتب «ثلاث» مكانَ ٣ أراد ثلاثاً وأخذ واحدة ولم يُقَل له —
+     * وهو بعينه ما مُنع في الهيئة والترتيب. والحدُّ واحدٌ لا حدّان.
+     */
+    it('وعددُ مرّاتٍ ليس رقماً يُردّ', async () => {
+      const res = await makeItem({ repeat: 'ثلاث' });
+      expect(res.statusCode).toBe(400);
+      expect(await DhikrItem.countDocuments({})).toBe(0);
+    });
+
     // والصفرُ ليس ذكراً: المسبحةُ تدور مرّةً على الأقلّ
     it('وعددُ المرّات لا ينزل عن واحدة', async () => {
       const res = await makeItem({ repeat: 0 });

@@ -79,12 +79,29 @@ const tooLong = (label, value, max) => (
     : null
 );
 
-/** عددُ المرّات — والصفرُ ليس ذكراً، والألفُ حدُّ النموذج */
+/**
+ * عددُ المرّات — والصفرُ ليس ذكراً، والألفُ حدُّ النموذج.
+ *
+ * وهذا **تقويمٌ في المادّة**: من طلب صفرَ مرّةٍ أو ألفاً وواحدةً فقد
+ * جاوز حدَّ ما يُقال في مجلس، فيُردّ إلى الحدّ.
+ */
 const repeatOf = (v) => {
   const n = Math.trunc(Number(v));
   if (!Number.isFinite(n) || n < 1) return 1;
   return Math.min(1000, n);
 };
+
+/**
+ * **وأمّا ما ليس رقماً أصلاً فغلطٌ في الطلب لا حكمٌ في المادّة.**
+ *
+ * فمن كتب «ثلاث» مكانَ ٣ أراد ثلاثاً وأخذ واحدة، ولم يُقَل له — وهو
+ * بعينه ما مُنع في `layout` و`order`. والحدُّ واحدٌ لا حدّان.
+ */
+const badRepeat = (v) => (
+  v !== undefined && !Number.isFinite(Number(v))
+    ? 'عدد المرّات رقمٌ من ١ إلى ١٠٠٠'
+    : null
+);
 
 /**
  * أقصى ما يُقبَل في طلب ترتيبٍ واحد.
@@ -351,7 +368,8 @@ exports.createItem = async (req, res) => {
       || tooLong('المرجع', source, 200)
       || tooLong('الفضل', virtue, 600)
       || tooLong('رابط التلاوة', audioUrl, 500)
-      || badOrder('ترتيب الذكر', b.order);
+      || badOrder('ترتيب الذكر', b.order)
+      || badRepeat(b.repeat);
     if (long) return bad(res, long);
 
     if (!(await DhikrCategory.exists({ key: category }))) {
@@ -409,7 +427,8 @@ exports.updateItem = async (req, res) => {
       || tooLong('المرجع', source, 200)
       || tooLong('الفضل', virtue, 600)
       || tooLong('رابط التلاوة', audioUrl, 500)
-      || badOrder('ترتيب الذكر', b.order);
+      || badOrder('ترتيب الذكر', b.order)
+      || badRepeat(b.repeat);
     if (long) return bad(res, long);
     if (body) item.text = body;
 
@@ -481,9 +500,9 @@ exports.removeItem = async (req, res) => {
  * `bulkWrite` — ولو لم يُكتب لَبقي الترتيبُ الجديد في الخادم ولم يبلغ
  * جهازاً واحداً.
  */
-const applyOrder = async (Model, keys, extraFilter = {}) => {
+const applyOrder = async (Model, keys, keyRe, extraFilter = {}) => {
   const clean = [...new Set(
-    (Array.isArray(keys) ? keys : []).map(cleanKey).filter((k) => ITEM_KEY_RE.test(k))
+    (Array.isArray(keys) ? keys : []).map(cleanKey).filter((k) => keyRe.test(k))
   )].slice(0, MAX_ORDER_KEYS);
   if (clean.length === 0) return { ordered: 0, keys: [] };
 
@@ -507,7 +526,7 @@ exports.reorderCategories = async (req, res) => {
     if (!Array.isArray(keys) || keys.length === 0) {
       return bad(res, 'أرسل ترتيب الأبواب');
     }
-    const out = await applyOrder(DhikrCategory, keys);
+    const out = await applyOrder(DhikrCategory, keys, CATEGORY_KEY_RE);
     res.status(200).json({
       success: true,
       // ويُقال ما وقع لا ما طُلب: مفتاحٌ قديمٌ أو مُخفىً في القائمة
@@ -537,7 +556,7 @@ exports.reorderItems = async (req, res) => {
      * أو عبثاً — لَأُعيد ترتيبُه في بابه هو بأرقام هذا الباب، فيُقلَب
      * ترتيبُ بابٍ لم يُفتَح أصلاً.
      */
-    const out = await applyOrder(DhikrItem, keys, { category: key });
+    const out = await applyOrder(DhikrItem, keys, ITEM_KEY_RE, { category: key });
     res.status(200).json({
       success: true,
       message: `رُتِّب ${out.ordered} ذكراً`,
