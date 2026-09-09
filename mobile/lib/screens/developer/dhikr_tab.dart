@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/dhikr.dart';
@@ -538,6 +539,9 @@ Future<void> _editItem(
             TextField(
               controller: repeat,
               keyboardType: TextInputType.number,
+              // ولا يُقبَل في الحقل إلّا الرقم: منعُ الحرف أهونُ من
+              // ردِّه بعد كتابته
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               decoration: const InputDecoration(
                 labelText: 'كم مرّة يُقال', hintText: '1'),
             ),
@@ -582,13 +586,24 @@ Future<void> _editItem(
                   _toast(sheetContext, 'نصّ الذكر مطلوب');
                   return;
                 }
+                // **وعددُ المرّات يُراجَع هنا لا يُقوَّم صامتاً.**
+                //
+                // كان `?? 1` يبتلع ما لا يُقرأ رقماً، فمن كتب «ثلاث»
+                // أرسل واحدةً ولم يعلم — والخادمُ يردّ مثلَها بـ٤٠٠،
+                // لكنّ الطلبَ لا يبلغه أصلاً. فيُقال له قبل أن يُرسل.
+                final times = repeat.text.trim();
+                final count = times.isEmpty ? 1 : int.tryParse(times);
+                if (count == null) {
+                  _toast(sheetContext, 'عدد المرّات رقمٌ من ١ إلى ١٠٠٠');
+                  return;
+                }
                 final navigator = Navigator.of(sheetContext);
                 final error = await provider.saveItem(
                   key: item?.key,
                   category: category,
                   text: text,
                   title: title.text.trim(),
-                  repeat: int.tryParse(repeat.text.trim()) ?? 1,
+                  repeat: count,
                   source: source.text.trim(),
                   virtue: virtue.text.trim(),
                 );
