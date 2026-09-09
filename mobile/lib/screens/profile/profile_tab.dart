@@ -60,6 +60,10 @@ class _ProfileTabState extends State<ProfileTab> {
   /// فيُقرأ ما على الجهاز هنا، ويُسأل الخادمُ عمّا عنده، ويُجمَعان في
   /// لوحةٍ واحدة يقرؤها صاحبُ الهاتف ويُرسلها إن شاء.
   Future<void> _runNotificationTest() async {
+    // ويُمسَك الموجِّهُ قبل الانتظار: الدوّارُ لا يُصرَف إلّا به، ولو
+    // انتُظر ثم سُئل `context` بعد زوال الشاشة لَبقي الدوّار معلّقاً على
+    // المكدّس — شاشةٌ سوداء تدور ولا تنتهي
+    final navigator = Navigator.of(context);
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -117,8 +121,10 @@ class _ProfileTabState extends State<ProfileTab> {
       hint = 'تعذّر الفحص: $e';
     }
 
+    // الدوّارُ يُصرَف على كلّ حال — نجح الفحصُ أو تعثّر، بقيت الشاشةُ أو
+    // زالت. أمّا عرضُ النتيجة فيحتاج شاشةً قائمة
+    if (navigator.mounted) navigator.pop();
     if (!mounted) return;
-    Navigator.of(context).pop();
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
