@@ -227,19 +227,43 @@ exports.getPressOrders = async (req, res) => {
     const query = { press: press._id };
     if (status) query.status = status;
 
-    const orders = await PrintOrder.find(query)
-      .populate('institute', 'name logo')
-      .populate({
-        path: 'certificate',
-        // kind وawardParts وawardRange وpartsCompleted يبني منها الوصف
-        select: 'certificateNumber kind awardParts awardRange partsCompleted student',
-        populate: { path: 'student', select: 'name' }
-      })
-      .sort({ createdAt: -1 })
-      .limit(200);
+    /**
+     * **وتُصفَّح ولا تُقَصّ.**
+     *
+     * كان يُؤخَذ أحدثُ مئتَي طلبٍ ويُسكَت عمّا وراءها: لا عددَ يُقال ولا
+     * صفحةَ تُطلَب. فمطبعةٌ خدمت دوراً عدّةً حولاً كاملاً تُجاوز
+     * المئتين، فتغيب عنها أقدمُ طلباتها **بلا خبر** — لا رسالةَ ولا
+     * زرَّ «المزيد»، إنّما تنقص الشهاداتُ من الكشف وكأنّها لم تُرسَل.
+     * وهي شكوى المطبعة بعينها: «لا تظهر لنا كلُّ الشهادات».
+     *
+     * فصار يُصفَّح، ويُردّ معه `total` — فالتطبيق يعرف أبقي شيءٌ أم لا،
+     * ولا يظنّ الكشفَ تامّاً وهو ناقص.
+     */
+    const page = Math.max(1, Math.trunc(Number(req.query.page) || 1));
+    const limit = Math.min(200, Math.max(1,
+      Math.trunc(Number(req.query.limit) || 100)));
+
+    const [total, orders] = await Promise.all([
+      PrintOrder.countDocuments(query),
+      PrintOrder.find(query)
+        .populate('institute', 'name logo')
+        .populate({
+          path: 'certificate',
+          // kind وawardParts وawardRange وpartsCompleted يبني منها الوصف
+          select: 'certificateNumber kind awardParts awardRange partsCompleted student',
+          populate: { path: 'student', select: 'name' }
+        })
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+    ]);
 
     res.status(200).json({
       success: true,
+      total,
+      page,
+      pages: Math.max(1, Math.ceil(total / limit)),
+      hasMore: page * limit < total,
       data: orders.map((o) => ({
         id: o._id,
         status: o.status,

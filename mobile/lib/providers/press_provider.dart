@@ -110,15 +110,36 @@ class PressProvider extends ChangeNotifier {
     }
   }
 
+  /// **تُجلَب الطلباتُ كلُّها لا صفحتُها الأولى.**
+  ///
+  /// كان الخادمُ يقصّ عند مئتين بلا خبر، فتغيب عن المطبعة أقدمُ
+  /// طلباتها وكأنّها لم تُرسَل — وهي شكواها. فصار يُصفَّح ويُردّ معه
+  /// `total`، ويُمشى على صفحاته حتى تتمّ.
+  ///
+  /// وبحدٍّ أعلى للصفحات: خادمٌ يردّ `hasMore` أبداً — لخللٍ أو لعبثٍ —
+  /// لا يُترك يستدرج التطبيقَ إلى دورةٍ لا تنتهي.
+  static const _maxOrderPages = 20;
+
   Future<void> loadOrders({String? status}) async {
     _set(true);
     try {
-      final res = await _api.get(
-        '/press/me/orders',
-        requiresAuth: true,
-        queryParams: {if (status != null) 'status': status},
-      );
-      _orders = res['data'] ?? [];
+      final all = <dynamic>[];
+      for (var page = 1; page <= _maxOrderPages; page += 1) {
+        final res = await _api.get(
+          '/press/me/orders',
+          requiresAuth: true,
+          queryParams: {
+            if (status != null) 'status': status,
+            'page': '$page',
+            'limit': '200',
+          },
+        );
+        final chunk = res['data'];
+        if (chunk is! List || chunk.isEmpty) break;
+        all.addAll(chunk);
+        if (res['hasMore'] != true) break;
+      }
+      _orders = all;
     } catch (_) {
       _error = 'تعذّر جلب الطلبات';
     } finally {
