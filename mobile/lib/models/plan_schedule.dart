@@ -1,5 +1,7 @@
 /// جدول الخطة: إعدادات المسار، ولقاءاته، وحال الطالب منه.
 
+import '../utils/arabic_plural.dart';
+
 /// **الكميةُ تُقوَّم أنصافاً** — والقديمُ يبقى على حاله: خطةٌ حُفظت
 /// بصفحتين تُقرأ صفحتين، وما جاء كسراً لا يُقال (٠٫٣) يُقوَّم نصفاً.
 ///
@@ -47,6 +49,7 @@ class PlanTrack {
 
   /// مكيالُ القسمة حين تفيض اللقاءات عن المادّة:
   ///   'page' الصفحةُ أصغرُ ما يُقسَم، فما فاض بلا مقرَّر (الأصل)
+  ///   'half' تُقسَم الصفحةُ نصفين بأسطرها هي — أقلُّ ما يُطلَب من مبتدئ
   ///   'ayah' تُقسَم الصفحاتُ آياتٍ فلا يبقى لقاءٌ فارغ
   final String splitBy;
 
@@ -110,7 +113,9 @@ class PlanTrack {
       amountUnit: const ['page', 'memorized'].contains(m['amountUnit'])
           ? '${m['amountUnit']}'
           : 'part',
-      splitBy: m['splitBy'] == 'ayah' ? 'ayah' : 'page',
+      splitBy: const ['ayah', 'half'].contains(m['splitBy'])
+          ? '${m['splitBy']}'
+          : 'page',
       direction: const ['asc', 'desc'].contains(m['direction'])
           ? '${m['direction']}'
           : 'auto',
@@ -190,6 +195,11 @@ class PlanItem {
   /// («المجادلة ١–٦»)، فلا يُترجَم الرقمُ في الهاتف.
   final int? fromAyah;
   final int? toAyah;
+
+  /// وموضعُ النصف حين يكون النصفُ مكيالَ القسمة: صفرٌ لأعلى الصفحة
+  /// وواحدٌ لأسفلها. ولا يُرسَلان إلا لمن قُسّم بالأنصاف
+  final int? fromHalf;
+  final int? toHalf;
   final int? part;
   final int? testNumber;
 
@@ -218,6 +228,8 @@ class PlanItem {
     this.newToPage,
     this.fromAyah,
     this.toAyah,
+    this.fromHalf,
+    this.toHalf,
     this.part,
     this.testNumber,
     this.status = 'pending',
@@ -244,6 +256,8 @@ class PlanItem {
         pages: (j['pages'] is num) ? j['pages'] as num : 0,
         fromAyah: _int(j['fromAyah']),
         toAyah: _int(j['toAyah']),
+        fromHalf: _int(j['newFromHalf'] ?? j['fromHalf']),
+        toHalf: _int(j['newToHalf'] ?? j['toHalf']),
         part: _int(j['part']),
         testNumber: _int(j['testNumber']),
         status: const ['pending', 'done', 'absent'].contains(j['status'])
@@ -286,10 +300,8 @@ class PlanItem {
     if (isRest) return 'لا مقرّر';
     // وبالآيات تُذكَر الصفحةُ ويُذكَر معها موضعُها منها: «ص٥٤٢» وحدها
     // لا تقول للطالب أيَّ ستٍّ من آياتها يُسمّع
-    final page = fromPage == toPage
-        ? 'الصفحة $fromPage'
-        : 'الصفحات $fromPage-$toPage';
-    return page;
+    return pageRangeLabel(fromPage, toPage,
+        fromHalf: fromHalf, toHalf: toHalf);
   }
 
   /// المدى ومعه السورة: «الصفحة ٥٤٢ — المجادلة».

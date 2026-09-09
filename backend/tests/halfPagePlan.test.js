@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const {
   buildMeetings,
   redistribute,
@@ -6,6 +7,8 @@ const {
   pageOfHalf,
   halfIndexOf
 } = require('../src/utils/planDistribution');
+const { generateSchedule } = require('../src/utils/planSchedule');
+const PlanProgress = require('../src/models/PlanProgress');
 const { fullLabel, rangeOf } = require('../src/utils/planLabel');
 
 /**
@@ -175,5 +178,59 @@ describe('وصفُ مقرَّر النصف', () => {
     const items = first({ firstPage: 342, lastPage: 344, meetings: 3 });
     expect(rangeOf(items[0])).toBe('الصفحة 342');
     expect(fullLabel(items[0])).toBe('الصفحة 342 — المؤمنون');
+  });
+});
+
+/**
+ * **والأنصافُ تُحفَظ ولا تُمحى.**
+ *
+ * وهذا موضعٌ يسقط فيه العملُ كلُّه صامتاً: الجدولُ يُبنى بأنصافه صحيحاً،
+ * ثمّ يُحفَظ فتُسقط Mongoose كلَّ حقلٍ ليس في الشكل بلا خطأٍ ولا تحذير.
+ * فيُقرأ نصفا الصفحة الواحدة لقاءين متطابقين — «الصفحة ٣٤٢» مرّتين —
+ * ويظنّهما الشيخُ تكراراً في جدوله.
+ *
+ * فيُشهَد هنا على الحفظ نفسِه لا على البناء: يُبنى الجدول، ويُوضَع في
+ * النموذج، ويُقرأ منه — بلا قاعدة بيانات، فالمقصودُ الشكلُ لا التخزين.
+ */
+describe('حفظُ الأنصاف في النموذج', () => {
+  const saved = (items) => new PlanProgress({
+    student: new mongoose.Types.ObjectId(),
+    institute: new mongoose.Types.ObjectId(),
+    track: 'memorize',
+    items
+  }).toObject().items;
+
+  it('جدولُ المدى يخرج بأنصافه كما دخل', () => {
+    const built = generateSchedule({
+      unit: 'page', from: 342, to: 344, pagesPerMeeting: 0.5, testsPerPart: 0
+    });
+    const items = saved(built.items);
+    expect(items[0].newFromHalf).toBe(0);
+    expect(items[0].newToHalf).toBe(0);
+    expect(items[1].newFromHalf).toBe(1);
+    expect(rangeOf(items[0])).toBe('نصف صفحة 342 (الأعلى)');
+    // والنصفان لا يُقرآن لقاءين متطابقين
+    expect(rangeOf(items[1])).not.toBe(rangeOf(items[0]));
+  });
+
+  it('والجدولُ الكمّيُّ مثلُه', () => {
+    const built = buildMeetings({
+      firstPage: 342, lastPage: 344, meetings: 6, unitKind: 'half'
+    });
+    const items = saved(built.items);
+    expect(items.map((i) => `${i.fromPage}[${i.fromHalf}${i.toHalf}]`)).toEqual([
+      '342[00]', '342[11]', '343[00]', '343[11]', '344[00]', '344[11]'
+    ]);
+    expect(rangeOf(items[5])).toBe('نصف صفحة 344 (الأسفل)');
+  });
+
+  // وما لم يُقسَم بأنصافٍ لا يُوسَم بها: `null` لا صفر
+  it('والقسمةُ بالصفحات تبقى بلا وسم', () => {
+    const built = buildMeetings({ firstPage: 342, lastPage: 344, meetings: 3 });
+    const items = saved(built.items);
+    for (const item of items) {
+      expect(item.fromHalf).toBeNull();
+      expect(rangeOf(item)).toBe(`الصفحة ${item.fromPage}`);
+    }
   });
 });

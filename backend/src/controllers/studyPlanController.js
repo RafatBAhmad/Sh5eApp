@@ -83,8 +83,9 @@ const pickPlanFields = (body) => {
       amountUnit: ['page', 'memorized'].includes(t.amountUnit)
         ? t.amountUnit
         : 'part',
-      // ومكيالُ القسمة حين تفيض اللقاءات: الصفحةُ هي الأصل
-      splitBy: t.splitBy === 'ayah' ? 'ayah' : 'page',
+      // ومكيالُ القسمة حين تفيض اللقاءات: الصفحةُ هي الأصل، ودونها
+      // نصفُها، ودونهما الآية
+      splitBy: ['ayah', 'half'].includes(t.splitBy) ? t.splitBy : 'page',
       amount: num(t.amount)
     });
     const src = body.tracks || {};

@@ -43,6 +43,34 @@ const TRACKS = ['memorize', 'review'];
 const isQuantity = (cfg) => (cfg || {}).mode === 'quantity';
 
 /**
+ * **مكيالُ القسمة في الجدول الكمّيّ: الصفحةُ، أم نصفُها، أم الآية.**
+ *
+ * والقاعدةُ واحدةٌ لا ثِنتان: **لا يُفتَّت إلا حين تفيض اللقاءاتُ عن
+ * الصفحات.** فمن له أربعون لقاءً وأربعون صفحةً لا حاجةَ به إلى تفتيتٍ،
+ * وتفتيتُها حينئذٍ يُثقل البطاقة بأرقامٍ لا تُفيد. فإذا فاضت — عشرون
+ * صفحةً على أربعين لقاءً — فنصفُ اللقاءات فارغ، وهذا موضعُ المكيال
+ * الأصغر.
+ *
+ * وبين الصفحة والآية درجةٌ كانت ناقصة: **النصف**. فالشيخُ الذي فاضت
+ * لقاءاتُه لم يكن أمامه إلا تفتيتُ الصفحة آياتٍ — وهو مكيالٌ لا يقوله
+ * الشيخُ في الدرس ولا يراه الطالبُ في مصحفه بحدٍّ ظاهر. وأمّا النصفُ
+ * فيراه: سبعةُ أسطرٍ ثمّ ستّة.
+ *
+ * وهو المطلوبُ نفسُه الذي صار في جدول المدى (`pagesPerMeeting`) نصفاً،
+ * فلا يستقيم أن يُقبَل هناك ويُمنَع هنا — والجدولُ الكمّيُّ أحوجُ إليه:
+ * هو الذي يقسم كميةً ثابتةً على عددٍ ثابت، فيقع الكسرُ فيه بلا قصد.
+ */
+const unitKindOf = (splitBy, meetings, pages) => {
+  if (!(Number(meetings) > Number(pages))) return 'page';
+  if (splitBy === 'ayah') return 'ayah';
+  if (splitBy === 'half') return 'half';
+  return 'page';
+};
+
+/** ما يُحفَظ من اختيار الشيخ — لا ما اشتُقّ منه */
+const splitByOf = (v) => (['ayah', 'half'].includes(v) ? v : 'page');
+
+/**
  * إعادةُ توزيع ما بقي على ما بقي — بعد كل تغيّرٍ في حال لقاء.
  *
  * هذا هو ما طلبته الدار: من غاب في لقاء، أو سمّع أقلّ ممّا قُرّر عليه،
@@ -352,6 +380,7 @@ const configFor = async (plan, track, studentId, cache) => {
      * ٥٤١ — وهي **قبل** بدايته. فلو حُسبت `lastPage - firstPage + 1`
      * لخرج عددٌ سالب. والتسلسلُ هو المرجع، وطولُه هو العدد.
      */
+    const unitKind = unitKindOf(cfg.splitBy, meetings, span.pages);
     return {
       mode: 'quantity',
       firstPage,
@@ -365,20 +394,12 @@ const configFor = async (plan, track, studentId, cache) => {
       // في كل إسناد، فلو كُتبت صفحاتٍ وحدها لجمدت على محفوظ اليوم
       ...(wantsMemorized ? { amountSource: 'memorized' } : {}),
       startFrom,
-      /**
-       * ومكيالُ القسمة: الصفحةُ أم الآية.
-       *
-       * ولا يُكتب `ayah` إلا حيث ينفع — حين تفيض اللقاءاتُ عن الصفحات.
-       * فمن له أربعون لقاءً وأربعون صفحةً لا حاجةَ به إلى تفتيت الصفحة،
-       * وتفتيتُها يُثقل البطاقة بأرقامٍ لا تُفيد.
-       */
-      ...(cfg.splitBy === 'ayah' && meetings > span.pages
-        ? { unitKind: 'ayah' }
-        : {}),
+      // ومكيالُ القسمة — يُشتقّ ولا يُكتب إلا حيث ينفع (`unitKindOf`)
+      ...(unitKind === 'page' ? {} : { unitKind }),
       // ويُحفَظ القصدُ لا أثرُه وحده: تُعدَّل الكميةُ أو عددُ اللقاءات
       // بعد الإسناد فيتبدّل الحكمُ («أتفيض اللقاءاتُ عن الصفحات؟»)،
       // ولا سبيلَ إلى إعادة اشتقاقه إن لم يُحفَظ ما أراده الشيخ
-      splitBy: cfg.splitBy === 'ayah' ? 'ayah' : 'page',
+      splitBy: splitByOf(cfg.splitBy),
       // والدورانُ يُحفَظ مع الجدول لا في الخطة وحدها: تُعدَّل كميةُ الفصل
       // بعد الإسناد (`regenerate`)، فيُحتاج حينها أن يُعرَف أيُدار الوعاءُ
       // على الكمية الجديدة أم يُقصَر عليها — ولا تُقرأ الخطةُ هناك.
@@ -488,9 +509,7 @@ exports.previewSchedule = async (req, res) => {
       const last = span.lastPage;
       const meetings = Number(b.meetings);
       // والمكيالُ كما في الإسناد سواءً: لا يُفتَّت إلا حين تفيض اللقاءات
-      const unitKind = (b.splitBy === 'ayah' && meetings > span.pages)
-        ? 'ayah'
-        : 'page';
+      const unitKind = unitKindOf(b.splitBy, meetings, span.pages);
       const out = buildMeetings({
         firstPage,
         lastPage: last,
@@ -1173,15 +1192,13 @@ exports.regenerate = async (req, res) => {
        * إلى خمسٍ على خمسةَ عشرَ لقاءً، فتعود اللقاءاتُ الفارغةُ التي
        * وُضعت القسمةُ بالآيات لرفعها.
        *
-       * ويُقلَب في الوجهين: يصير آياتٍ إن فاضت، ويعود صفحاتٍ إن كفت —
-       * فتفتيتُ الصفحة حيث لا حاجةَ إليه يُثقل البطاقة بلا فائدة.
+       * ويُقلَب في الوجهين: يصير أنصافاً أو آياتٍ إن فاضت، ويعود صفحاتٍ
+       * إن كفت — فتفتيتُ الصفحة حيث لا حاجةَ إليه يُثقل البطاقة بلا
+       * فائدة.
        */
-      if (cfg.splitBy === 'ayah'
-          && Number(cfg.meetings) > Number(cfg.pages)) {
-        cfg.unitKind = 'ayah';
-      } else {
-        delete cfg.unitKind;
-      }
+      const kind = unitKindOf(cfg.splitBy, cfg.meetings, cfg.pages);
+      if (kind === 'page') delete cfg.unitKind;
+      else cfg.unitKind = kind;
 
       progress.config = cfg;
       const moved = rebalance(progress);

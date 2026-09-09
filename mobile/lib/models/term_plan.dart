@@ -88,6 +88,11 @@ class MeetingSide {
   final int? fromAyah;
   final int? toAyah;
 
+  /// وموضعُ النصف حين يكون النصفُ مكيالَ القسمة: صفرٌ لأعلى الصفحة
+  /// وواحدٌ لأسفلها. ولا يُرسَلان إلا لمن قُسّم بالأنصاف
+  final int? fromHalf;
+  final int? toHalf;
+
   const MeetingSide({
     required this.progressId,
     required this.type,
@@ -106,6 +111,8 @@ class MeetingSide {
     this.surahs = '',
     this.fromAyah,
     this.toAyah,
+    this.fromHalf,
+    this.toHalf,
   });
 
   factory MeetingSide.fromJson(Map<String, dynamic> j) => MeetingSide(
@@ -128,6 +135,8 @@ class MeetingSide {
         surahs: '${j['surahs'] ?? ''}',
         fromAyah: _int(j['fromAyah']),
         toAyah: _int(j['toAyah']),
+        fromHalf: _int(j['newFromHalf'] ?? j['fromHalf']),
+        toHalf: _int(j['newToHalf'] ?? j['toHalf']),
       );
 
   bool get isTest => type == 'test';
@@ -141,12 +150,13 @@ class MeetingSide {
   /// يُقرَّب إلى صفرٍ وفيه آياتٌ تُسمَّع
   bool get isEmpty => pages == 0 && !byAyah;
 
-  /// المدى كما يُقرأ: «الصفحات ٢٢-٢٥» أو «الصفحة ٢٢»
+  /// المدى كما يُقرأ: «الصفحات ٢٢-٢٥» أو «الصفحة ٢٢» أو «نصف صفحة
+  /// ٣٤٢ (الأعلى)» لمن قُسّم بالأنصاف
   String get rangeLabel {
     final from = newFromPage ?? fromPage;
     final to = newToPage ?? toPage;
     if (isEmpty) return 'لا مقرّر';
-    return from == to ? 'الصفحة $from' : 'الصفحات $from-$to';
+    return pageRangeLabel(from, to, fromHalf: fromHalf, toHalf: toHalf);
   }
 
   /// المدى ومعه السورة: «الصفحة ٥٤٢ — المجادلة».

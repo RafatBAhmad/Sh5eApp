@@ -398,6 +398,60 @@ describe('الخطة الفصلية', () => {
       expect(res.body.data.firstPage).toBe(22);
       expect(res.body.data.lastPage).toBe(41);
     });
+
+    /**
+     * **ونصفُ الصفحة مكيالٌ ثالث** — بين الصفحة والآية.
+     *
+     * فمن له عشرُ صفحاتٍ على عشرين لقاءً كان أمامه طرفان لا ثالثَ لهما:
+     * أن يترك نصفَ لقاءاته بلا مقرَّر، أو أن يُفتّت الصفحةَ آياتٍ —
+     * وهو مكيالٌ لا يقوله الشيخُ في الدرس ولا يراه الطالبُ في مصحفه
+     * بحدٍّ ظاهر. وأمّا النصفُ فيراه.
+     */
+    it('و«نصفُ صفحة» يملأ اللقاءات الفائضة بما يراه الطالب', async () => {
+      const res = await auth(
+        request(app).post('/api/plan-progress/preview'), fx.teacher
+      ).send({
+        mode: 'quantity',
+        firstPage: 342,
+        amount: 3,
+        amountUnit: 'page',
+        meetings: 6,
+        splitBy: 'half'
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.unitKind).toBe('half');
+      expect(res.body.data.items).toHaveLength(6);
+      // ولا لقاءَ فارغاً: ثلاثُ صفحاتٍ ستّةُ أنصاف
+      for (const item of res.body.data.items) expect(item.pages).toBe(0.5);
+      expect(res.body.data.items[0]).toMatchObject({
+        fromPage: 342, fromHalf: 0, toHalf: 0
+      });
+      expect(res.body.data.items[1]).toMatchObject({
+        fromPage: 342, fromHalf: 1, toHalf: 1
+      });
+    });
+
+    // ولا يُفتَّت حيث لا حاجة: القاعدةُ واحدةٌ للنصف وللآية
+    it('ولا يُقسَم نصفاً ما كفته صفحاتُه', async () => {
+      const res = await auth(
+        request(app).post('/api/plan-progress/preview'), fx.teacher
+      ).send({
+        mode: 'quantity',
+        firstPage: 342,
+        amount: 6,
+        amountUnit: 'page',
+        meetings: 6,
+        splitBy: 'half'
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.unitKind).toBe('page');
+      for (const item of res.body.data.items) {
+        expect(item.pages).toBe(1);
+        expect(item.fromHalf).toBeUndefined();
+      }
+    });
   });
 
   describe('الخطة الفردية', () => {

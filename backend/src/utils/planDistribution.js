@@ -567,7 +567,7 @@ function redistribute(items, cfg = {}) {
  * @param {number} opts.firstPage أول صفحة
  * @param {number} opts.lastPage آخر صفحة
  * @param {number} opts.meetings عدد لقاءات الفصل
- * @param {'page'|'ayah'} [opts.unitKind] بأيّ مكيالٍ تُقسَم الكمية
+ * @param {'page'|'half'|'ayah'} [opts.unitKind] بأيّ مكيالٍ تُقسَم الكمية
  * @returns {{items:Array, totalPages:number, totalUnits:number}}
  */
 function buildMeetings(cfg = {}) {

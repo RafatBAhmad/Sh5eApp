@@ -1389,10 +1389,13 @@ class _TrackEditorState extends State<_TrackEditor> {
                           fontSize: 12, fontWeight: FontWeight.bold)),
                 ),
                 const SizedBox(height: 6),
+                // والنصفُ وسطٌ بين طرفين: الصفحةُ تُخلي اللقاءات،
+                // والآيةُ مكيالٌ لا يراه الطالبُ في مصحفه بحدٍّ ظاهر
                 SegmentedButton<String>(
                   segments: const [
                     ButtonSegment(
                         value: 'page', label: Text('لقاءات بلا مقرَّر')),
+                    ButtonSegment(value: 'half', label: Text('نصفُ صفحة')),
                     ButtonSegment(value: 'ayah', label: Text('تُقسَم آيات')),
                   ],
                   selected: {t.splitBy},
@@ -1403,11 +1406,15 @@ class _TrackEditorState extends State<_TrackEditor> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: Text(
-                    t.splitBy == 'ayah'
-                        ? 'تُفتَّت الصفحةُ آياتٍ فيكون لكل لقاءٍ مقرَّر — '
-                            '«ص٥٤٢ المجادلة ١–٦».'
-                        : 'الصفحةُ أصغرُ ما يُقسَم، فما فاض من اللقاءات '
-                            'يبقى بلا مقرَّر — مبثوثاً بينها لا في آخرها.',
+                    switch (t.splitBy) {
+                      'ayah' => 'تُفتَّت الصفحةُ آياتٍ فيكون لكل لقاءٍ '
+                          'مقرَّر — «ص٥٤٢ المجادلة ١–٦».',
+                      'half' => 'تُقسَم الصفحةُ نصفين بأسطرها هي — «نصف '
+                          'صفحة ٣٤٢ (الأعلى)». وهو أقلُّ ما يُطلَب من '
+                          'مبتدئ، ويراه في مصحفه.',
+                      _ => 'الصفحةُ أصغرُ ما يُقسَم، فما فاض من اللقاءات '
+                          'يبقى بلا مقرَّر — مبثوثاً بينها لا في آخرها.',
+                    },
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),

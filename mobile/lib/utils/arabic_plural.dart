@@ -69,3 +69,32 @@ String planAmountLabel(num n) {
   if (whole == 2) return 'صفحتان ونصف';
   return '${pageCount(whole)} ونصف';
 }
+
+/// أوصافُ نصفَي الصفحة كما تُقال
+const _halfName = ['الأعلى', 'الأسفل'];
+
+/// **مدى اللقاء كما يُقرأ** — والنصفُ يُقال نصفاً لا صفحة.
+///
+/// و[fromHalf] و[toHalf] لا يكونان إلا لمن قُسّم بالأنصاف: صفرٌ لأعلى
+/// الصفحة وواحدٌ لأسفلها. فمن حفظ سبعةَ أسطرٍ لا يُكتب له «الصفحة ٣٤٢»
+/// وكأنّه حفظها كلَّها، ولا يُكتب للقاءين متتاليين في صفحةٍ واحدة
+/// السطرُ نفسُه مرّتين فيظنّهما تكراراً.
+///
+/// وهي القاعدةُ التي في `planLabel.js#halfRange` من الخادم بعينها —
+/// تُكتب هنا لأنّ الهاتفَ يبني المدى بنفسه من الأرقام، ويُكتب في موضعٍ
+/// واحدٍ منه لا في كل نموذج.
+String pageRangeLabel(int from, int to, {int? fromHalf, int? toHalf}) {
+  if (fromHalf == null || toHalf == null) {
+    return from == to ? 'الصفحة $from' : 'الصفحات $from-$to';
+  }
+  // نصفٌ واحدٌ في صفحةٍ واحدة
+  if (from == to && fromHalf == toHalf) {
+    return 'نصف صفحة $from (${_halfName[fromHalf.clamp(0, 1)]})';
+  }
+  // وصفحةٌ كاملةٌ لا تُقال نصفين وإن قُسّمت بهما
+  if (from == to) return 'الصفحة $from';
+  // ومدىً طرفُه نصفٌ: يُسمّى طرفاه بأنصافهما
+  final head = fromHalf == 0 ? '$from' : '$from (${_halfName[1]})';
+  final tail = toHalf == 1 ? '$to' : '$to (${_halfName[0]})';
+  return 'الصفحات $head-$tail';
+}

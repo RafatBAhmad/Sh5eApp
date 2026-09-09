@@ -15,6 +15,24 @@ const { surahAyahOf } = require('./ayahs');
 const HALF_NAME = ['الأعلى', 'الأسفل'];
 
 /**
+ * **موضعُ النصف إن كان — و`null` ليس موضعاً.**
+ *
+ * ولا يستقيم هنا `?? undefined`: ما يُقرأ من قاعدة البيانات يعود
+ * `null` لا `undefined` (هكذا تُخرج Mongoose حقلاً لم يُكتب)، وكلُّ
+ * جدولٍ قُسّم بالصفحات يحمل الحقول أربعتَها فارغةً. فلو قيس بـ
+ * `!== undefined` لَحُسبت **كلُّ** خطط الدار القديمة مقسومةً بالأنصاف،
+ * فقُرئت «نصف صفحة ٣٤٢ ()» — بقوسٍ فارغ لا اسمَ فيه.
+ *
+ * فلا يُقبَل إلا صفرٌ أو واحد، وما سواهما فلا نصفَ فيه.
+ */
+const halfAt = (...values) => {
+  for (const v of values) {
+    if (v === 0 || v === 1) return v;
+  }
+  return null;
+};
+
+/**
  * **ومقرَّرُ نصفِ الصفحة يُقال نصفاً لا صفحة.**
  *
  * أقلُّ ما يُطلَب من طالبٍ نصفُ صفحة، فلا يُكتب له «الصفحة ٣٤٢» وهو
@@ -27,8 +45,8 @@ const HALF_NAME = ['الأعلى', 'الأسفل'];
 const halfRange = (item) => {
   const from = item.newFromPage || item.fromPage;
   const to = item.newToPage || item.toPage;
-  const fromHalf = item.newFromHalf ?? item.fromHalf;
-  const toHalf = item.newToHalf ?? item.toHalf;
+  const fromHalf = halfAt(item.newFromHalf, item.fromHalf);
+  const toHalf = halfAt(item.newToHalf, item.toHalf);
 
   // نصفٌ واحدٌ في صفحةٍ واحدة
   if (from === to && fromHalf === toHalf) {
@@ -52,8 +70,8 @@ const rangeOf = (item) => {
   const empty = !(Number(item.pages) > 0) && !(Number(item.units) > 0);
   if (!from || !to || empty) return '';
   // ولا يُوصَف بالأنصاف إلّا من قُسّم بها — وعلامتُه أنّ طرفيه موسومان
-  const halved = (item.newFromHalf ?? item.fromHalf) !== undefined
-    && (item.newToHalf ?? item.toHalf) !== undefined;
+  const halved = halfAt(item.newFromHalf, item.fromHalf) !== null
+    && halfAt(item.newToHalf, item.toHalf) !== null;
   if (halved) return halfRange(item);
   return from === to ? `الصفحة ${from}` : `الصفحات ${from}-${to}`;
 };
