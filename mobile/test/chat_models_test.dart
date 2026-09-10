@@ -287,6 +287,44 @@ void main() {
       expect(m.durationMs, isNull);
     });
 
+    /// موجةُ الملاحظة الصوتية تأتي من وثيقةٍ قد تكون كُتبت بنسخةٍ أخرى
+    /// من التطبيق — فتُقوَّم عند القراءة ولا تُسقط الرسالة، إذ الملاحظةُ
+    /// تُسمَع وإن لم يُعرَف شكلُ صوتها.
+    group('موجةُ الصوت', () {
+      test('وما لا موجةَ له يُقرأ فارغاً — لا يُختلَق له شيء', () {
+        expect(ChatMessage.fromMap('m1', const {'type': 'voice'}).waveform,
+            isEmpty);
+        // وقيمةٌ ليست قائمةً كذلك
+        expect(
+            ChatMessage.fromMap('m1', const {'type': 'voice', 'waveform': 5})
+                .waveform,
+            isEmpty);
+      });
+
+      test('والقيمةُ غيرُ الرقمية تُطرَح ولا تُسقط الرسالة', () {
+        final m = ChatMessage.fromMap('m1', const {
+          'type': 'voice',
+          'waveform': [10, 'كثير', 20, null, 30]
+        });
+        expect(m.waveform, [10, 20, 30]);
+      });
+
+      test('وما خرج عن المدى يُقوَّم إلى طرفيه', () {
+        final m = ChatMessage.fromMap('m1', const {
+          'type': 'voice',
+          'waveform': [-40, 0, 55, 100, 999]
+        });
+        expect(m.waveform, [0, 0, 55, 100, 100]);
+      });
+
+      test('**وما زاد على الحدّ يُقَصّ**: لا تُرسَم فقاعةٌ بألف عمود', () {
+        final long = List<int>.filled(kWaveBars * 3, 50);
+        final m = ChatMessage.fromMap(
+            'm1', {'type': 'voice', 'waveform': long});
+        expect(m.waveform.length, kWaveBars);
+      });
+    });
+
     test('وثيقة غرفة بلا أسماء أعضاء أو صورة لا تُسقط البناء', () {
       final r = ChatRoom.fromMap('r1', const {
         'type': 'circle',
