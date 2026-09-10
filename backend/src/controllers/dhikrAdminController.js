@@ -98,7 +98,7 @@ const repeatOf = (v) => {
  * بعينه ما مُنع في `layout` و`order`. والحدُّ واحدٌ لا حدّان.
  */
 const badRepeat = (v) => (
-  v !== undefined && !Number.isFinite(Number(v))
+  given(v) && !Number.isFinite(Number(v))
     ? 'عدد المرّات رقمٌ من ١ إلى ١٠٠٠'
     : null
 );
@@ -142,9 +142,21 @@ const oneOf = (label, value, allowed) => (
     : null
 );
 
+/**
+ * **و`null` ليس قيمةً هنا بل غياب.**
+ *
+ * `Number(null)` صفر، فكان `order: null` يمرّ من الحارس ثمّ يُكتب صفراً
+ * — أي **يتصدّر البابُ إخوتَه** — ومن أرسله إنّما أراد «دعه كما هو» أو
+ * «امحُ ما وضعتُ». وكذلك `repeat: null` كان يصير واحدة.
+ *
+ * فيُقرأ غياباً: ما لم يُذكر لا يُدهَس، وما ذُكر عُمل به. وهو أقربُ ما
+ * يُفهَم من `null` في طلبٍ حقولُه كلُّها اختيارية.
+ */
+const given = (v) => v !== undefined && v !== null;
+
 /** ترتيبٌ أُرسل ولم يصحّ — يُردّ ولا يُتجاهَل */
 const badOrder = (label, v) => (
-  v !== undefined && orderOf(v) === null ? `${label} رقمٌ صحيح` : null
+  given(v) && orderOf(v) === null ? `${label} رقمٌ صحيح` : null
 );
 
 /**
@@ -279,7 +291,8 @@ exports.createCategory = async (req, res) => {
       icon: icon || 'auto_awesome',
       layout: b.layout === 'page' ? 'page' : 'list',
       kind: b.kind === 'verse' ? 'verse' : 'prose',
-      order: orderOf(b.order) ?? (last ? last.order + 10 : 100),
+      order: (given(b.order) ? orderOf(b.order) : null)
+        ?? (last ? last.order + 10 : 100),
       isActive: b.isActive !== false
     });
 
@@ -322,7 +335,7 @@ exports.updateCategory = async (req, res) => {
     if (icon !== undefined) category.icon = icon || 'auto_awesome';
     if (b.layout !== undefined) category.layout = b.layout === 'page' ? 'page' : 'list';
     if (b.kind !== undefined) category.kind = b.kind === 'verse' ? 'verse' : 'prose';
-    if (b.order !== undefined) {
+    if (given(b.order)) {
       const at = orderOf(b.order);
       if (at !== null) category.order = at;
     }
@@ -444,7 +457,8 @@ exports.createItem = async (req, res) => {
       source: source || '',
       virtue: virtue || '',
       audioUrl: audioUrl || '',
-      order: orderOf(b.order) ?? (last ? last.order + 10 : 100),
+      order: (given(b.order) ? orderOf(b.order) : null)
+        ?? (last ? last.order + 10 : 100),
       isActive: b.isActive !== false
     });
 
@@ -501,8 +515,8 @@ exports.updateItem = async (req, res) => {
     if (source !== undefined) item.source = source;
     if (virtue !== undefined) item.virtue = virtue;
     if (audioUrl !== undefined) item.audioUrl = audioUrl;
-    if (b.repeat !== undefined) item.repeat = repeatOf(b.repeat);
-    if (b.order !== undefined) {
+    if (given(b.repeat)) item.repeat = repeatOf(b.repeat);
+    if (given(b.order)) {
       const at = orderOf(b.order);
       if (at !== null) item.order = at;
     }

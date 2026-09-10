@@ -186,6 +186,22 @@ describe('أذكارُ لوحة المطوّر', () => {
       expect(res.body.data.order).toBe(0);
     });
 
+    /**
+     * **و`null` غيابٌ لا قيمة.**
+     *
+     * `Number(null)` صفر، فكان `order: null` يمرّ ثمّ يُكتب صفراً — أي
+     * **يتصدّر البابُ إخوتَه** — ومن أرسله إنّما أراد «دعه كما هو».
+     */
+    it('و`null` في الترتيب لا يُصدِّر البابَ', async () => {
+      await makeCategory({ key: 'evening', title: 'أذكار المساء', order: 10 });
+      const res = await post('/dhikr/categories', {
+        title: 'أذكارٌ جديدة', order: null
+      });
+      expect(res.statusCode).toBe(201);
+      // يُذيَّل كمن لم يذكر ترتيباً، ولا يقع في الصفر
+      expect(res.body.data.order).toBeGreaterThan(10);
+    });
+
     it('وبابٌ لا وجودَ له يُردّ', async () => {
       expect((await put('/dhikr/categories/nothing', { title: 'x' })).statusCode).toBe(404);
     });
