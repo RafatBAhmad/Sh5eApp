@@ -164,6 +164,14 @@ class ChatRoom {
   }
 }
 
+/// **أقصى ما يُحمَل مع الرسالة من أعمدة الموجة.**
+///
+/// وموضعُه هاهنا لا في الأداة التي ترسمه: هو وصفُ **ما يُكتب في الوثيقة**
+/// — يقرأه الكاتبُ (`ChatService.sendVoice`) والقارئُ (`fromMap`) والراسمُ
+/// (`voice_wave.dart`) — فلو سكن في الأداة لَاستورد حدُّ الخدمةِ أداةَ
+/// عرضٍ ليعرف كم يكتب، وذاك اعتمادٌ مقلوب.
+const int kWaveBars = 40;
+
 /// رسالة داخل غرفة
 class ChatMessage {
   final String id;
@@ -257,6 +265,7 @@ class ChatMessage {
       waveform: (d['waveform'] is List)
           ? (d['waveform'] as List)
               .whereType<num>()
+              .take(kWaveBars)
               .map((n) => n.toInt().clamp(0, 100))
               .toList()
           : const [],
