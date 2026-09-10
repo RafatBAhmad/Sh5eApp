@@ -19,6 +19,7 @@ import '../../services/quran_sticker_service.dart';
 import '../../services/sticker_service.dart';
 import '../../utils/image_helper.dart';
 import '../../widgets/chat_background.dart';
+import '../../widgets/voice_wave.dart';
 import '../../utils/constants.dart';
 import '../../utils/time_format.dart';
 import '../../utils/link_text.dart';
@@ -47,6 +48,19 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   /// هذا يبقى زرّ الفقاعة السابقة على «إيقاف» وقد توقّف صوتها فعلاً
   final ValueNotifier<String?> _playingId = ValueNotifier(null);
 
+  /// **الملاحظةُ التي يُطلَب تشغيلُها تلقائياً بعد التي قبلها.**
+  ///
+  /// فمن يستمع إلى ملاحظاتٍ متتابعة لا يريد كبسةً بين كلّ اثنتين — وهي
+  /// عادةُ الناس في المحادثات الصوتية.
+  ///
+  /// والطلبُ يُنشَر ولا يُنفَّذ من هنا: كلُّ فقاعةٍ تعرف كيف تُشغّل نفسَها
+  /// (وتُسجّل عند تمامها من يتلوها)، فتلتقط الفقاعةُ المطلوبةُ اسمَها
+  /// وتبدأ — فتتّصل السلسلة بلا أن يعرف أحدٌ بغير جاره.
+  final ValueNotifier<String?> _autoPlayId = ValueNotifier(null);
+
+  /// معرّفاتُ الملاحظات الصوتية بترتيب المحادثة (الأقدمُ أوّلاً)
+  List<String> _voiceIds = const [];
+
   /// القفز إلى الرسالة المردود عليها يحتاج ثلاثة:
   ///  - متحكّم تمرير للقائمة (لم يكن لها واحد)
   ///  - مفتاحاً لكل فقاعة معروضة كي تُعرف مواضعها
@@ -59,6 +73,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
 
   bool _recording = false;
   int _recStartMs = 0;
+
+  /// **ما يُرى ويُلتقَط أثناء التسجيل.**
+  ///
+  /// المدّةُ تُعرَض حيّةً — وكانت لا تُعرَض أصلاً، فيسجّل المرءُ ولا يدري
+  /// أطالت ملاحظتُه أم قصرت حتى يُرسلها فيراها. و`_recTicker` يدفعها
+  /// كلَّ نصف ثانية.
+  ///
+  /// و`_recLevels` أعمدةُ الصوت كما يُعطيها المسجِّل وهو يسجّل: تُلخَّص
+  /// عند الإرسال وتُحفَظ مع الرسالة (`voice_wave.dart`).
+  /// **ولا يُعاد بناءُ الشاشة لكلّ نبضة.** المدّةُ تُدفَع مرّتين في
+  /// الثانية والقِيَمُ ثماني مرّات، و`setState` هنا يُعيد بناء المحادثة
+  /// كلِّها — قائمةَ الرسائل وما فيها — ثماني مرّاتٍ في الثانية. فتُحمَل
+  /// في مُنبِّهَين يقرؤهما شريطُ التسجيل وحدَه.
+  Timer? _recTicker;
+  StreamSubscription<Amplitude>? _ampSub;
+  final List<double> _recLevels = [];
+  final ValueNotifier<List<int>> _recWave = ValueNotifier(const []);
+  final ValueNotifier<Duration> _recElapsed = ValueNotifier(Duration.zero);
   bool _searching = false;
   String _query = '';
   ChatRoom? _room;
@@ -135,9 +167,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     if (_typingSentAt != null) _chat.setTyping(widget.chatId, false);
     _textC.removeListener(_onDraftChanged);
     _textC.dispose();
+    // ومؤقّتُ التسجيل ومراقبةُ الصوت قبل التخلّص من المسجِّل: مؤقّتٌ
+    // يبقى يدقّ بعد أن يُغلَق الباب يستدعي `setState` على شاشةٍ ذهبت
+    _stopRecMonitors();
+    _recWave.dispose();
+    _recElapsed.dispose();
     _rec.dispose();
     _player.dispose();
     _playingId.dispose();
+    _autoPlayId.dispose();
     _highlightTimer?.cancel();
     _listController.dispose();
     super.dispose();
@@ -789,7 +827,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   /// كان لا سبيل إلى التراجع: من بدأ التسجيل ثم عدل عنه لزمه أن يُرسله
   /// ثم يحذفه — فيراه الآخرون قبل الحذف، وقد يكون سقط لسانه أو ضجّ
   /// حوله ضجيج.
+  /// **رفعُ ما عُلّق بالتسجيل**: العدّادُ ومراقبةُ الصوت والقِيَم.
+  ///
+  /// ويُدعى من الإرسال ومن الإلغاء ومن التخلّص جميعاً — فمؤقّتٌ يبقى
+  /// يدقّ بعد أن يُغلَق الباب يستدعي `setState` على شاشةٍ ذهبت.
+  void _stopRecMonitors() {
+    _recTicker?.cancel();
+    _recTicker = null;
+    _ampSub?.cancel();
+    _ampSub = null;
+  }
+
   Future<void> _cancelRecord() async {
+    _stopRecMonitors();
+    _recLevels.clear();
     try {
       final path = await _rec.stop();
       if (path != null) {
@@ -809,13 +860,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
 
   Future<void> _toggleRecord() async {
     if (_recording) {
+      // والقِيَمُ تُلخَّص قبل الإيقاف: `stop` يُنهي البثَّ فلا يصل بعده شيء
+      final wave = summariseWave(List<double>.from(_recLevels));
+      _stopRecMonitors();
       try {
         final path = await _rec.stop();
         if (mounted) setState(() => _recording = false);
         if (path != null) {
           final dur = DateTime.now().millisecondsSinceEpoch - _recStartMs;
           await _chat.sendVoice(widget.chatId, File(path), dur,
-              room: _room, replyTo: _takeReply());
+              room: _room, replyTo: _takeReply(), waveform: wave);
         }
       } catch (e) {
         if (mounted) {
@@ -850,12 +904,37 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
           '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
       await _rec.start(const RecordConfig(), path: path);
       if (!mounted) return;
+      _recLevels.clear();
+      _recWave.value = const [];
+      _recElapsed.value = Duration.zero;
       setState(() {
         _recording = true;
         _recStartMs = DateTime.now().millisecondsSinceEpoch;
       });
+
+      // المدّةُ تُدفَع كلَّ نصف ثانية: الثانيةُ الكاملة تبدو متقطّعةً في
+      // العين، وما دونها يُتعب الرسمَ بلا فائدة
+      _recTicker = Timer.periodic(const Duration(milliseconds: 500), (_) {
+        if (!mounted || !_recording) return;
+        _recElapsed.value = Duration(
+            milliseconds: DateTime.now().millisecondsSinceEpoch - _recStartMs);
+      });
+
+      // وأعمدةُ الصوت تُلتقَط وهو يسجّل — والمسجِّلُ يُعطيها مجّاناً،
+      // واشتقاقُها من الملفّ بعدُ يقتضي فكَّ ترميزه في الهاتف
+      _ampSub = _rec
+          .onAmplitudeChanged(const Duration(milliseconds: 120))
+          .listen((amp) {
+        if (!mounted || !_recording) return;
+        _recLevels.add(waveLevelOf(amp.current));
+        _recWave.value = summariseWave(_recLevels, bars: 28);
+      }, onError: (_) {
+        // منصّةٌ لا تُعطي القِيَم: تُسجَّل الملاحظةُ بلا موجة، وتُرسَم
+        // مستويةً — ولا يُقطَع التسجيل لأجل زينة
+      });
     } catch (e) {
       if (mounted) {
+        _stopRecMonitors();
         setState(() => _recording = false);
         showAppSnackBar(context, 'تعذّر بدء التسجيل الصوتي', isError: true);
       }
@@ -2053,6 +2132,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                 final divider = _query.isEmpty ? _firstUnreadIndex(msgs) : -1;
                 // ترتيب المعروض يُحفظ ليعرف القفزُ موضعَ الرسالة
                 _visibleIds = msgs.map((m) => m.id).toList();
+                // والصوتياتُ بترتيب المحادثة — والقائمةُ معكوسةٌ هنا
+                // (الأحدثُ أوّلاً)، فتُقلَب ليكون «التالي» ما يليها زمناً
+                _voiceIds = msgs.reversed
+                    .where((m) => m.type == 'voice')
+                    .map((m) => m.id)
+                    .toList();
                 return ListView.builder(
                   reverse: true,
                   controller: _listController,
@@ -2651,9 +2736,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
           messageId: m.id,
           url: m.mediaUrl ?? '',
           durationMs: m.durationMs,
+          waveform: m.waveform,
           tint: textColor,
           player: _player,
           playingId: _playingId,
+          autoPlayId: _autoPlayId,
+          onFinished: _playNextVoice,
         );
       case 'video':
         return _VideoBubble(url: m.mediaUrl ?? '', tint: textColor);
@@ -2838,6 +2926,89 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     );
   }
 
+  /// **الملاحظةُ التي تلي المنتهية — إن كانت معروضةً الآن.**
+  ///
+  /// ولا تُشغَّل إلا ما هو مبنيٌّ في القائمة: الفقاعاتُ خارج الشاشة
+  /// تُتلَف (`ListView.builder`)، فلا تسمع الطلبَ أصلاً.
+  ///
+  /// **والطلبُ يُمحى بعد لحظة**: لولا ذلك لبقي معلّقاً، فإذا مرّر القارئُ
+  /// الشاشةَ بعد حينٍ فبُنيت الفقاعةُ المطلوبة انطلقت من تلقائها — صوتٌ
+  /// يخرج من الهاتف بلا سببٍ ظاهر.
+  void _playNextVoice(String finishedId) {
+    final at = _voiceIds.indexOf(finishedId);
+    if (at < 0 || at + 1 >= _voiceIds.length) return;
+    final next = _voiceIds[at + 1];
+    _autoPlayId.value = next;
+    Future.delayed(const Duration(milliseconds: 400), () {
+      // و`mounted` قبل المسّ: المُنبِّه يُتلَف مع الشاشة، والكتابةُ فيه
+      // بعد إتلافه تُسقط التطبيق
+      if (!mounted) return;
+      if (_autoPlayId.value == next) _autoPlayId.value = null;
+    });
+  }
+
+  /// **شريطُ التسجيل الجاري.**
+  ///
+  /// وكان شريطُ الكتابة يبقى على حاله والميكروفونُ يحمرّ وحدَه، فلا
+  /// يُعرَف كم مضى من التسجيل ولا يُرى أنّ الصوت يصل. فصار للتسجيل شريطُه:
+  ///
+  ///   سلّة تحذف • نقطةٌ حمراء تنبض • المدّة تجري • موجةٌ حيّة • سهمٌ يُرسل
+  ///
+  /// **والسهمُ يُرسل** — وهو موضعُ الشكوى: كان زرُّ الإرسال يُنادي
+  /// `_sendText` وحقلُ الكتابة فارغٌ أثناء التسجيل، فلا يقع شيءٌ ولا
+  /// يُقال لماذا. فالسهمُ في هذه الحال يُنهي التسجيل ويُرسله.
+  Widget _recordingBar() {
+    return Row(
+      children: [
+        IconButton(
+          tooltip: 'حذف التسجيل',
+          icon: const Icon(Icons.delete_outline, color: Colors.red),
+          onPressed: _cancelRecord,
+        ),
+        // نقطةٌ تنبض: تقول إنّ الميكروفون يعمل الآن، وهي أوضحُ من كلمة
+        const _PulsingDot(color: Colors.red),
+        const SizedBox(width: 8),
+        ConstrainedBox(
+          // وحدٌّ أدنى لعرض المدّة: بدونه تهتزّ الموجةُ يميناً وشمالاً
+          // كلّما تبدّل عرضُ الرقم.
+          //
+          // **وأدنى لا ثابت**: `inMinutes` غيرُ محدودٍ بخانتين — ومن نسي
+          // تسجيلَه يعمل تجاوز المئة — فالعرضُ الثابت يُضيّق على الموجة
+          // ولا يزيد، والأدنى يتّسع لِما ندر ولا يهتزّ لِما شاع
+          constraints: const BoxConstraints(minWidth: 46),
+          child: ValueListenableBuilder<Duration>(
+            valueListenable: _recElapsed,
+            builder: (context, d, _) => Text(
+              '${d.inMinutes.toString().padLeft(2, '0')}:'
+              '${(d.inSeconds % 60).toString().padLeft(2, '0')}',
+              style: const TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ),
+        // والموجةُ الحيّة تُري صاحبَها أنّ صوتَه يصل: مسجّلٌ صامتٌ لا
+        // يُعرَف عطبُه إلا بعد الإرسال
+        Expanded(
+          child: ValueListenableBuilder<List<int>>(
+            valueListenable: _recWave,
+            builder: (context, bars, _) => VoiceWave(
+              bars: bars,
+              progress: 1.0,
+              color: AppTheme.primaryColor,
+              height: 26,
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        IconButton(
+          tooltip: 'إرسال',
+          icon: const Icon(Icons.send, color: AppTheme.primaryColor),
+          onPressed: _toggleRecord,
+        ),
+      ],
+    );
+  }
+
   Widget _inputBar() {
     if (!_canSend) {
       return Container(
@@ -2861,31 +3032,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         color: Theme.of(context).cardColor,
-        child: Row(
+        child: _recording ? _recordingBar() : Row(
           children: [
-            // أثناء التسجيل يحلّ زرّ الإلغاء محلّ الإرفاق: هو ما يُطلب
-            // في تلك اللحظة، ولا معنى لفتح قائمة المرفقات وأنت تسجّل
-            if (_recording)
-              IconButton(
-                tooltip: 'إلغاء التسجيل',
-                icon: const Icon(Icons.delete_outline, color: Colors.red),
-                onPressed: _cancelRecord,
-              )
-            else ...[
-              IconButton(
-                  tooltip: 'إرفاق',
-                  icon: const Icon(Icons.add_circle_outline),
-                  onPressed: _attachMenu),
-              // الملصق بكبسةٍ واحدة: كان في قائمة المرفقات فيلزمه ثلاث
-              IconButton(
-                  tooltip: 'ملصق',
-                  icon: const Icon(Icons.emoji_emotions_outlined),
-                  onPressed: _stickerSheet),
-            ],
             IconButton(
-              tooltip: _recording ? 'إنهاء وإرسال' : 'تسجيل صوتي',
-              icon: Icon(_recording ? Icons.stop_circle : Icons.mic_none,
-                  color: _recording ? Colors.red : null),
+                tooltip: 'إرفاق',
+                icon: const Icon(Icons.add_circle_outline),
+                onPressed: _attachMenu),
+            // الملصق بكبسةٍ واحدة: كان في قائمة المرفقات فيلزمه ثلاث
+            IconButton(
+                tooltip: 'ملصق',
+                icon: const Icon(Icons.emoji_emotions_outlined),
+                onPressed: _stickerSheet),
+            IconButton(
+              tooltip: 'تسجيل صوتي',
+              icon: const Icon(Icons.mic_none),
               onPressed: _toggleRecord,
             ),
             Expanded(
@@ -2894,7 +3054,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                 minLines: 1,
                 maxLines: 4,
                 decoration: InputDecoration(
-                  hintText: _recording ? '...جارٍ التسجيل' : 'اكتب رسالة',
+                  hintText: 'اكتب رسالة',
                   isDense: true,
                   filled: true,
                   // رمادي فاتح ثابت يُعمي النصّ الفاتح في الوضع الليلي
@@ -2918,21 +3078,71 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   }
 }
 
+/// نقطةٌ حمراء تنبض — تقول إنّ الميكروفون يعمل الآن.
+///
+/// وهي أوضحُ من كلمة «جارٍ التسجيل»: تُقرأ بلا قراءة، ويُرى توقّفُها
+/// إن تعثّر شيء.
+class _PulsingDot extends StatefulWidget {
+  const _PulsingDot({required this.color});
+  final Color color;
+
+  @override
+  State<_PulsingDot> createState() => _PulsingDotState();
+}
+
+class _PulsingDotState extends State<_PulsingDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        opacity: Tween<double>(begin: 0.25, end: 1).animate(_c),
+        child: Container(
+          width: 10,
+          height: 10,
+          decoration:
+              BoxDecoration(color: widget.color, shape: BoxShape.circle),
+        ),
+      );
+}
+
 /// مشغّل ملاحظة صوتية بسيط
 class _VoicePlayer extends StatefulWidget {
   final String messageId;
   final String url;
   final int? durationMs;
+
+  /// أعمدةُ الصوت كما التُقطت عند التسجيل — وفارغةً تُرسَم مستوية
+  final List<int> waveform;
   final Color tint;
   final AudioPlayer player;
   final ValueNotifier<String?> playingId;
+
+  /// اسمُ الملاحظة التي يُطلَب تشغيلُها تلقائياً — تلتقطه صاحبتُه
+  final ValueNotifier<String?> autoPlayId;
+
+  /// يُنادى عند تمام الملاحظة ليُطلَب تشغيلُ التي تليها
+  final ValueChanged<String> onFinished;
+
   const _VoicePlayer(
       {required this.messageId,
       required this.url,
       required this.durationMs,
+      required this.waveform,
       required this.tint,
       required this.player,
-      required this.playingId});
+      required this.playingId,
+      required this.autoPlayId,
+      required this.onFinished});
 
   @override
   State<_VoicePlayer> createState() => _VoicePlayerState();
@@ -2949,7 +3159,6 @@ class _VoicePlayerState extends State<_VoicePlayer> {
   Duration _pos = Duration.zero;
   Duration? _total;
   bool _paused = false;
-  bool _dragging = false;
 
   bool get _mine => widget.playingId.value == widget.messageId;
 
@@ -2962,7 +3171,7 @@ class _VoicePlayerState extends State<_VoicePlayer> {
     // المشغّل واحدٌ لكل الفقاعات، فتصل الأحداث إلى جميعها — ولا تعني
     // إلا صاحبة الملاحظة الجارية
     _posSub = widget.player.onPositionChanged.listen((p) {
-      if (!mounted || !_mine || _dragging) return;
+      if (!mounted || !_mine) return;
       setState(() => _pos = p);
     });
     _durSub = widget.player.onDurationChanged.listen((d) {
@@ -2970,6 +3179,17 @@ class _VoicePlayerState extends State<_VoicePlayer> {
       setState(() => _total = d);
     });
     widget.playingId.addListener(_onOwnerChanged);
+    widget.autoPlayId.addListener(_onAutoPlayAsked);
+  }
+
+  /// طُلبت هذه بعينها بعد تمام ما قبلها — فتُشغّل نفسَها
+  void _onAutoPlayAsked() {
+    if (!mounted) return;
+    if (widget.autoPlayId.value != widget.messageId) return;
+    // ولا يُمحى الطلبُ من هنا: المحوُ داخل المستمع يُطلق إخطاراً
+    // متداخلاً في إخطار. والشاشةُ تمحوه بعد لحظةٍ على كلّ حال، ولا يُخطَر
+    // المستمعُ إلا عند التبدّل — فلا يقع الالتقاطُ مرّتين.
+    _toggle();
   }
 
   /// إن انتقل التشغيل إلى ملاحظةٍ أخرى، تعود هذه إلى أوّلها
@@ -2988,6 +3208,7 @@ class _VoicePlayerState extends State<_VoicePlayer> {
     _posSub?.cancel();
     _durSub?.cancel();
     widget.playingId.removeListener(_onOwnerChanged);
+    widget.autoPlayId.removeListener(_onAutoPlayAsked);
     super.dispose();
   }
 
@@ -3014,13 +3235,15 @@ class _VoicePlayerState extends State<_VoicePlayer> {
     await widget.player.setPlaybackRate(_rate.value);
     widget.player.onPlayerComplete.first.then((_) {
       if (!mounted) return;
-      if (widget.playingId.value == widget.messageId) {
-        widget.playingId.value = null;
-        setState(() {
-          _pos = Duration.zero;
-          _paused = false;
-        });
-      }
+      if (widget.playingId.value != widget.messageId) return;
+      widget.playingId.value = null;
+      setState(() {
+        _pos = Duration.zero;
+        _paused = false;
+      });
+      // ثمّ تُطلَب التي تليها — فمن يستمع إلى متتابعاتٍ لا يريد كبسةً
+      // بين كلّ اثنتين
+      widget.onFinished(widget.messageId);
     });
   }
 
@@ -3064,32 +3287,26 @@ class _VoicePlayerState extends State<_VoicePlayer> {
                   onPressed: _toggle,
                 ),
               ),
-              // شريط التقديم: بلا مدّةٍ معلومة لا يُعرض، وإلا بدا معطوباً
+              // **الموجةُ مكانَ الشريط.**
+              //
+              // والخطُّ لا يقول شيئاً عن الملاحظة: يبدو الصمتُ فيه كالكلام،
+              // ولا يُعرَف موضعُ الجملة إلا بالسماع. والأعمدةُ تُري صاحبَها
+              // أين علا الصوتُ وأين هدأ، فيقفز إلى موضعه من نظرة.
+              //
+              // وبلا مدّةٍ معلومة تُرسَم ولا تُلمَس: القفزُ إلى نسبةٍ من
+              // مدّةٍ مجهولةٍ قفزٌ إلى لا شيء.
               Expanded(
-                child: max > 0
-                    ? SliderTheme(
-                        data: SliderThemeData(
-                          trackHeight: 2.5,
-                          activeTrackColor: widget.tint,
-                          inactiveTrackColor:
-                              widget.tint.withValues(alpha: 0.25),
-                          thumbColor: widget.tint,
-                          overlayColor: widget.tint.withValues(alpha: 0.15),
-                          thumbShape: const RoundSliderThumbShape(
-                              enabledThumbRadius: 6),
-                          overlayShape: const RoundSliderOverlayShape(
-                              overlayRadius: 14),
-                        ),
-                        child: Slider(
-                          value: value,
-                          max: max,
-                          onChangeStart: (_) => _dragging = true,
-                          onChanged: (v) =>
-                              setState(() => _pos = Duration(
-                                  milliseconds: v.round())),
-                          onChangeEnd: (v) async {
-                            _dragging = false;
-                            final to = Duration(milliseconds: v.round());
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: VoiceWave(
+                    bars: widget.waveform,
+                    progress: max > 0 ? (value / max) : 0,
+                    color: widget.tint,
+                    height: 30,
+                    onSeek: max > 0
+                        ? (fraction) async {
+                            final to = Duration(
+                                milliseconds: (max * fraction).round());
                             if (_mine) {
                               await widget.player.seek(to);
                             } else {
@@ -3098,14 +3315,10 @@ class _VoicePlayerState extends State<_VoicePlayer> {
                               await widget.player.seek(to);
                             }
                             if (mounted) setState(() => _pos = to);
-                          },
-                        ),
-                      )
-                    : Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Icon(Icons.graphic_eq,
-                            color: widget.tint, size: 18),
-                      ),
+                          }
+                        : null,
+                  ),
+                ),
               ),
             ],
           ),

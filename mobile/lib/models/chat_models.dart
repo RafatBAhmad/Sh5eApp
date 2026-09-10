@@ -173,6 +173,14 @@ class ChatMessage {
   final String type; // text | image | voice | file
   final String? mediaUrl;
   final int? durationMs; // للملاحظات الصوتية
+
+  /// **موجةُ الملاحظة الصوتية**: أعمدةٌ من صفرٍ إلى مئة، تُلتقَط عند
+  /// التسجيل وتُحفَظ مع الرسالة.
+  ///
+  /// ولا تُشتقّ من الملفّ عند العرض: ذاك يقتضي فكَّ ترميز الصوت في
+  /// الهاتف لكلّ ملاحظةٍ في المحادثة. وما أُرسل قبل اليوم يأتي فارغاً
+  /// فيُرسَم مستوياً — ولا تُختلَق له موجةٌ تبدو صادقةً وهي مختلَقة.
+  final List<int> waveform;
   final DateTime? createdAt;
   final List<String> readBy;
   final Map<String, String> reactions; // uid -> emoji
@@ -213,6 +221,7 @@ class ChatMessage {
     required this.type,
     this.mediaUrl,
     this.durationMs,
+    this.waveform = const [],
     this.createdAt,
     this.readBy = const [],
     this.reactions = const {},
@@ -243,6 +252,14 @@ class ChatMessage {
       type: d['type'] ?? 'text',
       mediaUrl: d['mediaUrl'],
       durationMs: d['durationMs'] is num ? (d['durationMs'] as num).toInt() : null,
+      // وقيمةٌ معطوبةٌ في الموجة لا تُسقط الرسالة: تُقرأ فارغةً فتُرسَم
+      // مستويةً، والملاحظةُ تُسمَع على كلّ حال
+      waveform: (d['waveform'] is List)
+          ? (d['waveform'] as List)
+              .whereType<num>()
+              .map((n) => n.toInt().clamp(0, 100))
+              .toList()
+          : const [],
       createdAt: _toDate(d['createdAt']),
       readBy: List<String>.from(d['readBy'] ?? const []),
       reactions: ((d['reactions'] ?? const {}) as Map)
