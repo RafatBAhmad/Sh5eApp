@@ -134,7 +134,7 @@ class _CategoryCard extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 4),
       // والمخفيُّ يُعرَف بلونه قبل أن يُقرأ وسمُه
-      color: hidden ? Theme.of(context).disabledColor.withOpacity(0.08) : null,
+      color: hidden ? Theme.of(context).disabledColor.withValues(alpha: 0.08) : null,
       child: ListTile(
         onTap: () => Navigator.push(
           context,
@@ -282,7 +282,7 @@ Future<void> _editCategory(
                         border: Border.all(
                           color: icon == name
                               ? AppTheme.primaryColor
-                              : Colors.grey.withOpacity(0.4),
+                              : Colors.grey.withValues(alpha: 0.4),
                           width: icon == name ? 2 : 1,
                         ),
                       ),
@@ -434,7 +434,7 @@ class _ItemCard extends StatelessWidget {
     final hidden = !item.isActive;
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 4),
-      color: hidden ? Theme.of(context).disabledColor.withOpacity(0.08) : null,
+      color: hidden ? Theme.of(context).disabledColor.withValues(alpha: 0.08) : null,
       child: ListTile(
         onTap: () => _editItem(context, provider, item.category, item),
         leading: ReorderableDragStartListener(
@@ -588,10 +588,25 @@ Future<void> _editItem(
               DropdownButtonFormField<String>(
                 value: category,
                 isExpanded: true,
+                // **والمخفيُّ يُوسَم هنا كما يُوسَم في القائمة.**
+                //
+                // ولا يُحذف من الخيارات: قد يُراد النقلُ إلى بابٍ مخفيٍّ
+                // يُهيَّأ ليُعرَض بعدُ. لكنّه لو عُرض بلا وسمٍ لَنقل
+                // المحرِّرُ ذكراً إلى بابٍ لا يراه أحد، فيختفي الذكرُ
+                // ولا شيءَ في هذه الشاشة يقول له لماذا.
                 items: provider.categories
                     .map((c) => DropdownMenuItem(
                           value: c.key,
-                          child: Text(c.title, overflow: TextOverflow.ellipsis),
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(c.title,
+                                    overflow: TextOverflow.ellipsis),
+                              ),
+                              if (!c.isActive) const SizedBox(width: 6),
+                              if (!c.isActive) const _Tag('مخفيّ'),
+                            ],
+                          ),
                         ))
                     .toList(),
                 onChanged: (v) =>
@@ -673,7 +688,7 @@ class _Tag extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(
-          color: AppTheme.secondaryColor.withOpacity(0.15),
+          color: AppTheme.secondaryColor.withValues(alpha: 0.15),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Text(text, style: const TextStyle(fontSize: 11)),

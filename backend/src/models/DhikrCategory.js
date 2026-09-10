@@ -25,8 +25,9 @@ const dhikrCategorySchema = new mongoose.Schema({
   },
   title: { type: String, required: true, trim: true, maxlength: 120 },
   subtitle: { type: String, trim: true, default: '', maxlength: 200 },
-  // اسم أيقونة تُعرَض في الشبكة — يُختار من جدولٍ في التطبيق
-  icon: { type: String, trim: true, default: 'auto_awesome' },
+  // اسم أيقونة تُعرَض في الشبكة — يُختار من جدولٍ في التطبيق.
+  // وحدُّه في النموذج كإخوته، فيمرّ به كلُّ كاتبٍ لا المتحكّمُ وحدَه
+  icon: { type: String, trim: true, default: 'auto_awesome', maxlength: 60 },
 
   /**
    * كيف يُقرأ البابُ في التطبيق:

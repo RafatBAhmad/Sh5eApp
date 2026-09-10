@@ -34,8 +34,11 @@ const dhikrItemSchema = new mongoose.Schema({
   source: { type: String, trim: true, default: '', maxlength: 200 },
   // فضلُه إن ورد فيه شيء
   virtue: { type: String, trim: true, default: '', maxlength: 600 },
-  // تلاوةٌ مسجّلة إن وُجدت (رابط مطلق) — والذكر يعمل بدونها
-  audioUrl: { type: String, trim: true, default: '' },
+  // تلاوةٌ مسجّلة إن وُجدت (رابط مطلق) — والذكر يعمل بدونها.
+  // وحدُّه في النموذج كإخوته: المتحكّمُ يحدّه أيضاً، لكنّ بذرةً أو
+  // ترحيلاً أو متحكّماً آخر لا يمرّ به — والحدُّ في النموذج يمرّ به كلُّ
+  // كاتب
+  audioUrl: { type: String, trim: true, default: '', maxlength: 500 },
   order: { type: Number, default: 100 },
   isActive: { type: Boolean, default: true },
 
