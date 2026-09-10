@@ -2968,10 +2968,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
         // نقطةٌ تنبض: تقول إنّ الميكروفون يعمل الآن، وهي أوضحُ من كلمة
         const _PulsingDot(color: Colors.red),
         const SizedBox(width: 8),
-        SizedBox(
-          // وعرضٌ ثابتٌ للمدّة: بدونه تهتزّ الموجةُ يميناً وشمالاً كلّما
-          // تبدّل عرضُ الرقم
-          width: 46,
+        ConstrainedBox(
+          // وحدٌّ أدنى لعرض المدّة: بدونه تهتزّ الموجةُ يميناً وشمالاً
+          // كلّما تبدّل عرضُ الرقم.
+          //
+          // **وأدنى لا ثابت**: `inMinutes` غيرُ محدودٍ بخانتين — ومن نسي
+          // تسجيلَه يعمل تجاوز المئة — فالعرضُ الثابت يُضيّق على الموجة
+          // ولا يزيد، والأدنى يتّسع لِما ندر ولا يهتزّ لِما شاع
+          constraints: const BoxConstraints(minWidth: 46),
           child: ValueListenableBuilder<Duration>(
             valueListenable: _recElapsed,
             builder: (context, d, _) => Text(

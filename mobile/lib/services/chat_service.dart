@@ -6,6 +6,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'dart:convert';
 
 import '../models/chat_models.dart';
+// عددُ أعمدة الموجة — يُقرأ من موضع تعريفه لا يُنسَخ رقماً هاهنا
+import '../widgets/voice_wave.dart' show kWaveBars;
 import '../utils/exceptions.dart';
 import 'api_service.dart';
 import 'chat_notifications.dart';
@@ -535,7 +537,15 @@ class ChatService {
       'type': 'voice',
       'mediaUrl': url,
       'durationMs': durationMs,
-      if (waveform.isNotEmpty) 'waveform': waveform,
+      // ويُقوَّم عند الحدّ لا عند القارئ وحده: القراءةُ في
+      // `ChatMessage.fromMap` تُقيّد كلَّ قيمةٍ بـ`clamp(0, 100)`، فيُقيَّد
+      // المكتوبُ مثلَه. والمستدعي اليومَ واحدٌ يضمن ذلك، ولكنّ الحدَّ
+      // يُحرَس بما فيه لا بمن يقف عليه اليوم
+      if (waveform.isNotEmpty)
+        'waveform': waveform
+            .take(kWaveBars)
+            .map((v) => v.clamp(0, 100))
+            .toList(),
       'createdAt': FieldValue.serverTimestamp(),
       'readBy': [myUid],
       'reactions': {},
