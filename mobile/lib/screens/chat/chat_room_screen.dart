@@ -3171,6 +3171,13 @@ class _VoicePlayerState extends State<_VoicePlayer> {
   /// في الطريق يردّه إلى حيث كان، فيرتجف حدُّ المسموع تحت الأصبع.
   bool _dragging = false;
 
+  /// **رقمُ آخر قفزةٍ طُلبت** — به يُعرَف صاحبُ الحقّ في خفض الحارس.
+  ///
+  /// فالقفزُ عملٌ غيرُ متزامن، وكبستان سريعتان تُطلقان اثنتين: تسبق
+  /// الأولى إلى `finally` فتخفض الحارسَ **والثانيةُ في الطريق**، فيعود
+  /// موضعُ المشغّل يكتب على ما تحت الأصبع. فلا يخفضه إلّا آخرُهنّ.
+  int _seekTicket = 0;
+
   bool get _mine => widget.playingId.value == widget.messageId;
 
   @override
@@ -3331,6 +3338,7 @@ class _VoicePlayerState extends State<_VoicePlayer> {
                         ? (fraction) async {
                             final to = Duration(
                                 milliseconds: (max * fraction).round());
+                            final ticket = ++_seekTicket;
                             // ويتقدّم الرسمُ قبل أن يُجيب المشغّل: من
                             // قفز يريد أن يرى قفزتَه لا أن ينتظرها
                             setState(() {
@@ -3349,7 +3357,11 @@ class _VoicePlayerState extends State<_VoicePlayer> {
                               if (!_mine) await _toggle();
                               await widget.player.seek(to);
                             } finally {
-                              if (mounted) setState(() => _dragging = false);
+                              // ولا يخفضه إلّا آخرُ من رفعه: من سبقته
+                              // قفزةٌ أحدثُ يمضي ولا يمسّ الحارس
+                              if (mounted && ticket == _seekTicket) {
+                                setState(() => _dragging = false);
+                              }
                             }
                           }
                         : null,
