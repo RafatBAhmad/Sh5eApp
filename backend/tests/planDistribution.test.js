@@ -531,3 +531,116 @@ describe('تعديل الكمية بعد الإسناد', () => {
     expect(fresh[86]).toBe(582);
   });
 });
+
+/**
+ * **ما في الشهادة مادّةٌ لا تكرار** — وهو ما تُبنى عليه ورقةٌ تُسلَّم
+ * لأهل الطالب، فلا يجوز أن تقول ضِعفَ ما حفظ.
+ *
+ * وهذا حسابٌ خالصٌ لا يمسّ قاعدة بيانات، فيُختبر وحده.
+ */
+describe('قياسُ المادّة لا التكرار', () => {
+  const { spanOf, pagesOfSpans } = require('../src/utils/planDistribution');
+  const { generateSchedule } = require('../src/utils/planSchedule');
+
+  /** لقاءُ صفحاتٍ كاملة */
+  const pageItem = (from, to) => ({
+    fromPage: from, toPage: to, newFromPage: from, newToPage: to,
+    pages: to - from + 1
+  });
+  /** ولقاءُ نصفٍ واحد: `half` صفرٌ لأعلى الصفحة وواحدٌ لأسفلها */
+  const halfItem = (page, half) => ({
+    fromPage: page, toPage: page, newFromPage: page, newToPage: page,
+    fromHalf: half, toHalf: half, newFromHalf: half, newToHalf: half,
+    pages: 0.5, units: 1
+  });
+
+  const measure = (items, opts) =>
+    pagesOfSpans(items.map((i) => spanOf(i, opts)));
+
+  it('المكيالُ مكيالُ اللقاء: النصفُ نصفٌ والصفحةُ صفحة', () => {
+    expect(measure([halfItem(342, 0)])).toBe(0.5);
+    expect(measure([pageItem(342, 342)])).toBe(1);
+    // وستةُ أنصافٍ ثلاثُ صفحاتٍ لا ستٌّ — وكان الطرحُ يقولها ستّاً
+    expect(measure([
+      halfItem(342, 0), halfItem(342, 1), halfItem(343, 0),
+      halfItem(343, 1), halfItem(344, 0), halfItem(344, 1)
+    ])).toBe(3);
+  });
+
+  it('ولا مقرَّرَ فلا مدى — واللقاءُ الفارغُ موسومٌ بموضعه', () => {
+    // يقع حين تفيض اللقاءاتُ عن المادّة: طرفاه واحدٌ و`pages` صفر
+    expect(spanOf({ fromPage: 5, toPage: 5, pages: 0, units: 0 })).toBeNull();
+    expect(measure([{ ...halfItem(5, 0), pages: 0, units: 0 }])).toBe(0);
+  });
+
+  /**
+   * **وهذا هو العيبُ الذي شكا منه صاحبُ الدار**: عشرون صفحةً رُوجعت
+   * ثلاثاً كانت الشهادةُ تقول فيها ستّين.
+   */
+  it('المراجعةُ ثلاثاً مراجعةُ المادّة نفسِها', () => {
+    const thrice = [pageItem(1, 20), pageItem(1, 20), pageItem(1, 20)];
+    expect(thrice.reduce((s, i) => s + i.pages, 0)).toBe(60);
+    expect(measure(thrice)).toBe(20);
+  });
+
+  it('والمتراكمُ في الكتلة يُدمَج ولا يُجمَع', () => {
+    // مدى التسميع يشمل ما قبله: ١، ثمّ ١-٢، ثمّ ١-٣
+    const cumulative = [pageItem(1, 1), pageItem(1, 2), pageItem(1, 3)];
+    expect(measure(cumulative)).toBe(3);
+    // وجديدُ كلِّ لقاءٍ ثلاثٌ كذلك — من طريقٍ آخر
+    expect(measure([
+      { ...pageItem(1, 1), newFromPage: 1, newToPage: 1 },
+      { ...pageItem(1, 2), newFromPage: 2, newToPage: 2 },
+      { ...pageItem(1, 3), newFromPage: 3, newToPage: 3 }
+    ], { newOnly: true })).toBe(3);
+  });
+
+  it('والنصفُ والصفحةُ في مقياسٍ واحدٍ يتداخلان', () => {
+    // من راجع الصفحةَ كلَّها ثمّ راجع أعلاها فقد راجع صفحةً واحدة
+    expect(measure([pageItem(10, 10), halfItem(10, 0)])).toBe(1);
+    // ونصفٌ خارجَها يزيد نصفاً
+    expect(measure([pageItem(10, 10), halfItem(11, 0)])).toBe(1.5);
+  });
+
+  it('والمتلاصقانِ مدىً واحد، والمنفصلانِ مدَيان', () => {
+    expect(measure([pageItem(1, 2), pageItem(3, 4)])).toBe(4);
+    expect(measure([pageItem(1, 2), pageItem(5, 6)])).toBe(4);
+    // ونصفٌ يلي نصفاً عبر حدّ الصفحة: أسفلُ ٣٤٢ ثمّ أعلى ٣٤٣
+    expect(measure([halfItem(342, 1), halfItem(343, 0)])).toBe(1);
+  });
+
+  it('ولا يُبالى بترتيب الورود', () => {
+    const spread = [pageItem(9, 10), pageItem(1, 3), pageItem(2, 5)];
+    expect(measure(spread)).toBe(7);
+    expect(measure([...spread].reverse())).toBe(7);
+  });
+
+  /**
+   * **والمقياسان لا يُدمَجان.** الآياتُ لا تُردّ إلى الأنصاف إلّا بكسرٍ
+   * يُفسد الدمج، فمن قُسّمت له خطّتان على المادّة نفسِها بمكيالين
+   * تُعَدّ له مرّتين — وهو مذكورٌ في `pagesOfSpans` صراحةً كي لا يُقرأ
+   * يوماً عيباً مستوراً.
+   */
+  it('والآياتُ تُقاس بكسر صفحتها', () => {
+    const fatiha = {
+      fromAyah: 1, toAyah: 7, fromPage: 1, toPage: 1, pages: 1, units: 7
+    };
+    expect(measure([fatiha])).toBe(1);
+    // ونصفُها نصفُ صفحةٍ تقريباً — لا صفحةً تامّةً كما كان الطرحُ يقول
+    expect(measure([{ ...fatiha, toAyah: 4, pages: 0.57, units: 4 }]))
+      .toBeLessThan(0.7);
+  });
+
+  /**
+   * وشاهدٌ من المولِّد نفسِه لا من لقاءاتٍ مصنوعةٍ بيدي: ثلاثُ صفحاتٍ
+   * بنصفٍ في اللقاء تبقى ثلاثاً وإن كان مجموعُ `pages` عشراً ونصفاً.
+   */
+  it('وجدولُ المولِّد يُقاس بمادّته', () => {
+    const r = generateSchedule({
+      unit: 'page', from: 342, to: 344, pagesPerMeeting: 0.5, testsPerPart: 0
+    });
+    const heap = r.items.reduce((sum, i) => sum + Number(i.pages), 0);
+    expect(heap).toBeGreaterThan(3);
+    expect(measure(r.items.filter((i) => i.type === 'new'))).toBe(3);
+  });
+});
