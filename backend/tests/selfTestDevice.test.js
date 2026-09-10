@@ -119,6 +119,46 @@ describe('فحصُ الإشعارات: جوابُ هذا الجهاز', () => {
     expect(d.hint).toContain('لم يبلغ الخادمَ');
   });
 
+  /**
+   * **وجهازُه فشل بعلّةٍ غيرِ رفض آبل ونجح جهازٌ آخرُ له.**
+   *
+   * فلا `sent === 0` يُمسكه ولا رفضُ آبل، وكان يسقط من الفروع كلِّها
+   * إلى الجواب الأوّل: «وصل الإشعار» — أي يُقال له إنّ جهازَه وصله وهو
+   * لم يصله. وهو بعينه العيبُ الذي قام هذا العمل لإصلاحه.
+   */
+  it('**وجهازي فشل بعلّةٍ لم تُسمَّ — فلا يُقال لي «وصل»**', async () => {
+    const mine = 'mine-broken';
+    ownerWith([mine, 'other-ok']);
+    fcmReplies([
+      { token: mine, success: false, code: 'messaging/invalid-argument' },
+      { token: 'other-ok', success: true, code: null }
+    ]);
+
+    const d = await run({ fcmToken: mine });
+    expect(d.sent).toBe(1); // جهازٌ آخرُ نجح — فلا يُمسكه فرعُ «لم يُرسَل شيء»
+    expect(d.hint).not.toContain('وصل الإشعار');
+    expect(d.hint).toContain('هذا الجهاز');
+    expect(d.hint).toContain('messaging/invalid-argument');
+  });
+
+  /**
+   * **وتعثُّرُ الإرسال ليس غيابَ رمز.**
+   *
+   * فإذا رمى `sendPush` ردّ `results` فارغةً، فلا يجد الرمزُ نفسَه فيها
+   * فيُحسَب «لم يبلغ الخادمَ» — فيُساق صاحبُه إلى علاجٍ ليس علاجَه:
+   * يُعيد التسجيلَ وتسجيلُه سليم.
+   */
+  it('وتعثُّرُ الإرسال لا يُقرأ غيابَ رمزٍ فيُساق إلى غير علاجه', async () => {
+    ownerWith(['mine']);
+    sendPush.mockResolvedValue({
+      sent: 0, invalidTokens: [], failures: ['exception'], results: []
+    });
+
+    const d = await run({ fcmToken: 'mine' });
+    expect(d.hint).toContain('تعثّر الإرسالُ في الخادم');
+    expect(d.hint).not.toContain('لم يبلغ الخادمَ');
+  });
+
   it('ولا رمزَ للحساب أصلاً — والفرعُ يسبق كلَّ شيء', async () => {
     ownerWith([]);
     sendPush.mockResolvedValue({

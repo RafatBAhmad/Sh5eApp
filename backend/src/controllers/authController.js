@@ -652,7 +652,18 @@ exports.registerFcmToken = async (req, res) => {
   try {
     const { fcmToken } = req.body;
 
-    if (!fcmToken) {
+    /**
+     * **ونصّاً لا غير — والأنبوبُ لا يُقوّم ما يُكتب به.**
+     *
+     * كان `$addToSet` يمرّ بتقويم Mongoose على شكل الحقل (`[String]`)،
+     * فما جاء غيرَ نصٍّ رُدّ أو قُوّم. والأنبوبُ (`update pipeline`)
+     * يُكتَب خاماً بلا تقويم — فجسمٌ فيه `{"fcmToken": {...}}` يُكتب
+     * كائناً في مصفوفة الرموز، فيفسد الحقلُ ويرمي `sendPush` بعد حين
+     * على مستخدمٍ لا ذنبَ له.
+     *
+     * فما ضمنه الشكلُ يضمنه الحارسُ بعد أن تُرك الشكل.
+     */
+    if (!fcmToken || typeof fcmToken !== 'string') {
       return res.status(400).json({
         success: false,
         message: 'FCM token مطلوب'

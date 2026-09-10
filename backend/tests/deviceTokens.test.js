@@ -90,4 +90,27 @@ describe('رموزُ الأجهزة', () => {
 
     expect(await tokensOf()).toEqual(['tok-a']);
   });
+
+  /**
+   * **وما ليس نصّاً يُردّ — والأنبوبُ لا يُقوّم ما يُكتب به.**
+   *
+   * كان `$addToSet` يمرّ بتقويم Mongoose على شكل الحقل (`[String]`).
+   * والأنبوبُ يُكتَب خاماً، فكائنٌ في الجسم يصير كائناً في مصفوفة
+   * الرموز — فيفسد الحقلُ ويرمي الإرسالُ بعد حين على مستخدمٍ لا ذنبَ له.
+   */
+  it('**وما ليس نصّاً يُردّ ولا يفسد به الحقل**', async () => {
+    await register('tok-a').expect(200);
+
+    for (const bad of [{ a: 1 }, ['x'], 5, true]) {
+      await request(app)
+        .post('/api/auth/fcm-token')
+        .set('Authorization', `Bearer ${me.token}`)
+        .send({ fcmToken: bad })
+        .expect(400);
+    }
+
+    const after = await tokensOf();
+    expect(after).toEqual(['tok-a']);
+    expect(after.every((t) => typeof t === 'string')).toBe(true);
+  });
 });
