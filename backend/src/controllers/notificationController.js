@@ -456,12 +456,54 @@ exports.selfTest = async (req, res) => {
     }
 
     const failures = result.failures || [];
+
+    /**
+     * **وأوّلُ ما يُجاب عنه: أوَصَل إلى هذا الجهاز؟**
+     *
+     * فالسائلُ يسأل عن هاتفه الذي في يده، وكان الجوابُ مجموعَ الحساب
+     * كلِّه: «أُرسل إلى خمسة عشر من أربعين». ورموزُ الحساب أجهزةٌ شتّى
+     * ومنصّاتٌ شتّى تتراكم مع السنين — فقد ينجح أندرويدُه ويفشل آيفونُه،
+     * فيقرأ رقماً فيه نجاحٌ وفشلٌ معاً ولا يدري أيُّهما جهازُه. وقد وقع
+     * هذا: قرأ صاحبُ الدار «فشل خمسة وعشرون» على هاتفٍ وصله الإشعار.
+     *
+     * فيُرسل التطبيقُ رمزَه مع الطلب، ويُلتمَس جوابُه من بين الأجوبة.
+     */
+    const mineToken = String(req.body?.fcmToken || '').trim();
+    let mine = { asked: mineToken !== '', known: false, sent: false, code: null };
+    if (mineToken) {
+      const own = (result.results || []).find((r) => r.token === mineToken);
+      if (own) {
+        mine = { asked: true, known: true, sent: own.success, code: own.code };
+      } else {
+        // رمزٌ لم يبلغ الخادمَ بعدُ — لا رمزٌ فاشل. والفرقُ كبير:
+        // هذا عطبٌ في التسجيل، وذاك في التسليم
+        mine = { asked: true, known: false, sent: false, code: 'not-registered' };
+      }
+    }
+
+    /**
+     * والإرشادُ يبدأ بجهاز السائل ثمّ يعمّ — وترتيبُ الفروع هو ترتيبُ
+     * السؤال: ما مسّه، ثمّ ما عمّ الحسابَ كلَّه.
+     */
     let hint = 'وصل الإشعار — إن لم تره فراجع إعدادات النظام لهذا التطبيق.';
     if (failures.includes('no-credentials')) {
       hint = 'الخادم بلا اعتماد فايربيس — لا إشعارات لأحد.';
     } else if (failures.includes('no-tokens')) {
       hint = 'لا رمزَ لهذا الحساب على الخادم — افتح التطبيق بعد السماح '
         + 'بالإشعارات ليُسجَّل، وعلى iOS قد يتأخّر رمزُ APNs لحظات.';
+    } else if (mine.asked && !mine.known) {
+      hint = 'رمزُ هذا الجهاز لم يبلغ الخادمَ بعدُ — أعد المحاولة بعد '
+        + 'لحظات، وعلى iOS قد يتأخّر رمزُ APNs.';
+    } else if (mine.asked && mine.sent) {
+      // وجهازُه وصله: فما فشل من إخوته لا يعنيه، ويُذكَر ولا يُخوَّف به
+      hint = failures.includes('messaging/third-party-auth-error')
+        ? 'وصل الإشعارُ إلى هذا الجهاز. وأمّا ما فشل فأجهزةُ آيفون على '
+          + 'الحساب نفسِه: فايربيس يرفض التسليم إلى آبل — مفتاح APNs '
+          + 'غائبٌ أو منتهٍ أو لا يطابق التطبيق.'
+        : 'وصل الإشعار — إن لم تره فراجع إعدادات النظام لهذا التطبيق.';
+    } else if (mine.asked && mine.code === 'messaging/third-party-auth-error') {
+      hint = 'فايربيس يرفض التسليم إلى آبل لهذا الجهاز: مفتاح APNs غائبٌ '
+        + 'أو منتهٍ أو لا يطابق التطبيق — يُرفَع من لوحة فايربيس.';
     } else if (failures.includes('messaging/third-party-auth-error')) {
       hint = 'فايربيس يرفض التسليم إلى آبل: مفتاح APNs غائبٌ أو منتهٍ أو '
         + 'لا يطابق التطبيق — يُرفَع من لوحة فايربيس.';
@@ -469,13 +511,24 @@ exports.selfTest = async (req, res) => {
       hint = 'تعذّر التسليم — انظر رمز الخطأ أدناه.';
     }
 
+    /**
+     * وأسماءُ الأخطاء تُعَدّ ولا تُسرَد: خمسةٌ وعشرون سطراً متطابقاً
+     * تملأ الشاشةَ وتخفي ما تحتها، ومعناها كلِّها معنى سطرٍ واحد.
+     */
+    const failureCounts = failures.reduce((acc, code) => {
+      acc[code] = (acc[code] || 0) + 1;
+      return acc;
+    }, {});
+
     res.status(200).json({
       success: true,
       data: {
         devices: tokens.length,
         sent: result.sent,
         pruned: result.invalidTokens.length,
-        failures,
+        mine,
+        failures: Object.keys(failureCounts),
+        failureCounts,
         hint
       }
     });
