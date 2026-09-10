@@ -3337,10 +3337,20 @@ class _VoicePlayerState extends State<_VoicePlayer> {
                               _dragging = true;
                               _pos = to;
                             });
-                            // تقديمٌ قبل التشغيل: نُشغّل ثم نقفز
-                            if (!_mine) await _toggle();
-                            await widget.player.seek(to);
-                            if (mounted) setState(() => _dragging = false);
+                            // **ويُرفَع الحارسُ ولو رمى المشغّل**: هما
+                            // نداءان إلى المنصّة (`play` و`seek`) قد
+                            // يعطبان — رابطٌ متعثّرٌ أو ترميزٌ لا يُقرأ.
+                            // ولو بقي الحارسُ مرفوعاً لَصَمَّت الفقاعةُ
+                            // أذنَها عن موضع المشغّل **إلى الأبد**:
+                            // يمضي الصوتُ ولا يمضي الرسم، ولا يعود
+                            // إلّا أن ينتقل التشغيلُ إلى ملاحظةٍ أخرى
+                            try {
+                              // تقديمٌ قبل التشغيل: نُشغّل ثم نقفز
+                              if (!_mine) await _toggle();
+                              await widget.player.seek(to);
+                            } finally {
+                              if (mounted) setState(() => _dragging = false);
+                            }
                           }
                         : null,
                   ),
