@@ -356,6 +356,32 @@ describe('أذكارُ لوحة المطوّر', () => {
     });
 
     /**
+     * **والبابُ يُخفى من طريقين، فلا يفترقان في الأثر.**
+     *
+     * `DELETE` و`PUT { isActive: false }` كلاهما يُخفي الباب. وكان
+     * الأوّلُ يُخفي أذكارَه والثاني لا — فبابٌ مخفيٌّ بالثاني تبقى
+     * أذكارُه نشِطةً تُزامَن إلى الأجهزة تحت بابٍ لا يُعرَض.
+     */
+    it('وإخفاؤه بالتعديل يُخفي أذكارَه كإخفائه بالحذف', async () => {
+      await makeItem();
+      await makeItem({ text: 'ذكرٌ ثانٍ' });
+
+      const res = await put('/dhikr/categories/morning', { isActive: false });
+      expect(res.statusCode).toBe(200);
+      expect(res.body.hiddenItems).toBe(2);
+      expect(await DhikrItem.countDocuments({ isActive: true })).toBe(0);
+    });
+
+    // ويعودان معاً كذلك — فالطريقان سواءٌ ذهاباً وإياباً
+    it('وتعود بردّه كما تعود بعد الحذف', async () => {
+      await makeItem();
+      await put('/dhikr/categories/morning', { isActive: false });
+      const res = await put('/dhikr/categories/morning', { isActive: true });
+      expect(res.body.restoredItems).toBe(1);
+      expect(await DhikrItem.countDocuments({ isActive: true })).toBe(1);
+    });
+
+    /**
      * **وردُّ الباب يردّ ما أُخفي تبعاً له.**
      *
      * وإلّا كان الوعدُ في شاشة التأكيد نصفَ وعد: «يُخفى البابُ وأذكارُه…

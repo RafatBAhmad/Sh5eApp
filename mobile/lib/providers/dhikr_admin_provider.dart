@@ -78,10 +78,18 @@ class DhikrAdminProvider with ChangeNotifier {
     try {
       final res = await call();
       if (res['success'] == true) {
-        await fetchAll();
         // وما حُرِّر يُعرَض للناس فوراً: نسخةُ هذا الجهاز تُحدَّث معه،
-        // فلا يرى المحرِّرُ في شاشة الأذكار خلافَ ما كتب في لوحته
-        await DhikrService.instance.refresh();
+        // فلا يرى المحرِّرُ في شاشة الأذكار خلافَ ما كتب في لوحته.
+        //
+        // ويُطلبان معاً لا واحداً بعد واحد: مسارانِ مستقلّان (كشفُ
+        // اللوحة ومزامنةُ العامّة) لا يقرأ أحدُهما ما يكتبه الآخر،
+        // فتتابعُهما يُضاعف انتظارَ المحرِّر بلا سبب.
+        // ووسمُ النوع صريحٌ: المسارانِ يردّان نوعين مختلفين، فلا
+        // يُترَك الاستنتاجُ يختار
+        await Future.wait<void>([
+          fetchAll(),
+          DhikrService.instance.refresh(),
+        ]);
         return null;
       }
       return '${res['message'] ?? 'تعذّر تنفيذ الطلب'}';

@@ -508,6 +508,7 @@ Future<void> _editItem(
   final source = TextEditingController(text: item?.source ?? '');
   final virtue = TextEditingController(text: item?.virtue ?? '');
   final repeat = TextEditingController(text: '${item?.repeat ?? 1}');
+  final audio = TextEditingController(text: item?.audioUrl ?? '');
   var category = categoryKey;
 
   await showAppSheet<void>(
@@ -570,6 +571,16 @@ Future<void> _editItem(
                 alignLabelWithHint: true,
               ),
             ),
+            const SizedBox(height: 8),
+            // والتلاوةُ المسجَّلة: يحملها النموذجُ ويقبلها الخادم، ولم
+            // يكن لها في الورقة حقل — فلا سبيل إلى وضعها من اللوحة
+            TextField(
+              controller: audio,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'رابط التلاوة (اختياري)',
+                hintText: 'https://…'),
+            ),
             // ونقلُ الذكر إلى بابٍ آخر — يُذيَّل فيه لا يُقحَم في وسطه
             if (provider.categories.length > 1) ...[
               const SizedBox(height: 12),
@@ -615,6 +626,7 @@ Future<void> _editItem(
                   repeat: count,
                   source: source.text.trim(),
                   virtue: virtue.text.trim(),
+                  audioUrl: audio.text.trim(),
                 );
                 // ولا تُغلَق الورقةُ على خطأ — انظر `_editCategory`
                 if (error != null) {

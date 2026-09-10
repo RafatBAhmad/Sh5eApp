@@ -161,6 +161,33 @@ const isDuplicate = (error) => error && (
   error.code === DUPLICATE || error.cause?.code === DUPLICATE
 );
 
+/**
+ * **إخفاءُ أذكار الباب تبعاً له — ورَدُّها.**
+ *
+ * والبابُ يُخفى من طريقين: `DELETE` و`PUT { isActive: false }`. وكان
+ * الأوّلُ يُخفي أذكارَه والثاني لا — فبابٌ مخفيٌّ بالثاني تبقى أذكارُه
+ * نشِطةً تُزامَن إلى الأجهزة تحت بابٍ لا يُعرَض. فجُمع الطريقان على
+ * أداةٍ واحدة، فلا يفترقان في الأثر لأنّهما افترقا في اللفظ.
+ *
+ * والوسمُ (`hiddenWithCategory`) يُفرّق بين ما أُخفي تبعاً وما أُخفي
+ * بذاته: الأوّلُ يعود بردّ بابه، والثاني يبقى — أراد المحرِّرُ إخفاءه.
+ */
+const hideItemsOf = async (key) => {
+  const out = await DhikrItem.updateMany(
+    { category: key, isActive: true },
+    { $set: { isActive: false, hiddenWithCategory: true, updatedAt: new Date() } }
+  );
+  return out.modifiedCount || 0;
+};
+
+const restoreItemsOf = async (key) => {
+  const out = await DhikrItem.updateMany(
+    { category: key, hiddenWithCategory: true },
+    { $set: { isActive: true, hiddenWithCategory: false, updatedAt: new Date() } }
+  );
+  return out.modifiedCount || 0;
+};
+
 const bad = (res, message) => res.status(400).json({ success: false, message });
 const missing = (res, message) => res.status(404).json({ success: false, message });
 
@@ -299,6 +326,8 @@ exports.updateCategory = async (req, res) => {
       const at = orderOf(b.order);
       if (at !== null) category.order = at;
     }
+    // ويُقرأ التحوّلُ قبل الكتابة: بعدها يستوي القديمُ والجديد
+    const hiding = b.isActive === false && category.isActive === true;
     const restoring = b.isActive === true && category.isActive === false;
     if (b.isActive !== undefined) category.isActive = b.isActive !== false;
 
@@ -312,20 +341,19 @@ exports.updateCategory = async (req, res) => {
      *
      * ولا يُردّ ما أخفاه بذاته قبل ذلك — وعلامتُه أنّه بلا وسم التبعيّة.
      */
-    let restored = 0;
-    if (restoring) {
-      const back = await DhikrItem.updateMany(
-        { category: category.key, hiddenWithCategory: true },
-        { $set: { isActive: true, hiddenWithCategory: false, updatedAt: new Date() } }
-      );
-      restored = back.modifiedCount || 0;
-    }
+    const restored = restoring ? await restoreItemsOf(category.key) : 0;
+    const hidden = hiding ? await hideItemsOf(category.key) : 0;
+
+    let message = 'حُفظ الباب';
+    if (restored > 0) message = `حُفظ الباب وعاد ${restored} من أذكاره`;
+    else if (hidden > 0) message = `حُفظ الباب وأُخفي ${hidden} من أذكاره`;
 
     res.status(200).json({
       success: true,
-      message: restored > 0 ? `حُفظ الباب وعاد ${restored} من أذكاره` : 'حُفظ الباب',
+      message,
       data: category,
-      ...(restored > 0 ? { restoredItems: restored } : {})
+      ...(restored > 0 ? { restoredItems: restored } : {}),
+      ...(hidden > 0 ? { hiddenItems: hidden } : {})
     });
   } catch (error) {
     logger.error('Error in updateCategory:', { error: error.message });
@@ -350,15 +378,12 @@ exports.removeCategory = async (req, res) => {
      * الأذكارَ مستقلّةً عن أبوابها، فذكرٌ نشِطٌ في بابٍ مخفيّ يبقى في
      * الأجهزة، فإن رُدّ البابُ يوماً عاد معه ما ظُنّ محذوفاً.
      */
-    const hidden = await DhikrItem.updateMany(
-      { category: key, isActive: true },
-      { $set: { isActive: false, hiddenWithCategory: true, updatedAt: new Date() } }
-    );
+    const hidden = await hideItemsOf(key);
 
     res.status(200).json({
       success: true,
-      message: `أُخفي الباب و${hidden.modifiedCount} من أذكاره`,
-      data: { key, hiddenItems: hidden.modifiedCount }
+      message: `أُخفي الباب و${hidden} من أذكاره`,
+      data: { key, hiddenItems: hidden }
     });
   } catch (error) {
     logger.error('Error in removeCategory:', { error: error.message });
