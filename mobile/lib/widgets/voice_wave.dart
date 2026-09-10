@@ -87,7 +87,9 @@ List<int> summariseWave(List<double> levels, {int bars = kWaveBars}) {
 /// لا الوسط للعلّة نفسِها التي في [summariseWave]: الوسطُ يُذيب النبرةَ
 /// العاليةَ في الصمت الذي حولها.
 ///
-/// ويُطوى في موضعه (`in place`) فلا يُنسَخ ألفُ قيمةٍ في كلّ طيّ.
+/// ويُطوى في موضعه (`in place`) فلا يُنسَخ ألفُ قيمةٍ في كلّ طيّ —
+/// **فالقائمةُ ناميةٌ لا محدودةُ الطول**: يُحذَف ذيلُها بعد الطيّ،
+/// و`List.filled` بلا `growable` تأبى الحذفَ فترمي.
 void foldWave(List<double> levels) {
   final n = levels.length;
   if (n < 2) return;

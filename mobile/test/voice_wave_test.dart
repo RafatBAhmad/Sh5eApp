@@ -85,7 +85,8 @@ void main() {
     test('**والذروةُ تبقى وإن طُوي مراراً**', () {
       // تسجيلٌ طويل: الحدُّ يُبلَغ فيُطوى، ثمّ يُبلَغ فيُطوى — والنبرةُ
       // العاليةُ التي وقعت في أوّله تبقى ظاهرةً في الموجة المرسلة
-      final levels = List<double>.filled(kMaxWaveSamples, 0.1);
+      // ونامية: `foldWave` يطوي في موضعه فيحذف ذيلَ القائمة
+      final levels = List<double>.filled(kMaxWaveSamples, 0.1, growable: true);
       levels[7] = 1.0;
       foldWave(levels);
       expect(levels.length, kMaxWaveSamples ~/ 2);
