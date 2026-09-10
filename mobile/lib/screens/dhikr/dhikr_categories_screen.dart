@@ -106,6 +106,22 @@ class _DhikrCategoriesScreenState extends State<DhikrCategoriesScreen> {
 /// جدولٌ ثابت لا `IconData(codePoint)`: فلاتر يقصّ الأيقوناتِ غيرَ
 /// المذكورة في الشيفرة عند البناء، فأيقونةٌ تُبنى من رقمٍ جاء من الخادم
 /// تظهر مربّعاً فارغاً في نسخة الإصدار وحدها — عطبٌ لا يُرى في التطوير.
+/// أسماءُ الأيقونات التي يعرفها الجدولُ أدناه — وما سواها يعود إلى
+/// الأصل صامتاً. وتُقرأ في لوحة المطوّر ليُختار منها لا ليُكتَب اسمٌ
+/// باليد فيسقط إلى الأصل ولا يُدرى لِمَ.
+const List<String> dhikrIconNames = [
+  'auto_awesome',
+  'wb_twilight',
+  'nights_stay',
+  'mosque',
+  'bedtime',
+  'help_outline',
+  'radio_button_checked',
+  'menu_book',
+  'auto_stories',
+  'favorite',
+];
+
 IconData dhikrIcon(String name) {
   switch (name) {
     case 'wb_twilight':

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../providers/developer_provider.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
+import 'dhikr_tab.dart';
 import 'storage_tab.dart';
 import '../../widgets/common.dart';
 
@@ -31,7 +32,7 @@ class _DeveloperScreenState extends State<DeveloperScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 8,
+      length: 9,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('لوحة المطوّر'),
@@ -47,6 +48,7 @@ class _DeveloperScreenState extends State<DeveloperScreen> {
               Tab(text: 'إنشاء حساب', icon: Icon(Icons.person_add_outlined, size: 20)),
               Tab(text: 'الحسابات', icon: Icon(Icons.manage_accounts_outlined, size: 20)),
               Tab(text: 'إشعار عام', icon: Icon(Icons.campaign_outlined, size: 20)),
+              Tab(text: 'الأذكار', icon: Icon(Icons.menu_book_outlined, size: 20)),
               Tab(text: 'المساحة', icon: Icon(Icons.storage_outlined, size: 20)),
             ],
           ),
@@ -60,6 +62,7 @@ class _DeveloperScreenState extends State<DeveloperScreen> {
             _CreateAccountTab(),
             _AccountsTab(),
             _BroadcastTab(),
+            DhikrTab(),
             StorageTab(),
           ],
         ),
