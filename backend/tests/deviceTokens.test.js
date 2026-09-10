@@ -113,4 +113,39 @@ describe('رموزُ الأجهزة', () => {
     expect(after).toEqual(['tok-a']);
     expect(after.every((t) => typeof t === 'string')).toBe(true);
   });
+
+  /**
+   * **والفراغُ يمرّ من حارس «مطلوب» — فهو نصٌّ غيرُ فارغ.**
+   *
+   * `' '` صادقٌ عند `!fcmToken`، ونصٌّ عند `typeof` — فيُكتب رمزاً لا
+   * يدلّ على جهاز، ويُرسَل إليه كلُّ إشعارٍ بعده فيفشل.
+   */
+  it('ورمزٌ فراغُه كلُّه يُردّ — ويُشذَّب ما حوله', async () => {
+    await request(app)
+      .post('/api/auth/fcm-token')
+      .set('Authorization', `Bearer ${me.token}`)
+      .send({ fcmToken: '   ' })
+      .expect(400);
+
+    await register('  tok-padded  ').expect(200);
+    // ويُحفَظ مشذَّباً: وإلّا كان الرمزُ الواحدُ رمزين
+    expect(await tokensOf()).toEqual(['tok-padded']);
+
+    // وإعادتُه بلا فراغٍ لا تُنشئ ثانياً
+    await register('tok-padded').expect(200);
+    expect(await tokensOf()).toEqual(['tok-padded']);
+  });
+
+  it('ورمزٌ يجاوز الحدَّ طولاً يُردّ', async () => {
+    await register('tok-a').expect(200);
+    await request(app)
+      .post('/api/auth/fcm-token')
+      .set('Authorization', `Bearer ${me.token}`)
+      .send({ fcmToken: 'x'.repeat(513) })
+      .expect(400);
+
+    // والحدُّ نفسُه يمرّ: الردُّ لِما جاوز لا لِما بلغ
+    await register('y'.repeat(512)).expect(200);
+    expect(await tokensOf()).toEqual(['tok-a', 'y'.repeat(512)]);
+  });
 });

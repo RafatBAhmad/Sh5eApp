@@ -28,6 +28,14 @@ const MAX_DEVICE_TOKENS = Math.max(
 );
 
 /**
+ * أقصى طولٍ لرمز الجهاز — ورمزُ فايربيس دون المئتين حرفاً.
+ *
+ * والخمسُ مئةٍ سعةٌ لِما يُبدّله فايربيس من صيغ، وما جاوزها ليس رمزاً
+ * على حال: يُثقل الوثيقةَ ويُثقل كلَّ إشعارٍ يُرسَل بعده.
+ */
+const MAX_TOKEN_LENGTH = 512;
+
+/**
  * إنشاء Access Token (قصير المدى)
  */
 const generateAccessToken = (id) => {
@@ -583,10 +591,14 @@ exports.logout = async (req, res) => {
       }
     }
 
-    // Remove this device's FCM token (stored on the account owner)
-    if (fcmToken) {
+    // Remove this device's FCM token (stored on the account owner).
+    // ويُشذَّب كما شُذِّب عند التسجيل: المحفوظُ هو المشذَّب، فالنزعُ
+    // بالخام لا يُصيبه
+    if (typeof fcmToken === 'string' && fcmToken.trim() !== '') {
       const ownerId = req.account ? req.account._id : req.user._id;
-      await User.findByIdAndUpdate(ownerId, { $pull: { fcmTokens: fcmToken } });
+      await User.findByIdAndUpdate(
+        ownerId, { $pull: { fcmTokens: fcmToken.trim() } }
+      );
     }
 
     logger.info(`User logged out: ${req.user.id}`);
@@ -677,6 +689,22 @@ exports.registerFcmToken = async (req, res) => {
       });
     }
 
+    /**
+     * **ويُشذَّب ويُحَدّ.**
+     *
+     * فالفراغُ وحدَه يمرّ من الحارس أعلاه — `' '` نصٌّ غيرُ فارغ — فيُكتب
+     * رمزاً لا يدلّ على جهاز. ولا حدَّ لطوله كذلك: رمزُ فايربيس دون
+     * المئتين حرفاً، فما جاوز الخمسَ مئةٍ ليس رمزاً على حال — وحفظُه
+     * يُثقل الوثيقةَ ويُثقل كلَّ إشعارٍ يُرسَل بعده.
+     */
+    const token = fcmToken.trim();
+    if (token === '' || token.length > MAX_TOKEN_LENGTH) {
+      return res.status(400).json({
+        success: false,
+        message: 'FCM token غير صالح'
+      });
+    }
+
     // الجهاز يخصّ مالك الحساب — إشعارات كل الملفات تصل لهاتفه
     const ownerId = req.account ? req.account._id : req.user._id;
 
@@ -712,10 +740,10 @@ exports.registerFcmToken = async (req, res) => {
                   {
                     $filter: {
                       input: { $ifNull: ['$fcmTokens', []] },
-                      cond: { $ne: ['$$this', fcmToken] }
+                      cond: { $ne: ['$$this', token] }
                     }
                   },
-                  [fcmToken]
+                  [token]
                 ]
               },
               -MAX_DEVICE_TOKENS
