@@ -927,6 +927,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
           .listen((amp) {
         if (!mounted || !_recording) return;
         _recLevels.add(waveLevelOf(amp.current));
+        // وما زاد على الحدّ يُطوى إلى نصفه: تسجيلٌ نُسي في جيبٍ يبلغ
+        // عشراتِ الآلاف من القيم، وهذا السطرُ يمسحها كلَّها في كلّ
+        // نبضة — فيثقل العملُ كلّما طال. والطيُّ يُبقي الموجةَ من أوّل
+        // التسجيل إلى آخره ولا يُقَصّ منها صدرُها
+        if (_recLevels.length >= kMaxWaveSamples) foldWave(_recLevels);
         _recWave.value = summariseWave(_recLevels, bars: 28);
       }, onError: (_) {
         // منصّةٌ لا تُعطي القِيَم: تُسجَّل الملاحظةُ بلا موجة، وتُرسَم
@@ -3160,6 +3165,19 @@ class _VoicePlayerState extends State<_VoicePlayer> {
   Duration? _total;
   bool _paused = false;
 
+  /// **الأصبعُ على الموجة الآن** — فلا يُصغى إلى موضع المشغّل.
+  ///
+  /// وبدونه يتنازعان: الأصبعُ يجرّ المؤشّر إلى موضعٍ، وحدثٌ من المشغّل
+  /// في الطريق يردّه إلى حيث كان، فيرتجف حدُّ المسموع تحت الأصبع.
+  bool _dragging = false;
+
+  /// **رقمُ آخر قفزةٍ طُلبت** — به يُعرَف صاحبُ الحقّ في خفض الحارس.
+  ///
+  /// فالقفزُ عملٌ غيرُ متزامن، وكبستان سريعتان تُطلقان اثنتين: تسبق
+  /// الأولى إلى `finally` فتخفض الحارسَ **والثانيةُ في الطريق**، فيعود
+  /// موضعُ المشغّل يكتب على ما تحت الأصبع. فلا يخفضه إلّا آخرُهنّ.
+  int _seekTicket = 0;
+
   bool get _mine => widget.playingId.value == widget.messageId;
 
   @override
@@ -3171,7 +3189,7 @@ class _VoicePlayerState extends State<_VoicePlayer> {
     // المشغّل واحدٌ لكل الفقاعات، فتصل الأحداث إلى جميعها — ولا تعني
     // إلا صاحبة الملاحظة الجارية
     _posSub = widget.player.onPositionChanged.listen((p) {
-      if (!mounted || !_mine) return;
+      if (!mounted || !_mine || _dragging) return;
       setState(() => _pos = p);
     });
     _durSub = widget.player.onDurationChanged.listen((d) {
@@ -3195,10 +3213,13 @@ class _VoicePlayerState extends State<_VoicePlayer> {
   /// إن انتقل التشغيل إلى ملاحظةٍ أخرى، تعود هذه إلى أوّلها
   void _onOwnerChanged() {
     if (!mounted || _mine) return;
-    if (_pos != Duration.zero || _paused) {
+    if (_pos != Duration.zero || _paused || _dragging) {
       setState(() {
         _pos = Duration.zero;
         _paused = false;
+        // ومن انتقل عنه التشغيلُ لا سحبَ معلَّقٌ عليه: لو بقي لَصَمّ
+        // أذنَه عن موضع المشغّل إلى الأبد
+        _dragging = false;
       });
     }
   }
@@ -3303,18 +3324,45 @@ class _VoicePlayerState extends State<_VoicePlayer> {
                     progress: max > 0 ? (value / max) : 0,
                     color: widget.tint,
                     height: 30,
+                    // والسحبُ يحرّك المؤشّرَ ولا يُخاطب المشغّل: القفزُ
+                    // فيه عملٌ غيرُ متزامن، وسحبةٌ واحدةٌ كانت تُطلق
+                    // عشراتِ الطلبات المتداخلة فيتلعثم الصوت
+                    onScrub: max > 0
+                        ? (fraction) => setState(() {
+                              _dragging = true;
+                              _pos = Duration(
+                                  milliseconds: (max * fraction).round());
+                            })
+                        : null,
                     onSeek: max > 0
                         ? (fraction) async {
                             final to = Duration(
                                 milliseconds: (max * fraction).round());
-                            if (_mine) {
-                              await widget.player.seek(to);
-                            } else {
+                            final ticket = ++_seekTicket;
+                            // ويتقدّم الرسمُ قبل أن يُجيب المشغّل: من
+                            // قفز يريد أن يرى قفزتَه لا أن ينتظرها
+                            setState(() {
+                              _dragging = true;
+                              _pos = to;
+                            });
+                            // **ويُرفَع الحارسُ ولو رمى المشغّل**: هما
+                            // نداءان إلى المنصّة (`play` و`seek`) قد
+                            // يعطبان — رابطٌ متعثّرٌ أو ترميزٌ لا يُقرأ.
+                            // ولو بقي الحارسُ مرفوعاً لَصَمَّت الفقاعةُ
+                            // أذنَها عن موضع المشغّل **إلى الأبد**:
+                            // يمضي الصوتُ ولا يمضي الرسم، ولا يعود
+                            // إلّا أن ينتقل التشغيلُ إلى ملاحظةٍ أخرى
+                            try {
                               // تقديمٌ قبل التشغيل: نُشغّل ثم نقفز
-                              await _toggle();
+                              if (!_mine) await _toggle();
                               await widget.player.seek(to);
+                            } finally {
+                              // ولا يخفضه إلّا آخرُ من رفعه: من سبقته
+                              // قفزةٌ أحدثُ يمضي ولا يمسّ الحارس
+                              if (mounted && ticket == _seekTicket) {
+                                setState(() => _dragging = false);
+                              }
                             }
-                            if (mounted) setState(() => _pos = to);
                           }
                         : null,
                   ),

@@ -234,8 +234,10 @@ const spanOf = (item, { newOnly = false } = {}) => {
   if (!(Number(item.pages) > 0) && !(Number(item.units) > 0)) return null;
 
   const pick = (fresh, base) => (newOnly ? (fresh ?? base) : base);
-  const fromPage = pick(item.newFromPage, item.fromPage);
-  const toPage = pick(item.newToPage, item.toPage);
+  // والتحويلُ مرّةً هاهنا لا عند كلّ مقارنة: الغائبُ يصير `NaN` أو صفراً
+  // فيسقط من الحرّاس، ومَن بعدُ يقارن أرقاماً لا يسأل عن نوعها
+  const fromPage = Number(pick(item.newFromPage, item.fromPage));
+  const toPage = Number(pick(item.newToPage, item.toPage));
   const fromHalf = pick(item.newFromHalf, item.fromHalf);
   const toHalf = pick(item.newToHalf, item.toHalf);
   const fromAyah = pick(item.newFromAyah, item.fromAyah);
@@ -243,18 +245,17 @@ const spanOf = (item, { newOnly = false } = {}) => {
 
   // والنصفُ يُقدَّم على الآية: هما اليومَ لا يجتمعان (`clearMarks`)،
   // وإنّما يجتمعان في وثيقةٍ كُتبت قبله فتُقرأ على ما كانت تُقرأ
-  if (fromHalf != null && toHalf != null
-      && Number(fromPage) >= 1 && Number(toPage) >= 1) {
+  if (fromHalf != null && toHalf != null && fromPage >= 1 && toPage >= 1) {
     const from = halfId(fromPage, fromHalf);
     const to = halfId(toPage, toHalf);
     return to >= from ? { scale: HALF_SCALE, from, to } : null;
   }
   if (fromAyah != null && toAyah != null) {
-    return toAyah >= fromAyah
-      ? { scale: AYAH_SCALE, from: fromAyah, to: toAyah }
+    return Number(toAyah) >= Number(fromAyah)
+      ? { scale: AYAH_SCALE, from: Number(fromAyah), to: Number(toAyah) }
       : null;
   }
-  if (!(Number(fromPage) >= 1) || !(Number(toPage) >= fromPage)) return null;
+  if (!(fromPage >= 1) || !(toPage >= fromPage)) return null;
   // والصفحةُ الكاملةُ نصفاها: من أعلى أوّلِها إلى أسفل آخرِها
   return { scale: HALF_SCALE, from: halfId(fromPage, 0), to: halfId(toPage, 1) };
 };

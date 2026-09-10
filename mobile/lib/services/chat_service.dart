@@ -6,8 +6,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'dart:convert';
 
 import '../models/chat_models.dart';
-// عددُ أعمدة الموجة — يُقرأ من موضع تعريفه لا يُنسَخ رقماً هاهنا
-import '../widgets/voice_wave.dart' show kWaveBars;
 import '../utils/exceptions.dart';
 import 'api_service.dart';
 import 'chat_notifications.dart';

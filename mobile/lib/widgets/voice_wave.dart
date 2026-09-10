@@ -22,8 +22,16 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-/// أقصى ما يُحفَظ من أعمدة — بها تمتلئ فقاعةُ الملاحظة ولا تزيد
-const int kWaveBars = 40;
+import '../models/chat_models.dart' show kWaveBars;
+
+/// **أقصى ما يُمسَك من قِيَمٍ وهو يسجّل** — وما زاد يُطوى.
+///
+/// والالتقاطُ ثمانٍ في الثانية، فتسجيلٌ نُسي في جيبٍ ساعةً يبلغ ثلاثين
+/// ألفَ قيمة، و`summariseWave` تمسحها كلَّها في كلّ نبضة — فيثقل العملُ
+/// كلّما طال التسجيل. فإذا بلغت الحدَّ **طُويت إلى نصفها** (`foldWave`):
+/// يبقى العددُ محدوداً وتبقى الموجةُ على شكلها من أوّل التسجيل إلى آخره،
+/// وإنّما تخشن دقّتُها في الزمن — وذلك ما لا يُرى في أربعين عموداً.
+const int kMaxWaveSamples = 1024;
 
 /// أدنى ديسيبلٍ يُعتدّ به: ما دونه صمتٌ عمليّاً.
 ///
@@ -72,11 +80,34 @@ List<int> summariseWave(List<double> levels, {int bars = kWaveBars}) {
   return out;
 }
 
+/// **طيُّ القِيَم إلى نصفها** — يُؤخَذ أعلى كلِّ زوجٍ لا وسطُه.
+///
+/// وهو ما يُبقي التقاطَ التسجيل الطويل محدوداً بلا أن يُقَصّ أوّلُه:
+/// القَصُّ يُضيّع صدرَ الملاحظة، والطيُّ يُبقيه بدقّةٍ أخشن. و**الأعلى**
+/// لا الوسط للعلّة نفسِها التي في [summariseWave]: الوسطُ يُذيب النبرةَ
+/// العاليةَ في الصمت الذي حولها.
+///
+/// ويُطوى في موضعه (`in place`) فلا يُنسَخ ألفُ قيمةٍ في كلّ طيّ —
+/// **فالقائمةُ ناميةٌ لا محدودةُ الطول**: يُحذَف ذيلُها بعد الطيّ،
+/// و`List.filled` بلا `growable` تأبى الحذفَ فترمي.
+void foldWave(List<double> levels) {
+  final n = levels.length;
+  if (n < 2) return;
+  final half = (n + 1) ~/ 2;
+  for (var i = 0; i < half; i += 1) {
+    final a = levels[i * 2];
+    // والفردُ الأخيرُ لا يُسقَط: يُطوى على نفسه
+    final b = (i * 2 + 1 < n) ? levels[i * 2 + 1] : a;
+    levels[i] = a > b ? a : b;
+  }
+  levels.removeRange(half, n);
+}
+
 /// موجةٌ تُرسَم وتُلمَس: يُقفَز بها إلى موضعٍ من الملاحظة.
 ///
 /// و[progress] نسبةُ ما مضى (٠–١)، و[onSeek] يُنادى بالنسبة التي لُمست.
 /// وبلا [onSeek] تُرسَم ولا تُلمَس — كما في شريط التسجيل الجاري.
-class VoiceWave extends StatelessWidget {
+class VoiceWave extends StatefulWidget {
   const VoiceWave({
     super.key,
     required this.bars,
@@ -84,6 +115,7 @@ class VoiceWave extends StatelessWidget {
     required this.color,
     this.height = 28,
     this.onSeek,
+    this.onScrub,
     this.barWidth = 3,
     this.gap = 2,
   });
@@ -93,44 +125,91 @@ class VoiceWave extends StatelessWidget {
   final double progress;
   final Color color;
   final double height;
+
+  /// **القفزُ المحسوم**: لمسةٌ، أو رفعُ الأصبع بعد سحب.
   final ValueChanged<double>? onSeek;
+
+  /// **والأصبعُ يجرّ**: يُنادى بكلّ حركةٍ ليتقدّم المؤشّر تحت الأصبع.
+  ///
+  /// وفُصل عن [onSeek] لأنّ القفز الحقيقيّ في المشغّل عملٌ غيرُ متزامن:
+  /// سحبةٌ سريعةٌ كانت تُطلق عشراتِ الطلبات المتداخلة إليه فيتلعثم. فصار
+  /// السحبُ يحرّك الرسمَ وحدَه، والقفزُ عند رفع الأصبع مرّةً واحدة.
+  ///
+  /// **ومن تركه نُودي [onSeek] في كلّ حركة** ثمّ نُودي عند رفع الأصبع
+  /// بالنسبة نفسِها — فالمنادى واحدٌ ولا موضعَ لغيره. وهو ما كان قبل
+  /// الفصل، وليس له اليومَ مستدعٍ: من يُخاطب مشغّلاً فليُعطِ الاثنين.
+  final ValueChanged<double>? onScrub;
+
   final double barWidth;
   final double gap;
 
   @override
+  State<VoiceWave> createState() => _VoiceWaveState();
+}
+
+class _VoiceWaveState extends State<VoiceWave> {
+  /// آخرُ نسبةٍ بلغها الأصبع — تُحسَم عند رفعه.
+  ///
+  /// و`onHorizontalDragEnd` لا يحمل موضعاً، فيُمسَك آخرُ ما مرّ.
+  double? _last;
+
+  @override
   Widget build(BuildContext context) {
     final painter = _WavePainter(
-      bars: bars,
-      progress: progress.clamp(0.0, 1.0),
-      color: color,
-      barWidth: barWidth,
-      gap: gap,
+      bars: widget.bars,
+      progress: widget.progress.clamp(0.0, 1.0),
+      color: widget.color,
+      barWidth: widget.barWidth,
+      gap: widget.gap,
     );
 
     final canvas = SizedBox(
-      height: height,
+      height: widget.height,
       width: double.infinity,
       child: CustomPaint(painter: painter),
     );
 
-    if (onSeek == null) return canvas;
+    if (widget.onSeek == null) return canvas;
 
     // ويُقفَز باللمس وبالسحب معاً: الأصبعُ على الموجة كالأصبع على الشريط
     return LayoutBuilder(
       builder: (context, constraints) {
-        void report(Offset local) {
+        double? fractionAt(Offset local) {
           final w = constraints.maxWidth;
-          if (w <= 0) return;
+          if (w <= 0) return null;
           // والاتّجاهُ يتبع لغةَ الشاشة: في العربية يبدأ المدى من يمينها
           final rtl = Directionality.of(context) == TextDirection.rtl;
           final x = rtl ? (w - local.dx) : local.dx;
-          onSeek!((x / w).clamp(0.0, 1.0));
+          return (x / w).clamp(0.0, 1.0);
         }
 
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => report(d.localPosition),
-          onHorizontalDragUpdate: (d) => report(d.localPosition),
+          // واللمسةُ محسومةٌ من أوّلها: لا سحبَ بعدها يُنتظَر
+          onTapDown: (d) {
+            final f = fractionAt(d.localPosition);
+            if (f != null) widget.onSeek!(f);
+          },
+          // والسحبُ يحرّك الرسمَ وحدَه — ولا يُقفَز في المشغّل إلّا مرّةً
+          // عند رفع الأصبع
+          onHorizontalDragUpdate: (d) {
+            final f = fractionAt(d.localPosition);
+            if (f == null) return;
+            _last = f;
+            (widget.onScrub ?? widget.onSeek)!(f);
+          },
+          onHorizontalDragEnd: (_) {
+            final f = _last;
+            _last = null;
+            if (f != null) widget.onSeek!(f);
+          },
+          // وإن أُلغي السحبُ (تنازعَ عليه مُمرِّرُ القائمة) فما مضى
+          // يُحسَم كذلك: أسوأُ منه أن يبقى الرسمُ في موضعٍ لا صوتَ فيه
+          onHorizontalDragCancel: () {
+            final f = _last;
+            _last = null;
+            if (f != null) widget.onSeek!(f);
+          },
           child: canvas,
         );
       },
