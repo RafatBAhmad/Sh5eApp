@@ -204,6 +204,106 @@ function halfSequence(pages) {
   return out;
 }
 
+const HALF_SCALE = 'half';
+const AYAH_SCALE = 'ayah';
+
+/**
+ * **مدى اللقاء بمكياله** — طرفاه في فضاء المكيال نفسِه لا في الصفحات.
+ *
+ * وهو ما يقرأ به كلُّ حاسبٍ وسومَ اللقاء، فلا يُعاد فكُّ الترميز في كلّ
+ * موضعٍ فيفترق موضعان يوماً ولا يُدرى أيُّهما الصواب.
+ *
+ * والمكاييلُ ثلاثةٌ تُردّ إلى مقياسين: **الأنصافُ والصفحاتُ في مقياسٍ
+ * واحد** — فالصفحةُ نصفان (`2P` و`2P+1`) فيستويان ويتداخلان بلا تقريب —
+ * و**الآياتُ في مقياسها**، إذ لا تُردّ إلى الأنصاف إلّا بكسر.
+ *
+ * و`newOnly` لمن أراد جديدَ اللقاء وحدَه دون ما تراكم قبله في الكتلة:
+ * فمدى التسميع في الجدول المدَويّ يبدأ من أوّل الكتلة، وليس ذلك كلُّه
+ * حفظاً جديداً في هذا اللقاء.
+ *
+ * @returns {{scale: string, from: number, to: number}|null}
+ */
+const spanOf = (item, { newOnly = false } = {}) => {
+  if (!item) return null;
+  /**
+   * **ولا مقرَّرَ فلا مدى.** اللقاءُ الفارغ — يقع حين تفيض اللقاءاتُ عن
+   * المادّة — يُوسَم بموضعه كي لا يلتبس بما بعده، فطرفاه واحد. وهو
+   * بعينه ترميزُ لقاءٍ له نصفُ صفحةٍ حقيقيّ، فلا يفترقان بالطرفين
+   * إنّما بأنّ الفارغ لا شيءَ فيه.
+   */
+  if (!(Number(item.pages) > 0) && !(Number(item.units) > 0)) return null;
+
+  const pick = (fresh, base) => (newOnly ? (fresh ?? base) : base);
+  const fromPage = pick(item.newFromPage, item.fromPage);
+  const toPage = pick(item.newToPage, item.toPage);
+  const fromHalf = pick(item.newFromHalf, item.fromHalf);
+  const toHalf = pick(item.newToHalf, item.toHalf);
+  const fromAyah = pick(item.newFromAyah, item.fromAyah);
+  const toAyah = pick(item.newToAyah, item.toAyah);
+
+  // والنصفُ يُقدَّم على الآية: هما اليومَ لا يجتمعان (`clearMarks`)،
+  // وإنّما يجتمعان في وثيقةٍ كُتبت قبله فتُقرأ على ما كانت تُقرأ
+  if (fromHalf != null && toHalf != null
+      && Number(fromPage) >= 1 && Number(toPage) >= 1) {
+    const from = halfId(fromPage, fromHalf);
+    const to = halfId(toPage, toHalf);
+    return to >= from ? { scale: HALF_SCALE, from, to } : null;
+  }
+  if (fromAyah != null && toAyah != null) {
+    return toAyah >= fromAyah
+      ? { scale: AYAH_SCALE, from: fromAyah, to: toAyah }
+      : null;
+  }
+  if (!(Number(fromPage) >= 1) || !(Number(toPage) >= fromPage)) return null;
+  // والصفحةُ الكاملةُ نصفاها: من أعلى أوّلِها إلى أسفل آخرِها
+  return { scale: HALF_SCALE, from: halfId(fromPage, 0), to: halfId(toPage, 1) };
+};
+
+/** كم صفحةً في مدىً واحد — بمكياله */
+const pagesOfSpan = (span) => {
+  if (!span) return 0;
+  if (span.scale === AYAH_SCALE) {
+    return Math.max(0, pagesOfAyahs(span.from, span.to));
+  }
+  return Math.max(0, (span.to - span.from + 1) / 2);
+};
+
+/**
+ * **كم صفحةً في هذه المدَيات — بالمادّة لا بالتكرار.**
+ *
+ * فمن راجع عشرين صفحةً ثلاثَ مرّاتٍ راجع **عشرين**، لا ستّين: الشهادةُ
+ * تقول ما حفظ الطالبُ وما راجع من كتاب الله، لا كم مرّةً جلس إليه.
+ * ولولا هذا لكان الجدولُ المدَويُّ وحدَه يُضاعف الرقمَ أضعافاً — فلقاؤه
+ * يُسمّع ما تراكم في الكتلة معه، فتُعَدُّ الصفحةُ الأولى في كلّ لقاءٍ
+ * من كتلتها.
+ *
+ * فتُدمَج المتداخلةُ والمتلاصقةُ ثمّ تُقاس. والمقياسان لا يُدمَجان:
+ * الآياتُ لا تُردّ إلى الأنصاف إلّا بكسرٍ يُفسد الدمج — ومن قُسّمت خطتُه
+ * بالآيات وأخرى بالصفحات على المادّة نفسِها تُعَدّ له مرّتين، وهو
+ * نادرٌ لا يُشترى بتقريبٍ يكذب على الجميع.
+ */
+const pagesOfSpans = (spans) => {
+  let sum = 0;
+  for (const scale of [HALF_SCALE, AYAH_SCALE]) {
+    const sorted = (spans || [])
+      .filter((s) => s && s.scale === scale)
+      .sort((a, b) => a.from - b.from || a.to - b.to);
+    let cur = null;
+    for (const s of sorted) {
+      // `+1` فالمتلاصقان مدىً واحد: نصفٌ يليه نصفٌ لا فجوةَ بينهما
+      if (cur && s.from <= cur.to + 1) {
+        cur.to = Math.max(cur.to, s.to);
+        continue;
+      }
+      if (cur) sum += pagesOfSpan(cur);
+      cur = { scale, from: s.from, to: s.to };
+    }
+    if (cur) sum += pagesOfSpan(cur);
+  }
+  // كسرانِ يكفيان — كما في `pagesOfAyahs`
+  return Math.round(sum * 100) / 100;
+};
+
 /**
  * **مسحُ وسومِ المكاييل** — يسبق كلَّ وسمٍ جديد.
  *
@@ -352,10 +452,33 @@ function redistribute(items, cfg = {}) {
    * فيُكتب `pages` وحده، فيُقسَم على الأول ويُوصَف بالثاني.
    *
    * وفي الآيات `units` وحده: `pages` كسرٌ لا يُعدّ به موضع.
+   *
+   * **وبالأنصاف لا يُقرأ `units` المحفوظ**، وإن كان هو المكيال. لأنّ
+   * المكيالَ يتبدّل على الجدول الواحد و**المنفَّذُ لا يُمسّ**: لقاءٌ
+   * نُفِّذ وهو مقسومٌ بالصفحات حُفظ فيه `units` بمكيال الصفحات، فإذا
+   * صار الجدولُ أنصافاً قُرئ ذلك العددُ أنصافاً — فينزاح `startOrd` بقدر
+   * الفرق، ويُحسَب المغطّى غيرَ ما غُطّي. وفي مسار المراجعة الدائر تُعاد
+   * الصفحةُ في التسلسل، فتُختار النسخةُ الخطأ منها فيفسد ما بقي كلُّه.
+   *
+   * و`pages` لا يتبدّل مكيالُه: صفحاتٌ في المكاييل الثلاثة — نصفٌ يُكتب
+   * ٠٫٥ — فالأنصافُ ضِعفُه أبداً، منفَّذاً كان اللقاء أم لم يُنفَّذ.
+   *
+   * **ولا يُصنَع هذا بالآيات وإن لحقها الوصفُ نفسُه.** لقاءٌ نُفِّذ
+   * بالصفحات ثمّ صار الجدولُ آياتٍ يحمل `units` بمكيال الصفحات كذلك —
+   * لكنّ النسبة بين الصفحة والآية ليست ثابتةً كنسبة النصف: صفحةٌ فيها
+   * ستُّ آياتٍ وأخرى فيها ثلاثون، فلا يُشتقّ عددُ الآيات من `pages`
+   * ضرباً. واشتقاقُه من طرفَي الصفحتين (`pageAyahs`) ممكن، غير أنّ أثر
+   * الفرق محصورٌ في ترجيح أقرب ظهورٍ لصفحةٍ مكرّرة — ولم أبلغ صياغةً
+   * يتبدّل فيها الترجيحُ فعلاً، فلا يُغيَّر ما لا يُشهَد له.
    */
-  const unitsOf = (item) => Math.max(0, Math.trunc(
-    Number(ayahMode || halfMode ? item.units : item.pages) || 0
-  ));
+  const unitsOf = (item) => {
+    if (halfMode) {
+      return Math.max(0, Math.round((Number(item.pages) || 0) * 2));
+    }
+    return Math.max(0, Math.trunc(
+      Number(ayahMode ? item.units : item.pages) || 0
+    ));
+  };
 
   const startOrd = new Map();
   {
@@ -687,6 +810,9 @@ module.exports = {
   ayahSequence,
   pagesOfAyahs,
   halfSequence,
+  spanOf,
+  pagesOfSpan,
+  pagesOfSpans,
   halfId,
   pageOfHalf,
   halfIndexOf

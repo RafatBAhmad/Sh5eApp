@@ -21,6 +21,7 @@ const {
 const { resolveSemester } = require('../utils/semester');
 const { sessionContentLabel } = require('../utils/sessionLabel');
 const { monthlyPlanScores } = require('../utils/planScoring');
+const { spanOf, pagesOfSpans } = require('../utils/planDistribution');
 
 // @desc    Student progress report: parts passed, scores, attendance
 // @route   GET /api/reports/students/:id
@@ -1308,20 +1309,42 @@ exports.getTermCertificate = async (req, res) => {
       const at = new Date(item.doneAt);
       return at >= from && at <= toEnd;
     };
-    let pagesMemorized = 0;
-    let pagesReviewed = 0;
+    /**
+     * **وما في الشهادة مادّةٌ لا تكرار**، ويُقاس بمكياله لا بطرح طرفيه.
+     *
+     * وكان يُطرَح الطرفانِ ويُجمَع الحاصل، فعُدّ في الشهادة عيبان:
+     *
+     * **الأوّل: مكيالٌ واحدٌ للمكاييل الثلاثة.** لقاءُ نصفِ صفحةٍ طرفاه
+     * صفحةٌ واحدة، فيُحسَب صفحةً كاملة — ضِعفَ ما فيه؛ ومن قُسّمت خطتُه
+     * بالآيات تُحسَب له آياتُ الصفحة الواحدة صفحةً تامّة. فتخرج ورقةٌ
+     * تُسلَّم لأهل الطالب تقول ضِعفَ ما حفظ ابنُهم.
+     *
+     * **والثاني: الجمعُ يَعُدّ المادّةَ بعدد ما مُرَّ عليها.** ومدى
+     * التسميع في الجدول المدَويّ يشمل ما تراكم في الكتلة، فصفحةُ الكتلة
+     * الأولى تُعَدّ في كلّ لقاءٍ من لقاءاتها؛ ومسارُ المراجعة يعيد على
+     * المحفوظ مرّةً بعد مرّة. فمن راجع عشرين صفحةً ثلاثاً كانت شهادتُه
+     * تقول ستّين.
+     *
+     * فتُجمَع المدَياتُ ثمّ تُدمَج ثمّ تُقاس (`pagesOfSpans`): يُقال ما
+     * حفظ الطالبُ من كتاب الله وما راجع، لا كم مرّةً جلس إليه.
+     */
+    const memSpans = [];
+    const revSpans = [];
     for (const p of progresses) {
       for (const item of p.items || []) {
         if (!inRange(item)) continue;
-        const span = (a, b) => (a && b && b >= a ? b - a + 1 : 0);
         if (p.track === 'memorize' && item.type === 'new') {
           // الجديد وحده: مدى التسميع يشمل ما تراكم قبله في الكتلة
-          pagesMemorized += span(item.newFromPage, item.newToPage);
+          const span = spanOf(item, { newOnly: true });
+          if (span) memSpans.push(span);
         } else {
-          pagesReviewed += span(item.fromPage, item.toPage);
+          const span = spanOf(item);
+          if (span) revSpans.push(span);
         }
       }
     }
+    const pagesMemorized = pagesOfSpans(memSpans);
+    const pagesReviewed = pagesOfSpans(revSpans);
 
     res.status(200).json({
       success: true,

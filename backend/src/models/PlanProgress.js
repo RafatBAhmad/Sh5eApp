@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { spanOf, pagesOfSpan } = require('../utils/planDistribution');
 
 /**
  * جدول طالبٍ واحد في مسارٍ واحد من خطّة.
@@ -160,6 +161,28 @@ planProgressSchema.methods.nextItem = function nextItem() {
 };
 
 /**
+ * **جديدُ اللقاء بالصفحات** — والمكيالُ قد يكون أدقَّ من الصفحة.
+ *
+ * وكان يُحسَب بطرح الطرفين `إلى − من + ١`، وهو صادقٌ في القسمة
+ * بالصفحات وحدَها. فلقاءُ نصفٍ طرفاه صفحةٌ واحدة، فيُحسَب **صفحةً
+ * كاملة** — ضِعفَ ما فيه؛ وستةُ أنصافٍ على ثلاث صفحاتٍ تُقرأ ستَّ صفحات.
+ * وكذلك القسمةُ بالآيات: ستُّ آياتٍ في صفحةٍ تُحسَب صفحةً تامّة.
+ *
+ * وليس هذا رقماً يُقرأ ويُنسى: عليه تُبنى «السرعةُ اللازمة»، وبها يُوسَم
+ * الطالبُ متأخّراً في شاشة الجدول (`requiredPerMeeting > pagesPerMeeting`)
+ * — فمن هو على قدر خطته تماماً كان يُوسَم متأخّراً، ويُقال له إنّ عليه
+ * صفحةً وإنّما عليه نصفُها.
+ *
+ * فيُؤخَذ بمكيال اللقاء نفسِه (`spanOf`): بالأنصاف يُعَدّ نصفاً نصفاً،
+ * وبالآيات يُؤخَذ كسرُ الصفحة الذي تساويه آياتُه، وبالصفحات يبقى الطرحُ
+ * كما كان.
+ *
+ * و`pages` لا يُؤخَذ مكيالاً هنا: في الجدول المدَويّ هو **مجموعٌ متراكم**
+ * (يُسمّع اللقاءُ ما قبله معه) لا نصيبُ اللقاء وحدَه.
+ */
+const newPagesOf = (item) => pagesOfSpan(spanOf(item, { newOnly: true }));
+
+/**
  * حال الطالب من فصله: كم بقي عليه وكم بقي له من لقاءات، وبكم صفحةً
  * في اللقاء يُتمّه في موعده.
  *
@@ -176,10 +199,9 @@ planProgressSchema.methods.pace = function pace() {
     : null;
 
   const newRemaining = remaining.filter((i) => i.type === 'new');
-  const pagesLeft = newRemaining.reduce(
-    (sum, i) => sum + ((i.newToPage || i.toPage) - (i.newFromPage || i.fromPage) + 1),
-    0
-  );
+  const pagesLeft = Math.round(
+    newRemaining.reduce((sum, i) => sum + newPagesOf(i), 0) * 100
+  ) / 100;
 
   return {
     total: this.items.length,
