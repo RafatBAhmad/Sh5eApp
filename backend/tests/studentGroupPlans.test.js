@@ -83,4 +83,132 @@ describe('خطةُ حلقة الطالب في سجلّه', () => {
     await enroll({ group: null, groups: [] });
     expect(await plansOf()).toEqual([]);
   });
+
+  it('وتُردّ حلقاتُه بأسمائها — بها يُسأل عن حلقة الفردية', async () => {
+    await enroll({ group: older._id, groups: [current._id] });
+    const res = await request(app)
+      .get(`/api/study-plans/student/${fx.student.id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+    const names = (res.body.data.groups || []).map((g) => g.name);
+    expect(names).toEqual(
+      expect.arrayContaining(['الحلقة القديمة', 'الحلقة الحالية'])
+    );
+  });
+});
+
+/**
+ * **والفرديةُ خاصّةٌ بحلقةٍ بعينها** — قرارُ الدار.
+ *
+ * ولا يُسأل عنها إلّا من كان في أكثر من حلقة: صاحبُ الحلقة الواحدة
+ * تُؤخَذ حلقتُه بلا سؤال، ومن لا حلقةَ له تبقى خطتُه بلا حلقةٍ فتعمّ —
+ * وهما الأكثر، فلا يُثقَل عليهما بسؤالٍ جوابُه معروف.
+ */
+describe('حلقةُ الخطة الفردية', () => {
+  let fx;
+  let a;
+  let b;
+
+  const makeGroup = async (name) => Group.create({
+    institute: fx.institute._id || fx.institute.id,
+    name,
+    teacher: fx.teacher.id
+  });
+
+  const enroll = async (groups) => {
+    await User.updateOne(
+      {
+        _id: fx.student.id,
+        'memberships.institute': fx.institute._id || fx.institute.id
+      },
+      { $set: { 'memberships.$.group': null, 'memberships.$.groups': groups } }
+    );
+  };
+
+  const create = (body = {}) => request(app)
+    .post('/api/study-plans')
+    .set('Authorization', `Bearer ${fx.owner.token}`)
+    .send({
+      title: 'خطة فردية',
+      period: 'term',
+      scope: 'student',
+      student: fx.student.id,
+      ...body
+    });
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+    a = await makeGroup('حلقة أ');
+    b = await makeGroup('حلقة ب');
+  });
+
+  it('**من كان في حلقةٍ واحدةٍ تُؤخَذ حلقتُه بلا سؤال**', async () => {
+    await enroll([a._id]);
+    const res = await create().expect(201);
+    expect(String(res.body.data.group)).toBe(String(a._id));
+  });
+
+  it('**ومن كان في أكثر من حلقةٍ يُسأل ولا يُخمَّن له**', async () => {
+    await enroll([a._id, b._id]);
+    const res = await create().expect(400);
+    expect(res.body.message).toContain('حدّد الحلقة');
+  });
+
+  it('وإذا حدّدها قُبلت', async () => {
+    await enroll([a._id, b._id]);
+    const res = await create({ group: String(b._id) }).expect(201);
+    expect(String(res.body.data.group)).toBe(String(b._id));
+  });
+
+  it('**وحلقةٌ ليست من حلقاته تُردّ**', async () => {
+    await enroll([a._id]);
+    const res = await create({ group: String(b._id) }).expect(400);
+    expect(res.body.message).toContain('ليست من حلقات الطالب');
+  });
+
+  it('ومن لا حلقةَ له تبقى خطتُه بلا حلقةٍ فتعمّ', async () => {
+    await enroll([]);
+    const res = await create().expect(201);
+    expect(res.body.data.group).toBeNull();
+  });
+
+  /**
+   * **وتُبدَّل بعد إنشائها**: خططٌ كُتبت قبل أن تُسأل عن حلقتها تبقى
+   * بلا واحدة فتعمّ حلقات صاحبها. ولولا هذا الباب لَما استقامت إلّا
+   * بحذفها — وفيها جداولُ طلابٍ تُطفَأ بحذفها.
+   */
+  it('**وحلقتُها تُبدَّل بعد إنشائها — ولا تُحذف الخطة لأجل ذلك**', async () => {
+    await enroll([]);
+    const made = await create().expect(201);
+    expect(made.body.data.group).toBeNull();
+
+    // ثمّ صار في حلقتين، فتُخصَّص خطتُه بإحداهما
+    await enroll([a._id, b._id]);
+    const res = await request(app)
+      .put(`/api/study-plans/${made.body.data._id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ group: String(a._id) })
+      .expect(200);
+    expect(String(res.body.data.group)).toBe(String(a._id));
+  });
+
+  it('وحلقةٌ ليست من حلقاته تُردّ في التعديل كذلك', async () => {
+    await enroll([a._id]);
+    const made = await create().expect(201);
+    await request(app)
+      .put(`/api/study-plans/${made.body.data._id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ group: String(b._id) })
+      .expect(400);
+  });
+
+  it('وتُرفَع فتعمّ حلقاته — اختيارٌ صريحٌ لا سهو', async () => {
+    await enroll([a._id, b._id]);
+    const made = await create({ group: String(a._id) }).expect(201);
+    const res = await request(app)
+      .put(`/api/study-plans/${made.body.data._id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ group: null })
+      .expect(200);
+    expect(res.body.data.group).toBeNull();
+  });
 });

@@ -134,6 +134,8 @@ class StudyPlanProvider with ChangeNotifier {
     String scope = 'institute',
     String semesterKind = 'any',
     String? studentId,
+    /// حلقةُ الخطة الفردية — تُخصِّصها بحلقةٍ من حلقات الطالب
+    String? studentGroupId,
     int? pages,
     int? parts,
     int? sessions,
@@ -155,6 +157,9 @@ class StudyPlanProvider with ChangeNotifier {
         if (scope == 'group' && _groupId != null) 'group': _groupId,
         'semesterKind': semesterKind,
         if (studentId != null) 'student': studentId,
+        // وحلقةُ الفردية: بها تُطبَّق في حلقةٍ دون أخرى
+        if (scope == 'student' && studentGroupId != null)
+          'group': studentGroupId,
         // النسب إلى الخطة الأمّ: به تُستورَد حدودُ الفصل مرةً واحدة
         if (parentId != null) 'parent': parentId,
         if (term != null) 'term': term.toJson(),
@@ -204,11 +209,14 @@ class StudyPlanProvider with ChangeNotifier {
     TermInfo? term,
     PlanTrack? memorize,
     PlanTrack? review,
+    /// حلقةُ الخطة الفردية — تُبدَّل بعد إنشائها كذلك
+    String? studentGroupId,
   }) async {
     _error = null;
     try {
       final res = await _api.put('/study-plans/$id', {
         if (title != null) 'title': title,
+        if (studentGroupId != null) 'group': studentGroupId,
         if (notes != null) 'notes': notes,
         if (isActive != null) 'isActive': isActive,
         if (startDate != null) 'startDate': startDate.toIso8601String(),

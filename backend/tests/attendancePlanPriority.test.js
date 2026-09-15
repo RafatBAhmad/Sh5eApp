@@ -94,15 +94,41 @@ describe('مقرّرُ اليوم حين تتزاحم الخطط', () => {
     feed(
       [
         { student: STUDENT, track: 'memorize', plan: 'pI', items: [item(1, 1, 3)] },
-        { student: STUDENT, track: 'memorize', plan: 'pG', items: [item(1, 40, 42)] }
+        {
+          student: STUDENT, track: 'memorize', plan: 'pG', group: 'grpA',
+          items: [item(1, 40, 42)]
+        }
       ],
       [
         { _id: 'pI', title: 'خطة الدار', scope: 'institute' },
-        { _id: 'pG', title: 'خطة الحلقة', scope: 'group' }
+        { _id: 'pG', title: 'خطة الحلقة', scope: 'group', group: 'grpA' }
       ]
     );
-    const out = await __plannedForStudents('inst', [STUDENT], new Date());
+    const out = await __plannedForStudents('inst', [STUDENT], new Date(), 'grpA');
     expect(out[STUDENT].memorize.planTitle).toBe('خطة الحلقة');
+  });
+
+  /**
+   * **وخطةُ الدار تتقدّم على ما نُسب إلى حلقةٍ أخرى** — وإن كان أخصَّ
+   * منها: فالخصوصُ يُقدَّم في موضعه، وخطةُ الدار تنطبق على هذه الجلسة
+   * وتلك لا تنطبق.
+   */
+  it('وخطةُ الدار تتقدّم على خطة حلقته الأخرى', async () => {
+    feed(
+      [
+        { student: STUDENT, track: 'memorize', plan: 'pI', items: [item(1, 1, 3)] },
+        {
+          student: STUDENT, track: 'memorize', plan: 'pG', group: 'grpB',
+          items: [item(1, 40, 42)]
+        }
+      ],
+      [
+        { _id: 'pI', title: 'خطة الدار', scope: 'institute' },
+        { _id: 'pG', title: 'خطة حلقته الأخرى', scope: 'group', group: 'grpB' }
+      ]
+    );
+    const out = await __plannedForStudents('inst', [STUDENT], new Date(), 'grpA');
+    expect(out[STUDENT].memorize.planTitle).toBe('خطة الدار');
   });
 
   it('وخطةٌ واحدةٌ لا مزاحمَ لها', async () => {

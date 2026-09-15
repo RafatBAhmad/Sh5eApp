@@ -64,6 +64,9 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
         // تفترق خطةُ الطالب عن حلقته بلا أن ينتبه أحد
         parentPlans:
             List<Map<String, dynamic>>.from(_data?['groupPlans'] ?? const []),
+        // وحلقاتُه: تُسأل عنها الفرديةُ إن كان في أكثر من واحدة
+        studentGroups:
+            List<Map<String, dynamic>>.from(_data?['groups'] ?? const []),
       ),
     );
     if (saved == true) {
