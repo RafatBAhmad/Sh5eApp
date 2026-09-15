@@ -128,6 +128,18 @@ async function advanceDocs(docs, { date, status, session } = {}) {
  */
 async function applySessionToPlans({ institute, date, groupId, records = [] } = {}) {
   if (records.length === 0) return { advanced: 0, redistributed: 0 };
+  /**
+   * **وحلقةُ الجلسة شرطٌ يُفحَص هاهنا لا في جوف الحلقة.**
+   *
+   * فالترتيبُ كلُّه مبنيٌّ عليها، و`effectivePerTrack` يردّ النداءَ
+   * بفقدها. ولو تُرك الردُّ لموضعه في المجرى لوقع داخل `Promise.all`
+   * فأسقط الدفعةَ كلَّها من حيث وُضع لئلّا يُسقِط تعثّرُ طالبٍ غيرَه —
+   * وهي ليست زلّةَ طالبٍ في بياناته بل نقصٌ في النداء كلِّه، فيُفحَص
+   * مرّةً قبل أن يُقسَم العملُ على الطلاب.
+   */
+  if (!groupId) {
+    throw new Error('applySessionToPlans: لا تُقدَّم الجداول بلا حلقةٍ للجلسة');
+  }
 
   const docs = await PlanProgress.find({
     institute,

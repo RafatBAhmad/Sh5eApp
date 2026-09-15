@@ -143,27 +143,77 @@ function applyWeeklyCount(fields, body = {}, { always = false } = {}) {
  * عنها إلّا من كان في أكثر من حلقة — وذلك عند الإنشاء وحده (`guess`):
  * أمّا في التعديل فمن رفعها رفعها قصداً، فتعمّ حلقاته.
  *
- * @returns {Promise<{group: string|null, error?: string}>}
+ * **ولا يخصّ الشيخُ إلّا حلقةً يعلّمها.**
+ *
+ * فـ`canViewStudent` يأذن للشيخ في الطالب إن جمعته به **حلقةٌ واحدة**،
+ * ثمّ لا يُسأل بعد ذلك عن الحلقة التي خصّها. فالطالبُ في حلقتَي شيخين،
+ * ويضع أحدُهما فرديةً في حلقة الآخر — والفرديةُ أَولى من خطة الحلقة
+ * (٠ قبل ١)، فتُبدَّل مقرَّراتُ جلسةٍ لا يحضرها واضعُها ولا يعلم بها
+ * صاحبُها. وهو حارسٌ قائمٌ في فرع «خطة الحلقة» من هذا الملفّ نفسِه
+ * (`group.teacher`)، سقط من هذا الفرع.
+ *
+ * فتُقسَم حلقاتُ الطالب قسمين: ما هي حلقاتُه (`his`) — وبها يُعرَف أنّ
+ * الحلقة المطلوبة له أصلاً — وما يجوز لهذا الطالب أن تُخَصّ به
+ * (`allowed`). وهما للمدير والمشرف سواء.
+ *
+ * @returns {Promise<{group: string|null, error?: string, status?: number}>}
+ *   و`status` رمزُ الردّ: ٤٠٣ منعاً، وإلّا ٤٠٠ لنقصٍ في الطلب
  */
 async function individualGroup(req, studentId, asked, guess = false) {
   const wanted = asked ? String(asked) : '';
   const owner = await User.findById(studentId).select('memberships');
   const his = owner ? owner.groupIdsFor(req.user.institute) : [];
 
-  if (wanted) {
-    return his.includes(wanted)
-      ? { group: wanted }
-      : { group: null, error: 'هذه الحلقة ليست من حلقات الطالب' };
+  // وحلقاتُ الشيخ تُقرأ له وحده: المدير والمشرف يخصّان بأيّ حلقةٍ للطالب
+  let allowed = his;
+  if (!['super_admin', 'admin'].includes(req.user.role)) {
+    const taught = await Group.find({
+      institute: req.user.institute,
+      teacher: req.user._id
+    }).select('_id').lean();
+    const ids = new Set(taught.map((g) => String(g._id)));
+    allowed = his.filter((g) => ids.has(g));
   }
-  if (!guess) return { group: null };
-  if (his.length === 1) return { group: his[0] };
-  if (his.length > 1) {
+
+  if (wanted) {
+    if (!his.includes(wanted)) {
+      return { group: null, error: 'هذه الحلقة ليست من حلقات الطالب' };
+    }
+    return allowed.includes(wanted)
+      ? { group: wanted }
+      : { group: null, status: 403, error: 'تخصّ الخطةَ بحلقةٍ تعلّمها أنت' };
+  }
+  /**
+   * ورفعُها تُعمِّمها في حلقاته كلِّها — وهو أوسعُ من التخصيص لا أضيق.
+   * فلا يرفعها إلّا من له في حلقاته كلِّها ما له في واحدة، وإلّا كان
+   * المنعُ من تخصيص حلقةٍ إذناً بالحلول محلَّ خطّتها وخطّةِ غيرها.
+   */
+  if (!guess) {
+    if (allowed.length < his.length) {
+      return {
+        group: null, status: 403,
+        error: 'لا تُعمَّم الخطة على حلقةٍ لا تعلّمها'
+      };
+    }
+    return { group: null };
+  }
+  // ومن لا حلقةَ له: تبقى خطتُه بلا حلقةٍ فتعمّ — ولا خطةَ حلقةٍ تُزاحَم
+  if (his.length === 0) return { group: null };
+  /**
+   * وله حلقاتٌ ليس فيها ما يعلّمه هذا الشيخ — ولا يُترَك بلا حلقة:
+   * الفرديةُ بلا حلقةٍ تعمّ حلقاته كلَّها، فيكون المنعُ من التخصيص
+   * إذناً بما هو أوسعُ منه.
+   */
+  if (allowed.length === 0) {
     return {
-      group: null,
-      error: 'الطالب في أكثر من حلقة — حدّد الحلقة التي تخصّها هذه الخطة'
+      group: null, status: 403, error: 'تخصّ الخطةَ بحلقةٍ تعلّمها أنت'
     };
   }
-  return { group: null };
+  if (allowed.length === 1) return { group: allowed[0] };
+  return {
+    group: null,
+    error: 'الطالب في أكثر من حلقة — حدّد الحلقة التي تخصّها هذه الخطة'
+  };
 }
 
 /**
@@ -314,7 +364,10 @@ exports.createPlan = async (req, res) => {
        */
       const chosen = await individualGroup(req, studentId, req.body.group, true);
       if (chosen.error) {
-        return res.status(400).json({ success: false, message: chosen.error });
+        // منعٌ (٤٠٣) أو نقصٌ في الطلب (٤٠٠) — ولا يُسوّى بينهما: الأولُ
+        // لا يُصلحه إعادةُ الإرسال بحقلٍ زائد
+        return res.status(chosen.status || 400)
+          .json({ success: false, message: chosen.error });
       }
       fields.group = chosen.group;
     } else if (fields.scope === 'group') {
@@ -458,7 +511,10 @@ exports.updatePlan = async (req, res) => {
       // ولا يُخمَّن هنا: من رفعها رفعها قصداً، فتعمّ حلقاته
       const chosen = await individualGroup(req, plan.student, req.body.group);
       if (chosen.error) {
-        return res.status(400).json({ success: false, message: chosen.error });
+        // منعٌ (٤٠٣) أو نقصٌ في الطلب (٤٠٠) — ولا يُسوّى بينهما: الأولُ
+        // لا يُصلحه إعادةُ الإرسال بحقلٍ زائد
+        return res.status(chosen.status || 400)
+          .json({ success: false, message: chosen.error });
       }
       fields.group = chosen.group;
     }
