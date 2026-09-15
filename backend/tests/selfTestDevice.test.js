@@ -10,13 +10,7 @@
  * ويبقى ما بينهما — وهو موضعُ الحكم — على أصله.
  */
 
-// **ويُزيَّف الإرسالُ وحدَه**: الرموزُ الثابتة تبقى على أصلها، وإلّا
-// جاء `APNS_AUTH_ERROR` فارغاً فلم يُطابق شيئاً — فتسكت فروعُ الإرشاد
-// كلُّها ولا يُدرى أَسكتت لعيبٍ أم لأنّ الزيفَ ابتلعها
-jest.mock('../src/utils/push', () => ({
-  ...jest.requireActual('../src/utils/push'),
-  sendPush: jest.fn()
-}));
+jest.mock('../src/utils/push', () => ({ sendPush: jest.fn() }));
 jest.mock('../src/models/User', () => ({
   findById: jest.fn(),
   updateMany: jest.fn(async () => ({}))

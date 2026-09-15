@@ -1,4 +1,5 @@
 const logger = require('./logger');
+const { APNS_AUTH_ERROR } = require('./pushCodes');
 
 /**
  * Firebase Cloud Messaging (push notifications).
@@ -12,16 +13,6 @@ const logger = require('./logger');
  */
 let messaging = null;
 
-/**
- * **قولُ فايربيس إنّ مفتاح APNs غائبٌ أو منتهٍ أو لا يطابق التطبيق.**
- *
- * أي أنّ إشعارات الآيفون كلَّها لا تصل، وأندرويد يعمل فيُظنّ الأمرُ
- * بخير. ويُقرأ في أربعة مواضعَ من فروع الإرشاد ومعها السجلّ — وحرفٌ
- * يسقط من إحداها لا يُخطئ ولا يُشتكى منه، وإنّما يُسكِت الإرشادَ الذي
- * يدلّ على العلّة الوحيدة التي لا تُصلَح بشيفرة. فيُسمّى مرّةً.
- */
-exports.APNS_AUTH_ERROR = 'messaging/third-party-auth-error';
-const APNS_AUTH_ERROR = exports.APNS_AUTH_ERROR;
 
 const initFirebase = () => {
   if (messaging) return messaging;
