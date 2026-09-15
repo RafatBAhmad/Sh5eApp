@@ -1,4 +1,5 @@
 const logger = require('./logger');
+const { APNS_AUTH_ERROR } = require('./pushCodes');
 
 /**
  * Firebase Cloud Messaging (push notifications).
@@ -11,6 +12,7 @@ const logger = require('./logger');
  * API works in development and in deployments without Firebase.
  */
 let messaging = null;
+
 
 const initFirebase = () => {
   if (messaging) return messaging;
@@ -52,9 +54,9 @@ exports.sendPush = async ({ tokens, title, body, data = {}, silent = false }) =>
   const fcm = initFirebase();
   // ويُسمّى الامتناعُ كذلك: «لا اعتمادَ لفايربيس» غيرُ «لا جهازَ مسجَّل»،
   // وكلاهما كان يعود صفراً صامتاً لا يُفرَّق بينهما
-  if (!fcm) return { sent: 0, invalidTokens: [], failures: ['no-credentials'] };
+  if (!fcm) return { sent: 0, invalidTokens: [], failures: ['no-credentials'], results: [] };
   if (!tokens || tokens.length === 0) {
-    return { sent: 0, invalidTokens: [], failures: ['no-tokens'] };
+    return { sent: 0, invalidTokens: [], failures: ['no-tokens'], results: [] };
   }
 
   try {
@@ -163,10 +165,25 @@ exports.sendPush = async ({ tokens, title, body, data = {}, silent = false }) =>
 
     const invalidTokens = [];
     const failures = [];
+    /**
+     * **وجوابُ كلِّ رمزٍ على حدة** — لا المجموعَ وحده.
+     *
+     * فالمجموعُ يقول «أُرسل إلى خمسة عشر من أربعين» ولا يقول لصاحب
+     * الهاتف ما يسأل عنه: **أوَصَل إليّ أنا؟** وهو السؤال. ورموزُ
+     * الحساب أجهزةٌ شتّى ومنصّاتٌ شتّى، فقد ينجح أندرويدُه ويفشل
+     * آيفونُه، فيقرأ الرقمَ فيظنّ الخللَ عامّاً أو يظنّه معدوماً.
+     *
+     * فيُردّ لكلّ رمزٍ حالُه، ويختار القارئُ منها ما يعنيه.
+     */
+    const results = [];
     response.responses.forEach((res, idx) => {
-      if (res.success) return;
+      if (res.success) {
+        results.push({ token: tokens[idx], success: true, code: null });
+        return;
+      }
       const code = (res.error && res.error.code) || 'unknown';
       failures.push(code);
+      results.push({ token: tokens[idx], success: false, code });
       if (code === 'messaging/registration-token-not-registered' ||
           code === 'messaging/invalid-registration-token' ||
           code === 'messaging/invalid-argument') {
@@ -191,7 +208,7 @@ exports.sendPush = async ({ tokens, title, body, data = {}, silent = false }) =>
         acc[code] = (acc[code] || 0) + 1;
         return acc;
       }, {});
-      const apns = counts['messaging/third-party-auth-error'] > 0;
+      const apns = counts[APNS_AUTH_ERROR] > 0;
       logger[apns ? 'error' : 'warn'](
         apns
           ? 'FCM refused APNs delivery — check the APNs key in Firebase'
@@ -200,9 +217,9 @@ exports.sendPush = async ({ tokens, title, body, data = {}, silent = false }) =>
       );
     }
 
-    return { sent: response.successCount, invalidTokens, failures };
+    return { sent: response.successCount, invalidTokens, failures, results };
   } catch (error) {
     logger.error('Error sending push notification:', { error: error.message });
-    return { sent: 0, invalidTokens: [], failures: ['exception'] };
+    return { sent: 0, invalidTokens: [], failures: ['exception'], results: [] };
   }
 };

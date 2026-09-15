@@ -13,6 +13,35 @@ const { syncGeneralRoomAsync } = require('../services/chatRooms');
 const logger = require('../utils/logger');
 
 /**
+ * أقصى ما يُحفَظ للحساب من رموز أجهزة — وما زاد يسقط أقدمُه استعمالاً.
+ *
+ * وعشرةٌ سعةٌ لا حدّ: هاتفٌ ولوحٌ وهاتفُ الزوجة وما استُبدل منها. ومن
+ * تجاوزها فإنّما تراكمت عليه رموزُ أجهزةٍ لم تعد بيده.
+ *
+ * **وواحدٌ أدنى الحدّ — والسالبُ يقلب المعنى ولا يُخطئ.** فالحدُّ يدخل
+ * `$slice` سالباً ليُؤخَذ **آخرُ** الرموز؛ فإن جاء سالباً انقلب موجباً
+ * فأُخذ **أوّلُها** — أي يُحفَظ أقدمُ ما سُجِّل ويسقط الهاتفُ الذي بيده
+ * الآن، عكسَ المقصود تماماً وبلا شكوى من أحد.
+ */
+/**
+ * و**الصفرُ كغير المضبوط** — قصداً لا سهواً. فـ`|| 10` تردّه إلى
+ * العشرة، ولو نفذ لَحَدَّه `Math.max(0, 1)` بواحدٍ على كلّ حال: إذ لا
+ * معنى لحسابٍ لا يُحفَظ له رمزٌ واحد — لا تصله إشعاراتُه أبداً. وهو
+ * عُرفُ المستودع في ستّة مواضعَ سواه، فلا يُفرَّد هذا بحكم.
+ */
+const MAX_DEVICE_TOKENS = Math.max(
+  parseInt(process.env.MAX_DEVICE_TOKENS) || 10, 1
+);
+
+/**
+ * أقصى طولٍ لرمز الجهاز — ورمزُ فايربيس دون المئتين حرفاً.
+ *
+ * والخمسُ مئةٍ سعةٌ لِما يُبدّله فايربيس من صيغ، وما جاوزها ليس رمزاً
+ * على حال: يُثقل الوثيقةَ ويُثقل كلَّ إشعارٍ يُرسَل بعده.
+ */
+const MAX_TOKEN_LENGTH = 512;
+
+/**
  * إنشاء Access Token (قصير المدى)
  */
 const generateAccessToken = (id) => {
@@ -568,10 +597,14 @@ exports.logout = async (req, res) => {
       }
     }
 
-    // Remove this device's FCM token (stored on the account owner)
-    if (fcmToken) {
+    // Remove this device's FCM token (stored on the account owner).
+    // ويُشذَّب كما شُذِّب عند التسجيل: المحفوظُ هو المشذَّب، فالنزعُ
+    // بالخام لا يُصيبه
+    if (typeof fcmToken === 'string' && fcmToken.trim() !== '') {
       const ownerId = req.account ? req.account._id : req.user._id;
-      await User.findByIdAndUpdate(ownerId, { $pull: { fcmTokens: fcmToken } });
+      await User.findByIdAndUpdate(
+        ownerId, { $pull: { fcmTokens: fcmToken.trim() } }
+      );
     }
 
     logger.info(`User logged out: ${req.user.id}`);
@@ -644,18 +677,87 @@ exports.registerFcmToken = async (req, res) => {
   try {
     const { fcmToken } = req.body;
 
-    if (!fcmToken) {
+    /**
+     * **ونصّاً لا غير — والأنبوبُ لا يُقوّم ما يُكتب به.**
+     *
+     * كان `$addToSet` يمرّ بتقويم Mongoose على شكل الحقل (`[String]`)،
+     * فما جاء غيرَ نصٍّ رُدّ أو قُوّم. والأنبوبُ (`update pipeline`)
+     * يُكتَب خاماً بلا تقويم — فجسمٌ فيه `{"fcmToken": {...}}` يُكتب
+     * كائناً في مصفوفة الرموز، فيفسد الحقلُ ويرمي `sendPush` بعد حين
+     * على مستخدمٍ لا ذنبَ له.
+     *
+     * فما ضمنه الشكلُ يضمنه الحارسُ بعد أن تُرك الشكل.
+     */
+    if (!fcmToken || typeof fcmToken !== 'string') {
       return res.status(400).json({
         success: false,
         message: 'FCM token مطلوب'
       });
     }
 
+    /**
+     * **ويُشذَّب ويُحَدّ.**
+     *
+     * فالفراغُ وحدَه يمرّ من الحارس أعلاه — `' '` نصٌّ غيرُ فارغ — فيُكتب
+     * رمزاً لا يدلّ على جهاز. ولا حدَّ لطوله كذلك: رمزُ فايربيس دون
+     * المئتين حرفاً، فما جاوز الخمسَ مئةٍ ليس رمزاً على حال — وحفظُه
+     * يُثقل الوثيقةَ ويُثقل كلَّ إشعارٍ يُرسَل بعده.
+     */
+    const token = fcmToken.trim();
+    if (token === '' || token.length > MAX_TOKEN_LENGTH) {
+      return res.status(400).json({
+        success: false,
+        message: 'FCM token غير صالح'
+      });
+    }
+
     // الجهاز يخصّ مالك الحساب — إشعارات كل الملفات تصل لهاتفه
     const ownerId = req.account ? req.account._id : req.user._id;
-    await User.findByIdAndUpdate(ownerId, {
-      $addToSet: { fcmTokens: fcmToken }
-    });
+
+    /**
+     * **ورموزُ الأجهزة تُقلَّم بالحدّ — وكانت تتراكم بلا نهاية.**
+     *
+     * كان `$addToSet` يضيف ولا يُخرج شيئاً، ورمزُ الجهاز يتبدّل: يُعاد
+     * تثبيتُ التطبيق، أو تُمحى بياناتُه، أو يُبنى بناءٌ جديد — فيُولَد
+     * رمزٌ جديدٌ ويبقى القديمُ إلى الأبد. فبلغت في حسابٍ واحدٍ أربعين،
+     * أكثرُها لأجهزةٍ وبناءاتٍ لم تعد موجودة.
+     *
+     * وضررُه ليس في الحجم: كلُّ إشعارٍ يُرسَل إلى الأربعين، فيُثقَل
+     * الإرسالُ ويمتلئ سجلُّ الأعطال بأخطاءِ رموزٍ ميّتة تُخفي ما يهمّ.
+     *
+     * والتقليمُ بالموت وحده لا يكفي (`invalidTokens`): رمزٌ فشل
+     * لعلّةٍ في الإعداد — `third-party-auth-error` مثلاً — ليس ميّتاً
+     * ولا يجوز حذفُه، فيبقى وإن كان لجهازٍ هُجر.
+     *
+     * فيُحفَظ **آخرُ ما استُعمل** منها: يُنزَع الرمزُ إن كان ثمّ يُلحَق
+     * بالآخر ثمّ يُقتصَر على العدد. فالجهازُ الذي يفتح التطبيقَ يتقدّم،
+     * ومن لم يُفتَح منذ عشرة أجهزةٍ يسقط من ذيلها.
+     *
+     * وفي أنبوبٍ واحد (`update pipeline`) لا في أمرين: أمران بينهما
+     * فرجةٌ يقع فيها إقلاعان متزامنان فيُنزَع الرمزُ ولا يُلحَق.
+     */
+    await User.updateOne({ _id: ownerId }, [
+      {
+        $set: {
+          fcmTokens: {
+            $slice: [
+              {
+                $concatArrays: [
+                  {
+                    $filter: {
+                      input: { $ifNull: ['$fcmTokens', []] },
+                      cond: { $ne: ['$$this', token] }
+                    }
+                  },
+                  [token]
+                ]
+              },
+              -MAX_DEVICE_TOKENS
+            ]
+          }
+        }
+      }
+    ]);
 
     res.status(200).json({
       success: true,

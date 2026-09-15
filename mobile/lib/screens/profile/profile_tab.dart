@@ -102,17 +102,48 @@ class _ProfileTabState extends State<ProfileTab> {
       // ويُعاد تسجيلُه قبل السؤال: رمزٌ صدر ولم يبلغ الخادمَ يبدو غياباً
       await push.registerDeviceToken();
 
+      // ويُرسَل رمزُ هذا الجهاز مع السؤال: بلا ذلك يردّ الخادمُ مجموعَ
+      // الحساب كلِّه — «أُرسل إلى خمسة عشر من أربعين» — ولا يقول لصاحب
+      // الهاتف ما يسأل عنه: أوَصَل إليّ أنا؟
       final res = await ApiService().post(
         '/notifications/self-test',
-        const {},
+        {if (fullToken.isNotEmpty) 'fcmToken': fullToken},
         requiresAuth: true,
       );
       final data = res['data'] as Map<String, dynamic>?;
       if (res['success'] == true && data != null) {
+        // **جوابُ هذا الجهاز أوّلاً** — فهو السؤال، وما بعده سياق
+        final mine = data['mine'] as Map<String, dynamic>?;
+        if (mine != null && mine['asked'] == true) {
+          if (mine['known'] != true) {
+            lines.add('• هذا الجهاز: رمزُه لم يبلغ الخادمَ بعدُ');
+          } else if (mine['sent'] == true) {
+            lines.add('• هذا الجهاز: ✅ أُرسل إليه');
+          } else if (mine['code'] != null) {
+            lines.add('• هذا الجهاز: ❌ تعذّر — ${mine['code']}');
+          } else {
+            // ومسجَّلٌ بلا حكم: لم يبلغ الإرسالُ مرحلةَ الأجوبة أصلاً —
+            // لا اعتمادَ للخادم أو تعثّر. والإرشادُ أدناه يقول لِمَ، فلا
+            // يُقال هنا «لم يبلغ الخادم» فيُكذِّب ما تحته
+            lines.add('• هذا الجهاز: رمزُه مسجَّل — ولم يجرِ الإرسالُ');
+          }
+        }
         lines.add('• أجهزةٌ مسجَّلة للحساب: ${data['devices']}');
         lines.add('• أُرسل إلى: ${data['sent']}');
-        final failures = (data['failures'] as List?) ?? const [];
-        if (failures.isNotEmpty) lines.add('• الخطأ: ${failures.join('، ')}');
+        // والأخطاءُ تُعَدّ ولا تُسرَد: خمسةٌ وعشرون سطراً متطابقاً تملأ
+        // الشاشةَ وتُخفي ما تحتها، ومعناها كلِّها معنى سطرٍ واحد.
+        // والعددُ يُقرأ من `failureCounts`، ويُرجَع إلى `failures` لخادمٍ
+        // لم يُحدَّث بعدُ — فالتطبيقُ يسبق الخادمَ إلى الأجهزة
+        final counts = data['failureCounts'] as Map<String, dynamic>?;
+        if (counts != null && counts.isNotEmpty) {
+          lines.add('• تعذّر التسليم إلى:');
+          counts.forEach((code, n) => lines.add('    $code — $n'));
+        } else {
+          final failures = (data['failures'] as List?) ?? const [];
+          if (failures.isNotEmpty) {
+            lines.add('• الخطأ: ${failures.toSet().join('، ')}');
+          }
+        }
         hint = '${data['hint'] ?? ''}';
       } else {
         hint = '${res['message'] ?? 'تعذّر سؤال الخادم'}';
@@ -128,6 +159,9 @@ class _ProfileTabState extends State<ProfileTab> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
+        // وتُمرَّر إن طالت: الشاشةُ الصغيرة كانت تقطع آخرَ السطور —
+        // **وآخرُها هو الإرشاد**، أي الذي يُقرأ الفحصُ كلُّه لأجله
+        scrollable: true,
         title: const Text('فحص الإشعارات'),
         content: Column(
           mainAxisSize: MainAxisSize.min,

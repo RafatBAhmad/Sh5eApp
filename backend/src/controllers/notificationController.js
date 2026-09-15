@@ -5,6 +5,7 @@ const Group = require('../models/Group');
 const Recitation = require('../models/Recitation');
 const { notify } = require('../utils/notify');
 const { sendPush } = require('../utils/push');
+const { APNS_AUTH_ERROR } = require('../utils/pushCodes');
 const { canViewStudent } = require('../utils/studentScope');
 const { formatDateArabic } = require('../utils/dateFormat');
 const logger = require('../utils/logger');
@@ -456,18 +457,108 @@ exports.selfTest = async (req, res) => {
     }
 
     const failures = result.failures || [];
+
+    /**
+     * **وأوّلُ ما يُجاب عنه: أوَصَل إلى هذا الجهاز؟**
+     *
+     * فالسائلُ يسأل عن هاتفه الذي في يده، وكان الجوابُ مجموعَ الحساب
+     * كلِّه: «أُرسل إلى خمسة عشر من أربعين». ورموزُ الحساب أجهزةٌ شتّى
+     * ومنصّاتٌ شتّى تتراكم مع السنين — فقد ينجح أندرويدُه ويفشل آيفونُه،
+     * فيقرأ رقماً فيه نجاحٌ وفشلٌ معاً ولا يدري أيُّهما جهازُه. وقد وقع
+     * هذا: قرأ صاحبُ الدار «فشل خمسة وعشرون» على هاتفٍ وصله الإشعار.
+     *
+     * فيُرسل التطبيقُ رمزَه مع الطلب، ويُلتمَس جوابُه من بين الأجوبة.
+     */
+    const mineToken = String(req.body?.fcmToken || '').trim();
+    let mine = { asked: mineToken !== '', known: false, sent: false, code: null };
+    if (mineToken) {
+      /**
+       * **و«يعرفه الخادم» أن يكون رمزُه في الحساب — لا أن يعود له جواب.**
+       *
+       * فقد لا يعود لأحدٍ جواب: `sendPush` تردّ `results` فارغةً إذا لم
+       * يكن للخادم اعتمادُ فايربيس، أو إذا تعثّر الإرسالُ ورمى. فكان
+       * يُحسَب حينئذٍ «لم يبلغ الخادمَ بعدُ» — **وهو مسجَّلٌ عنده**.
+       *
+       * ويظهر ذلك في الورقة سطرين متناقضين: «رمزُه لم يبلغ الخادم»،
+       * وتحتها «الخادم بلا اعتماد فايربيس — لا إشعارات لأحد». فيُدَلّ
+       * صاحبُه على إعادة التسجيل، وليس في تسجيله علّة. وهو بعينه العيبُ
+       * الذي قام هذا الطلبُ لإصلاحه: جوابانِ عن جهازٍ واحدٍ يتكاذبان.
+       *
+       * فالمعرفةُ من الحساب، والحكمُ من الجواب — وقد يُعرَف ولا يُحكَم
+       * له بشيء: `sent: false` و`code: null`، ويقول الإرشادُ لِمَ.
+       */
+      const registered = tokens.includes(mineToken);
+      const own = (result.results || []).find((r) => r.token === mineToken);
+      if (own) {
+        mine = { asked: true, known: true, sent: own.success, code: own.code };
+      } else if (registered) {
+        mine = { asked: true, known: true, sent: false, code: null };
+      } else {
+        // رمزٌ لم يبلغ الخادمَ بعدُ — لا رمزٌ فاشل. والفرقُ كبير:
+        // هذا عطبٌ في التسجيل، وذاك في التسليم
+        mine = { asked: true, known: false, sent: false, code: 'not-registered' };
+      }
+    }
+
+    /**
+     * والإرشادُ يبدأ بجهاز السائل ثمّ يعمّ — وترتيبُ الفروع هو ترتيبُ
+     * السؤال: ما مسّه، ثمّ ما عمّ الحسابَ كلَّه.
+     */
     let hint = 'وصل الإشعار — إن لم تره فراجع إعدادات النظام لهذا التطبيق.';
     if (failures.includes('no-credentials')) {
       hint = 'الخادم بلا اعتماد فايربيس — لا إشعارات لأحد.';
     } else if (failures.includes('no-tokens')) {
       hint = 'لا رمزَ لهذا الحساب على الخادم — افتح التطبيق بعد السماح '
         + 'بالإشعارات ليُسجَّل، وعلى iOS قد يتأخّر رمزُ APNs لحظات.';
-    } else if (failures.includes('messaging/third-party-auth-error')) {
+    } else if (failures.includes('exception')) {
+      /**
+       * **وتعثُّرُ الإرسال ليس غيابَ رمز — وكان يُقرأ كذلك.**
+       *
+       * فإذا رمى `sendPush` ردّ `results` فارغةً، فلا يجد الرمزُ نفسَه
+       * فيها فيُحسَب «لم يبلغ الخادمَ» — فيُقال لصاحبه: **أعد التسجيل**،
+       * وليس في تسجيله علّة. فيُسمّى العطبُ باسمه ويُقدَّم على الفرع
+       * الذي يقرؤه غيابَ رمز.
+       */
+      hint = 'تعثّر الإرسالُ في الخادم — لا في تسجيل جهازك. أعد الفحصَ '
+        + 'بعد قليل، فإن دام فالعلّةُ في الخادم أو في اتّصاله بفايربيس.';
+    } else if (mine.asked && !mine.known) {
+      hint = 'رمزُ هذا الجهاز لم يبلغ الخادمَ بعدُ — أعد المحاولة بعد '
+        + 'لحظات، وعلى iOS قد يتأخّر رمزُ APNs.';
+    } else if (mine.asked && mine.sent) {
+      // وجهازُه وصله: فما فشل من إخوته لا يعنيه، ويُذكَر ولا يُخوَّف به
+      hint = failures.includes(APNS_AUTH_ERROR)
+        ? 'وصل الإشعارُ إلى هذا الجهاز. وأمّا ما فشل فأجهزةُ آيفون على '
+          + 'الحساب نفسِه: فايربيس يرفض التسليم إلى آبل — مفتاح APNs '
+          + 'غائبٌ أو منتهٍ أو لا يطابق التطبيق.'
+        : 'وصل الإشعار — إن لم تره فراجع إعدادات النظام لهذا التطبيق.';
+    } else if (mine.asked && mine.code === APNS_AUTH_ERROR) {
+      hint = 'فايربيس يرفض التسليم إلى آبل لهذا الجهاز: مفتاح APNs غائبٌ '
+        + 'أو منتهٍ أو لا يطابق التطبيق — يُرفَع من لوحة فايربيس.';
+    } else if (mine.asked && mine.known && !mine.sent && mine.code) {
+      /**
+       * **وجهازُه فشل بعلّةٍ لم تُسمَّ — فلا يُقال له «وصل».**
+       *
+       * وكان يسقط من الفروع كلِّها فيبلغ الجوابَ الأوّل: «وصل الإشعار».
+       * ويقع ذلك كلّما فشل جهازُه بغير رفض آبل **ونجح جهازٌ آخر له** —
+       * فلا `sent === 0` يُمسكه ولا رفضُ آبل. وهو بعينه العيبُ الذي
+       * قام هذا الطلبُ لإصلاحه: جوابٌ عن الحساب يُكذِّب حالَ الجهاز.
+       */
+      hint = `تعذّر إرسالُ الإشعار إلى هذا الجهاز: ${mine.code}`;
+    } else if (failures.includes(APNS_AUTH_ERROR)) {
       hint = 'فايربيس يرفض التسليم إلى آبل: مفتاح APNs غائبٌ أو منتهٍ أو '
         + 'لا يطابق التطبيق — يُرفَع من لوحة فايربيس.';
     } else if (result.sent === 0 && failures.length > 0) {
       hint = 'تعذّر التسليم — انظر رمز الخطأ أدناه.';
     }
+
+    /**
+     * وأسماءُ الأخطاء تُعَدّ ولا تُسرَد: خمسةٌ وعشرون سطراً متطابقاً
+     * تملأ الشاشةَ وتخفي ما تحتها، ومعناها كلِّها معنى سطرٍ واحد.
+     */
+    const failureCounts = failures.reduce((acc, code) => {
+      acc[code] = (acc[code] || 0) + 1;
+      return acc;
+    }, {});
 
     res.status(200).json({
       success: true,
@@ -475,7 +566,9 @@ exports.selfTest = async (req, res) => {
         devices: tokens.length,
         sent: result.sent,
         pruned: result.invalidTokens.length,
-        failures,
+        mine,
+        failures: Object.keys(failureCounts),
+        failureCounts,
         hint
       }
     });
