@@ -131,6 +131,40 @@ describe('مقرّرُ اليوم حين تتزاحم الخطط', () => {
     expect(out[STUDENT].review.planTitle).toBe('خطة الحلقة');
   });
 
+  /**
+   * **وحالُ الدار بعينها**: الطالبُ في حلقتين، والكشفُ كشفُ إحداهما.
+   * فيُملى عليه مقرَّرُ هذه لا مقرَّرُ تلك — وكان يُملى بالقرعة.
+   */
+  it('**وكشفُ الحلقة يُملي مقرَّرَ خطّتها لا خطةَ حلقته الأخرى**', async () => {
+    const docs = [
+      {
+        student: STUDENT, track: 'memorize', plan: 'pOther', group: 'grpB',
+        items: [item(1, 1, 3)]
+      },
+      {
+        student: STUDENT, track: 'memorize', plan: 'pMine', group: 'grpA',
+        items: [item(1, 570, 572)]
+      }
+    ];
+    const plans = [
+      { _id: 'pOther', title: 'خطة الحلقة الأخرى', scope: 'group', group: 'grpB' },
+      { _id: 'pMine', title: 'خطة الحلقة', scope: 'group', group: 'grpA' }
+    ];
+    feed(docs, plans);
+
+    const mine = (await __plannedForStudents('inst', [STUDENT], new Date(), 'grpA'))
+      [STUDENT].memorize;
+    expect(mine.planTitle).toBe('خطة الحلقة');
+    expect(mine.due.label).toContain('570');
+    expect(mine.otherPlans).toBe(1);
+
+    // وكشفُ الحلقة الأخرى يُملي خطّتَها هي
+    feed(docs, plans);
+    const other = (await __plannedForStudents('inst', [STUDENT], new Date(), 'grpB'))
+      [STUDENT].memorize;
+    expect(other.planTitle).toBe('خطة الحلقة الأخرى');
+  });
+
   it('ولا جدولَ فلا مقرَّر', async () => {
     feed([], []);
     const out = await __plannedForStudents('inst', [STUDENT], new Date());

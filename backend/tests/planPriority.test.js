@@ -1,0 +1,153 @@
+/**
+ * **قاعدةُ الدار في تزاحم الخطط — مرّةً واحدةً لقارئَيها.**
+ *
+ * > خطةُ الحلقة عامّةٌ لكلّ من فيها، والفرديةُ خاصّةٌ بصاحبها — وإذا
+ * > تعارضتا فالفرديةُ هي التي تُطبَّق.
+ *
+ * وأخطرُ ما فيها ليس العرضَ بل **التقديم**: كانت جلسةُ حلقةٍ تُقدّم
+ * جداولَ الطالب كلَّها، فمن كان في حلقتين عُلّم في الثانية لقاءٌ لم
+ * يقع — إنجازٌ لم يُنجزه، أو غيابٌ لم يغبه — ولا يظهر ذلك لأحدٍ حتى
+ * يُقرأ تقريرُه فيُرى فيه ما لم يكن.
+ */
+
+const { rankOf, effectivePerTrack } = require('../src/services/planPriority');
+
+const G1 = 'grp-1';
+const G2 = 'grp-2';
+
+const plan = (id, scope, group = null) => ({ _id: id, scope, group, title: id });
+
+/** جدولُ طالبٍ في مسارٍ من خطّة */
+const doc = (id, planId, track = 'memorize', group = null) => ({
+  _id: id, plan: planId, track, group
+});
+
+const planOf = {
+  pS: plan('pS', 'student'),
+  pG1: plan('pG1', 'group', G1),
+  pG2: plan('pG2', 'group', G2),
+  pI: plan('pI', 'institute')
+};
+
+describe('مرتبةُ الخطة', () => {
+  it('الفرديةُ أوّلاً، ثمّ خطةُ هذه الحلقة، ثمّ غيرِها، ثمّ الدار', () => {
+    expect(rankOf(doc('a', 'pS'), planOf.pS, G1)).toBe(0);
+    expect(rankOf(doc('b', 'pG1', 'memorize', G1), planOf.pG1, G1)).toBe(1);
+    expect(rankOf(doc('c', 'pG2', 'memorize', G2), planOf.pG2, G1)).toBe(2);
+    expect(rankOf(doc('d', 'pI'), planOf.pI, G1)).toBe(3);
+  });
+
+  it('وخطةٌ لا تُعرَف تبقى خلف ما يُعرَف ولا تُطرَح', () => {
+    expect(rankOf(doc('e', 'gone'), null, G1)).toBe(4);
+  });
+
+  it('وبلا حلقةٍ في السياق تستوي خطط الحلقات', () => {
+    expect(rankOf(doc('b', 'pG1', 'memorize', G1), planOf.pG1, null)).toBe(2);
+  });
+});
+
+describe('أَولى الجداول بكلّ مسار', () => {
+  it('**الفرديةُ تُطبَّق على خطة الحلقة عند التعارض**', () => {
+    const out = effectivePerTrack(
+      [doc('d1', 'pG1', 'memorize', G1), doc('d2', 'pS')],
+      planOf, G1
+    );
+    expect(out.memorize.plan._id).toBe('pS');
+    expect(out.memorize.others).toBe(1);
+  });
+
+  /**
+   * **والفرديةُ تُخصِّص ما وُضعت له لا ما سكتت عنه.**
+   *
+   * فليس شرطاً أن تكون لكلّ طالبٍ خطةٌ فردية، ولا أن تشمل مساريه: من
+   * وُضعت له في الحفظ وحده يبقى على خطة حلقته في المراجعة.
+   */
+  it('ومن له فرديةٌ في الحفظ وحده بقي على حلقته في المراجعة', () => {
+    const out = effectivePerTrack(
+      [
+        doc('d1', 'pS', 'memorize'),
+        doc('d2', 'pG1', 'memorize', G1),
+        doc('d3', 'pG1', 'review', G1)
+      ],
+      planOf, G1
+    );
+    expect(out.memorize.plan._id).toBe('pS');
+    expect(out.review.plan._id).toBe('pG1');
+  });
+
+  it('**وخطةُ هذه الحلقة تتقدّم على خطة حلقته الأخرى**', () => {
+    const out = effectivePerTrack(
+      [doc('d1', 'pG2', 'memorize', G2), doc('d2', 'pG1', 'memorize', G1)],
+      planOf, G1
+    );
+    expect(out.memorize.plan._id).toBe('pG1');
+
+    // ونفسُها في كشف الحلقة الأخرى تُقدّم خطّتَها هي
+    const other = effectivePerTrack(
+      [doc('d1', 'pG2', 'memorize', G2), doc('d2', 'pG1', 'memorize', G1)],
+      planOf, G2
+    );
+    expect(other.memorize.plan._id).toBe('pG2');
+  });
+
+  it('وخطةُ الحلقة تتقدّم على خطة الدار', () => {
+    const out = effectivePerTrack(
+      [doc('d1', 'pI'), doc('d2', 'pG1', 'memorize', G1)],
+      planOf, G1
+    );
+    expect(out.memorize.plan._id).toBe('pG1');
+  });
+
+  /**
+   * وكان هذا وحده يقلب الجواب: ما تُخرجه قاعدةُ البيانات أوّلاً يفوز.
+   */
+  it('ولا يتبدّل الجوابُ بتبدّل ترتيب الورود', () => {
+    const a = [doc('d1', 'pG1', 'memorize', G1), doc('d2', 'pS')];
+    const first = effectivePerTrack(a, planOf, G1).memorize.plan._id;
+    const second = effectivePerTrack([...a].reverse(), planOf, G1)
+      .memorize.plan._id;
+    expect(second).toBe(first);
+  });
+
+  it('والمتساويان في المرتبة: أقدمُهما إسناداً، ثابتاً لا بالقرعة', () => {
+    const two = [
+      doc('zz', 'pG1', 'memorize', G1),
+      doc('aa', 'pG1', 'memorize', G1)
+    ];
+    expect(effectivePerTrack(two, planOf, G1).memorize.doc._id).toBe('aa');
+    expect(effectivePerTrack([...two].reverse(), planOf, G1).memorize.doc._id)
+      .toBe('aa');
+  });
+
+  it('وواحدٌ لا مزاحمَ له', () => {
+    const out = effectivePerTrack([doc('d1', 'pG1', 'memorize', G1)], planOf, G1);
+    expect(out.memorize.others).toBe(0);
+  });
+
+  it('ولا جدولَ فلا شيء', () => {
+    expect(effectivePerTrack([], planOf, G1)).toEqual({});
+  });
+
+  /**
+   * **وهذا هو الضررُ الذي لا يُرى**: أربعةُ جداولَ للطالب، وجلسةُ حلقةٍ
+   * واحدة. فلا يُقدَّم منها إلّا اثنان — واحدٌ لكلّ مسار — وكانت
+   * تُقدَّم الأربعةُ جميعاً.
+   */
+  it('**ولا يُقدَّم من جداوله إلّا ما ينطبق عليه في هذه الجلسة**', () => {
+    const all = [
+      doc('d1', 'pS', 'memorize'),
+      doc('d2', 'pG1', 'memorize', G1),
+      doc('d3', 'pG2', 'memorize', G2),
+      doc('d4', 'pG2', 'review', G2),
+      doc('d5', 'pG1', 'review', G1)
+    ];
+    const picked = Object.values(effectivePerTrack(all, planOf, G1))
+      .map((e) => e.doc._id);
+
+    expect(picked).toHaveLength(2);
+    expect(picked).toEqual(expect.arrayContaining(['d1', 'd5']));
+    // وجدولا حلقته الأخرى لا يُمَسّان بجلسةٍ لم يحضرها فيها
+    expect(picked).not.toContain('d3');
+    expect(picked).not.toContain('d4');
+  });
+});

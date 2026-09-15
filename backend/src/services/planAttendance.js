@@ -1,4 +1,5 @@
 const PlanProgress = require('../models/PlanProgress');
+const { plansOf, effectivePerTrack } = require('./planPriority');
 const { redistribute } = require('../utils/planDistribution');
 const logger = require('../utils/logger');
 
@@ -125,7 +126,7 @@ async function advanceDocs(docs, { date, status, session } = {}) {
  *
  * @param {Array} records سجلّات الحضور كما وصلت من الشاشة
  */
-async function applySessionToPlans({ institute, date, records = [] } = {}) {
+async function applySessionToPlans({ institute, date, groupId, records = [] } = {}) {
   if (records.length === 0) return { advanced: 0, redistributed: 0 };
 
   const docs = await PlanProgress.find({
@@ -134,6 +135,7 @@ async function applySessionToPlans({ institute, date, records = [] } = {}) {
     isActive: true
   });
 
+  const planOf = await plansOf(docs);
   const byStudent = new Map();
   for (const doc of docs) {
     const key = String(doc.student);
@@ -145,8 +147,24 @@ async function applySessionToPlans({ institute, date, records = [] } = {}) {
   // والحفظُ المتسلسل يجعل زمنَ حفظ الحضور بقدر عدد أهل الحلقة. وكلُّ
   // طالبٍ في `try` خاصّته فلا يُفشل تعثّرُه البقيّة.
   const outcomes = await Promise.all(records.map(async (record) => {
-    const mine = byStudent.get(String(record.studentId));
-    if (!mine || mine.length === 0) return { advanced: 0, redistributed: 0 };
+    const all = byStudent.get(String(record.studentId));
+    if (!all || all.length === 0) return { advanced: 0, redistributed: 0 };
+
+    /**
+     * **ولا يُقدَّم إلّا ما ينطبق عليه في هذه الجلسة.**
+     *
+     * كانت جداولُه كلُّها تُقدَّم: الفرديةُ وخطةُ حلقته وخطةُ حلقته
+     * الأخرى وخطةُ الدار. فمن كان في حلقتين عُلّم في الثانية لقاءٌ لم
+     * يقع — **إنجازٌ لم يُنجزه أو غيابٌ لم يغبه** — لأنّه حضر الأولى.
+     * ومن له فرديةٌ تُخصِّصه مضى معها جدولُ خطة حلقته بمادّةٍ لم
+     * يسمّعها، ثمّ يُقرأ تقريرُه فيه ما لم يكن.
+     *
+     * فيُقدَّم أَولاها بالقاعدة نفسِها التي يُملي بها الكشفُ المقرَّر
+     * (`planPriority`) — فلا يُملى من خطّةٍ ويُعلَّم في أخرى.
+     */
+    const picked = effectivePerTrack(all, planOf, groupId);
+    const mine = Object.values(picked).map((e) => e.doc);
+    if (mine.length === 0) return { advanced: 0, redistributed: 0 };
     try {
       return await advanceDocs(mine, {
         date,

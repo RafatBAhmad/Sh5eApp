@@ -11,6 +11,7 @@ const PlanProgress = require('../models/PlanProgress');
 const StudyPlan = require('../models/StudyPlan');
 const { formatDateArabic } = require('../utils/dateFormat');
 const { applySessionToPlans, sameDay } = require('../services/planAttendance');
+const { plansOf, effectivePerTrack } = require('../services/planPriority');
 
 // مقدار الحفظ/المراجعة وعلامته كما يرسلهما التطبيق — نص مقتضب وعلامة من 100.
 //
@@ -363,6 +364,8 @@ exports.markAttendance = async (req, res) => {
       await applySessionToPlans({
         institute: req.user.institute,
         date: sessionDate,
+        // وجلسةُ هذه الحلقة تُقدّم جدولَ خطّتها لا جدولَ خطة حلقةٍ أخرى
+        groupId: group._id,
         // بالمقادير المُنقّاة لا الخام: العلامة قد تُحتسب من عدد
         // الأخطاء بأوزان الدار، فمن عدّ الأخطاء ولم يكتب رقماً كانت
         // علامتُه تصل السجلَّ ولا تصل بطاقةَ لقائه
@@ -489,57 +492,45 @@ const plannedItem = (item) => {
  * على الحلقة، والحلقةُ على الدار** — ويُسمّى ما وقع الاختيارُ عليه
  * باسمه، ويُخبَر أنّ له غيرَه.
  */
-const PLAN_RANK = { student: 0, group: 1, institute: 2 };
-
-async function plannedForStudents(institute, studentIds, date) {
+async function plannedForStudents(institute, studentIds, date, groupId) {
   const docs = await PlanProgress.find({
     institute,
     student: { $in: studentIds },
     isActive: true
-  }).select('student track items plan').lean();
+  }).select('student track items plan group').lean();
   if (docs.length === 0) return {};
 
-  // أسماءُ الخطط ومراتبُها — تُقرأ مرّةً لا مرّةً لكل جدول
-  const plans = await StudyPlan.find({
-    _id: { $in: [...new Set(docs.map((d) => String(d.plan)))] }
-  }).select('title scope').lean();
-  const planOf = Object.fromEntries(
-    plans.map((p) => [String(p._id), p])
-  );
+  const planOf = await plansOf(docs);
+  const byStudent = new Map();
+  for (const doc of docs) {
+    const key = String(doc.student);
+    if (!byStudent.has(key)) byStudent.set(key, []);
+    byStudent.get(key).push(doc);
+  }
 
   const out = {};
-  for (const doc of docs) {
-    const track = doc.track === 'review' ? 'review' : 'memorize';
-    const items = doc.items || [];
-    // `sameDay` نفسها التي يقيس بها التقديم — لئلّا يعرض الكشفُ لقاءً
-    // ويُعلّم الحفظُ غيرَه لاختلافٍ في حساب اليوم
-    let current = items.find((i) => sameDay(i.sessionDate, date));
-    if (!current) current = items.find((i) => i.status === 'pending');
-    if (!current) continue;
-    const following = items.find(
-      (i) => i.status === 'pending' && i.index > current.index
-    );
+  for (const [key, mine] of byStudent) {
+    const picked = effectivePerTrack(mine, planOf, groupId);
+    for (const [track, entry] of Object.entries(picked)) {
+      const items = entry.doc.items || [];
+      // `sameDay` نفسها التي يقيس بها التقديم — لئلّا يعرض الكشفُ لقاءً
+      // ويُعلّم الحفظُ غيرَه لاختلافٍ في حساب اليوم
+      let current = items.find((i) => sameDay(i.sessionDate, date));
+      if (!current) current = items.find((i) => i.status === 'pending');
+      if (!current) continue;
+      const following = items.find(
+        (i) => i.status === 'pending' && i.index > current.index
+      );
 
-    const plan = planOf[String(doc.plan)] || null;
-    const rank = PLAN_RANK[plan?.scope] ?? 9;
-
-    const key = doc.student.toString();
-    if (!out[key]) out[key] = {};
-    const held = out[key][track];
-    // ومن سبق في المرتبة لا يُدهَس، ويُعَدّ له المزاحِمُ ليُخبَر به
-    if (held && held.rank <= rank) {
-      held.otherPlans = (held.otherPlans || 0) + 1;
-      continue;
+      if (!out[key]) out[key] = {};
+      out[key][track] = {
+        planId: entry.plan ? String(entry.plan._id) : null,
+        planTitle: (entry.plan && entry.plan.title) || '',
+        otherPlans: entry.others,
+        due: plannedItem(current),
+        next: plannedItem(following)
+      };
     }
-    out[key][track] = {
-      rank,
-      // ويُنقَل ما أحصاه السابقُ من مزاحمين — فالمتقدّمُ يرث العدّ
-      otherPlans: (held?.otherPlans || 0) + (held ? 1 : 0),
-      planId: plan ? String(plan._id) : null,
-      planTitle: plan?.title || '',
-      due: plannedItem(current),
-      next: plannedItem(following)
-    };
   }
   return out;
 }
@@ -617,7 +608,8 @@ exports.getAttendanceSheet = async (req, res) => {
     const planned = await plannedForStudents(
       req.user.institute,
       students.map((s) => s._id),
-      sessionDate
+      sessionDate,
+      group._id
     );
 
     const sheet = students.map((s) => {

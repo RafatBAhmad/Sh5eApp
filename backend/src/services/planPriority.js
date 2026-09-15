@@ -1,0 +1,79 @@
+const StudyPlan = require('../models/StudyPlan');
+
+/**
+ * **أيُّ خطةٍ تنطبق على الطالب في هذه الجلسة؟**
+ *
+ * للطالب جداولُ لا جدول، وقاعدةُ الدار فيها واحدة:
+ *
+ * > خطةُ الحلقة عامّةٌ لكلّ من فيها، والفرديةُ خاصّةٌ بصاحبها — وإذا
+ * > تعارضتا **فالفرديةُ هي التي تُطبَّق**. وليس شرطاً أن يكون لكلّ
+ * > طالبٍ خطةٌ فردية: إنّما تُوضَع لمن يُراد له شيءٌ مخصوص.
+ *
+ * وهي مرتَّبةٌ هاهنا مرّةً واحدةً ليقرأها القارئان معاً — كشفُ الحضور
+ * حين يعرض المقرَّر، وتقديمُ الجدول حين يُحفَظ الحضور. **وافتراقُهما
+ * أسوأُ من خطئهما**: أن يُملى على الشيخ مقرَّرُ خطّةٍ ويُعلَّم منجَزاً
+ * في خطّةٍ أخرى.
+ *
+ * **وخطةُ حلقةٍ أخرى ليست كخطة هذه الحلقة.** فالعضو قد ينتسب لحلقتين،
+ * فيكون له جدولان من خطّتَي حلقتيه — وجلسةُ هذه الحلقة لا تُقدّم جدولَ
+ * تلك: حضرها ولم يحضر تلك، وسمّع فيها ما فيها. وكان يُقدَّم الاثنان
+ * معاً، فيُعلَّم في حلقته الأخرى لقاءٌ لم يقع — **يُكتب له إنجازٌ لم
+ * يُنجزه، أو غيابٌ لم يغبه**.
+ */
+
+/** ٠ فردية · ١ خطةُ هذه الحلقة · ٢ خطةُ حلقةٍ أخرى · ٣ خطةُ الدار */
+const rankOf = (doc, plan, groupId) => {
+  const scope = plan && plan.scope;
+  if (scope === 'student') return 0;
+  if (scope === 'group') {
+    const its = doc.group || (plan && plan.group);
+    return groupId && its && String(its) === String(groupId) ? 1 : 2;
+  }
+  if (scope === 'institute') return 3;
+  // خطةٌ لا تُعرَف — تبقى خلف ما يُعرَف ولا تُطرَح
+  return 4;
+};
+
+/** أسماءُ خططٍ ومراتبُها، مقروءةً مرّةً لكلّ الجداول */
+async function plansOf(docs) {
+  const ids = [...new Set(docs.map((d) => String(d.plan)).filter(Boolean))];
+  if (ids.length === 0) return {};
+  const plans = await StudyPlan.find({ _id: { $in: ids } })
+    .select('title scope group').lean();
+  return Object.fromEntries(plans.map((p) => [String(p._id), p]));
+}
+
+/**
+ * أَولى الجداول بكلّ مسارٍ من جداول طالبٍ واحد.
+ *
+ * ويُقرَّر لكلّ مسارٍ على حدة: من له فرديةٌ في الحفظ وحده يبقى على خطة
+ * حلقته في المراجعة — فالفرديةُ تُخصِّص ما وُضعت له لا ما سكتت عنه.
+ *
+ * @returns {Object} `{ memorize?: entry, review?: entry }`
+ *   و`entry` = `{ doc, plan, rank, others }`
+ */
+function effectivePerTrack(docs, planOf, groupId) {
+  const out = {};
+  for (const doc of docs) {
+    const track = doc.track === 'review' ? 'review' : 'memorize';
+    const plan = planOf[String(doc.plan)] || null;
+    const rank = rankOf(doc, plan, groupId);
+    const held = out[track];
+
+    // والمتساويان في المرتبة: يُقدَّم أقدمُهما إسناداً — ترتيبٌ ثابتٌ
+    // لا يتبدّل بتبدّل ما تُخرجه قاعدةُ البيانات
+    if (held) {
+      const older = String(held.doc._id || '') <= String(doc._id || '');
+      if (held.rank < rank || (held.rank === rank && older)) {
+        held.others += 1;
+        continue;
+      }
+      out[track] = { doc, plan, rank, others: held.others + 1 };
+      continue;
+    }
+    out[track] = { doc, plan, rank, others: 0 };
+  }
+  return out;
+}
+
+module.exports = { rankOf, plansOf, effectivePerTrack };
