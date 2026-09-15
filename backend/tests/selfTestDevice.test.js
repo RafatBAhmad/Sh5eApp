@@ -10,7 +10,13 @@
  * ويبقى ما بينهما — وهو موضعُ الحكم — على أصله.
  */
 
-jest.mock('../src/utils/push', () => ({ sendPush: jest.fn() }));
+// **ويُزيَّف الإرسالُ وحدَه**: الرموزُ الثابتة تبقى على أصلها، وإلّا
+// جاء `APNS_AUTH_ERROR` فارغاً فلم يُطابق شيئاً — فتسكت فروعُ الإرشاد
+// كلُّها ولا يُدرى أَسكتت لعيبٍ أم لأنّ الزيفَ ابتلعها
+jest.mock('../src/utils/push', () => ({
+  ...jest.requireActual('../src/utils/push'),
+  sendPush: jest.fn()
+}));
 jest.mock('../src/models/User', () => ({
   findById: jest.fn(),
   updateMany: jest.fn(async () => ({}))
@@ -20,6 +26,13 @@ const { sendPush } = require('../src/utils/push');
 const User = require('../src/models/User');
 const { selfTest } = require('../src/controllers/notificationController');
 
+/**
+ * **ويُكتب الرمزُ هاهنا نصّاً ولا يُقرأ من الشيفرة.**
+ *
+ * فهو عهدٌ مع فايربيس لا اصطلاحٌ لنا: لو قُرئ من مصدره لَتحرّك الطرفان
+ * معاً، فيُبدَّل الرمزُ إلى ما لا تقوله فايربيس ولا يسقط اختبار — وتصمت
+ * فروعُ الإرشاد كلُّها في الإنتاج وحده.
+ */
 const APNS = 'messaging/third-party-auth-error';
 const DEAD = 'messaging/registration-token-not-registered';
 

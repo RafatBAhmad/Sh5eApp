@@ -4,7 +4,7 @@ const User = require('../models/User');
 const Group = require('../models/Group');
 const Recitation = require('../models/Recitation');
 const { notify } = require('../utils/notify');
-const { sendPush } = require('../utils/push');
+const { sendPush, APNS_AUTH_ERROR } = require('../utils/push');
 const { canViewStudent } = require('../utils/studentScope');
 const { formatDateArabic } = require('../utils/dateFormat');
 const logger = require('../utils/logger');
@@ -507,12 +507,12 @@ exports.selfTest = async (req, res) => {
         + 'لحظات، وعلى iOS قد يتأخّر رمزُ APNs.';
     } else if (mine.asked && mine.sent) {
       // وجهازُه وصله: فما فشل من إخوته لا يعنيه، ويُذكَر ولا يُخوَّف به
-      hint = failures.includes('messaging/third-party-auth-error')
+      hint = failures.includes(APNS_AUTH_ERROR)
         ? 'وصل الإشعارُ إلى هذا الجهاز. وأمّا ما فشل فأجهزةُ آيفون على '
           + 'الحساب نفسِه: فايربيس يرفض التسليم إلى آبل — مفتاح APNs '
           + 'غائبٌ أو منتهٍ أو لا يطابق التطبيق.'
         : 'وصل الإشعار — إن لم تره فراجع إعدادات النظام لهذا التطبيق.';
-    } else if (mine.asked && mine.code === 'messaging/third-party-auth-error') {
+    } else if (mine.asked && mine.code === APNS_AUTH_ERROR) {
       hint = 'فايربيس يرفض التسليم إلى آبل لهذا الجهاز: مفتاح APNs غائبٌ '
         + 'أو منتهٍ أو لا يطابق التطبيق — يُرفَع من لوحة فايربيس.';
     } else if (mine.asked && mine.known && !mine.sent) {
@@ -525,7 +525,7 @@ exports.selfTest = async (req, res) => {
        * قام هذا الطلبُ لإصلاحه: جوابٌ عن الحساب يُكذِّب حالَ الجهاز.
        */
       hint = `تعذّر إرسالُ الإشعار إلى هذا الجهاز: ${mine.code}`;
-    } else if (failures.includes('messaging/third-party-auth-error')) {
+    } else if (failures.includes(APNS_AUTH_ERROR)) {
       hint = 'فايربيس يرفض التسليم إلى آبل: مفتاح APNs غائبٌ أو منتهٍ أو '
         + 'لا يطابق التطبيق — يُرفَع من لوحة فايربيس.';
     } else if (result.sent === 0 && failures.length > 0) {

@@ -148,4 +148,27 @@ describe('رموزُ الأجهزة', () => {
     await register('y'.repeat(512)).expect(200);
     expect(await tokensOf()).toEqual(['tok-a', 'y'.repeat(512)]);
   });
+
+  /**
+   * **والخروجُ يرفع رمزَ جهازه — ويشذّبه كما شذّبه التسجيل.**
+   *
+   * فالمحفوظُ مشذَّب، فلو نُزع كما جاء لَما طابق شيئاً: يخرج صاحبُه من
+   * التطبيق ويبقى رمزُه على الحساب، فتُلاحقه إشعاراتُ حسابٍ تركه — وقد
+   * يكون الجهازُ لغيره. ولا يشتكي أحدٌ من هذا: الخروجُ يُجيب ٢٠٠ على
+   * كلّ حال.
+   */
+  it('**والخروجُ ينزع رمزَه مشذَّباً كما حُفظ**', async () => {
+    await register('  tok-out  ').expect(200);
+    await register('tok-stay').expect(200);
+    expect(await tokensOf()).toEqual(['tok-out', 'tok-stay']);
+
+    await request(app)
+      .post('/api/auth/logout')
+      .set('Authorization', `Bearer ${me.token}`)
+      .send({ refreshToken: me.refreshToken, fcmToken: '  tok-out  ' })
+      .expect(200);
+
+    // ويبقى رمزُ الجهاز الآخر: الخروجُ من جهازٍ لا يُصمِت بقيّةَ أجهزته
+    expect(await tokensOf()).toEqual(['tok-stay']);
+  });
 });
