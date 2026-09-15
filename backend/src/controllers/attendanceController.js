@@ -10,6 +10,7 @@ const SessionExcuse = require('../models/SessionExcuse');
 const PlanProgress = require('../models/PlanProgress');
 const { formatDateArabic } = require('../utils/dateFormat');
 const { applySessionToPlans, sameDay } = require('../services/planAttendance');
+const { plansOf, effectivePerTrack } = require('../services/planPriority');
 
 // مقدار الحفظ/المراجعة وعلامته كما يرسلهما التطبيق — نص مقتضب وعلامة من 100.
 //
@@ -362,6 +363,8 @@ exports.markAttendance = async (req, res) => {
       await applySessionToPlans({
         institute: req.user.institute,
         date: sessionDate,
+        // وجلسةُ هذه الحلقة تُقدّم جدولَ خطّتها لا جدولَ خطة حلقةٍ أخرى
+        groupId: group._id,
         // بالمقادير المُنقّاة لا الخام: العلامة قد تُحتسب من عدد
         // الأخطاء بأوزان الدار، فمن عدّ الأخطاء ولم يكتب رقماً كانت
         // علامتُه تصل السجلَّ ولا تصل بطاقةَ لقائه
@@ -478,36 +481,64 @@ const plannedItem = (item) => {
  * ولقاءُ اليوم هو لقاءُ يومه إن كان قد سُجّل حضورُه قبلُ، وإلا فأوّلُ ما
  * لم يقع — كما في `planAttendance` سواءً بسواء، حتى لا يعرض الكشفُ
  * لقاءً ويُقدّم الحفظُ غيرَه.
+ *
+ * **وللطالب جداولُ لا جدول: فردية، وحلقة، ودار.** وكان يُقرأ منها
+ * بمفتاحَي الطالب والمسار، فيدهس آخرُ ما جاء من قاعدة البيانات ما
+ * قبله — **وأيُّها يظهر متروكٌ لترتيبٍ لا يضبطه أحد**. فيقرأ الشيخُ
+ * مقرَّراً لا يدري من أيّ خطةٍ جاء، ويتبدّل بين فتحةٍ وأخرى بلا سبب.
+ *
+ * فتُرتَّب كما ترتّبها الخطةُ نفسُها في سجلّ الطالب: **الفردية تتقدّم
+ * على الحلقة، والحلقةُ على الدار** — ويُسمّى ما وقع الاختيارُ عليه
+ * باسمه، ويُخبَر أنّ له غيرَه.
  */
-async function plannedForStudents(institute, studentIds, date) {
+async function plannedForStudents(institute, studentIds, date, groupId) {
   const docs = await PlanProgress.find({
     institute,
     student: { $in: studentIds },
     isActive: true
-  }).select('student track items').lean();
+  }).select('student track items plan group').lean();
+  if (docs.length === 0) return {};
+
+  const planOf = await plansOf(docs);
+  const byStudent = new Map();
+  for (const doc of docs) {
+    const key = String(doc.student);
+    if (!byStudent.has(key)) byStudent.set(key, []);
+    byStudent.get(key).push(doc);
+  }
 
   const out = {};
-  for (const doc of docs) {
-    const track = doc.track === 'review' ? 'review' : 'memorize';
-    const items = doc.items || [];
-    // `sameDay` نفسها التي يقيس بها التقديم — لئلّا يعرض الكشفُ لقاءً
-    // ويُعلّم الحفظُ غيرَه لاختلافٍ في حساب اليوم
-    let current = items.find((i) => sameDay(i.sessionDate, date));
-    if (!current) current = items.find((i) => i.status === 'pending');
-    if (!current) continue;
-    const following = items.find(
-      (i) => i.status === 'pending' && i.index > current.index
-    );
+  for (const [key, mine] of byStudent) {
+    const picked = effectivePerTrack(mine, planOf, groupId);
+    for (const [track, entry] of Object.entries(picked)) {
+      const items = entry.doc.items || [];
+      // `sameDay` نفسها التي يقيس بها التقديم — لئلّا يعرض الكشفُ لقاءً
+      // ويُعلّم الحفظُ غيرَه لاختلافٍ في حساب اليوم
+      let current = items.find((i) => sameDay(i.sessionDate, date));
+      if (!current) current = items.find((i) => i.status === 'pending');
+      if (!current) continue;
+      const following = items.find(
+        (i) => i.status === 'pending' && i.index > current.index
+      );
 
-    const key = doc.student.toString();
-    if (!out[key]) out[key] = {};
-    out[key][track] = {
-      due: plannedItem(current),
-      next: plannedItem(following)
-    };
+      if (!out[key]) out[key] = {};
+      out[key][track] = {
+        planId: entry.plan ? String(entry.plan._id) : null,
+        planTitle: (entry.plan && entry.plan.title) || '',
+        otherPlans: entry.others,
+        due: plannedItem(current),
+        next: plannedItem(following)
+      };
+    }
   }
   return out;
 }
+
+/**
+ * ويُفتَح للاختبار وحده: ترتيبُ الخطط حكمٌ يُختبَر، وسَوقُه عبر المسار
+ * كلِّه يقتضي قاعدةَ بياناتٍ لِما هو حسابٌ خالص.
+ */
+exports.__plannedForStudents = plannedForStudents;
 
 // @desc    Get a group's attendance sheet for a specific date
 // @route   GET /api/attendance/sheet?groupId=&date=
@@ -576,7 +607,8 @@ exports.getAttendanceSheet = async (req, res) => {
     const planned = await plannedForStudents(
       req.user.institute,
       students.map((s) => s._id),
-      sessionDate
+      sessionDate,
+      group._id
     );
 
     const sheet = students.map((s) => {

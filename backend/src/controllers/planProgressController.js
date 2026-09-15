@@ -275,6 +275,24 @@ const firstPageFor = async (
     : Math.min(604, Math.trunc(from));
 };
 
+/**
+ * **أَرجَعَ «من موضعه» إلى أوّل المصحف؟**
+ *
+ * الخطةُ تقول «يبدأ كلُّ طالبٍ من موضعه»، والموضعُ يُعرَف من محفوظٍ
+ * مسجَّل: ما سجّلته الإدارةُ عند ضمّه، أو ما أتمّه في التطبيق. فإن خلا
+ * الاثنان لم يكن له موضع — **ولا حقلَ بدايةٍ يُرجَع إليه**، لأنّ النموذج
+ * يُخفيه حين تُختار البدايةُ من الموضع. فيبدأ من الصفحة الأولى.
+ *
+ * وهذا صوابٌ لمبتدئٍ حقّاً، **وخطأٌ صامتٌ لمن حفظ ولم يُسجَّل حفظُه** —
+ * والنظامُ لا يفرّق بينهما، فلا يُرَدُّ الإسنادُ ولا يُسكَت عنه: يُسنَد
+ * ويُخبَر صاحبُ الخطة، فالحكمُ له.
+ */
+const startedBlind = async (plan, studentId, cache, startFrom) => {
+  if (startFrom !== 'student') return false;
+  const found = await cachedLastPage(plan.institute, studentId, cache);
+  return !(found.last > 0) && (found.parts || []).length === 0;
+};
+
 /** توليد اللقاءات من إعداداتٍ جاهزة — كمّيةً كانت أم مدَويّة */
 const itemsFor = (cfg) => (isQuantity(cfg)
   ? buildMeetings(cfg)
@@ -416,7 +434,16 @@ const configFor = async (plan, track, studentId, cache) => {
     to: cfg.to,
     pagesPerMeeting: cfg.pagesPerMeeting || 1,
     testsPerPart: cfg.testsPerPart == null ? 4 : cfg.testsPerPart,
-    meetings: cfg.meetings || null
+    meetings: cfg.meetings || null,
+    /**
+     * **ويُحفَظ القصدُ هنا كما يُحفَظ في النمط الكمّي.**
+     *
+     * وكان يسقط من هذا الفرع وحده، فيُقرأ بعد الإسناد `undefined` —
+     * فلا يُعرَف أنّ الخطة أرادت البدءَ من موضع الطالب. وأثرُه أنّ
+     * التنبيهَ الذي قام هذا العملُ لأجله **لا يقع في الجدول المدَويّ
+     * أصلاً**: يبدأ الطالبُ من أوّل المصحف صامتاً كما كان.
+     */
+    startFrom: cfg.startFrom === 'student' ? 'student' : 'plan'
   };
 
   // «من موضع كل طالب»: يُستأنف من موضعه هو، فمن دخل متأخراً لا يُرمى في
@@ -451,6 +478,13 @@ const configFor = async (plan, track, studentId, cache) => {
   }
   return out;
 };
+
+/**
+ * ويُفتحان للاختبار وحدهما: القصدُ المحفوظ وحكمُ «لا موضعَ له» حسابان
+ * خالصان، وسَوقُهما عبر الإسناد كلِّه يقتضي قاعدةَ بيانات.
+ */
+exports.__configFor = configFor;
+exports.__startedBlind = startedBlind;
 
 // @desc    معاينة جدول قبل إسناده — لا تُكتب شيئاً
 // @route   POST /api/plan-progress/preview
@@ -621,6 +655,16 @@ exports.assignPlan = async (req, res) => {
 
     const created = [];
     const skipped = [];
+    /**
+     * **ما وقع ويُخبَر به** — لا ما امتنع.
+     *
+     * فبين النجاح والامتناع منزلةٌ ثالثة: أُسند الجدولُ وتمّ، وفيه شيءٌ
+     * لا يعلمه إلّا صاحبُ الخطة. وأوّلُها أن يُطلَب البدءُ «من موضعه»
+     * فلا يُعرَف له موضع.
+     */
+    const notices = [];
+    // وما أُخبر به عن طالبٍ لا يُعاد عنه في مسارٍ ثانٍ
+    const noticed = new Set();
     // موضعُ الطالب لا يختلف بين المسارين، فيُقرأ مرّةً في الإسناد الواحد
     // بدل مرّتين لكل طالب
     const lastPageCache = new Map();
@@ -660,6 +704,23 @@ exports.assignPlan = async (req, res) => {
             createdBy: req.user._id
           });
           created.push(doc._id);
+          /**
+           * ويُخبَر بما وقع على غير ما ظنّ صاحبُ الخطة — بعد أن يقع.
+           *
+           * **وبالطالب يُعَدّ لا بالمسار**: مَن لا موضعَ له لا موضعَ له
+           * في الحفظ والمراجعة جميعاً، فكان يُدفَع له سطران فيُقرأ
+           * «عشرون» لعشرة طلاب — رقمٌ يُفزع ولا يصدق.
+           */
+          const blindKey = `${studentId}:بدأ من الصفحة ١`;
+          if (!noticed.has(blindKey) && await startedBlind(
+            plan, studentId, lastPageCache, cfg.startFrom
+          )) {
+            noticed.add(blindKey);
+            notices.push({
+              studentId,
+              reason: 'بدأ من الصفحة ١ — لا محفوظَ مسجَّلٌ له'
+            });
+          }
         } catch (error) {
           // الفحص أعلاه ليس ذرّياً مع الإنشاء: إسنادان متزامنان يجتازانه
           // معاً فيسقط أحدهما على الفهرس المانع للتكرار. وهو ليس خطأً
@@ -683,7 +744,7 @@ exports.assignPlan = async (req, res) => {
     res.status(201).json({
       success: true,
       message: `أُسند ${created.length} جدولاً`,
-      data: { created: created.length, skipped }
+      data: { created: created.length, skipped, notices }
     });
   } catch (error) {
     logger.error('Error in assignPlan:', { error: error.message });

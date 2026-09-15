@@ -423,6 +423,14 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                         field: 'review',
                                         rules: _rules,
                                       ),
+                                      // **ومن أيّ خطةٍ جاء المقرَّر.**
+                                      //
+                                      // فللطالب جداولُ لا جدول — فرديةٌ
+                                      // وحلقةٌ ودار — ويُعبَّأ من
+                                      // أَولاها. وبلا اسمها يقرأ الشيخُ
+                                      // مقرَّراً لا يدري من أين، فإن
+                                      // خالف ظنَّه لم يعرف أين يُصلحه
+                                      _PlanSource(plan: entry['plan']),
                                       const SizedBox(height: 10),
                                       Text('واجب الحلقة القادمة',
                                           style: TextStyle(
@@ -797,6 +805,49 @@ class _AssignmentField extends StatelessWidget {
         contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       ),
       onChanged: onChanged,
+    );
+  }
+}
+
+/// اسمُ الخطة التي جاء منها مقرَّرُ اليوم — ومَن زاحمها.
+class _PlanSource extends StatelessWidget {
+  final dynamic plan;
+  const _PlanSource({required this.plan});
+
+  @override
+  Widget build(BuildContext context) {
+    if (plan is! Map) return const SizedBox.shrink();
+    // ويكفي أحدُ المسارين: هما من خطّةٍ واحدةٍ في الغالب، وإن اختلفا
+    // ذُكرا معاً
+    final names = <String>{};
+    var others = 0;
+    for (final track in const ['memorize', 'review']) {
+      final side = plan[track];
+      if (side is! Map) continue;
+      final title = '${side['planTitle'] ?? ''}'.trim();
+      if (title.isNotEmpty) names.add(title);
+      final n = side['otherPlans'];
+      if (n is num && n > others) others = n.toInt();
+    }
+    if (names.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        children: [
+          Icon(Icons.assignment_outlined, size: 12, color: Colors.grey[600]),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              others > 0
+                  ? 'من خطة: ${names.join('، ')} — وله $others خطةٌ أخرى'
+                  : 'من خطة: ${names.join('، ')}',
+              style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
