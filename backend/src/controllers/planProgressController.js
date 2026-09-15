@@ -434,7 +434,16 @@ const configFor = async (plan, track, studentId, cache) => {
     to: cfg.to,
     pagesPerMeeting: cfg.pagesPerMeeting || 1,
     testsPerPart: cfg.testsPerPart == null ? 4 : cfg.testsPerPart,
-    meetings: cfg.meetings || null
+    meetings: cfg.meetings || null,
+    /**
+     * **ويُحفَظ القصدُ هنا كما يُحفَظ في النمط الكمّي.**
+     *
+     * وكان يسقط من هذا الفرع وحده، فيُقرأ بعد الإسناد `undefined` —
+     * فلا يُعرَف أنّ الخطة أرادت البدءَ من موضع الطالب. وأثرُه أنّ
+     * التنبيهَ الذي قام هذا العملُ لأجله **لا يقع في الجدول المدَويّ
+     * أصلاً**: يبدأ الطالبُ من أوّل المصحف صامتاً كما كان.
+     */
+    startFrom: cfg.startFrom === 'student' ? 'student' : 'plan'
   };
 
   // «من موضع كل طالب»: يُستأنف من موضعه هو، فمن دخل متأخراً لا يُرمى في
@@ -469,6 +478,13 @@ const configFor = async (plan, track, studentId, cache) => {
   }
   return out;
 };
+
+/**
+ * ويُفتحان للاختبار وحدهما: القصدُ المحفوظ وحكمُ «لا موضعَ له» حسابان
+ * خالصان، وسَوقُهما عبر الإسناد كلِّه يقتضي قاعدةَ بيانات.
+ */
+exports.__configFor = configFor;
+exports.__startedBlind = startedBlind;
 
 // @desc    معاينة جدول قبل إسناده — لا تُكتب شيئاً
 // @route   POST /api/plan-progress/preview

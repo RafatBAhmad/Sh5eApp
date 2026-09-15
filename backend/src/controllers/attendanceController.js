@@ -8,7 +8,6 @@ const { scoreFromErrors, cleanErrors, rulesOf } = require('../utils/grading');
 const { notify } = require('../utils/notify');
 const SessionExcuse = require('../models/SessionExcuse');
 const PlanProgress = require('../models/PlanProgress');
-const StudyPlan = require('../models/StudyPlan');
 const { formatDateArabic } = require('../utils/dateFormat');
 const { applySessionToPlans, sameDay } = require('../services/planAttendance');
 const { plansOf, effectivePerTrack } = require('../services/planPriority');
