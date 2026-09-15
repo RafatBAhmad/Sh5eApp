@@ -602,6 +602,21 @@ class _PlanFormState extends State<PlanForm> {
         ? '${saved['_id'] ?? saved['id'] ?? ''}'
         : (saved == null ? null : '$saved');
     if ((_studentGroupId ?? '').isEmpty) _studentGroupId = null;
+    /**
+     * **ولا يُعرَض اختيارٌ ليس في القائمة.**
+     *
+     * فقد تتبدّل حلقاتُ الطالب بعد وضع خطته، فتبقى في الخطة حلقةٌ لم
+     * يعد فيها. و`DropdownButtonFormField` يشترط أن تُطابق قيمتُه عنصراً
+     * واحداً من عناصره **فيرمي** إن لم تُطابق — فتنكسر الورقةُ في وجه
+     * الشيخ ولا يُفتَح له المحرّر أصلاً.
+     *
+     * فيُخلى الاختيارُ فيختار من جديد. ولا يُمحى المحفوظُ بذلك: لا
+     * يُرسَل حقلُ الحلقة إلّا إن اختار.
+     */
+    if (_studentGroupId != null &&
+        !groups.any((g) => '${g['id']}' == _studentGroupId)) {
+      _studentGroupId = null;
+    }
     if (_studentGroupId == null && groups.length == 1) {
       _studentGroupId = '${groups.first['id']}';
     }

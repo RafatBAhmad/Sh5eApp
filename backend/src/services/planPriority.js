@@ -43,7 +43,16 @@ const StudyPlan = require('../models/StudyPlan');
  */
 const rankOf = (doc, plan, groupId) => {
   const scope = plan && plan.scope;
-  const its = doc.group || (plan && plan.group);
+  /**
+   * **والخطةُ أَولى بنفسها من نسخةٍ عنها.**
+   *
+   * `doc.group` صورةٌ تُؤخَذ يومَ الإسناد، و`plan.group` هو الأصل. فإذا
+   * صُحِّحت حلقةُ الخطة بعد إسنادها بقيت الصورةُ على ما كانت — فيعمل
+   * التصحيحُ **مقلوباً**: تُطبَّق الفرديةُ في الحلقة التي تُركت،
+   * وتتأخّر في التي صُحِّحت إليها. وذاك يُبطل البابَ الذي فُتح لتصحيحها
+   * أصلاً.
+   */
+  const its = (plan && plan.group) || doc.group;
   const here = groupId && its && String(its) === String(groupId);
 
   if (scope === 'student') {

@@ -136,6 +136,36 @@ function applyWeeklyCount(fields, body = {}, { always = false } = {}) {
 }
 
 /**
+ * **حلقةُ الخطة الفردية** — تُتحقَّق مرّةً واحدةً للإنشاء والتعديل.
+ *
+ * فالفرديةُ تُوضَع لعلاجٍ في موضع، فتُطبَّق في حلقةٍ بعينها. ولا يُسأل
+ * عنها إلّا من كان في أكثر من حلقة — وذلك عند الإنشاء وحده (`guess`):
+ * أمّا في التعديل فمن رفعها رفعها قصداً، فتعمّ حلقاته.
+ *
+ * @returns {Promise<{group: string|null, error?: string}>}
+ */
+async function individualGroup(req, studentId, asked, guess = false) {
+  const wanted = asked ? String(asked) : '';
+  const owner = await User.findById(studentId).select('memberships');
+  const his = owner ? owner.groupIdsFor(req.user.institute) : [];
+
+  if (wanted) {
+    return his.includes(wanted)
+      ? { group: wanted }
+      : { group: null, error: 'هذه الحلقة ليست من حلقات الطالب' };
+  }
+  if (!guess) return { group: null };
+  if (his.length === 1) return { group: his[0] };
+  if (his.length > 1) {
+    return {
+      group: null,
+      error: 'الطالب في أكثر من حلقة — حدّد الحلقة التي تخصّها هذه الخطة'
+    };
+  }
+  return { group: null };
+}
+
+/**
  * من يملك خطةً قائمة — تعديلاً وحذفاً؟
  *
  *   خطة الدار    — مالك الدار والمشرف
@@ -281,27 +311,11 @@ exports.createPlan = async (req, res) => {
        * بلا حلقةٍ فتعمّ — وهما الأكثر، فلا يُثقَل عليهما بسؤالٍ جوابُه
        * معروف.
        */
-      const owner = await User.findById(studentId).select('memberships');
-      const his = owner ? owner.groupIdsFor(req.user.institute) : [];
-      const asked = req.body.group ? String(req.body.group) : '';
-      if (asked) {
-        if (!his.includes(asked)) {
-          return res.status(400).json({
-            success: false,
-            message: 'هذه الحلقة ليست من حلقات الطالب'
-          });
-        }
-        fields.group = asked;
-      } else if (his.length === 1) {
-        fields.group = his[0];
-      } else if (his.length > 1) {
-        return res.status(400).json({
-          success: false,
-          message: 'الطالب في أكثر من حلقة — حدّد الحلقة التي تخصّها هذه الخطة'
-        });
-      } else {
-        fields.group = null;
+      const chosen = await individualGroup(req, studentId, req.body.group, true);
+      if (chosen.error) {
+        return res.status(400).json({ success: false, message: chosen.error });
       }
+      fields.group = chosen.group;
     } else if (fields.scope === 'group') {
       // خطة حلقة كاملة: يضعها شيخها أو إدارة الدار
       const groupId = req.body.group;
@@ -440,21 +454,12 @@ exports.updatePlan = async (req, res) => {
      * تُحوّل خطةً فرديةً إلى خطة حلقة: هي تخصيصُ موضعٍ لا تبديلُ نوع.
      */
     if (plan.scope === 'student' && req.body.group !== undefined) {
-      const asked = req.body.group ? String(req.body.group) : '';
-      if (asked) {
-        const owner = await User.findById(plan.student).select('memberships');
-        const his = owner ? owner.groupIdsFor(req.user.institute) : [];
-        if (!his.includes(asked)) {
-          return res.status(400).json({
-            success: false,
-            message: 'هذه الحلقة ليست من حلقات الطالب'
-          });
-        }
-        fields.group = asked;
-      } else {
-        // وتُرفَع فتعمّ حلقاته — اختيارٌ صريحٌ لا سهو
-        fields.group = null;
+      // ولا يُخمَّن هنا: من رفعها رفعها قصداً، فتعمّ حلقاته
+      const chosen = await individualGroup(req, plan.student, req.body.group);
+      if (chosen.error) {
+        return res.status(400).json({ success: false, message: chosen.error });
       }
+      fields.group = chosen.group;
     }
 
     // و`term` تُدمَج ولا تُستبدَل — انظر `pickPlanFields`
@@ -795,13 +800,12 @@ exports.getStudentPlan = async (req, res) => {
      */
     const studentGroups = student.groupIdsFor(req.user.institute);
 
-    // وأسماءُ حلقاته: يُسأل بها صاحبُ الخطة الفردية عن حلقتها حين
-    // يكون في أكثر من واحدة
-    const groupNames = studentGroups.length > 0
-      ? await Group.find({ _id: { $in: studentGroups } }).select('name').lean()
-      : [];
-
-    const [individual, groupPlans, general] = await Promise.all([
+    const [groupNames, individual, groupPlans, general] = await Promise.all([
+      // أسماءُ حلقاته: يُسأل بها صاحبُ الخطة الفردية عن حلقتها. وتمضي
+      // مع الثلاثة لا قبلها — لا شيءَ فيها يتوقّف عليه
+      studentGroups.length > 0
+        ? Group.find({ _id: { $in: studentGroups } }).select('name').lean()
+        : Promise.resolve([]),
       StudyPlan.find({
         institute: req.user.institute,
         scope: 'student',

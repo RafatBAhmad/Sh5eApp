@@ -663,6 +663,8 @@ exports.assignPlan = async (req, res) => {
      * فلا يُعرَف له موضع.
      */
     const notices = [];
+    // وما أُخبر به عن طالبٍ لا يُعاد عنه في مسارٍ ثانٍ
+    const noticed = new Set();
     // موضعُ الطالب لا يختلف بين المسارين، فيُقرأ مرّةً في الإسناد الواحد
     // بدل مرّتين لكل طالب
     const lastPageCache = new Map();
@@ -702,13 +704,20 @@ exports.assignPlan = async (req, res) => {
             createdBy: req.user._id
           });
           created.push(doc._id);
-          // ويُخبَر بما وقع على غير ما ظنّ صاحبُ الخطة — بعد أن يقع
-          if (await startedBlind(
+          /**
+           * ويُخبَر بما وقع على غير ما ظنّ صاحبُ الخطة — بعد أن يقع.
+           *
+           * **وبالطالب يُعَدّ لا بالمسار**: مَن لا موضعَ له لا موضعَ له
+           * في الحفظ والمراجعة جميعاً، فكان يُدفَع له سطران فيُقرأ
+           * «عشرون» لعشرة طلاب — رقمٌ يُفزع ولا يصدق.
+           */
+          const blindKey = `${studentId}:بدأ من الصفحة ١`;
+          if (!noticed.has(blindKey) && await startedBlind(
             plan, cfg, studentId, lastPageCache, cfg.startFrom
           )) {
+            noticed.add(blindKey);
             notices.push({
               studentId,
-              track,
               reason: 'بدأ من الصفحة ١ — لا محفوظَ مسجَّلٌ له'
             });
           }
