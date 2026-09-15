@@ -56,7 +56,7 @@ describe('مقرّرُ اليوم حين تتزاحم الخطط', () => {
 
   it('**الفرديةُ تتقدّم على خطة الحلقة — ولا يُترَك للترتيب**', async () => {
     twoPlans();
-    const out = await __plannedForStudents('inst', [STUDENT], new Date());
+    const out = await __plannedForStudents('inst', [STUDENT], new Date(), 'grpA');
     const mem = out[STUDENT].memorize;
 
     expect(mem.planTitle).toBe('عم');
@@ -65,7 +65,7 @@ describe('مقرّرُ اليوم حين تتزاحم الخطط', () => {
 
   it('ولا يتبدّل الجوابُ بتبدّل ترتيب قاعدة البيانات', async () => {
     twoPlans();
-    const first = (await __plannedForStudents('inst', [STUDENT], new Date()))[STUDENT];
+    const first = (await __plannedForStudents('inst', [STUDENT], new Date(), 'grpA'))[STUDENT];
 
     // النتيجةُ نفسُها مقلوبةً — وكان هذا وحده يقلب الجواب
     feed(
@@ -78,7 +78,7 @@ describe('مقرّرُ اليوم حين تتزاحم الخطط', () => {
         { _id: 'pS', title: 'عم', scope: 'student' }
       ]
     );
-    const second = (await __plannedForStudents('inst', [STUDENT], new Date()))[STUDENT];
+    const second = (await __plannedForStudents('inst', [STUDENT], new Date(), 'grpA'))[STUDENT];
 
     expect(second.memorize.planTitle).toBe(first.memorize.planTitle);
     expect(second.memorize.due.label).toBe(first.memorize.due.label);
@@ -86,7 +86,7 @@ describe('مقرّرُ اليوم حين تتزاحم الخطط', () => {
 
   it('ويُعَدّ المزاحِمُ ليُخبَر به — لا يُطرَح بصمت', async () => {
     twoPlans();
-    const out = await __plannedForStudents('inst', [STUDENT], new Date());
+    const out = await __plannedForStudents('inst', [STUDENT], new Date(), 'grpA');
     expect(out[STUDENT].memorize.otherPlans).toBe(1);
   });
 
@@ -136,7 +136,7 @@ describe('مقرّرُ اليوم حين تتزاحم الخطط', () => {
       [{ student: STUDENT, track: 'memorize', plan: 'pG', items: [item(1, 5, 7)] }],
       [{ _id: 'pG', title: 'خطة الحلقة', scope: 'group' }]
     );
-    const out = await __plannedForStudents('inst', [STUDENT], new Date());
+    const out = await __plannedForStudents('inst', [STUDENT], new Date(), 'grpA');
     expect(out[STUDENT].memorize.otherPlans).toBe(0);
     expect(out[STUDENT].memorize.planTitle).toBe('خطة الحلقة');
   });
@@ -152,7 +152,7 @@ describe('مقرّرُ اليوم حين تتزاحم الخطط', () => {
         { _id: 'pG', title: 'خطة الحلقة', scope: 'group' }
       ]
     );
-    const out = await __plannedForStudents('inst', [STUDENT], new Date());
+    const out = await __plannedForStudents('inst', [STUDENT], new Date(), 'grpA');
     expect(out[STUDENT].memorize.planTitle).toBe('عم');
     expect(out[STUDENT].review.planTitle).toBe('خطة الحلقة');
   });
@@ -193,7 +193,7 @@ describe('مقرّرُ اليوم حين تتزاحم الخطط', () => {
 
   it('ولا جدولَ فلا مقرَّر', async () => {
     feed([], []);
-    const out = await __plannedForStudents('inst', [STUDENT], new Date());
+    const out = await __plannedForStudents('inst', [STUDENT], new Date(), 'grpA');
     expect(out).toEqual({});
   });
 });

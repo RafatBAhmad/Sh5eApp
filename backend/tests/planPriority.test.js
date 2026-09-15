@@ -10,7 +10,9 @@
  * يُقرأ تقريرُه فيُرى فيه ما لم يكن.
  */
 
-const { rankOf, effectivePerTrack } = require('../src/services/planPriority');
+const {
+  rankOf, effectivePerTrack, effectiveKind
+} = require('../src/services/planPriority');
 
 const G1 = 'grp-1';
 const G2 = 'grp-2';
@@ -196,5 +198,83 @@ describe('أَولى الجداول بكلّ مسار', () => {
     // وجدولا حلقته الأخرى لا يُمَسّان بجلسةٍ لم يحضرها فيها
     expect(picked).not.toContain('d3');
     expect(picked).not.toContain('d4');
+  });
+});
+
+/**
+ * **وشارةُ السجلّ: أيَّ خطّةٍ يتبع؟**
+ *
+ * كانت تُحسَب بالعدّ لا بالقاعدة — «له فرديةٌ فهو يتبع الفردية» — وكان
+ * صواباً يومَ كانت الفرديةُ تعمّ حلقاته. فلمّا صارت خاصّةً بواحدةٍ صار
+ * العدُّ كذباً: من كان في حلقتين وله فرديةٌ في إحداهما يُقال له «يتبع
+ * خطة فردية»، وهو في الأخرى على خطة حلقته. وهو عينُ العطب الذي قام له
+ * هذا العمل، باقياً في شاشةٍ واحدة.
+ */
+describe('أيَّ خطّةٍ يتبع في سجلّه', () => {
+  it('**فرديةٌ في إحدى حلقتيه ← يختلف، وكان يُقال «فردية» قطعاً**', () => {
+    expect(effectiveKind(
+      [plan('pS1', 'student', G1), plan('pG2', 'group', G2)], [G1, G2]
+    )).toBe('mixed');
+  });
+
+  it('وفرديةٌ في حلقته الوحيدة ← فردية', () => {
+    expect(effectiveKind([plan('pS1', 'student', G1)], [G1]))
+      .toBe('individual');
+  });
+
+  it('وفرديةٌ بلا حلقةٍ تعمّ حلقاته كلَّها ← فردية', () => {
+    expect(effectiveKind(
+      [plan('pS', 'student'), plan('pG1', 'group', G1), plan('pG2', 'group', G2)],
+      [G1, G2]
+    )).toBe('individual');
+  });
+
+  it('وخطّتا حلقتيه بلا فردية ← حلقته، لا اختلاف', () => {
+    expect(effectiveKind(
+      [plan('pG1', 'group', G1), plan('pG2', 'group', G2)], [G1, G2]
+    )).toBe('group');
+  });
+
+  /**
+   * فرديةٌ في حلقةٍ فارقها: لا تنطبق عليه في شيء — وخطةُ الدار تنطبق.
+   * فلا يُقال له «يتبع خطة فردية» عن خطّةٍ لا تعمل.
+   */
+  it('**وفرديةٌ في حلقةٍ فارقها ← خطةُ الدار هي العاملة**', () => {
+    expect(effectiveKind(
+      [plan('pS2', 'student', G2), plan('pI', 'institute')], [G1]
+    )).toBe('general');
+  });
+
+  it('ومن لا حلقةَ له وفرديتُه بلا حلقة ← فردية', () => {
+    expect(effectiveKind([plan('pS', 'student')], [])).toBe('individual');
+  });
+
+  it('ولا خطّةَ له ← خطةُ الدار', () => {
+    expect(effectiveKind([], [G1])).toBe('general');
+  });
+
+  /** وحقلُ الحلقة يصل مملوءاً باسمه من `populate` — فلا تنقلب المرتبة */
+  it('وتُقرأ الحلقةُ مملوءةً باسمها كما تُقرأ خاماً', () => {
+    const filled = { _id: 'pS1', scope: 'student', group: { _id: G1, name: 'أ' } };
+    expect(effectiveKind([filled, plan('pG2', 'group', G2)], [G1, G2]))
+      .toBe('mixed');
+    expect(effectiveKind([filled], [G1])).toBe('individual');
+  });
+});
+
+/**
+ * **و`groupId` شرطٌ لا زينة**: إن سقط صار جدولُ حلقة الطالب نفسِه «خطةَ
+ * حلقةٍ أخرى» فتسبقه خطةُ الدار — يُملى المقرَّرُ الخطأ، أو يُعلَّم
+ * اللقاءُ منجَزاً في الجدول الخطأ. فيُرفَض السؤالُ من أصله.
+ */
+describe('لا تُرتَّب الخطط بلا حلقة', () => {
+  it('**نداءٌ بلا حلقةٍ يُرَدّ ولا يُجاب بجوابٍ مقلوب**', () => {
+    expect(() => effectivePerTrack(
+      [doc('d1', 'pG1', 'memorize', G1)], planOf, null
+    )).toThrow(/حلقة/);
+  });
+
+  it('ولو خلت الجداول', () => {
+    expect(() => effectivePerTrack([], planOf, undefined)).toThrow();
   });
 });

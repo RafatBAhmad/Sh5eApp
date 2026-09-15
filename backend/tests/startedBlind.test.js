@@ -104,13 +104,13 @@ describe('حكمُ «لا موضعَ له»', () => {
 
   it('**لا محفوظَ مسجَّلاً ← يُنبَّه**', async () => {
     memorized([]);
-    expect(await startedBlind(plan, {}, STUDENT, new Map(), 'student'))
+    expect(await startedBlind(plan, STUDENT, new Map(), 'student'))
       .toBe(true);
   });
 
   it('وله محفوظٌ ← لا تنبيه، فقد بدأ من موضعه حقّاً', async () => {
     memorized([28, 29, 30]);
-    expect(await startedBlind(plan, {}, STUDENT, new Map(), 'student'))
+    expect(await startedBlind(plan, STUDENT, new Map(), 'student'))
       .toBe(false);
   });
 
@@ -120,15 +120,15 @@ describe('حكمُ «لا موضعَ له»', () => {
    */
   it('ومن بدأ من نقطة الخطة لا يُنبَّه ولو لم يكن له محفوظ', async () => {
     memorized([]);
-    expect(await startedBlind(plan, {}, STUDENT, new Map(), 'plan'))
+    expect(await startedBlind(plan, STUDENT, new Map(), 'plan'))
       .toBe(false);
   });
 
   it('والمحفوظُ يُقرأ مرّةً واحدةً لكلّ طالبٍ في الإسناد', async () => {
     memorized([]);
     const cache = new Map();
-    await startedBlind(plan, {}, STUDENT, cache, 'student');
-    await startedBlind(plan, {}, STUDENT, cache, 'student');
+    await startedBlind(plan, STUDENT, cache, 'student');
+    await startedBlind(plan, STUDENT, cache, 'student');
     expect(User.findById).toHaveBeenCalledTimes(1);
   });
 });

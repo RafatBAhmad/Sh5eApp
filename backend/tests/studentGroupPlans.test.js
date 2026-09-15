@@ -219,3 +219,91 @@ describe('حلقةُ الخطة الفردية', () => {
     expect(res.body.data.group).toBeNull();
   });
 });
+
+/**
+ * **وشارةُ السجلّ: «يتبع خطة فردية» — عن خطّةٍ لا تعمل في نصف حلقاته.**
+ *
+ * كانت تُحسَب بالعدّ: «له فرديةٌ فهو يتبعها». وكان صواباً يومَ كانت
+ * الفرديةُ تعمّ حلقاته كلَّها — فلمّا صارت خاصّةً بواحدةٍ صار العدُّ
+ * كذباً. وهو عينُ العطب الذي قام له هذا العمل، باقياً في شاشةٍ واحدة.
+ */
+describe('شارةُ «أيَّ خطّةٍ يتبع»', () => {
+  let fx;
+  let a;
+  let b;
+
+  const makeGroup = async (name) => Group.create({
+    institute: fx.institute._id || fx.institute.id,
+    name,
+    teacher: fx.teacher.id
+  });
+
+  const makePlan = async (fields) => StudyPlan.create({
+    institute: fx.institute._id || fx.institute.id,
+    period: 'term',
+    isActive: true,
+    createdBy: fx.owner.id,
+    ...fields
+  });
+
+  const enroll = async (groups) => {
+    await User.updateOne(
+      {
+        _id: fx.student.id,
+        'memberships.institute': fx.institute._id || fx.institute.id
+      },
+      { $set: { 'memberships.$.group': null, 'memberships.$.groups': groups } }
+    );
+  };
+
+  const record = async () => {
+    const res = await request(app)
+      .get(`/api/study-plans/student/${fx.student.id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`);
+    expect(res.body.success).toBe(true);
+    return res.body.data;
+  };
+
+  beforeEach(async () => {
+    fx = await createInstituteFixture();
+    a = await makeGroup('حلقة أ');
+    b = await makeGroup('حلقة ب');
+  });
+
+  it('**في حلقتين وفرديتُه في إحداهما ← يختلف، لا «فردية» قطعاً**', async () => {
+    await enroll([a._id, b._id]);
+    await makePlan({ title: 'خطة ب', scope: 'group', group: b._id });
+    await makePlan({
+      title: 'عمّ', scope: 'student', student: fx.student.id, group: a._id
+    });
+    expect((await record()).effective).toBe('mixed');
+  });
+
+  it('وفي حلقةٍ واحدةٍ وفرديتُه فيها ← فردية كما كان', async () => {
+    await enroll([a._id]);
+    await makePlan({ title: 'خطة أ', scope: 'group', group: a._id });
+    await makePlan({
+      title: 'عمّ', scope: 'student', student: fx.student.id, group: a._id
+    });
+    expect((await record()).effective).toBe('individual');
+  });
+
+  it('وفرديتُه في حلقةٍ فارقها ← خطةُ الدار هي العاملة', async () => {
+    await enroll([a._id]);
+    await makePlan({
+      title: 'عمّ', scope: 'student', student: fx.student.id, group: b._id
+    });
+    await makePlan({ title: 'خطة الدار', scope: 'institute' });
+    expect((await record()).effective).toBe('general');
+  });
+
+  /** واسمُ حلقة الفردية يُقرأ معها — بغيره لا يُعرَف **أين** تنطبق */
+  it('وتُردّ الفرديةُ باسم حلقتها', async () => {
+    await enroll([a._id, b._id]);
+    await makePlan({
+      title: 'عمّ', scope: 'student', student: fx.student.id, group: a._id
+    });
+    const [plan] = (await record()).individualPlans;
+    expect(plan.group.name).toBe('حلقة أ');
+  });
+});

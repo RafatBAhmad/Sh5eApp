@@ -9,6 +9,7 @@ const { canViewStudent } = require('../utils/studentScope');
 const { meetingsPerWeek } = require('../utils/planDistribution');
 const { LAST_PAGE } = require('../utils/planSchedule');
 const { halfSteps } = require('../utils/pageLines');
+const { effectiveKind } = require('../services/planPriority');
 
 /** متوسط طول الجزء — به تُترجَم الصفحاتُ أجزاءً في الأهداف الكليّة */
 const PAGES_PER_PART = LAST_PAGE / 30;
@@ -811,7 +812,12 @@ exports.getStudentPlan = async (req, res) => {
         scope: 'student',
         student: studentId,
         isActive: true
-      }).sort({ createdAt: -1 }).lean(),
+      })
+        // واسمُ حلقتها يُقرأ معها: الفرديةُ صارت خاصّةً بحلقة، فيُعرَف
+        // **أين** تنطبق. ولا يُكتفى بحلقاته المردودة أدناه، فقد تبقى
+        // الخطةُ على حلقةٍ فارقها الطالبُ فلا يُوجَد لها اسمٌ فيها
+        .populate('group', 'name')
+        .sort({ createdAt: -1 }).lean(),
       studentGroups.length > 0
         ? StudyPlan.find({
             institute: req.user.institute,
@@ -838,10 +844,10 @@ exports.getStudentPlan = async (req, res) => {
         juzMemorized,
         threshold,
         semesterKind,
-        // الأولوية: فردية ← حلقة ← دار
-        effective: individual.length > 0
-          ? 'individual'
-          : (groupPlans.length > 0 ? 'group' : 'general'),
+        // الأولوية بالقاعدة لا بالعدّ — وقد تختلف باختلاف حلقته
+        effective: effectiveKind(
+          [...individual, ...groupPlans, ...general], studentGroups
+        ),
         individualPlans: individual,
         groupPlans,
         generalPlans: general

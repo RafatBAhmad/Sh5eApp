@@ -220,6 +220,24 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
     final general =
         List<Map<String, dynamic>>.from(d['generalPlans'] ?? const []);
     final effective = '${d['effective']}';
+    final groups = List<Map<String, dynamic>>.from(d['groups'] ?? const []);
+    final groupIds = groups.map((g) => '${g['id']}').toSet();
+
+    /// اسمُ حلقة الخطة — **ولا يُعرَض إلّا حيث يُفيد.**
+    ///
+    /// فصاحبُ الحلقة الواحدة لا يزيده شيئاً، ومن هو في أكثر من واحدةٍ
+    /// هو الفارقُ كلُّه: كان يرى خطّتين تحت عنوانٍ واحدٍ لا يدري أيُّهما
+    /// لأيّ حلقة. ويُعرَض كذلك لحلقةٍ فارقها، فهو خبرُ أنّ الخطة لم تعد
+    /// تنطبق عليه.
+    String? groupOf(Map<String, dynamic> p) {
+      final g = p['group'];
+      if (g is! Map) return null;
+      final name = '${g['name'] ?? ''}';
+      if (name.isEmpty) return null;
+      final gone = !groupIds.contains('${g['_id'] ?? g['id'] ?? ''}');
+      if (groups.length <= 1 && !gone) return null;
+      return gone ? '$name — ليست من حلقاته' : name;
+    }
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -264,11 +282,16 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
                     ),
                     // والشارةُ تسمّي الثلاثةَ لا اثنين: من يتبع حلقتَه
                     // كان يُقال له إنه يتبع الدار
+                    // ومن كان في حلقتين وله فرديةٌ في إحداهما: كان
+                    // يُقال له «يتبع خطة فردية» وهو في الأخرى على خطة
+                    // حلقته. فيُقال إنّه يختلف، ولا يُختار له أحدُ
+                    // الوجهين فيُسكَت عن الآخر
                     Chip(
                       avatar: Icon(
                         switch (effective) {
                           'individual' => Icons.star,
                           'group' => Icons.groups,
+                          'mixed' => Icons.alt_route,
                           _ => Icons.public,
                         },
                         size: 16,
@@ -276,6 +299,7 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
                       label: Text(switch (effective) {
                         'individual' => 'يتبع خطة فردية',
                         'group' => 'يتبع خطة حلقته',
+                        'mixed' => 'يختلف باختلاف حلقته',
                         _ => 'يتبع خطة الدار العامة',
                       }),
                       backgroundColor:
@@ -295,6 +319,7 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
           ...individual.map((p) => _PlanTile(
                 plan: p,
                 highlight: true,
+                groupName: groupOf(p),
                 // الضغطُ يفتحها في المحرّر نفسِه الذي أنشأها
                 onTap: canEdit ? () => _editIndividualPlan(p) : null,
                 onDelete: canEdit ? () => _deleteIndividualPlan(p) : null,
@@ -309,6 +334,7 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
           ...group.map((p) => _PlanTile(
                 plan: p,
                 highlight: effective == 'group',
+                groupName: groupOf(p),
               )),
         ],
 
@@ -360,11 +386,16 @@ class _PlanTile extends StatelessWidget {
 
   /// وللفردية وحدها أيضاً: تُحذف من حيث أُنشئت
   final VoidCallback? onDelete;
+
+  /// حلقتُها، إن كان في ذكرها فائدة — ومن هو في حلقتين لا يُفرّق بين
+  /// خطّتيهما بغيره
+  final String? groupName;
   const _PlanTile({
     required this.plan,
     required this.highlight,
     this.onTap,
     this.onDelete,
+    this.groupName,
   });
 
   @override
@@ -410,6 +441,15 @@ class _PlanTile extends StatelessWidget {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if ((groupName ?? '').isNotEmpty)
+              Text(
+                'حلقة: $groupName',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.primaryColor,
+                ),
+              ),
             Text(
               StudyPlanProvider.periodNames['${plan['period']}'] ??
                   '${plan['period']}',

@@ -41,19 +41,33 @@ const StudyPlan = require('../models/StudyPlan');
  * وتلك لا تنطبق. ولا يُطرَح بالكلّية: من لا جدولَ له سواه فمقرَّرٌ
  * يُراجَع خيرٌ من فراغٍ لا يُفسَّر، ومعه اسمُ خطّته فيُعرَف موضعُه.
  */
-const rankOf = (doc, plan, groupId) => {
+/**
+ * مُعرِّفُ حلقةٍ من أيّ صورةٍ جاءت.
+ *
+ * فحقلُ الحلقة يُقرأ مرّةً خاماً (`ObjectId`) ومرّةً مملوءاً باسمه
+ * (`populate`) — و`String` على الثاني تُخرج `[object Object]`، فلا
+ * يُطابق شيئاً وتنقلب المرتبةُ صامتةً.
+ */
+const idOf = (v) => {
+  if (!v) return null;
+  if (typeof v === 'object' && v._id) return String(v._id);
+  return String(v);
+};
+
+/**
+ * مرتبةُ **خطّةٍ** في حلقةٍ بعينها.
+ *
+ * `fallbackGroup` صورةُ الحلقة المُجمَّدة في الجدول، تُقرأ إن لم تُعرَف
+ * حلقةُ الخطة نفسِها — **والخطةُ أَولى بنفسها من نسخةٍ عنها**: فإذا
+ * صُحِّحت حلقةُ الخطة بعد إسنادها بقيت الصورةُ على ما كانت، فيعمل
+ * التصحيحُ **مقلوباً** — تُطبَّق الفرديةُ في الحلقة التي تُركت وتتأخّر
+ * في التي صُحِّحت إليها، فيبطل البابُ الذي فُتح لتصحيحها أصلاً.
+ */
+const rankOfPlan = (plan, groupId, fallbackGroup = null) => {
   const scope = plan && plan.scope;
-  /**
-   * **والخطةُ أَولى بنفسها من نسخةٍ عنها.**
-   *
-   * `doc.group` صورةٌ تُؤخَذ يومَ الإسناد، و`plan.group` هو الأصل. فإذا
-   * صُحِّحت حلقةُ الخطة بعد إسنادها بقيت الصورةُ على ما كانت — فيعمل
-   * التصحيحُ **مقلوباً**: تُطبَّق الفرديةُ في الحلقة التي تُركت،
-   * وتتأخّر في التي صُحِّحت إليها. وذاك يُبطل البابَ الذي فُتح لتصحيحها
-   * أصلاً.
-   */
-  const its = (plan && plan.group) || doc.group;
-  const here = groupId && its && String(its) === String(groupId);
+  const its = idOf(plan && plan.group) || idOf(fallbackGroup);
+  const where = idOf(groupId);
+  const here = where && its && its === where;
 
   if (scope === 'student') {
     // وفرديةٌ بلا حلقة: من لا حلقةَ له، أو خطةٌ كُتبت قبل أن تُسأل عنها
@@ -65,6 +79,11 @@ const rankOf = (doc, plan, groupId) => {
   // خطةٌ لا تُعرَف — تبقى خلف ما يُعرَف ولا تُطرَح
   return 5;
 };
+
+/** ومرتبةُ **جدولٍ** هي مرتبةُ خطّته، وصورتُه احتياطٌ عند فقدها */
+const rankOf = (doc, plan, groupId) => rankOfPlan(
+  plan, groupId, doc && doc.group
+);
 
 /** أسماءُ خططٍ ومراتبُها، مقروءةً مرّةً لكلّ الجداول */
 async function plansOf(docs) {
@@ -81,10 +100,20 @@ async function plansOf(docs) {
  * ويُقرَّر لكلّ مسارٍ على حدة: من له فرديةٌ في الحفظ وحده يبقى على خطة
  * حلقته في المراجعة — فالفرديةُ تُخصِّص ما وُضعت له لا ما سكتت عنه.
  *
+ * **و`groupId` شرطٌ لا زينة.** فالمرتبةُ كلُّها مبنيّةٌ على «هذه الحلقة»:
+ * إن سقط صار جدولُ حلقة الطالب نفسِه «خطةَ حلقةٍ أخرى» (٣) فتسبقه خطةُ
+ * الدار (٢) — يُملى المقرَّرُ الخطأ، أو أسوأُ: يُعلَّم اللقاءُ منجَزاً في
+ * الجدول الخطأ. وليس ذلك عطباً يُرى في مخرَجٍ فيُراجَع، فلا يُترَك
+ * لتعليقٍ يُقرأ: **يُرفَض السؤالُ من أصله** فينكشف عند أوّل نداءٍ ناقص.
+ *
+ * @param {string|Object} groupId الحلقةُ التي يُسأل عنها — **مطلوبة**
  * @returns {Object} `{ memorize?: entry, review?: entry }`
  *   و`entry` = `{ doc, plan, rank, others }`
  */
 function effectivePerTrack(docs, planOf, groupId) {
+  if (!groupId) {
+    throw new Error('effectivePerTrack: لا تُرتَّب الخطط بلا حلقةٍ يُسأل عنها');
+  }
   const out = {};
   for (const doc of docs) {
     const track = doc.track === 'review' ? 'review' : 'memorize';
@@ -108,4 +137,52 @@ function effectivePerTrack(docs, planOf, groupId) {
   return out;
 }
 
-module.exports = { rankOf, plansOf, effectivePerTrack };
+/**
+ * **وأيَّ خطّةٍ يتبع الطالبُ في سجلّه؟ — وقد يختلف باختلاف حلقته.**
+ *
+ * شارةُ السجلّ كانت تُحسَب بالعدّ لا بالقاعدة: «له فرديةٌ فهو يتبع
+ * الفردية». وكان صواباً يومَ كانت الفرديةُ تعمّ حلقاته كلَّها — فلمّا
+ * صارت خاصّةً بواحدةٍ صار العدُّ كذباً: من كان في حلقتين وله فرديةٌ في
+ * إحداهما يُقال له «يتبع خطة فردية»، وهو في الأخرى على خطة حلقته.
+ *
+ * وهو عينُ العطب الذي قام له هذا العمل، باقياً في شاشةٍ واحدة. فيُحسَب
+ * بالقاعدة نفسِها: يُنظَر في كلّ حلقةٍ من حلقاته أيُّ خطّةٍ تُقدَّم،
+ * فإن اتّفقت حلقاتُه على نوعٍ فهو، وإن اختلفت فـ`mixed` — **يُقال له
+ * إنّه يختلف، لا يُختار له أحدُ الوجهين فيُسكَت عن الآخر**.
+ *
+ * ومن لا حلقةَ له يُسأل مرّةً بلا حلقة: فتعمّ فرديتُه إن كانت بلا
+ * حلقة، وتتأخّر إن كانت مخصوصةً بحلقةٍ فارقَها.
+ *
+ * @param {Array} plans خططُه جميعاً — فرديةً وحلقةً وداراً
+ * @param {Array} groupIds حلقاتُه، وقد تخلو
+ * @returns {'individual'|'group'|'general'|'mixed'}
+ */
+function effectiveKind(plans, groupIds) {
+  const nameOf = (scope) => {
+    if (scope === 'student') return 'individual';
+    if (scope === 'group') return 'group';
+    return 'general';
+  };
+  // ومن لا حلقةَ له: سؤالٌ واحدٌ بلا حلقة
+  const where = (groupIds && groupIds.length > 0) ? groupIds : [null];
+  const kinds = new Set();
+
+  for (const gid of where) {
+    let best = null;
+    for (const plan of (plans || [])) {
+      const rank = rankOfPlan(plan, gid);
+      // والمرتبةُ تُعيّن النطاقَ وحدَه: لا مرتبتانِ لنطاقٍ واحدٍ في
+      // حلقةٍ واحدة، فلا يُحتاج إلى فضِّ تساوٍ هاهنا
+      if (!best || rank < best.rank) best = { rank, scope: plan.scope };
+    }
+    if (best) kinds.add(nameOf(best.scope));
+  }
+
+  if (kinds.size === 0) return 'general';
+  if (kinds.size === 1) return [...kinds][0];
+  return 'mixed';
+}
+
+module.exports = {
+  rankOf, rankOfPlan, plansOf, effectivePerTrack, effectiveKind
+};

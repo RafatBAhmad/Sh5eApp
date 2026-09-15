@@ -287,7 +287,7 @@ const firstPageFor = async (
  * والنظامُ لا يفرّق بينهما، فلا يُرَدُّ الإسنادُ ولا يُسكَت عنه: يُسنَد
  * ويُخبَر صاحبُ الخطة، فالحكمُ له.
  */
-const startedBlind = async (plan, cfg, studentId, cache, startFrom) => {
+const startedBlind = async (plan, studentId, cache, startFrom) => {
   if (startFrom !== 'student') return false;
   const found = await cachedLastPage(plan.institute, studentId, cache);
   return !(found.last > 0) && (found.parts || []).length === 0;
@@ -713,7 +713,7 @@ exports.assignPlan = async (req, res) => {
            */
           const blindKey = `${studentId}:بدأ من الصفحة ١`;
           if (!noticed.has(blindKey) && await startedBlind(
-            plan, cfg, studentId, lastPageCache, cfg.startFrom
+            plan, studentId, lastPageCache, cfg.startFrom
           )) {
             noticed.add(blindKey);
             notices.push({
