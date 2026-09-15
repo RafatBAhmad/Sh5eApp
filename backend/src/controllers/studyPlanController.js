@@ -9,6 +9,7 @@ const { canViewStudent } = require('../utils/studentScope');
 const { meetingsPerWeek } = require('../utils/planDistribution');
 const { LAST_PAGE } = require('../utils/planSchedule');
 const { halfSteps } = require('../utils/pageLines');
+const { effectiveKind } = require('../services/planPriority');
 
 /** متوسط طول الجزء — به تُترجَم الصفحاتُ أجزاءً في الأهداف الكليّة */
 const PAGES_PER_PART = LAST_PAGE / 30;
@@ -133,6 +134,86 @@ function applyWeeklyCount(fields, body = {}, { always = false } = {}) {
     totalMeetings: fields.term.totalMeetings
   });
   fields.term.meetingsPerWeek = derived ? derived.perWeek : null;
+}
+
+/**
+ * **حلقةُ الخطة الفردية** — تُتحقَّق مرّةً واحدةً للإنشاء والتعديل.
+ *
+ * فالفرديةُ تُوضَع لعلاجٍ في موضع، فتُطبَّق في حلقةٍ بعينها. ولا يُسأل
+ * عنها إلّا من كان في أكثر من حلقة — وذلك عند الإنشاء وحده (`guess`):
+ * أمّا في التعديل فمن رفعها رفعها قصداً، فتعمّ حلقاته.
+ *
+ * **ولا يخصّ الشيخُ إلّا حلقةً يعلّمها.**
+ *
+ * فـ`canViewStudent` يأذن للشيخ في الطالب إن جمعته به **حلقةٌ واحدة**،
+ * ثمّ لا يُسأل بعد ذلك عن الحلقة التي خصّها. فالطالبُ في حلقتَي شيخين،
+ * ويضع أحدُهما فرديةً في حلقة الآخر — والفرديةُ أَولى من خطة الحلقة
+ * (٠ قبل ١)، فتُبدَّل مقرَّراتُ جلسةٍ لا يحضرها واضعُها ولا يعلم بها
+ * صاحبُها. وهو حارسٌ قائمٌ في فرع «خطة الحلقة» من هذا الملفّ نفسِه
+ * (`group.teacher`)، سقط من هذا الفرع.
+ *
+ * فتُقسَم حلقاتُ الطالب قسمين: ما هي حلقاتُه (`his`) — وبها يُعرَف أنّ
+ * الحلقة المطلوبة له أصلاً — وما يجوز لهذا الطالب أن تُخَصّ به
+ * (`allowed`). وهما للمدير والمشرف سواء.
+ *
+ * @returns {Promise<{group: string|null, error?: string, status?: number}>}
+ *   و`status` رمزُ الردّ: ٤٠٣ منعاً، وإلّا ٤٠٠ لنقصٍ في الطلب
+ */
+async function individualGroup(req, studentId, asked, guess = false) {
+  const wanted = asked ? String(asked) : '';
+  const owner = await User.findById(studentId).select('memberships');
+  const his = owner ? owner.groupIdsFor(req.user.institute) : [];
+
+  // وحلقاتُ الشيخ تُقرأ له وحده: المدير والمشرف يخصّان بأيّ حلقةٍ للطالب
+  let allowed = his;
+  if (!['super_admin', 'admin'].includes(req.user.role)) {
+    const taught = await Group.find({
+      institute: req.user.institute,
+      teacher: req.user._id
+    }).select('_id').lean();
+    const ids = new Set(taught.map((g) => String(g._id)));
+    allowed = his.filter((g) => ids.has(g));
+  }
+
+  if (wanted) {
+    if (!his.includes(wanted)) {
+      return { group: null, error: 'هذه الحلقة ليست من حلقات الطالب' };
+    }
+    return allowed.includes(wanted)
+      ? { group: wanted }
+      : { group: null, status: 403, error: 'تخصّ الخطةَ بحلقةٍ تعلّمها أنت' };
+  }
+  /**
+   * ورفعُها تُعمِّمها في حلقاته كلِّها — وهو أوسعُ من التخصيص لا أضيق.
+   * فلا يرفعها إلّا من له في حلقاته كلِّها ما له في واحدة، وإلّا كان
+   * المنعُ من تخصيص حلقةٍ إذناً بالحلول محلَّ خطّتها وخطّةِ غيرها.
+   */
+  if (!guess) {
+    if (allowed.length < his.length) {
+      return {
+        group: null, status: 403,
+        error: 'لا تُعمَّم الخطة على حلقةٍ لا تعلّمها'
+      };
+    }
+    return { group: null };
+  }
+  // ومن لا حلقةَ له: تبقى خطتُه بلا حلقةٍ فتعمّ — ولا خطةَ حلقةٍ تُزاحَم
+  if (his.length === 0) return { group: null };
+  /**
+   * وله حلقاتٌ ليس فيها ما يعلّمه هذا الشيخ — ولا يُترَك بلا حلقة:
+   * الفرديةُ بلا حلقةٍ تعمّ حلقاته كلَّها، فيكون المنعُ من التخصيص
+   * إذناً بما هو أوسعُ منه.
+   */
+  if (allowed.length === 0) {
+    return {
+      group: null, status: 403, error: 'تخصّ الخطةَ بحلقةٍ تعلّمها أنت'
+    };
+  }
+  if (allowed.length === 1) return { group: allowed[0] };
+  return {
+    group: null,
+    error: 'الطالب في أكثر من حلقة — حدّد الحلقة التي تخصّها هذه الخطة'
+  };
 }
 
 /**
@@ -266,6 +347,29 @@ exports.createPlan = async (req, res) => {
       }
       fields.student = studentId;
       fields.semesterKind = 'any';
+
+      /**
+       * **وللخطة الفردية حلقتُها.**
+       *
+       * فالفرديةُ تُوضَع لعلاجٍ في موضع: «هذا متقدّمٌ على حلقته» —
+       * وحلقةٌ بعينها هي التي رُئي فيها التفاوت. وكانت تحلّ محلّ خطط
+       * حلقاته **كلِّها**، فمن كان في حلقتين عُطّلت خطّتاهما معاً،
+       * ومضى جدولُه الفرديُّ خطوتين في الأسبوع إن التقى بهما — فيُستهلَك
+       * فصلُه في نصف مدّته وتُحسَب سرعتُه على غير وجهها.
+       *
+       * ولا يُسأل عنها إلّا من كان في أكثر من حلقة: صاحبُ الحلقة
+       * الواحدة تُؤخَذ حلقتُه بلا سؤال، ومن لا حلقةَ له تبقى خطتُه
+       * بلا حلقةٍ فتعمّ — وهما الأكثر، فلا يُثقَل عليهما بسؤالٍ جوابُه
+       * معروف.
+       */
+      const chosen = await individualGroup(req, studentId, req.body.group, true);
+      if (chosen.error) {
+        // منعٌ (٤٠٣) أو نقصٌ في الطلب (٤٠٠) — ولا يُسوّى بينهما: الأولُ
+        // لا يُصلحه إعادةُ الإرسال بحقلٍ زائد
+        return res.status(chosen.status || 400)
+          .json({ success: false, message: chosen.error });
+      }
+      fields.group = chosen.group;
     } else if (fields.scope === 'group') {
       // خطة حلقة كاملة: يضعها شيخها أو إدارة الدار
       const groupId = req.body.group;
@@ -392,6 +496,28 @@ exports.updatePlan = async (req, res) => {
     // حلقته، ثم تُحفَظ عامّةً — وهو ما يمنعه الإنشاء صراحةً. ولا حاجةَ
     // إليه أصلاً: تبديلُ النطاق يُيتّم جداولَ الطلاب المسنَدة إليها.
     delete fields.scope;
+
+    /**
+     * **وحلقةُ الخطة الفردية تُبدَّل بعد إنشائها.**
+     *
+     * فخططٌ كُتبت قبل أن تُسأل عن حلقتها تبقى بلا واحدة، فتعمّ حلقات
+     * صاحبها كلَّها. ولولا هذا الباب لَما استقامت إلّا بحذفها وإعادة
+     * كتابتها — وفيها جداولُ طلابٍ تُطفَأ بحذفها.
+     *
+     * والنطاقُ لا يُبدَّل (`delete fields.scope`)، فالحلقةُ هنا لا
+     * تُحوّل خطةً فرديةً إلى خطة حلقة: هي تخصيصُ موضعٍ لا تبديلُ نوع.
+     */
+    if (plan.scope === 'student' && req.body.group !== undefined) {
+      // ولا يُخمَّن هنا: من رفعها رفعها قصداً، فتعمّ حلقاته
+      const chosen = await individualGroup(req, plan.student, req.body.group);
+      if (chosen.error) {
+        // منعٌ (٤٠٣) أو نقصٌ في الطلب (٤٠٠) — ولا يُسوّى بينهما: الأولُ
+        // لا يُصلحه إعادةُ الإرسال بحقلٍ زائد
+        return res.status(chosen.status || 400)
+          .json({ success: false, message: chosen.error });
+      }
+      fields.group = chosen.group;
+    }
 
     // و`term` تُدمَج ولا تُستبدَل — انظر `pickPlanFields`
     if (fields.term) {
@@ -716,22 +842,47 @@ exports.getStudentPlan = async (req, res) => {
     ].filter((n) => Number.isInteger(n) && n >= 1 && n <= 30)).size;
     const semesterKind = juzMemorized >= threshold ? 'atOrAbove' : 'below';
 
-    const studentGroup = student.membershipFor(req.user.institute)?.group || null;
+    /**
+     * **حلقاتُ الطالب كلُّها — وكان يُقرأ منها واحدة.**
+     *
+     * `membership.group` هو الحقلُ القديم، يومَ كان العضو في حلقةٍ
+     * واحدة. ثمّ صار `groups` — وبقيت القراءةُ هنا على الأوّل وحده.
+     *
+     * فمن انتُقل إلى حلقةٍ جديدة يبقى `group` مشيراً إلى القديمة، فيُعرَض
+     * في سجلّه **خطةُ حلقةٍ ليست حلقتَه**: يقرأ اسماً غيرَ الذي يراه في
+     * صفحة الحلقة، ويظنّ خطةً حُذفت قد بقيت. ومن هو في حلقتين لا يرى
+     * إلّا خطةَ واحدةٍ منهما.
+     *
+     * و`groupIdsFor` تقرأ الحقلين معاً — وهي قراءةُ بقيّة المستودع.
+     */
+    const studentGroups = student.groupIdsFor(req.user.institute);
 
-    const [individual, groupPlans, general] = await Promise.all([
+    const [groupNames, individual, groupPlans, general] = await Promise.all([
+      // أسماءُ حلقاته: يُسأل بها صاحبُ الخطة الفردية عن حلقتها. وتمضي
+      // مع الثلاثة لا قبلها — لا شيءَ فيها يتوقّف عليه
+      studentGroups.length > 0
+        ? Group.find({ _id: { $in: studentGroups } }).select('name').lean()
+        : Promise.resolve([]),
       StudyPlan.find({
         institute: req.user.institute,
         scope: 'student',
         student: studentId,
         isActive: true
-      }).sort({ createdAt: -1 }).lean(),
-      studentGroup
+      })
+        // واسمُ حلقتها يُقرأ معها: الفرديةُ صارت خاصّةً بحلقة، فيُعرَف
+        // **أين** تنطبق. ولا يُكتفى بحلقاته المردودة أدناه، فقد تبقى
+        // الخطةُ على حلقةٍ فارقها الطالبُ فلا يُوجَد لها اسمٌ فيها
+        .populate('group', 'name')
+        .sort({ createdAt: -1 }).lean(),
+      studentGroups.length > 0
         ? StudyPlan.find({
             institute: req.user.institute,
             scope: 'group',
-            group: studentGroup,
+            group: { $in: studentGroups },
             isActive: true
-          }).sort({ period: 1 }).lean()
+          })
+            .populate('group', 'name')
+            .sort({ period: 1 }).lean()
         : Promise.resolve([]),
       StudyPlan.find({
         institute: req.user.institute,
@@ -745,13 +896,14 @@ exports.getStudentPlan = async (req, res) => {
       success: true,
       data: {
         student: { id: student._id, name: student.name },
+        groups: groupNames.map((g) => ({ id: String(g._id), name: g.name })),
         juzMemorized,
         threshold,
         semesterKind,
-        // الأولوية: فردية ← حلقة ← دار
-        effective: individual.length > 0
-          ? 'individual'
-          : (groupPlans.length > 0 ? 'group' : 'general'),
+        // الأولوية بالقاعدة لا بالعدّ — وقد تختلف باختلاف حلقته
+        effective: effectiveKind(
+          [...individual, ...groupPlans, ...general], studentGroups
+        ),
         individualPlans: individual,
         groupPlans,
         generalPlans: general

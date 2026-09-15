@@ -109,6 +109,10 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
       final ok = await provider.assignPlan('${plan['_id']}',
           groupId: widget.groupId);
       if (!mounted) return;
+      if (ok && provider.lastAssignNotices.isNotEmpty) {
+        await _showAssignNotices(provider.lastAssignNotices);
+        return;
+      }
       showAppSnackBar(context,
           ok ? 'أُسند الجدول' : provider.error ?? 'تعذّر الإسناد',
           isError: !ok);
@@ -179,9 +183,52 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
     final ok = await provider.assignPlan('${plan['_id']}',
         studentIds: picked.toList());
     if (!mounted) return;
+    if (ok && provider.lastAssignNotices.isNotEmpty) {
+      await _showAssignNotices(provider.lastAssignNotices);
+      return;
+    }
     showAppSnackBar(context,
         ok ? 'أُسند الجدول لـ${picked.length}' : provider.error ?? 'تعذّر الإسناد',
         isError: !ok);
+  }
+
+  /// **ما وقع في الإسناد ويُخبَر به** — ورقةٌ لا شريطٌ يمرّ.
+  ///
+  /// فالشريطُ يزول في ثانيتين، وهذا خبرٌ يُبنى عليه قرار: أن يُسجَّل
+  /// محفوظُ الطالب ثمّ يُعاد التوليد، أو أن يُترك جدولُه من أوّل المصحف
+  /// عن عِلم. فيبقى حتى يُغلقه صاحبُه.
+  Future<void> _showAssignNotices(List<String> notices) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('أُسند الجدول — وفيه ما يُنظر فيه'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final n in notices)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text('• $n', style: const TextStyle(fontSize: 13)),
+              ),
+            const SizedBox(height: 8),
+            const Text(
+              'ويُعرَف موضعُ الطالب من محفوظه المسجَّل: ما تُسجّله الإدارة '
+              'عند ضمّه، أو ما أتمّه في التطبيق. فإن سجّلتَه ثمّ أعدتَ '
+              'توليد الجدول بدأ من موضعه.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('حسناً'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _delete(Map<String, dynamic> plan) async {
@@ -473,12 +520,21 @@ class PlanForm extends StatefulWidget {
   /// فلا تُطلَب من الخادم مرّةً ثانية.
   final List<Map<String, dynamic>>? parentPlans;
 
+  /// **حلقاتُ الطالب** — تُسأل عنها الخطةُ الفردية.
+  ///
+  /// فالفرديةُ خاصّةٌ بحلقةٍ بعينها: تُوضَع لعلاجٍ في موضع، فتُطبَّق
+  /// هناك وتبقى حلقتُه الأخرى على خطّتها. **ولا يُسأل إلّا من كان في
+  /// أكثر من واحدة**: صاحبُ الحلقة الواحدة تُؤخَذ حلقتُه بلا سؤال —
+  /// وهم الأكثر، فلا يُثقَل عليهم بسؤالٍ جوابُه معروف.
+  final List<Map<String, dynamic>>? studentGroups;
+
   const PlanForm({
     super.key,
     this.groupId,
     this.studentId,
     this.existing,
     this.parentPlans,
+    this.studentGroups,
   });
 
   @override
@@ -504,6 +560,9 @@ class _PlanFormState extends State<PlanForm> {
   /// خطة الدار التي تُشتقّ منها هذه — لخطط الحلقات
   String? _parentId;
   List<Map<String, dynamic>> _termPlans = const [];
+
+  /// حلقةُ الخطة الفردية — تُخصِّصها بحلقةٍ من حلقات الطالب
+  String? _studentGroupId;
 
   String _period = 'weekly';
   String _kind = 'any';
@@ -534,7 +593,33 @@ class _PlanFormState extends State<PlanForm> {
   @override
   void initState() {
     super.initState();
+    final groups = widget.studentGroups ?? const [];
     final plan = widget.existing;
+    // حلقتُها المحفوظة، وإلّا حلقتُه الوحيدة — ولا يبقى السؤالُ إلّا
+    // لمن كان في أكثر من واحدة
+    final saved = plan == null ? null : plan['group'];
+    _studentGroupId = saved is Map
+        ? '${saved['_id'] ?? saved['id'] ?? ''}'
+        : (saved == null ? null : '$saved');
+    if ((_studentGroupId ?? '').isEmpty) _studentGroupId = null;
+    /**
+     * **ولا يُعرَض اختيارٌ ليس في القائمة.**
+     *
+     * فقد تتبدّل حلقاتُ الطالب بعد وضع خطته، فتبقى في الخطة حلقةٌ لم
+     * يعد فيها. و`DropdownButtonFormField` يشترط أن تُطابق قيمتُه عنصراً
+     * واحداً من عناصره **فيرمي** إن لم تُطابق — فتنكسر الورقةُ في وجه
+     * الشيخ ولا يُفتَح له المحرّر أصلاً.
+     *
+     * فيُخلى الاختيارُ فيختار من جديد. ولا يُمحى المحفوظُ بذلك: لا
+     * يُرسَل حقلُ الحلقة إلّا إن اختار.
+     */
+    if (_studentGroupId != null &&
+        !groups.any((g) => '${g['id']}' == _studentGroupId)) {
+      _studentGroupId = null;
+    }
+    if (_studentGroupId == null && groups.length == 1) {
+      _studentGroupId = '${groups.first['id']}';
+    }
     if (plan != null) {
       _titleC.text = '${plan['title'] ?? ''}';
       _notesC.text = '${plan['notes'] ?? ''}';
@@ -693,6 +778,8 @@ class _PlanFormState extends State<PlanForm> {
             term: _term,
             memorize: _memorize,
             review: _review,
+            // وحلقتُها إن كانت فرديةً وبُدِّلت
+            studentGroupId: _isStudentPlan ? _studentGroupId : null,
           )
         : await provider.createPlan(
             title: _titleC.text.trim(),
@@ -701,6 +788,7 @@ class _PlanFormState extends State<PlanForm> {
                 ? 'student'
                 : (_isGroupPlan ? 'group' : 'institute'),
             studentId: widget.studentId,
+            studentGroupId: _studentGroupId,
             semesterKind: _kind,
             pages: int.tryParse(_pagesC.text.trim()),
             parts: int.tryParse(_partsC.text.trim()),
@@ -758,6 +846,32 @@ class _PlanFormState extends State<PlanForm> {
                     labelText: 'عنوان الخطة',
                     prefixIcon: Icon(Icons.title)),
               ),
+              // **وحلقةُ الخطة الفردية** — لمن كان في أكثر من واحدة.
+              //
+              // فالفرديةُ تُوضَع لعلاجٍ في موضع: «هذا متقدّمٌ على حلقته»
+              // — وحلقةٌ بعينها هي التي رُئي فيها التفاوت. فتُطبَّق
+              // هناك، وتبقى حلقتُه الأخرى على خطّتها.
+              if (_isStudentPlan && (widget.studentGroups ?? const []).length > 1) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: _studentGroupId,
+                  decoration: const InputDecoration(
+                    labelText: 'تخصّ حلقة',
+                    prefixIcon: Icon(Icons.groups_outlined),
+                    helperText: 'الطالب في أكثر من حلقة — تُطبَّق هذه '
+                        'الخطة في الحلقة المختارة وحدها',
+                    helperMaxLines: 3,
+                  ),
+                  items: [
+                    for (final g in widget.studentGroups!)
+                      DropdownMenuItem(
+                        value: '${g['id']}',
+                        child: Text('${g['name']}'),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _studentGroupId = v),
+                ),
+              ],
               // الدوريّةُ تُختار للخطة الفردية وحدها — قد يضع الشيخ
               // لطالبٍ وردَ أسبوعٍ أو شهر. وخطّتا الدار والحلقة فصليّتان
               // بطبعهما: فصلٌ يبدأ في يومٍ وينتهي في يوم
