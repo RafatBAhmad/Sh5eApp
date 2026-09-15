@@ -368,17 +368,40 @@ class StudyPlanProvider with ChangeNotifier {
     }
   }
 
+  /// **ما وقع في آخر إسنادٍ ويُخبَر به** — لا ما امتنع.
+  ///
+  /// فبين النجاح والامتناع منزلةٌ ثالثة: أُسند الجدولُ وتمّ، وفيه شيءٌ
+  /// لا يعلمه إلّا صاحبُ الخطة — كأن يُطلَب البدءُ «من موضع الطالب» فلا
+  /// يُعرَف له موضعٌ فيبدأ من أوّل المصحف. ولو سُكت عنه لَظنّ الشيخُ
+  /// جدولاً على قدر طالبه وهو من أوّله.
+  List<String> lastAssignNotices = const [];
+
   /// إسناد جدول الخطة إلى طلابٍ بأعيانهم أو إلى حلقة كاملة
   Future<bool> assignPlan(String planId,
       {List<String>? studentIds, String? groupId}) async {
     _error = null;
+    lastAssignNotices = const [];
     try {
       final res = await _api.post('/plan-progress/assign', {
         'planId': planId,
         if (studentIds != null) 'studentIds': studentIds,
         if (groupId != null) 'groupId': groupId,
       }, requiresAuth: true);
-      if (res['success'] == true) return true;
+      if (res['success'] == true) {
+        // وتُجمَع الأسبابُ بلا تكرار: عشرون طالباً بعلّةٍ واحدة سطرٌ
+        // واحدٌ ومعه عددُهم، لا عشرون سطراً متطابقاً
+        final raw = (res['data']?['notices'] as List?) ?? const [];
+        final counts = <String, int>{};
+        for (final n in raw) {
+          final reason = '${(n as Map?)?['reason'] ?? ''}'.trim();
+          if (reason.isEmpty) continue;
+          counts[reason] = (counts[reason] ?? 0) + 1;
+        }
+        lastAssignNotices = counts.entries
+            .map((e) => e.value > 1 ? '${e.key} (${e.value})' : e.key)
+            .toList();
+        return true;
+      }
       _error = res['message']?.toString();
       return false;
     } on AppException catch (e) {

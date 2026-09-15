@@ -716,7 +716,20 @@ exports.getStudentPlan = async (req, res) => {
     ].filter((n) => Number.isInteger(n) && n >= 1 && n <= 30)).size;
     const semesterKind = juzMemorized >= threshold ? 'atOrAbove' : 'below';
 
-    const studentGroup = student.membershipFor(req.user.institute)?.group || null;
+    /**
+     * **حلقاتُ الطالب كلُّها — وكان يُقرأ منها واحدة.**
+     *
+     * `membership.group` هو الحقلُ القديم، يومَ كان العضو في حلقةٍ
+     * واحدة. ثمّ صار `groups` — وبقيت القراءةُ هنا على الأوّل وحده.
+     *
+     * فمن انتُقل إلى حلقةٍ جديدة يبقى `group` مشيراً إلى القديمة، فيُعرَض
+     * في سجلّه **خطةُ حلقةٍ ليست حلقتَه**: يقرأ اسماً غيرَ الذي يراه في
+     * صفحة الحلقة، ويظنّ خطةً حُذفت قد بقيت. ومن هو في حلقتين لا يرى
+     * إلّا خطةَ واحدةٍ منهما.
+     *
+     * و`groupIdsFor` تقرأ الحقلين معاً — وهي قراءةُ بقيّة المستودع.
+     */
+    const studentGroups = student.groupIdsFor(req.user.institute);
 
     const [individual, groupPlans, general] = await Promise.all([
       StudyPlan.find({
@@ -725,13 +738,15 @@ exports.getStudentPlan = async (req, res) => {
         student: studentId,
         isActive: true
       }).sort({ createdAt: -1 }).lean(),
-      studentGroup
+      studentGroups.length > 0
         ? StudyPlan.find({
             institute: req.user.institute,
             scope: 'group',
-            group: studentGroup,
+            group: { $in: studentGroups },
             isActive: true
-          }).sort({ period: 1 }).lean()
+          })
+            .populate('group', 'name')
+            .sort({ period: 1 }).lean()
         : Promise.resolve([]),
       StudyPlan.find({
         institute: req.user.institute,

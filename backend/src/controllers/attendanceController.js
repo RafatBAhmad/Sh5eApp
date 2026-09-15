@@ -8,6 +8,7 @@ const { scoreFromErrors, cleanErrors, rulesOf } = require('../utils/grading');
 const { notify } = require('../utils/notify');
 const SessionExcuse = require('../models/SessionExcuse');
 const PlanProgress = require('../models/PlanProgress');
+const StudyPlan = require('../models/StudyPlan');
 const { formatDateArabic } = require('../utils/dateFormat');
 const { applySessionToPlans, sameDay } = require('../services/planAttendance');
 
@@ -478,13 +479,33 @@ const plannedItem = (item) => {
  * ولقاءُ اليوم هو لقاءُ يومه إن كان قد سُجّل حضورُه قبلُ، وإلا فأوّلُ ما
  * لم يقع — كما في `planAttendance` سواءً بسواء، حتى لا يعرض الكشفُ
  * لقاءً ويُقدّم الحفظُ غيرَه.
+ *
+ * **وللطالب جداولُ لا جدول: فردية، وحلقة، ودار.** وكان يُقرأ منها
+ * بمفتاحَي الطالب والمسار، فيدهس آخرُ ما جاء من قاعدة البيانات ما
+ * قبله — **وأيُّها يظهر متروكٌ لترتيبٍ لا يضبطه أحد**. فيقرأ الشيخُ
+ * مقرَّراً لا يدري من أيّ خطةٍ جاء، ويتبدّل بين فتحةٍ وأخرى بلا سبب.
+ *
+ * فتُرتَّب كما ترتّبها الخطةُ نفسُها في سجلّ الطالب: **الفردية تتقدّم
+ * على الحلقة، والحلقةُ على الدار** — ويُسمّى ما وقع الاختيارُ عليه
+ * باسمه، ويُخبَر أنّ له غيرَه.
  */
+const PLAN_RANK = { student: 0, group: 1, institute: 2 };
+
 async function plannedForStudents(institute, studentIds, date) {
   const docs = await PlanProgress.find({
     institute,
     student: { $in: studentIds },
     isActive: true
-  }).select('student track items').lean();
+  }).select('student track items plan').lean();
+  if (docs.length === 0) return {};
+
+  // أسماءُ الخطط ومراتبُها — تُقرأ مرّةً لا مرّةً لكل جدول
+  const plans = await StudyPlan.find({
+    _id: { $in: [...new Set(docs.map((d) => String(d.plan)))] }
+  }).select('title scope').lean();
+  const planOf = Object.fromEntries(
+    plans.map((p) => [String(p._id), p])
+  );
 
   const out = {};
   for (const doc of docs) {
@@ -499,15 +520,35 @@ async function plannedForStudents(institute, studentIds, date) {
       (i) => i.status === 'pending' && i.index > current.index
     );
 
+    const plan = planOf[String(doc.plan)] || null;
+    const rank = PLAN_RANK[plan?.scope] ?? 9;
+
     const key = doc.student.toString();
     if (!out[key]) out[key] = {};
+    const held = out[key][track];
+    // ومن سبق في المرتبة لا يُدهَس، ويُعَدّ له المزاحِمُ ليُخبَر به
+    if (held && held.rank <= rank) {
+      held.otherPlans = (held.otherPlans || 0) + 1;
+      continue;
+    }
     out[key][track] = {
+      rank,
+      // ويُنقَل ما أحصاه السابقُ من مزاحمين — فالمتقدّمُ يرث العدّ
+      otherPlans: (held?.otherPlans || 0) + (held ? 1 : 0),
+      planId: plan ? String(plan._id) : null,
+      planTitle: plan?.title || '',
       due: plannedItem(current),
       next: plannedItem(following)
     };
   }
   return out;
 }
+
+/**
+ * ويُفتَح للاختبار وحده: ترتيبُ الخطط حكمٌ يُختبَر، وسَوقُه عبر المسار
+ * كلِّه يقتضي قاعدةَ بياناتٍ لِما هو حسابٌ خالص.
+ */
+exports.__plannedForStudents = plannedForStudents;
 
 // @desc    Get a group's attendance sheet for a specific date
 // @route   GET /api/attendance/sheet?groupId=&date=

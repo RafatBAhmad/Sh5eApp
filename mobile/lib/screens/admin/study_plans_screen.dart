@@ -109,6 +109,10 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
       final ok = await provider.assignPlan('${plan['_id']}',
           groupId: widget.groupId);
       if (!mounted) return;
+      if (ok && provider.lastAssignNotices.isNotEmpty) {
+        await _showAssignNotices(provider.lastAssignNotices);
+        return;
+      }
       showAppSnackBar(context,
           ok ? 'أُسند الجدول' : provider.error ?? 'تعذّر الإسناد',
           isError: !ok);
@@ -179,9 +183,52 @@ class _StudyPlansScreenState extends State<StudyPlansScreen> {
     final ok = await provider.assignPlan('${plan['_id']}',
         studentIds: picked.toList());
     if (!mounted) return;
+    if (ok && provider.lastAssignNotices.isNotEmpty) {
+      await _showAssignNotices(provider.lastAssignNotices);
+      return;
+    }
     showAppSnackBar(context,
         ok ? 'أُسند الجدول لـ${picked.length}' : provider.error ?? 'تعذّر الإسناد',
         isError: !ok);
+  }
+
+  /// **ما وقع في الإسناد ويُخبَر به** — ورقةٌ لا شريطٌ يمرّ.
+  ///
+  /// فالشريطُ يزول في ثانيتين، وهذا خبرٌ يُبنى عليه قرار: أن يُسجَّل
+  /// محفوظُ الطالب ثمّ يُعاد التوليد، أو أن يُترك جدولُه من أوّل المصحف
+  /// عن عِلم. فيبقى حتى يُغلقه صاحبُه.
+  Future<void> _showAssignNotices(List<String> notices) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('أُسند الجدول — وفيه ما يُنظر فيه'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final n in notices)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text('• $n', style: const TextStyle(fontSize: 13)),
+              ),
+            const SizedBox(height: 8),
+            const Text(
+              'ويُعرَف موضعُ الطالب من محفوظه المسجَّل: ما تُسجّله الإدارة '
+              'عند ضمّه، أو ما أتمّه في التطبيق. فإن سجّلتَه ثمّ أعدتَ '
+              'توليد الجدول بدأ من موضعه.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('حسناً'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _delete(Map<String, dynamic> plan) async {
