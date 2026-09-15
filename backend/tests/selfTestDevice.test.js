@@ -164,6 +164,11 @@ describe('فحصُ الإشعارات: جوابُ هذا الجهاز', () => {
     const d = await run({ fcmToken: 'mine' });
     expect(d.hint).toContain('تعثّر الإرسالُ في الخادم');
     expect(d.hint).not.toContain('لم يبلغ الخادمَ');
+    // **والسطرُ لا يُكذِّب الإرشادَ تحته**: رمزُه مسجَّلٌ عند الخادم،
+    // وإنّما لم يبلغ الإرسالُ مرحلةَ الأجوبة. وكان يُردّ «غيرُ مسجَّل»
+    expect(d.mine).toEqual({
+      asked: true, known: true, sent: false, code: null
+    });
   });
 
   it('ولا رمزَ للحساب أصلاً — والفرعُ يسبق كلَّ شيء', async () => {
@@ -184,6 +189,29 @@ describe('فحصُ الإشعارات: جوابُ هذا الجهاز', () => {
 
     const d = await run({ fcmToken: 'a' });
     expect(d.hint).toContain('بلا اعتماد فايربيس');
+    /**
+     * **ولا يُقال له «أعد التسجيل» وعلّتُه في الخادم.**
+     *
+     * فالورقةُ تعرض سطرَ الجهاز مستقلّاً عن الإرشاد، فكان يقرأ:
+     * «رمزُه لم يبلغ الخادمَ بعدُ» وتحتها «الخادم بلا اعتماد فايربيس».
+     * وهما يتكاذبان، والأوّلُ يسوقه إلى غير علاجه.
+     */
+    expect(d.mine).toEqual({
+      asked: true, known: true, sent: false, code: null
+    });
+  });
+
+  /** ومن ليس رمزُه في الحساب يبقى «غيرَ مسجَّل» — لم يُلغَ الفرق */
+  it('ورمزٌ ليس في الحساب يبقى غيرَ مسجَّل', async () => {
+    ownerWith(['someone-else']);
+    sendPush.mockResolvedValue({
+      sent: 0, invalidTokens: [], failures: ['no-credentials'], results: []
+    });
+
+    const d = await run({ fcmToken: 'not-mine' });
+    expect(d.mine).toEqual({
+      asked: true, known: false, sent: false, code: 'not-registered'
+    });
   });
 });
 

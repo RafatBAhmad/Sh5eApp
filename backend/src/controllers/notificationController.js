@@ -472,9 +472,27 @@ exports.selfTest = async (req, res) => {
     const mineToken = String(req.body?.fcmToken || '').trim();
     let mine = { asked: mineToken !== '', known: false, sent: false, code: null };
     if (mineToken) {
+      /**
+       * **و«يعرفه الخادم» أن يكون رمزُه في الحساب — لا أن يعود له جواب.**
+       *
+       * فقد لا يعود لأحدٍ جواب: `sendPush` تردّ `results` فارغةً إذا لم
+       * يكن للخادم اعتمادُ فايربيس، أو إذا تعثّر الإرسالُ ورمى. فكان
+       * يُحسَب حينئذٍ «لم يبلغ الخادمَ بعدُ» — **وهو مسجَّلٌ عنده**.
+       *
+       * ويظهر ذلك في الورقة سطرين متناقضين: «رمزُه لم يبلغ الخادم»،
+       * وتحتها «الخادم بلا اعتماد فايربيس — لا إشعارات لأحد». فيُدَلّ
+       * صاحبُه على إعادة التسجيل، وليس في تسجيله علّة. وهو بعينه العيبُ
+       * الذي قام هذا الطلبُ لإصلاحه: جوابانِ عن جهازٍ واحدٍ يتكاذبان.
+       *
+       * فالمعرفةُ من الحساب، والحكمُ من الجواب — وقد يُعرَف ولا يُحكَم
+       * له بشيء: `sent: false` و`code: null`، ويقول الإرشادُ لِمَ.
+       */
+      const registered = tokens.includes(mineToken);
       const own = (result.results || []).find((r) => r.token === mineToken);
       if (own) {
         mine = { asked: true, known: true, sent: own.success, code: own.code };
+      } else if (registered) {
+        mine = { asked: true, known: true, sent: false, code: null };
       } else {
         // رمزٌ لم يبلغ الخادمَ بعدُ — لا رمزٌ فاشل. والفرقُ كبير:
         // هذا عطبٌ في التسجيل، وذاك في التسليم
@@ -516,7 +534,7 @@ exports.selfTest = async (req, res) => {
     } else if (mine.asked && mine.code === APNS_AUTH_ERROR) {
       hint = 'فايربيس يرفض التسليم إلى آبل لهذا الجهاز: مفتاح APNs غائبٌ '
         + 'أو منتهٍ أو لا يطابق التطبيق — يُرفَع من لوحة فايربيس.';
-    } else if (mine.asked && mine.known && !mine.sent) {
+    } else if (mine.asked && mine.known && !mine.sent && mine.code) {
       /**
        * **وجهازُه فشل بعلّةٍ لم تُسمَّ — فلا يُقال له «وصل».**
        *
