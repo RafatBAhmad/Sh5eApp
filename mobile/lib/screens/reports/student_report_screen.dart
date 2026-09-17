@@ -1326,7 +1326,7 @@ class _PlansCard extends StatelessWidget {
           Text(
             behind
                 ? '$done من $total لقاءً — يلزمه $required صفحة في اللقاء '
-                    'بدل ${planAmountLabel(perMeeting!)}'
+                    'بدل ${planAmountLabel(perMeeting)}'
                 : '$done من $total لقاءً',
             style: TextStyle(
               fontSize: 11,
