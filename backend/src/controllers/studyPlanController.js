@@ -10,6 +10,9 @@ const { meetingsPerWeek } = require('../utils/planDistribution');
 const { LAST_PAGE } = require('../utils/planSchedule');
 const { halfSteps } = require('../utils/pageLines');
 const { effectiveKind } = require('../services/planPriority');
+const {
+  __generateSchedules: generateSchedules
+} = require('./planProgressController');
 
 /** متوسط طول الجزء — به تُترجَم الصفحاتُ أجزاءً في الأهداف الكليّة */
 const PAGES_PER_PART = LAST_PAGE / 30;
@@ -286,6 +289,50 @@ async function clearRivalMarks(plan) {
 }
 
 /**
+ * **والفرديّةُ يُولَّد جدولُها ساعةَ تُحفَظ.**
+ *
+ * فالخطةُ ليست هي الجدول: الخطةُ تكتب الأهداف، **والإسنادُ** هو الذي
+ * يُنشئ جدولَ لقاءات الطالب — وكشفُ الحضور يقرأ الجداول لا الخطط.
+ *
+ * وزرُّ الإسناد قائمٌ في شاشة الخطط، **وشاشةُ الخطط لا تعرض فرديّةَ
+ * طالبٍ بعينه**، وبطاقتُها في سجلّ الطالب ليس فيها إلّا التعديلُ
+ * والحذف. فكانت الفرديّةُ تُكتب ولا سبيلَ في التطبيق كلِّه إلى إسنادها:
+ * تُعرَض في السجلّ، ويُقال «يتبع خطة فردية» — **ويُملي الكشفُ خطةَ
+ * الحلقة** لأنّها وحدها ذاتُ جدول. بابٌ بُني ولا يُدَلّ عليه.
+ *
+ * وخطةُ الحلقة تُخالفها فيبقى زرُّها: تُسنَد لمن يُختار من طلابها،
+ * فالاختيارُ فيها معنى. أمّا الفرديّةُ فلطالبٍ واحدٍ بعينه — ومن كتبها
+ * فقد أراد أن تُطبَّق عليه، فلا معنى لخطوةٍ ثانيةٍ تُنسى.
+ *
+ * **ولا يدهس جدولاً جارياً**: `generateSchedules` يترك من له جدولٌ
+ * أصلاً. فحفظُ التعديل يستدرك الخططَ التي كُتبت قبل هذا ولم تُسنَد،
+ * ولا يمسّ ما مضى من لقاءاتٍ في غيرها.
+ *
+ * وتعثُّرُه لا يُفشل الحفظ: الخطةُ محفوظةٌ فعلاً، وجدولُها يُعاد من
+ * زرّه. فيُسجَّل ويُخبَر به.
+ *
+ * @returns {Promise<{scheduled?: number, notices?: Array}>}
+ */
+async function scheduleIndividual(req, plan) {
+  if (plan.scope !== 'student' || !plan.student || !plan.isActive) return {};
+  try {
+    const { created, notices } = await generateSchedules({
+      institute: req.user.institute,
+      plan,
+      targets: [String(plan.student)],
+      groupId: plan.group || null,
+      by: req.user._id
+    });
+    return { scheduled: created.length, notices };
+  } catch (error) {
+    logger.error('Error scheduling individual plan:', {
+      plan: String(plan._id), error: error.message
+    });
+    return { scheduled: 0, notices: [] };
+  }
+}
+
+/**
  * من يملك خطةً قائمة — تعديلاً وحذفاً؟
  *
  *   خطة الدار    — مالك الدار والمشرف
@@ -533,7 +580,14 @@ exports.createPlan = async (req, res) => {
     });
     if (plan.isPrimary) await clearRivalMarks(plan);
 
-    res.status(201).json({ success: true, message: 'تم إنشاء الخطة', data: plan });
+    const scheduled = await scheduleIndividual(req, plan);
+
+    res.status(201).json({
+      success: true,
+      message: 'تم إنشاء الخطة',
+      data: plan,
+      ...scheduled
+    });
   } catch (error) {
     logger.error('Error in createPlan:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في إنشاء الخطة' });
@@ -653,7 +707,14 @@ exports.updatePlan = async (req, res) => {
     // علامةٌ قائمةٌ ولم تُوضَع الجديدة، فيبقى الطالبُ بلا خطّةٍ مُعلَّمة
     if (fields.isPrimary === true) await clearRivalMarks(plan);
 
-    res.status(200).json({ success: true, message: 'تم تحديث الخطة', data: plan });
+    const scheduled = await scheduleIndividual(req, plan);
+
+    res.status(200).json({
+      success: true,
+      message: 'تم تحديث الخطة',
+      data: plan,
+      ...scheduled
+    });
   } catch (error) {
     logger.error('Error in updatePlan:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في تحديث الخطة' });

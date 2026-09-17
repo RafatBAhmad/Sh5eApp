@@ -184,6 +184,9 @@ class StudyPlanProvider with ChangeNotifier {
         'endDate': endDate?.toIso8601String(),
       }, requiresAuth: true);
       if (res['success'] == true) {
+        // والفرديّةُ يُولَّد جدولُها في الخادم ساعةَ تُحفَظ، فيُقرأ ما وقع
+        lastAssignNotices = _collapseNotices(res['notices'] as List?);
+        lastScheduled = (res['scheduled'] as num?)?.toInt() ?? 0;
         if (scope == 'institute' || scope == 'group') await fetchPlans();
         return true;
       }
@@ -235,6 +238,10 @@ class StudyPlanProvider with ChangeNotifier {
           },
       }, requiresAuth: true);
       if (res['success'] == true) {
+        // وبه تُستدرَك فرديّةٌ كُتبت قبل أن يُولَّد جدولُها: الحفظُ
+        // يُنشئه، ولا يمسّ جدولاً جارياً
+        lastAssignNotices = _collapseNotices(res['notices'] as List?);
+        lastScheduled = (res['scheduled'] as num?)?.toInt() ?? 0;
         await fetchPlans();
         return true;
       }
@@ -390,6 +397,26 @@ class StudyPlanProvider with ChangeNotifier {
   /// جدولاً على قدر طالبه وهو من أوّله.
   List<String> lastAssignNotices = const [];
 
+  /// **كم جدولاً وُلِّد في آخر حفظٍ لخطّةٍ فردية.**
+  ///
+  /// صفرٌ لا يعني عطباً: للطالب جدولُه أصلاً فلم يُدهَس، أو لا مسارَ
+  /// مُفعَّلاً في الخطة. وإنّما يُقرأ ليُقال لصاحبها ما وقع.
+  int lastScheduled = 0;
+
+  /// وتُجمَع الأسبابُ بلا تكرار: عشرون طالباً بعلّةٍ واحدة سطرٌ واحدٌ
+  /// ومعه عددُهم، لا عشرون سطراً متطابقاً.
+  List<String> _collapseNotices(List? raw) {
+    final counts = <String, int>{};
+    for (final n in raw ?? const []) {
+      final reason = '${(n as Map?)?['reason'] ?? ''}'.trim();
+      if (reason.isEmpty) continue;
+      counts[reason] = (counts[reason] ?? 0) + 1;
+    }
+    return counts.entries
+        .map((e) => e.value > 1 ? '${e.key} (${e.value})' : e.key)
+        .toList();
+  }
+
   /// إسناد جدول الخطة إلى طلابٍ بأعيانهم أو إلى حلقة كاملة
   Future<bool> assignPlan(String planId,
       {List<String>? studentIds, String? groupId}) async {
@@ -402,18 +429,7 @@ class StudyPlanProvider with ChangeNotifier {
         if (groupId != null) 'groupId': groupId,
       }, requiresAuth: true);
       if (res['success'] == true) {
-        // وتُجمَع الأسبابُ بلا تكرار: عشرون طالباً بعلّةٍ واحدة سطرٌ
-        // واحدٌ ومعه عددُهم، لا عشرون سطراً متطابقاً
-        final raw = (res['data']?['notices'] as List?) ?? const [];
-        final counts = <String, int>{};
-        for (final n in raw) {
-          final reason = '${(n as Map?)?['reason'] ?? ''}'.trim();
-          if (reason.isEmpty) continue;
-          counts[reason] = (counts[reason] ?? 0) + 1;
-        }
-        lastAssignNotices = counts.entries
-            .map((e) => e.value > 1 ? '${e.key} (${e.value})' : e.key)
-            .toList();
+        lastAssignNotices = _collapseNotices(res['data']?['notices'] as List?);
         return true;
       }
       _error = res['message']?.toString();

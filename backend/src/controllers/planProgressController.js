@@ -593,6 +593,102 @@ exports.previewSchedule = async (req, res) => {
   }
 };
 
+/**
+ * **توليدُ جداول خطّةٍ لطلابٍ بأعيانهم** — نواةُ الإسناد.
+ *
+ * وأُخرجت من مُعالِج الطلب لأنّ لها مستدعيين لا واحداً: زرُّ الإسناد في
+ * شاشة الخطط، **وحفظُ الخطة الفردية** — فالفرديّةُ لطالبٍ بعينه، ومن
+ * كتبها فقد أراد أن تُطبَّق عليه، فلا تُترَك بلا جدولٍ تنتظر خطوةً
+ * ثانيةً لا بابَ لها في سجلّ الطالب أصلاً.
+ *
+ * @returns {Promise<{created: Array, skipped: Array, notices: Array}>}
+ */
+async function generateSchedules({ institute, plan, targets, groupId, by }) {
+    const created = [];
+    const skipped = [];
+    /**
+     * **ما وقع ويُخبَر به** — لا ما امتنع.
+     *
+     * فبين النجاح والامتناع منزلةٌ ثالثة: أُسند الجدولُ وتمّ، وفيه شيءٌ
+     * لا يعلمه إلّا صاحبُ الخطة. وأوّلُها أن يُطلَب البدءُ «من موضعه»
+     * فلا يُعرَف له موضع.
+     */
+    const notices = [];
+    // وما أُخبر به عن طالبٍ لا يُعاد عنه في مسارٍ ثانٍ
+    const noticed = new Set();
+    // موضعُ الطالب لا يختلف بين المسارين، فيُقرأ مرّةً في الإسناد الواحد
+    // بدل مرّتين لكل طالب
+    const lastPageCache = new Map();
+    for (const track of TRACKS) {
+      for (const studentId of targets) {
+        const cfg = await configFor(plan, track, studentId, lastPageCache);
+        if (!cfg) continue;
+        if (cfg.invalid) {
+          skipped.push({ studentId, track, reason: cfg.invalid });
+          continue;
+        }
+        const { items } = itemsFor(cfg);
+        if (items.length === 0) {
+          skipped.push({ studentId, track, reason: 'مدى غير صالح' });
+          continue;
+        }
+        // إعادة الإسناد لا تدهس جدولاً جارياً: من له جدولٌ يُترك،
+        // ولإعادة توليده مسارُه الخاص (regenerate) الذي يحفظ ما نُفّذ
+        const exists = await PlanProgress.findOne({
+          plan: plan._id, student: studentId, track
+        }).select('_id').lean();
+        if (exists) {
+          skipped.push({ studentId, track, reason: 'له جدولٌ أصلاً' });
+          continue;
+        }
+        try {
+          const doc = await PlanProgress.create({
+            institute: institute,
+            plan: plan._id,
+            student: studentId,
+            track,
+            group: groupId || plan.group || null,
+            startDate: plan.startDate || null,
+            endDate: plan.endDate || null,
+            config: cfg,
+            items,
+            createdBy: by
+          });
+          created.push(doc._id);
+          /**
+           * ويُخبَر بما وقع على غير ما ظنّ صاحبُ الخطة — بعد أن يقع.
+           *
+           * **وبالطالب يُعَدّ لا بالمسار**: مَن لا موضعَ له لا موضعَ له
+           * في الحفظ والمراجعة جميعاً، فكان يُدفَع له سطران فيُقرأ
+           * «عشرون» لعشرة طلاب — رقمٌ يُفزع ولا يصدق.
+           */
+          const blindKey = `${studentId}:بدأ من الصفحة ١`;
+          if (!noticed.has(blindKey) && await startedBlind(
+            plan, studentId, lastPageCache, cfg.startFrom
+          )) {
+            noticed.add(blindKey);
+            notices.push({
+              studentId,
+              reason: 'بدأ من الصفحة ١ — لا محفوظَ مسجَّلٌ له'
+            });
+          }
+        } catch (error) {
+          // الفحص أعلاه ليس ذرّياً مع الإنشاء: إسنادان متزامنان يجتازانه
+          // معاً فيسقط أحدهما على الفهرس المانع للتكرار. وهو ليس خطأً
+          // يُفشل الإسناد كلَّه — للطالب جدولُه، وذاك هو المقصود.
+          if (error.code === 11000) {
+            skipped.push({ studentId, track, reason: 'له جدولٌ أصلاً' });
+            continue;
+          }
+          throw error;
+        }
+      }
+    }
+  return { created, skipped, notices };
+}
+exports.__generateSchedules = generateSchedules;
+
+
 // @desc    إسناد جدول الخطة إلى طالب أو إلى طلاب حلقة
 // @route   POST /api/plan-progress/assign
 // @access  Private (super_admin, admin, teacher)
@@ -653,86 +749,13 @@ exports.assignPlan = async (req, res) => {
       }
     }
 
-    const created = [];
-    const skipped = [];
-    /**
-     * **ما وقع ويُخبَر به** — لا ما امتنع.
-     *
-     * فبين النجاح والامتناع منزلةٌ ثالثة: أُسند الجدولُ وتمّ، وفيه شيءٌ
-     * لا يعلمه إلّا صاحبُ الخطة. وأوّلُها أن يُطلَب البدءُ «من موضعه»
-     * فلا يُعرَف له موضع.
-     */
-    const notices = [];
-    // وما أُخبر به عن طالبٍ لا يُعاد عنه في مسارٍ ثانٍ
-    const noticed = new Set();
-    // موضعُ الطالب لا يختلف بين المسارين، فيُقرأ مرّةً في الإسناد الواحد
-    // بدل مرّتين لكل طالب
-    const lastPageCache = new Map();
-    for (const track of TRACKS) {
-      for (const studentId of targets) {
-        const cfg = await configFor(plan, track, studentId, lastPageCache);
-        if (!cfg) continue;
-        if (cfg.invalid) {
-          skipped.push({ studentId, track, reason: cfg.invalid });
-          continue;
-        }
-        const { items } = itemsFor(cfg);
-        if (items.length === 0) {
-          skipped.push({ studentId, track, reason: 'مدى غير صالح' });
-          continue;
-        }
-        // إعادة الإسناد لا تدهس جدولاً جارياً: من له جدولٌ يُترك،
-        // ولإعادة توليده مسارُه الخاص (regenerate) الذي يحفظ ما نُفّذ
-        const exists = await PlanProgress.findOne({
-          plan: plan._id, student: studentId, track
-        }).select('_id').lean();
-        if (exists) {
-          skipped.push({ studentId, track, reason: 'له جدولٌ أصلاً' });
-          continue;
-        }
-        try {
-          const doc = await PlanProgress.create({
-            institute: req.user.institute,
-            plan: plan._id,
-            student: studentId,
-            track,
-            group: groupId || plan.group || null,
-            startDate: plan.startDate || null,
-            endDate: plan.endDate || null,
-            config: cfg,
-            items,
-            createdBy: req.user._id
-          });
-          created.push(doc._id);
-          /**
-           * ويُخبَر بما وقع على غير ما ظنّ صاحبُ الخطة — بعد أن يقع.
-           *
-           * **وبالطالب يُعَدّ لا بالمسار**: مَن لا موضعَ له لا موضعَ له
-           * في الحفظ والمراجعة جميعاً، فكان يُدفَع له سطران فيُقرأ
-           * «عشرون» لعشرة طلاب — رقمٌ يُفزع ولا يصدق.
-           */
-          const blindKey = `${studentId}:بدأ من الصفحة ١`;
-          if (!noticed.has(blindKey) && await startedBlind(
-            plan, studentId, lastPageCache, cfg.startFrom
-          )) {
-            noticed.add(blindKey);
-            notices.push({
-              studentId,
-              reason: 'بدأ من الصفحة ١ — لا محفوظَ مسجَّلٌ له'
-            });
-          }
-        } catch (error) {
-          // الفحص أعلاه ليس ذرّياً مع الإنشاء: إسنادان متزامنان يجتازانه
-          // معاً فيسقط أحدهما على الفهرس المانع للتكرار. وهو ليس خطأً
-          // يُفشل الإسناد كلَّه — للطالب جدولُه، وذاك هو المقصود.
-          if (error.code === 11000) {
-            skipped.push({ studentId, track, reason: 'له جدولٌ أصلاً' });
-            continue;
-          }
-          throw error;
-        }
-      }
-    }
+    const { created, skipped, notices } = await generateSchedules({
+      institute: req.user.institute,
+      plan,
+      targets,
+      groupId,
+      by: req.user._id
+    });
 
     if (created.length === 0 && skipped.length === 0) {
       return res.status(400).json({
