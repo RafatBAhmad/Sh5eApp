@@ -165,8 +165,9 @@ exports.getStudentProgress = async (req, res) => {
 
     const studentObjectId = new mongoose.Types.ObjectId(studentId);
 
-    const [recitations, attendanceAgg, sessionRecords, behaviorRecords] =
-      await Promise.all([
+    const [
+      recitations, attendanceAgg, sessionRecords, behaviorRecords, planDocs
+    ] = await Promise.all([
       Recitation.find({ student: studentId, status: { $in: ['completed', 'failed'] } })
         .select('parts status result scheduledDate kind reviewRange')
         .sort({ scheduledDate: 1 })
@@ -184,7 +185,28 @@ exports.getStudentProgress = async (req, res) => {
       Behavior.find({ student: studentId, institute: req.user.institute })
         .select('category points date')
         .sort({ date: 1 })
-        .lean()
+        .lean(),
+      /**
+       * **جداولُ خططه — ولم يكن للتقرير بالخطط علم.**
+       *
+       * فهو مبنيٌّ كلُّه على التسميعات: أجزاءٌ محفوظة، ووتيرةٌ شهرية،
+       * ومسارُ سرد، ونسبةُ حضور. وذاك يقيس **الطالب**، وهذا يقيس
+       * **الخطة** — ومن كان في ثلاث حلقاتٍ لم يعرف من رقمٍ واحدٍ يجمع
+       * عملَه فيها جميعاً أيَّ حلقةٍ يُقصّر فيها.
+       *
+       * وتُقرأ من `PlanProgress` نفسِها التي يقرؤها جدولُ اللقاءات
+       * بـ`pace()` نفسِها — فلا يُحسَب التقدّمُ مرّتين بطريقتين
+       * فيختلف الرقمُ بين شاشةٍ وأختها ولا يُدرى أيُّهما الصواب.
+       *
+       * وبلا `lean`: `pace` دالّةٌ على الوثيقة تُسقطها.
+       */
+      PlanProgress.find({
+        institute: req.user.institute,
+        student: studentId,
+        isActive: true
+      })
+        .populate('plan', 'title period scope isPrimary')
+        .populate('group', 'name')
     ]);
 
     // المحفوظ قبل الانضمام للتطبيق (رصيد سابق سجّلته الإدارة)
@@ -298,6 +320,53 @@ exports.getStudentProgress = async (req, res) => {
       ]
     });
 
+    /**
+     * **ولكلّ خطّةٍ سطرُها — باسم حلقتها.**
+     *
+     * فمن كان في حلقتين لم يُفرَّق له بينهما إلّا باسم الحلقة: خطّتان
+     * عنوانُهما «خطة الحلقة» لا يُميَّزان. وقد يبقى في الجدول اسمُ حلقةٍ
+     * فارقها الطالب، فيُقرأ ولا يُخفى.
+     *
+     * والمسارُ يُسمّى كذلك: حفظٌ ومراجعة — فللخطة الواحدة جدولان.
+     */
+    const planLines = planDocs.map((d) => {
+      const pace = d.pace();
+      return {
+        id: d._id,
+        planId: d.plan ? d.plan._id : null,
+        planTitle: (d.plan && d.plan.title) || '',
+        // «بها يُقاس ترتيبُه الشهريّ» — علامةُ صاحب الدار
+        isPrimary: !!(d.plan && d.plan.isPrimary),
+        groupName: (d.group && d.group.name) || '',
+        track: d.track,
+        total: pace.total,
+        done: pace.done,
+        absent: pace.absent,
+        remaining: pace.remaining,
+        pagesLeft: pace.pagesLeft,
+        requiredPerMeeting: pace.requiredPerMeeting,
+        // وما وُضع له في اللقاء — به يُعرَف أمتأخّرٌ هو أم على قدر خطته.
+        // وموضعُه `config` لا صدرُ الوثيقة، كما تقرؤه شاشةُ الجدول
+        perMeeting: Number(d.config?.pagesPerMeeting) || null,
+        percent: pace.total > 0
+          ? Number(((pace.done / pace.total) * 100).toFixed(1))
+          : 0
+      };
+    });
+
+    /**
+     * وترتيبُ السطور ثابت: المُعلَّمةُ أوّلاً، ثمّ باسم الحلقة، ثمّ
+     * الحفظُ قبل المراجعة. وما تُخرجه القاعدةُ بطبعها لا يضبطه أحد،
+     * فتتبدّل السطورُ بين فتحةٍ وأخرى بلا سبب ظاهر.
+     */
+    planLines.sort((a, b) => {
+      if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
+      const byGroup = a.groupName.localeCompare(b.groupName, 'ar');
+      if (byGroup !== 0) return byGroup;
+      if (a.track !== b.track) return a.track === 'memorize' ? -1 : 1;
+      return a.planTitle.localeCompare(b.planTitle, 'ar');
+    });
+
     res.status(200).json({
       success: true,
       data: {
@@ -306,6 +375,9 @@ exports.getStudentProgress = async (req, res) => {
           name: student.name,
           group: student.membershipFor(req.user.institute)?.group || null
         },
+        // تقدّمُه في كلّ خطّةٍ على حدة — وكان التقريرُ رقماً واحداً يجمع
+        // عملَه في حلقاته كلِّها
+        plans: planLines,
         memorization: {
           // المسمَّع داخل التطبيق
           partsPassed: [...passedParts].sort((a, b) => a - b),

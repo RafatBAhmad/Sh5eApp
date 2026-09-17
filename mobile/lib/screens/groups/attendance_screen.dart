@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../models/grading_rules.dart';
 import '../../providers/group_provider.dart';
 import '../../services/api_service.dart';
+import '../../utils/arabic_plural.dart';
 import '../../utils/arabic_search.dart';
 import '../../utils/number_input.dart';
 import '../../utils/theme.dart';
@@ -810,6 +811,18 @@ class _AssignmentField extends StatelessWidget {
 }
 
 /// اسمُ الخطة التي جاء منها مقرَّرُ اليوم — ومَن زاحمها.
+
+/// صيغةُ المعدود تتبع عددها — و«٥ خطةٌ أخرى» لحنٌ يقرؤه الشيخ في كلّ
+/// بطاقة. والقاعدةُ مكتوبةٌ مرّةً في `arabicCount`، فلا تُعاد هاهنا:
+/// نسختان من قاعدةِ نحوٍ واحدةٍ تفترقان عند أوّل تصحيح.
+String _rivals(int n) => arabicCount(
+      n,
+      one: 'خطةٌ أخرى',
+      two: 'خطتان أخريان',
+      few: 'خططٍ أخرى',
+      many: 'خطةً أخرى',
+    );
+
 class _PlanSource extends StatelessWidget {
   final dynamic plan;
   const _PlanSource({required this.plan});
@@ -840,7 +853,7 @@ class _PlanSource extends StatelessWidget {
           Expanded(
             child: Text(
               others > 0
-                  ? 'من خطة: ${names.join('، ')} — وله $others خطةٌ أخرى'
+                  ? 'من خطة: ${names.join('، ')} — وله ${_rivals(others)}'
                   : 'من خطة: ${names.join('، ')}',
               style: TextStyle(fontSize: 11, color: Colors.grey[600]),
               overflow: TextOverflow.ellipsis,

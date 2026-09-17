@@ -136,6 +136,8 @@ class StudyPlanProvider with ChangeNotifier {
     String? studentId,
     /// حلقةُ الخطة الفردية — تُخصِّصها بحلقةٍ من حلقات الطالب
     String? studentGroupId,
+    /// «بها يُقاس ترتيبُه الشهريّ» — للمدير والمشرف، وللشهرية وحدها
+    bool? isPrimary,
     int? pages,
     int? parts,
     int? sessions,
@@ -160,6 +162,7 @@ class StudyPlanProvider with ChangeNotifier {
         // وحلقةُ الفردية: بها تُطبَّق في حلقةٍ دون أخرى
         if (scope == 'student' && studentGroupId != null)
           'group': studentGroupId,
+        if (isPrimary != null) 'isPrimary': isPrimary,
         // النسب إلى الخطة الأمّ: به تُستورَد حدودُ الفصل مرةً واحدة
         if (parentId != null) 'parent': parentId,
         if (term != null) 'term': term.toJson(),
@@ -211,12 +214,15 @@ class StudyPlanProvider with ChangeNotifier {
     PlanTrack? review,
     /// حلقةُ الخطة الفردية — تُبدَّل بعد إنشائها كذلك
     String? studentGroupId,
+    /// «بها يُقاس ترتيبُه الشهريّ» — تُوضَع وتُرفَع بعد الإنشاء
+    bool? isPrimary,
   }) async {
     _error = null;
     try {
       final res = await _api.put('/study-plans/$id', {
         if (title != null) 'title': title,
         if (studentGroupId != null) 'group': studentGroupId,
+        if (isPrimary != null) 'isPrimary': isPrimary,
         if (notes != null) 'notes': notes,
         if (isActive != null) 'isActive': isActive,
         if (startDate != null) 'startDate': startDate.toIso8601String(),

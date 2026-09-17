@@ -22,6 +22,43 @@ const User = require('../models/User');
 const MEASURABLE = ['sessions', 'parts'];
 
 /**
+ * **أيُّ الخطّتين يُقاس بها؟** — عند تزاحم خطّتين على موضعٍ واحدٍ من
+ * الفهرس (طالبٌ واحد، أو حلقةٌ واحدة، أو نوعُ فصلٍ واحد).
+ *
+ * والحكمُ اثنان لا ثالثَ لهما:
+ *
+ *   ١ — ما وُضعت عليه العلامةُ (`isPrimary`) — فصاحبُ الدار قرّر.
+ *   ٢ — فإن لم تُوضَع فـ**أقدمُها إنشاءً**.
+ *
+ * وكان الأحدثُ يفوز، وهو خطأٌ صامت: خطّةُ مسابقةٍ تُكتب اليومَ فتُزيح
+ * خطّةَ سنته — **بلا أن يقصد ذلك أحد ولا يظهر في مكان**. والأقدمُ أشبهُ
+ * بالمراد: الأساسيّةُ تُكتب أوّلاً وتدوم، وما بعدها عارضٌ يُلحَق بها.
+ *
+ * وعلامتان على موضعٍ واحدٍ لا تُفسدان شيئاً: يُرجَع بينهما إلى الأقدم.
+ */
+const scoredOf = (held, candidate) => {
+  if (!held) return candidate;
+  if (!!held.isPrimary !== !!candidate.isPrimary) {
+    return held.isPrimary ? held : candidate;
+  }
+  // والأقدمُ إنشاءً — و`createdAt` الغائبة تتأخّر عمّا يُعرَف تاريخُه
+  const at = (p) => (p.createdAt ? new Date(p.createdAt).getTime() : Infinity);
+  if (at(held) !== at(candidate)) return at(held) < at(candidate) ? held : candidate;
+  /**
+   * **والمتساويتان في التاريخ يُفَضّ تساويهما بالمُعرِّف.**
+   *
+   * ووقوعُه نادر — دقّةُ التاريخ بالألف من الثانية — ولكنّه يقع في
+   * الكتابة بالجملة (بذرٌ، أو نقلٌ من دارٍ أخرى). فلولاه لَعاد الجوابُ
+   * إلى ما تُخرجه قاعدةُ البيانات أوّلاً، **وهو عينُ العلّة التي قام
+   * لها هذا الطلب**. وبه تُفَضّ في `effectivePerTrack` كذلك، فلا
+   * يفترق القارئان.
+   */
+  return String(held._id || '') <= String(candidate._id || '')
+    ? held
+    : candidate;
+};
+
+/**
  * الخطة الفعّالة للطالب: فردية ← حلقة ← دار.
  *
  * **ولا تُساق هذه عبر `planPriority` — وسؤالُها غيرُ سؤاله.**
@@ -40,14 +77,10 @@ const MEASURABLE = ['sessions', 'parts'];
  * أوّلاً هنا — مخصَّصةً بحلقةٍ كانت أو عامّة: هي أخصُّ ما كُتب له،
  * وبها يُقاس ما لم يُسأل عن حلقةٍ بعينها.
  *
- * **ولمن كان في حلقتين فرديّتان، ولا يُقاس شهرُه إلّا بواحدة.**
- *
- * فلكلّ طالبٍ في الترتيب سطرٌ واحدٌ ونسبةٌ واحدة، فتؤخَذ أحدثُ فرديّاته
- * (`indexed.byStudent` أدناه يُبقي الأحدث). وليس ذلك عطباً يُصلَح
- * بترتيبٍ أدقّ: السؤالُ نفسُه بلا جواب — أيُّ الشهرين شهرُه؟ وجوابُه
- * حكمٌ للدار لا استنباطٌ من الشيفرة. فإن أرادت الدارُ غيره — نسبتين
- * لحلقتين، أو الأعلى، أو متوسّطَهما — فذاك تبديلُ معنى الترتيب، يُطلَب
- * ويُبنى، ولا يُدَسّ في إصلاحٍ لسواه.
+ * **ولمن كان في حلقتين فرديّتان، ولا يُقاس شهرُه إلّا بواحدة** — فله
+ * في الترتيب سطرٌ واحدٌ ونسبةٌ واحدة. وأيُّ الشهرين شهرُه؟ سؤالٌ لا
+ * تُجيب عنه الشيفرة، فأجابت عنه الدار: **تُوضَع العلامةُ على واحدة**
+ * (`isPrimary`)، وإلّا فأقدمُها إنشاءً — انظر `scoredOf` أعلاه.
  */
 const effectivePlanFor = (student, plans) => {
   const individual = plans.byStudent[student.id];
@@ -158,11 +191,13 @@ async function monthlyPlanScores(instituteId, from, to) {
         }
       }
     ]),
+    // ولا فرزَ: كان لقاعدةٍ ماتت («أوّلُ ما يُصادَف يفوز»)، و`scoredOf`
+    // لا يبالي بالترتيب — فبقاؤه يُوهم أنّ للترتيب أثراً فيُبنى عليه
     StudyPlan.find({
       institute: instituteId,
       isActive: true,
       period: 'monthly'
-    }).sort({ createdAt: -1 }).lean()
+    }).lean()
   ]);
 
   const juzMap = Object.fromEntries(allTime.map((r) => [r._id.toString(), r.juz]));
@@ -170,18 +205,17 @@ async function monthlyPlanScores(instituteId, from, to) {
     inMonth.map((r) => [r._id.toString(), { sessions: r.sessions, parts: r.parts }])
   );
 
-  // فهرسة الخطط — الأحدث يفوز عند التكرار (فرزناها تنازلياً بالإنشاء)
   const indexed = { byStudent: {}, byGroup: {}, bySemester: {} };
   for (const p of plans) {
     if (p.scope === 'student' && p.student) {
       const k = p.student.toString();
-      if (!indexed.byStudent[k]) indexed.byStudent[k] = p;
+      indexed.byStudent[k] = scoredOf(indexed.byStudent[k], p);
     } else if (p.scope === 'group' && p.group) {
       const k = p.group.toString();
-      if (!indexed.byGroup[k]) indexed.byGroup[k] = p;
+      indexed.byGroup[k] = scoredOf(indexed.byGroup[k], p);
     } else if (p.scope === 'institute') {
       const k = p.semesterKind || 'any';
-      if (!indexed.bySemester[k]) indexed.bySemester[k] = p;
+      indexed.bySemester[k] = scoredOf(indexed.bySemester[k], p);
     }
   }
 
@@ -234,4 +268,6 @@ async function monthlyPlanScores(instituteId, from, to) {
   return { scored, withoutPlan };
 }
 
-module.exports = { monthlyPlanScores, effectivePlanFor, completionOf };
+module.exports = {
+  monthlyPlanScores, effectivePlanFor, completionOf, scoredOf
+};

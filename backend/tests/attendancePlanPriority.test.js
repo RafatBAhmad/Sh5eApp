@@ -48,8 +48,8 @@ describe('مقرّرُ اليوم حين تتزاحم الخطط', () => {
         { student: STUDENT, track: 'memorize', plan: 'pS', items: [item(1, 570, 572)] }
       ],
       [
-        { _id: 'pG', title: 'خطة الحلقة', scope: 'group' },
-        { _id: 'pS', title: 'عم', scope: 'student' }
+        { _id: 'pG', title: 'خطة الحلقة', scope: 'group', group: 'grpA' },
+        { _id: 'pS', title: 'عم', scope: 'student', group: 'grpA' }
       ]
     );
   };
@@ -74,8 +74,8 @@ describe('مقرّرُ اليوم حين تتزاحم الخطط', () => {
         { student: STUDENT, track: 'memorize', plan: 'pG', items: [item(1, 1, 3)] }
       ],
       [
-        { _id: 'pG', title: 'خطة الحلقة', scope: 'group' },
-        { _id: 'pS', title: 'عم', scope: 'student' }
+        { _id: 'pG', title: 'خطة الحلقة', scope: 'group', group: 'grpA' },
+        { _id: 'pS', title: 'عم', scope: 'student', group: 'grpA' }
       ]
     );
     const second = (await __plannedForStudents('inst', [STUDENT], new Date(), 'grpA'))[STUDENT];
@@ -182,7 +182,9 @@ describe('مقرّرُ اليوم حين تتزاحم الخطط', () => {
       [STUDENT].memorize;
     expect(mine.planTitle).toBe('خطة الحلقة');
     expect(mine.due.label).toContain('570');
-    expect(mine.otherPlans).toBe(1);
+    // **وخطةُ حلقته الأخرى ليست مزاحِمةً هنا** — لا يراها هذا الشيخ ولا
+    // يملك ردَّها، فعدُّها يُقلق ولا يدلّ. وكانت تُعَدّ
+    expect(mine.otherPlans).toBe(0);
 
     // وكشفُ الحلقة الأخرى يُملي خطّتَها هي
     feed(docs, plans);
