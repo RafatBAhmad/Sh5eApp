@@ -810,6 +810,16 @@ class _AssignmentField extends StatelessWidget {
 }
 
 /// اسمُ الخطة التي جاء منها مقرَّرُ اليوم — ومَن زاحمها.
+
+/// صيغةُ المعدود تتبع عددها: مفردٌ، فمثنّى، فجمعُ قلّةٍ، فتمييزٌ مفرد.
+/// و«٥ خطةٌ أخرى» لحنٌ يقرؤه الشيخ في كلّ بطاقة.
+String _rivals(int n) {
+  if (n == 1) return 'خطةٌ أخرى';
+  if (n == 2) return 'خطتان أخريان';
+  if (n <= 10) return '$n خططٍ أخرى';
+  return '$n خطةً أخرى';
+}
+
 class _PlanSource extends StatelessWidget {
   final dynamic plan;
   const _PlanSource({required this.plan});
@@ -840,7 +850,7 @@ class _PlanSource extends StatelessWidget {
           Expanded(
             child: Text(
               others > 0
-                  ? 'من خطة: ${names.join('، ')} — وله $others خطةٌ أخرى'
+                  ? 'من خطة: ${names.join('، ')} — وله ${_rivals(others)}'
                   : 'من خطة: ${names.join('، ')}',
               style: TextStyle(fontSize: 11, color: Colors.grey[600]),
               overflow: TextOverflow.ellipsis,

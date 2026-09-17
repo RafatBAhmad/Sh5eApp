@@ -278,3 +278,60 @@ describe('لا تُرتَّب الخطط بلا حلقة', () => {
     expect(() => effectivePerTrack([], planOf, undefined)).toThrow();
   });
 });
+
+/**
+ * **والمزاحِمُ يُعَدّ في حلقته لا في حلقات غيرها.**
+ *
+ * العددُ المعروض تحت المقرَّر («وله خطةٌ أخرى») وُضع ليعرف الشيخُ أين
+ * يُصلح إن خالف المقرَّرُ ظنَّه. وكان يُحصي جداولَ الطالب كلَّها — ومنها
+ * ما هو معلَّقٌ بحلقاتٍ أخرى لا يراها ولا يملك ردَّها.
+ */
+describe('عددُ المزاحِمين', () => {
+  /** حالُ الدار: ثلاثُ حلقاتٍ لكلٍّ خطّتان — حلقةٌ وفردية */
+  const threeCircles = () => {
+    const planOf3 = {};
+    const docs = [];
+    for (const [i, g] of [G1, G2, 'grp-3'].entries()) {
+      for (const scope of ['group', 'student']) {
+        const id = `p${scope}${i}`;
+        planOf3[id] = plan(id, scope, g);
+        docs.push(doc(`d${scope}${i}`, id, 'memorize', g));
+      }
+    }
+    return { planOf3, docs };
+  };
+
+  it('**ثلاثُ حلقاتٍ بستّ خطط: يُعَدّ واحدٌ لا خمسة**', () => {
+    const { planOf3, docs } = threeCircles();
+    const picked = effectivePerTrack(docs, planOf3, G1).memorize;
+
+    // الفرديّةُ المخصوصةُ بهذه الحلقة تُملي
+    expect(picked.plan._id).toBe('pstudent0');
+    // ويُعَدّ خطّةُ هذه الحلقة وحدَها — وكانت تُعَدّ الخمسُ جميعاً
+    expect(picked.others).toBe(1);
+  });
+
+  it('ولا يتبدّل العددُ بتبدّل ترتيب قاعدة البيانات', () => {
+    const { planOf3, docs } = threeCircles();
+    const reversed = effectivePerTrack([...docs].reverse(), planOf3, G1);
+    expect(reversed.memorize.others).toBe(1);
+    expect(reversed.memorize.plan._id).toBe('pstudent0');
+  });
+
+  it('وخطةُ الدار تُعَدّ: تنطبق على هذه الجلسة', () => {
+    const out = effectivePerTrack(
+      [doc('a', 'pG1', 'memorize', G1), doc('b', 'pI', 'memorize', null)],
+      planOf, G1
+    );
+    expect(out.memorize.plan._id).toBe('pG1');
+    expect(out.memorize.others).toBe(1);
+  });
+
+  it('ومن لا خطّةَ له ها هنا يُملى من حلقةٍ أخرى بلا مزاحم', () => {
+    const out = effectivePerTrack(
+      [doc('a', 'pG2', 'memorize', G2)], planOf, G1
+    );
+    expect(out.memorize.plan._id).toBe('pG2');
+    expect(out.memorize.others).toBe(0);
+  });
+});

@@ -85,6 +85,23 @@ const rankOf = (doc, plan, groupId) => rankOfPlan(
   plan, groupId, doc && doc.group
 );
 
+/**
+ * **أمُزاحِمٌ في هذه الحلقة، أم شأنُ حلقةٍ أخرى؟**
+ *
+ * فالعددُ المعروض تحت المقرَّر («وله خطةٌ أخرى») إنّما وُضع ليعرف الشيخُ
+ * **أين يُصلح** إن خالف المقرَّرُ ظنَّه. وكان يُحصي جداولَ الطالب كلَّها،
+ * ومنها ما هو معلَّقٌ بحلقاتٍ أخرى — لا يراها هذا الشيخ ولا يملك ردَّها.
+ *
+ * فمن كان في ثلاث حلقاتٍ لكلٍّ خطّتان قرأ تحت كلّ طالبٍ في كلّ حلقة
+ * **«وله ٥ خطةٌ أخرى»** أبداً: رقمٌ ثابتٌ يُقلق ولا يدلّ على شيء.
+ *
+ * فلا يُعَدّ إلّا ما ينطبق ها هنا: فرديّةُ هذه الحلقة (٠)، وخطّتُها (١)،
+ * وخطةُ الدار (٢). وأمّا المنسوبُ إلى حلقةٍ أخرى (٣ و٤) فليس مزاحماً
+ * في هذه الجلسة — وإنّما يُقدَّم عند فقد ما سواه، فيُقرأ اسمُه في سطر
+ * «من خطة».
+ */
+const rivalHere = (rank) => rank <= 2;
+
 /** أسماءُ خططٍ ومراتبُها، مقروءةً مرّةً لكلّ الجداول */
 async function plansOf(docs) {
   const ids = [...new Set(docs.map((d) => String(d.plan)).filter(Boolean))];
@@ -126,10 +143,12 @@ function effectivePerTrack(docs, planOf, groupId) {
     if (held) {
       const older = String(held.doc._id || '') <= String(doc._id || '');
       if (held.rank < rank || (held.rank === rank && older)) {
-        held.others += 1;
+        if (rivalHere(rank)) held.others += 1;
         continue;
       }
-      out[track] = { doc, plan, rank, others: held.others + 1 };
+      out[track] = {
+        doc, plan, rank, others: held.others + (rivalHere(held.rank) ? 1 : 0)
+      };
       continue;
     }
     out[track] = { doc, plan, rank, others: 0 };
