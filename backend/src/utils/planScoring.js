@@ -43,7 +43,19 @@ const scoredOf = (held, candidate) => {
   }
   // والأقدمُ إنشاءً — و`createdAt` الغائبة تتأخّر عمّا يُعرَف تاريخُه
   const at = (p) => (p.createdAt ? new Date(p.createdAt).getTime() : Infinity);
-  return at(held) <= at(candidate) ? held : candidate;
+  if (at(held) !== at(candidate)) return at(held) < at(candidate) ? held : candidate;
+  /**
+   * **والمتساويتان في التاريخ يُفَضّ تساويهما بالمُعرِّف.**
+   *
+   * ووقوعُه نادر — دقّةُ التاريخ بالألف من الثانية — ولكنّه يقع في
+   * الكتابة بالجملة (بذرٌ، أو نقلٌ من دارٍ أخرى). فلولاه لَعاد الجوابُ
+   * إلى ما تُخرجه قاعدةُ البيانات أوّلاً، **وهو عينُ العلّة التي قام
+   * لها هذا الطلب**. وبه تُفَضّ في `effectivePerTrack` كذلك، فلا
+   * يفترق القارئان.
+   */
+  return String(held._id || '') <= String(candidate._id || '')
+    ? held
+    : candidate;
 };
 
 /**

@@ -65,3 +65,29 @@ describe('وحين يضع صاحبُ الدار العلامة', () => {
     expect(scoredOf(b, a)._id).toBe('الأحقاف');
   });
 });
+
+/**
+ * **والمتساويتان في التاريخ**: يقع في الكتابة بالجملة — بذرٌ أو نقلٌ من
+ * دارٍ أخرى. فلولا فضُّ التساوي لَعاد الجوابُ إلى ما تُخرجه قاعدةُ
+ * البيانات أوّلاً، وهو عينُ العلّة التي قام لها هذا العمل.
+ */
+describe('وتساوي التاريخ', () => {
+  const same = (id) => ({
+    _id: id, title: id, isPrimary: false,
+    createdAt: new Date('2026-03-01T00:00:00Z')
+  });
+
+  it('**يُفَضّ بالمُعرِّف، فلا يتبدّل الجوابُ بترتيب القاعدة**', () => {
+    const a = same('aaa');
+    const b = same('bbb');
+    expect(scoredOf(a, b)._id).toBe('aaa');
+    expect(scoredOf(b, a)._id).toBe('aaa');
+  });
+
+  it('والعلامةُ تسبق التساويَ كلَّه', () => {
+    const a = same('aaa');
+    const b = { ...same('bbb'), isPrimary: true };
+    expect(scoredOf(a, b)._id).toBe('bbb');
+    expect(scoredOf(b, a)._id).toBe('bbb');
+  });
+});
