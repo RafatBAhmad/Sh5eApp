@@ -230,6 +230,14 @@ async function individualGroup(req, studentId, asked, guess = false) {
  */
 const primaryDenialReason = (req, fields, period) => {
   if (fields.isPrimary === undefined) return null;
+  /**
+   * **ورفعُها كوضعها**: يُردّ الشيخُ عن `false` كما يُردّ عن `true`.
+   *
+   * فليس الحكمُ «لا يُرقّي الشيخُ خطّة» بل «لا يحكم في الترتيب» —
+   * ورفعُ العلامة حكمٌ فيه: يُخرِج الطالبَ من أن يُقاس بما اختاره له
+   * المدير، ويُعيده إلى الأقدم. وهو عينُ ما يُمنَع منه حين يُبدّل
+   * الدوريّةَ فتسقط العلامةُ تبعاً.
+   */
   if (!['super_admin', 'admin'].includes(req.user.role)) {
     return {
       status: 403,

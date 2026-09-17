@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../models/grading_rules.dart';
 import '../../providers/group_provider.dart';
 import '../../services/api_service.dart';
+import '../../utils/arabic_plural.dart';
 import '../../utils/arabic_search.dart';
 import '../../utils/number_input.dart';
 import '../../utils/theme.dart';
@@ -811,14 +812,16 @@ class _AssignmentField extends StatelessWidget {
 
 /// اسمُ الخطة التي جاء منها مقرَّرُ اليوم — ومَن زاحمها.
 
-/// صيغةُ المعدود تتبع عددها: مفردٌ، فمثنّى، فجمعُ قلّةٍ، فتمييزٌ مفرد.
-/// و«٥ خطةٌ أخرى» لحنٌ يقرؤه الشيخ في كلّ بطاقة.
-String _rivals(int n) {
-  if (n == 1) return 'خطةٌ أخرى';
-  if (n == 2) return 'خطتان أخريان';
-  if (n <= 10) return '$n خططٍ أخرى';
-  return '$n خطةً أخرى';
-}
+/// صيغةُ المعدود تتبع عددها — و«٥ خطةٌ أخرى» لحنٌ يقرؤه الشيخ في كلّ
+/// بطاقة. والقاعدةُ مكتوبةٌ مرّةً في `arabicCount`، فلا تُعاد هاهنا:
+/// نسختان من قاعدةِ نحوٍ واحدةٍ تفترقان عند أوّل تصحيح.
+String _rivals(int n) => arabicCount(
+      n,
+      one: 'خطةٌ أخرى',
+      two: 'خطتان أخريان',
+      few: 'خططٍ أخرى',
+      many: 'خطةً أخرى',
+    );
 
 class _PlanSource extends StatelessWidget {
   final dynamic plan;
