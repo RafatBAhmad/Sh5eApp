@@ -108,18 +108,56 @@ describe('علامةُ الخطة التي يُقاس بها الترتيب', ()
   });
 
   /**
-   * **ولا ترفع الشهريةُ علامةَ الفصلية**: لا تتزاحمان على موضعٍ واحدٍ
-   * من فهرس الترتيب — فهو لا يقرأ إلّا الشهرية.
+   * **ولا تُوضَع إلّا على شهريّة.**
+   *
+   * فالترتيبُ لا يقرأ من الخطط سواها، فعلامةٌ على فصليّةٍ لا تعمل شيئاً
+   * — **وتُقرأ في الشاشة «بها يُقاس الترتيب الشهريّ»**. فهي شارةٌ تكذب:
+   * وعدٌ بحكمٍ لا يقع.
    */
-  it('ولا تُرفَع علامةُ خطّةٍ مخالفةٍ في دوريّتها', async () => {
-    const term = await make(fx.owner.token, {
+  it('**ولا تُوضَع على فصليّةٍ ولا أسبوعية**', async () => {
+    const res = await make(fx.owner.token, {
       title: 'خطة الفصل', period: 'term', isPrimary: true
-    }).expect(201);
+    }).expect(400);
+    expect(res.body.message).toContain('شهرية');
+
     await make(fx.owner.token, {
-      title: 'خطة الشهر', period: 'monthly', isPrimary: true
+      title: 'وردُ الأسبوع', period: 'weekly', isPrimary: true
+    }).expect(400);
+  });
+
+  /**
+   * **وإن خرجت عن الشهرية سقطت علامتُها معها.**
+   *
+   * فالدوريّةُ تُبدَّل بعد الإنشاء: تُعلَّم شهريّةٌ ثمّ تُحوَّل فصليّةً،
+   * فتخرج من الترتيب وتبقى الشارةُ تقول «بها يُقاس الترتيب الشهريّ» —
+   * حكمٌ لا يقع، وأختُها التي رُفعت عنها العلامةُ يومَها لا تعود إليها.
+   */
+  it('**وتحويلُها عن الشهرية يُسقط علامتَها**', async () => {
+    const made = await make(fx.owner.token, {
+      title: 'خطة الشهر', isPrimary: true
+    }).expect(201);
+    expect(await markOf(made.body.data._id)).toBe(true);
+
+    await request(app)
+      .put(`/api/study-plans/${made.body.data._id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ period: 'term' })
+      .expect(200);
+
+    expect(await markOf(made.body.data._id)).toBe(false);
+  });
+
+  it('ولا تُوضَع بالتعديل على خطّةٍ صارت فصليّة', async () => {
+    const made = await make(fx.owner.token, {
+      title: 'خطة الشهر'
     }).expect(201);
 
-    expect(await markOf(term.body.data._id)).toBe(true);
+    const res = await request(app)
+      .put(`/api/study-plans/${made.body.data._id}`)
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({ period: 'term', isPrimary: true })
+      .expect(400);
+    expect(res.body.message).toContain('شهرية');
   });
 
   /** ولا ترفع علامةَ طالبٍ آخر */

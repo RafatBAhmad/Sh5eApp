@@ -10,6 +10,7 @@ import '../../models/grading_rules.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../providers/report_provider.dart';
+import '../../utils/arabic_plural.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/nudge_button.dart';
@@ -1324,8 +1325,8 @@ class _PlansCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             behind
-                ? '$done من $total لقاءً — يلزمه ${required.toStringAsFixed(2)} '
-                    'صفحة في اللقاء بدل $perMeeting'
+                ? '$done من $total لقاءً — يلزمه $required صفحة في اللقاء '
+                    'بدل ${planAmountLabel(perMeeting!)}'
                 : '$done من $total لقاءً',
             style: TextStyle(
               fontSize: 11,

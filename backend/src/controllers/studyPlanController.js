@@ -228,10 +228,28 @@ async function individualGroup(req, studentId, asked, guess = false) {
  *
  * @returns {string|null} سببُ المنع، أو null إن جاز
  */
-const primaryDenialReason = (req, fields) => {
+const primaryDenialReason = (req, fields, period) => {
   if (fields.isPrimary === undefined) return null;
-  if (['super_admin', 'admin'].includes(req.user.role)) return null;
-  return 'علامةُ الخطة التي يُقاس بها الترتيب يضعها المدير أو المشرف';
+  if (!['super_admin', 'admin'].includes(req.user.role)) {
+    return {
+      status: 403,
+      message: 'علامةُ الخطة التي يُقاس بها الترتيب يضعها المدير أو المشرف'
+    };
+  }
+  /**
+   * **ولا تُوضَع إلّا على شهريّة.**
+   *
+   * فالترتيبُ لا يقرأ من الخطط سواها (`monthlyPlanScores`)، فعلامةٌ على
+   * فصليّةٍ لا تعمل شيئاً — **وتُقرأ في الشاشة «بها يُقاس الترتيب
+   * الشهريّ»**. فهي شارةٌ تكذب: وعدٌ بحكمٍ لا يقع.
+   */
+  if (fields.isPrimary === true && period !== 'monthly') {
+    return {
+      status: 400,
+      message: 'لا تُوضَع العلامة إلّا على خطّةٍ شهرية — والترتيبُ لا يقرأ سواها'
+    };
+  }
+  return null;
 };
 
 /**
@@ -494,9 +512,10 @@ exports.createPlan = async (req, res) => {
 
     applyWeeklyCount(fields, req.body, { always: true });
 
-    const markDenied = primaryDenialReason(req, fields);
+    const markDenied = primaryDenialReason(req, fields, fields.period);
     if (markDenied) {
-      return res.status(403).json({ success: false, message: markDenied });
+      return res.status(markDenied.status)
+        .json({ success: false, message: markDenied.message });
     }
 
     const plan = await StudyPlan.create({
@@ -538,11 +557,25 @@ exports.updatePlan = async (req, res) => {
 
     const fields = pickPlanFields(req.body);
 
-    // والعلامةُ حكمٌ على الترتيب كلِّه، فلا يضعها من يملك تعديلَ الخطة
-    const markDenied = primaryDenialReason(req, fields);
+    /**
+     * والعلامةُ حكمٌ على الترتيب كلِّه، فلا يضعها من يملك تعديلَ الخطة.
+     * وتُفحَص بدوريّة الخطة **بعد التعديل** لا قبله.
+     */
+    const nextPeriod = fields.period || plan.period;
+    const markDenied = primaryDenialReason(req, fields, nextPeriod);
     if (markDenied) {
-      return res.status(403).json({ success: false, message: markDenied });
+      return res.status(markDenied.status)
+        .json({ success: false, message: markDenied.message });
     }
+    /**
+     * **وإن خرجت عن الشهرية سقطت علامتُها معها.**
+     *
+     * فالدوريّةُ تُبدَّل بعد الإنشاء: تُعلَّم شهريّةٌ ثمّ تُحوَّل فصليّةً،
+     * فتخرج من الترتيب وتبقى الشارةُ تقول «بها يُقاس الترتيب الشهريّ» —
+     * حكمٌ لا يقع، وأختُها الشهريّةُ التي رُفعت عنها العلامةُ يومَها لا
+     * تعود إليها. فتسقط العلامةُ حيث لا تعمل.
+     */
+    if (nextPeriod !== 'monthly') fields.isPrimary = false;
 
     // النطاق يُقرَّر عند الإنشاء ولا يُبدَّل بعده.
     //
