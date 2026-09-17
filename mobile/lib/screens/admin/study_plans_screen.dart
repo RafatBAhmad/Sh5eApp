@@ -563,6 +563,18 @@ class _PlanFormState extends State<PlanForm> {
 
   /// حلقةُ الخطة الفردية — تُخصِّصها بحلقةٍ من حلقات الطالب
   String? _studentGroupId;
+  bool _isPrimary = false;
+
+  /// **من يضع علامةَ «بها يُقاس ترتيبُه»؟**
+  ///
+  /// المديرُ والمشرفُ وحدَهما — والخادمُ يردّ غيرَهما بـ٤٠٣. وهي حكمٌ
+  /// على الترتيب كلِّه لا على حلقةٍ بعينها، فليست للشيخ.
+  ///
+  /// وللشهريّة وحدها: الترتيبُ لا يقرأ من الخطط سواها، فعَرْضُها على
+  /// الأسبوعية والفصلية وعدٌ بما لا يقع.
+  bool get _canMarkPrimary =>
+      context.read<AuthProvider>().user?.canManage == true &&
+      _period == 'monthly';
 
   String _period = 'weekly';
   String _kind = 'any';
@@ -620,6 +632,7 @@ class _PlanFormState extends State<PlanForm> {
     if (_studentGroupId == null && groups.length == 1) {
       _studentGroupId = '${groups.first['id']}';
     }
+    _isPrimary = plan != null && plan['isPrimary'] == true;
     if (plan != null) {
       _titleC.text = '${plan['title'] ?? ''}';
       _notesC.text = '${plan['notes'] ?? ''}';
@@ -780,6 +793,7 @@ class _PlanFormState extends State<PlanForm> {
             review: _review,
             // وحلقتُها إن كانت فرديةً وبُدِّلت
             studentGroupId: _isStudentPlan ? _studentGroupId : null,
+            isPrimary: _canMarkPrimary ? _isPrimary : null,
           )
         : await provider.createPlan(
             title: _titleC.text.trim(),
@@ -789,6 +803,7 @@ class _PlanFormState extends State<PlanForm> {
                 : (_isGroupPlan ? 'group' : 'institute'),
             studentId: widget.studentId,
             studentGroupId: _studentGroupId,
+            isPrimary: _canMarkPrimary ? _isPrimary : null,
             semesterKind: _kind,
             pages: int.tryParse(_pagesC.text.trim()),
             parts: int.tryParse(_partsC.text.trim()),
@@ -892,6 +907,31 @@ class _PlanFormState extends State<PlanForm> {
                   selected: {_period},
                   onSelectionChanged: (s) =>
                       setState(() => _period = s.first),
+                ),
+              ],
+              /**
+               * **«بها يُقاس ترتيبُه الشهريّ».**
+               *
+               * فللطالب في الترتيب سطرٌ واحدٌ ونسبةٌ واحدة، وقد تكون له
+               * خططٌ شهريةٌ عدّة: في حلقته الأساسية، وفي حلقة مسابقةٍ
+               * ضُمّ إليها. فمن كان في الأحقاف وضُمّ إلى مسابقةٍ في
+               * الأنعام لم يستقم أن يُقاس شهرُه بالأنعام.
+               *
+               * ولا تمسّ كشفَ الحضور: كشفُ كلّ حلقةٍ يُملي خطّتَها هي.
+               */
+              if (_canMarkPrimary) ...[
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  value: _isPrimary,
+                  onChanged: (v) => setState(() => _isPrimary = v),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('بها يُقاس ترتيبُه الشهريّ'),
+                  subtitle: const Text(
+                    'إن كانت له خططٌ شهريةٌ عدّة. ولا تمسّ كشفَ الحضور — '
+                    'كشفُ كلّ حلقةٍ يُملي خطّتَها هي.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  secondary: const Icon(Icons.emoji_events_outlined),
                 ),
               ],
               // «تنطبق على» تخصّ خطط الدار وحدها: الحلقةُ تنطبق على

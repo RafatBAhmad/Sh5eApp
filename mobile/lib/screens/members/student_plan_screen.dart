@@ -450,6 +450,25 @@ class _PlanTile extends StatelessWidget {
                   color: AppTheme.primaryColor,
                 ),
               ),
+            // **وبها يُقاس ترتيبُه**: تُعرَف من السجلّ بلا فتح كلّ خطة،
+            // فمن رأى ترتيبَه على غير ما ظنّ عرف أين يُصلحه
+            if (plan['isPrimary'] == true)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.emoji_events_outlined,
+                      size: 12, color: AppTheme.secondaryColor),
+                  const SizedBox(width: 4),
+                  const Text(
+                    'بها يُقاس الترتيب الشهريّ',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.secondaryColor,
+                    ),
+                  ),
+                ],
+              ),
             Text(
               StudyPlanProvider.periodNames['${plan['period']}'] ??
                   '${plan['period']}',

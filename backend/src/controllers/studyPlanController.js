@@ -20,6 +20,8 @@ const pickPlanFields = (body) => {
   for (const f of ['title', 'period', 'scope', 'semesterKind', 'notes']) {
     if (body[f] !== undefined) out[f] = body[f];
   }
+  // وعلامةُ «بها يُقاس ترتيبُه» — والإذنُ فيها يُفحَص في موضعه أدناه
+  if (body.isPrimary !== undefined) out.isPrimary = !!body.isPrimary;
   if (body.targets !== undefined) {
     const t = body.targets || {};
     out.targets = {
@@ -214,6 +216,47 @@ async function individualGroup(req, studentId, asked, guess = false) {
     group: null,
     error: 'الطالب في أكثر من حلقة — حدّد الحلقة التي تخصّها هذه الخطة'
   };
+}
+
+/**
+ * **علامةُ «بها يُقاس ترتيبُه» — لصاحب الدار والمشرف وحدَهما.**
+ *
+ * فهي حكمٌ على الترتيب الشهريّ كلِّه، لا على حلقةٍ بعينها: من ضُمّ إلى
+ * حلقة مسابقةٍ وُضعت له فيها خطة، فلو جاز لشيخ المسابقة أن يعلّمها
+ * لَقاس شهرَ الطالب بسورةٍ عارضةٍ دون خطّة سنته — وشيخُ حلقته الأساسية
+ * لا يرى ذلك ولا يملك ردَّه.
+ *
+ * @returns {string|null} سببُ المنع، أو null إن جاز
+ */
+const primaryDenialReason = (req, fields) => {
+  if (fields.isPrimary === undefined) return null;
+  if (['super_admin', 'admin'].includes(req.user.role)) return null;
+  return 'علامةُ الخطة التي يُقاس بها الترتيب يضعها المدير أو المشرف';
+};
+
+/**
+ * **وواحدةٌ لا اثنتان**: من وضع العلامةَ على خطّةٍ رفعها عمّا يزاحمها.
+ *
+ * والمزاحمُ ما يشغل موضعَها من فهرس الترتيب: خطّةُ الطالب نفسِه، أو
+ * الحلقة نفسِها، أو نوعِ الفصل نفسِه — **في دوريّتها هي**، فعلامةُ
+ * الشهرية لا ترفع علامةَ الفصلية، وهما لا يتزاحمان.
+ *
+ * ولو بقيت علامتان لم يفسد شيء (يُرجَع بينهما إلى الأقدم)، ولكنّ
+ * الشاشةَ تُظهرهما معاً فيُقرأ حكمان حيث لا حكمَ إلّا واحد.
+ */
+async function clearRivalMarks(plan) {
+  const where = {
+    institute: plan.institute,
+    scope: plan.scope,
+    period: plan.period,
+    isPrimary: true,
+    _id: { $ne: plan._id }
+  };
+  if (plan.scope === 'student') where.student = plan.student;
+  else if (plan.scope === 'group') where.group = plan.group;
+  else where.semesterKind = plan.semesterKind;
+
+  await StudyPlan.updateMany(where, { $set: { isPrimary: false } });
 }
 
 /**
@@ -451,11 +494,17 @@ exports.createPlan = async (req, res) => {
 
     applyWeeklyCount(fields, req.body, { always: true });
 
+    const markDenied = primaryDenialReason(req, fields);
+    if (markDenied) {
+      return res.status(403).json({ success: false, message: markDenied });
+    }
+
     const plan = await StudyPlan.create({
       ...fields,
       institute: req.user.institute,
       createdBy: req.user._id
     });
+    if (plan.isPrimary) await clearRivalMarks(plan);
 
     res.status(201).json({ success: true, message: 'تم إنشاء الخطة', data: plan });
   } catch (error) {
@@ -488,6 +537,12 @@ exports.updatePlan = async (req, res) => {
     }
 
     const fields = pickPlanFields(req.body);
+
+    // والعلامةُ حكمٌ على الترتيب كلِّه، فلا يضعها من يملك تعديلَ الخطة
+    const markDenied = primaryDenialReason(req, fields);
+    if (markDenied) {
+      return res.status(403).json({ success: false, message: markDenied });
+    }
 
     // النطاق يُقرَّر عند الإنشاء ولا يُبدَّل بعده.
     //
@@ -536,6 +591,9 @@ exports.updatePlan = async (req, res) => {
     }
     applyWeeklyCount(plan, req.body);
     await plan.save();
+    // وتُرفَع المزاحِمةُ بعد الحفظ لا قبله: لو تعثّر الحفظُ لَرُفعت
+    // علامةٌ قائمةٌ ولم تُوضَع الجديدة، فيبقى الطالبُ بلا خطّةٍ مُعلَّمة
+    if (fields.isPrimary === true) await clearRivalMarks(plan);
 
     res.status(200).json({ success: true, message: 'تم تحديث الخطة', data: plan });
   } catch (error) {
