@@ -926,20 +926,38 @@ describe('الخطة الفصلية', () => {
       expect(res.statusCode).toBe(400);
     });
 
-    it('وتُسنَد فتُولَّد جدولاً — وهو ما لم يكن يقع', async () => {
+    /**
+     * **وتُولَّد جدولاً ساعةَ تُحفَظ — ولا تنتظر إسناداً.**
+     *
+     * وكان هذا الشاهدُ يُسنِدها بيده ثمّ يفحص الجدول، فيمرّ وفي التطبيق
+     * **لا بابَ إلى ذلك الإسناد أصلاً**: شاشةُ الخطط لا تعرض فرديّةَ
+     * طالبٍ بعينه، وبطاقتُها في سجلّ الطالب فيها التعديلُ والحذف لا غير.
+     * فكانت تُكتب بلا جدول، ويُملي كشفُ الحضور خطةَ الحلقة مكانَها.
+     */
+    it('وتُولَّد جدولاً ساعةَ تُحفَظ — وهو ما لم يكن يقع', async () => {
       const created = await makeStudentPlan();
-      const res = await auth(
-        request(app).post('/api/plan-progress/assign'), fx.teacher
-      ).send({ planId: created.body.data._id, studentIds: [fx.student.id] });
-
-      expect(res.statusCode).toBe(201);
-      expect(res.body.data.created).toBe(1);
+      expect(created.statusCode).toBe(201);
+      expect(created.body.scheduled).toBe(1);
 
       const doc = await PlanProgress.findOne({
         plan: created.body.data._id, student: fx.student.id
       }).lean();
       expect(doc.config.firstPage).toBe(100);
       expect(doc.items).toHaveLength(5);
+    });
+
+    /** وإسنادُها بعد ذلك لا يدهس جدولَها: فيه ما مضى من تسميعٍ وعلامات */
+    it('وإسنادُها بعده لا يُعيد التوليد', async () => {
+      const created = await makeStudentPlan();
+      const res = await auth(
+        request(app).post('/api/plan-progress/assign'), fx.teacher
+      ).send({ planId: created.body.data._id, studentIds: [fx.student.id] });
+
+      expect(res.statusCode).toBe(201);
+      expect(res.body.data.created).toBe(0);
+      expect(res.body.data.skipped.some(
+        (x) => x.reason === 'له جدولٌ أصلاً'
+      )).toBe(true);
     });
   });
 });

@@ -70,12 +70,82 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
       ),
     );
     if (saved == true) {
+      final provider = context.read<StudyPlanProvider>();
+      // **وما وقع في توليد الجدول يُقال** — فالخطةُ ليست هي الجدول،
+      // والكشفُ يقرأ الجدول. ولو سُكت لَظُنّ أنّها طُبّقت وهي لا جدولَ لها
+      final notices = provider.lastAssignNotices;
+      final made = provider.lastScheduled;
       await _load();
-      if (mounted) {
-        showAppSnackBar(context,
-            existing == null ? 'تم إنشاء الخطة الفردية' : 'تم حفظ الخطة');
+      if (!mounted) return;
+      if (notices.isNotEmpty) {
+        await _showScheduleNotices(notices);
+        return;
       }
+      showAppSnackBar(
+        context,
+        made > 0
+            ? 'حُفظت الخطة ووُلِّد جدولُها'
+            : (existing == null ? 'تم إنشاء الخطة الفردية' : 'تم حفظ الخطة'),
+      );
     }
+  }
+
+  /// **ويُخبَر بما وقع على غير ما ظنّ صاحبُ الخطة** — في ورقةٍ تبقى حتى
+  /// يُغلقها لا شريطٍ يمرّ في ثانيتين، فهذا خبرٌ يُبنى عليه قرار.
+  Future<void> _showScheduleNotices(List<String> notices) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('حُفظت الخطة ووُلِّد جدولُها — وفيه ما يُنظر فيه'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final n in notices)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text('• $n', style: const TextStyle(fontSize: 13)),
+              ),
+            const SizedBox(height: 8),
+            const Text(
+              'ويُعرَف موضعُ الطالب من محفوظه المسجَّل: ما تُسجّله الإدارة '
+              'عند ضمّه، أو ما أتمّه في التطبيق. فإن سجّلتَه ثمّ أعدتَ '
+              'توليد الجدول بدأ من موضعه.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('حسناً'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// **وزرُّ التوليد يبقى** لمن بدّل المقادير أو سجّل محفوظَ الطالب بعد
+  /// إنشاء الخطة، فيريد جدولاً على قدره. ولا يدهس جدولاً جارياً: من له
+  /// جدولٌ في مسارٍ يُترَك، وإعادةُ توليده من شاشة الجدول نفسِها.
+  Future<void> _scheduleIndividualPlan(Map<String, dynamic> plan) async {
+    final provider = context.read<StudyPlanProvider>();
+    final ok = await provider.assignPlan('${plan['_id']}',
+        studentIds: [widget.studentId]);
+    if (!mounted) return;
+    if (!ok) {
+      showAppSnackBar(context, provider.error ?? 'تعذّر توليد الجدول',
+          isError: true);
+      return;
+    }
+    await _load();
+    if (!mounted) return;
+    if (provider.lastAssignNotices.isNotEmpty) {
+      await _showScheduleNotices(provider.lastAssignNotices);
+      return;
+    }
+    showAppSnackBar(context, 'وُلِّد الجدول');
   }
 
   /// حذفُ خطةٍ فردية — **ولم يكن لها بابٌ هنا.**
@@ -323,6 +393,8 @@ class _StudentPlanScreenState extends State<StudentPlanScreen> {
                 // الضغطُ يفتحها في المحرّر نفسِه الذي أنشأها
                 onTap: canEdit ? () => _editIndividualPlan(p) : null,
                 onDelete: canEdit ? () => _deleteIndividualPlan(p) : null,
+                onSchedule:
+                    canEdit ? () => _scheduleIndividualPlan(p) : null,
               )),
         ],
 
@@ -387,6 +459,11 @@ class _PlanTile extends StatelessWidget {
   /// وللفردية وحدها أيضاً: تُحذف من حيث أُنشئت
   final VoidCallback? onDelete;
 
+  /// **وتوليدُ جدولها**: الخطةُ ليست هي الجدول، والكشفُ يقرأ الجدول.
+  /// ويُولَّد عند الحفظ، ويبقى الزرُّ لمن بدّل المقادير أو سجّل محفوظَ
+  /// الطالب بعدها — ولخططٍ كُتبت قبل أن يُولَّد لها جدولٌ أصلاً
+  final VoidCallback? onSchedule;
+
   /// حلقتُها، إن كان في ذكرها فائدة — ومن هو في حلقتين لا يُفرّق بين
   /// خطّتيهما بغيره
   final String? groupName;
@@ -395,6 +472,7 @@ class _PlanTile extends StatelessWidget {
     required this.highlight,
     this.onTap,
     this.onDelete,
+    this.onSchedule,
     this.groupName,
   });
 
@@ -416,11 +494,18 @@ class _PlanTile extends StatelessWidget {
           : null,
       child: ListTile(
         onTap: onTap,
-        trailing: (onTap == null && onDelete == null)
+        trailing: (onTap == null && onDelete == null && onSchedule == null)
             ? null
             : Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (onSchedule != null)
+                    IconButton(
+                      icon: const Icon(Icons.event_repeat_outlined, size: 20),
+                      color: AppTheme.primaryColor,
+                      tooltip: 'توليد جدول اللقاءات',
+                      onPressed: onSchedule,
+                    ),
                   if (onTap != null)
                     const Icon(Icons.edit_outlined, size: 20),
                   if (onDelete != null)
