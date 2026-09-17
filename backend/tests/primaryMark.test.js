@@ -182,4 +182,57 @@ describe('علامةُ الخطة التي يُقاس بها الترتيب', ()
     expect(await markOf(mine.body.data._id)).toBe(false);
     expect(await markOf(other._id)).toBe(true);
   });
+
+  /**
+   * **ولا يُسقطها من لا يملك وضعَها.**
+   *
+   * فالشيخُ يُعدّل فرديّةَ طالبه ومنها دوريّتُها. فلو أُسقطت العلامةُ
+   * بتبديله لَأبطل قرارَ المدير **من طرفٍ خفيّ**: يُردّ عن وضعها صراحةً
+   * بـ٤٠٣، ثمّ يبلغ إسقاطَها بحقلٍ آخر لم يُمنَع منه — ولا يعود يرفعها
+   * إلّا مدير.
+   */
+  it('**والشيخُ لا يُسقطها بتبديل الدوريّة**', async () => {
+    const made = await make(fx.owner.token, {
+      title: 'خطة الشهر', isPrimary: true
+    }).expect(201);
+
+    const res = await request(app)
+      .put(`/api/study-plans/${made.body.data._id}`)
+      .set('Authorization', `Bearer ${fx.teacher.token}`)
+      .send({ period: 'weekly' })
+      .expect(403);
+    expect(res.body.message).toContain('يرفع المديرُ علامتَها');
+
+    // وتبقى على حالها: لا العلامةُ سقطت ولا الدوريّةُ تبدّلت
+    expect(await markOf(made.body.data._id)).toBe(true);
+  });
+
+  it('ويُبدّل الشيخُ دوريّةَ خطّةٍ لا علامةَ عليها', async () => {
+    const made = await make(fx.teacher.token, { title: 'ورده' }).expect(201);
+    await request(app)
+      .put(`/api/study-plans/${made.body.data._id}`)
+      .set('Authorization', `Bearer ${fx.teacher.token}`)
+      .send({ period: 'weekly' })
+      .expect(200);
+  });
+
+  /** وخطةُ الحلقة تمرّ بالحارس نفسِه — ولم تكن مطروقةً من طرف الخادم */
+  it('وخطّتا حلقةٍ واحدةٍ لا تُعلَّمان معاً', async () => {
+    const plan = (title) => request(app)
+      .post('/api/study-plans')
+      .set('Authorization', `Bearer ${fx.owner.token}`)
+      .send({
+        title,
+        period: 'monthly',
+        scope: 'group',
+        group: String(group._id),
+        isPrimary: true
+      });
+
+    const first = await plan('خطة الحلقة الأولى').expect(201);
+    const second = await plan('خطة الحلقة الثانية').expect(201);
+
+    expect(await markOf(first.body.data._id)).toBe(false);
+    expect(await markOf(second.body.data._id)).toBe(true);
+  });
 });

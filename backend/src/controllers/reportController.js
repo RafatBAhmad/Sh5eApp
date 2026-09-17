@@ -354,6 +354,19 @@ exports.getStudentProgress = async (req, res) => {
       };
     });
 
+    /**
+     * وترتيبُ السطور ثابت: المُعلَّمةُ أوّلاً، ثمّ باسم الحلقة، ثمّ
+     * الحفظُ قبل المراجعة. وما تُخرجه القاعدةُ بطبعها لا يضبطه أحد،
+     * فتتبدّل السطورُ بين فتحةٍ وأخرى بلا سبب ظاهر.
+     */
+    planLines.sort((a, b) => {
+      if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
+      const byGroup = a.groupName.localeCompare(b.groupName, 'ar');
+      if (byGroup !== 0) return byGroup;
+      if (a.track !== b.track) return a.track === 'memorize' ? -1 : 1;
+      return a.planTitle.localeCompare(b.planTitle, 'ar');
+    });
+
     res.status(200).json({
       success: true,
       data: {

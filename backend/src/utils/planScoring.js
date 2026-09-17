@@ -179,11 +179,13 @@ async function monthlyPlanScores(instituteId, from, to) {
         }
       }
     ]),
+    // ولا فرزَ: كان لقاعدةٍ ماتت («أوّلُ ما يُصادَف يفوز»)، و`scoredOf`
+    // لا يبالي بالترتيب — فبقاؤه يُوهم أنّ للترتيب أثراً فيُبنى عليه
     StudyPlan.find({
       institute: instituteId,
       isActive: true,
       period: 'monthly'
-    }).sort({ createdAt: -1 }).lean()
+    }).lean()
   ]);
 
   const juzMap = Object.fromEntries(allTime.map((r) => [r._id.toString(), r.juz]));
