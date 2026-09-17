@@ -108,6 +108,10 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
           final curve = List<Map<String, dynamic>>.from(report['curve'] ?? []);
           final pace = (report['pace'] as Map?) ?? const {};
           final sard = (report['sard'] as Map?) ?? const {};
+          // تقدّمُه في كلّ خطّةٍ على حدة — ومن كان في حلقتين لم يُفرَّق
+          // له بينهما إلّا هنا
+          final plans =
+              List<Map<String, dynamic>>.from(report['plans'] ?? const []);
           // لقاءات الحلقة: علامة الحفظ والمراجعة وواجب اللقاء القادم
           final sessions =
               List<Map<String, dynamic>>.from(report['sessions'] ?? const []);
@@ -314,6 +318,13 @@ class _StudentReportScreenState extends State<StudentReportScreen> {
                     FadeInUp(
                       delay: const Duration(milliseconds: 145),
                       child: _PaceCard(pace: pace),
+                    ),
+
+                  // تقدّمُه في خططه — لكلّ خطّةٍ سطرُها باسم حلقتها
+                  if (plans.isNotEmpty)
+                    FadeInUp(
+                      delay: const Duration(milliseconds: 147),
+                      child: _PlansCard(plans: plans),
                     ),
 
                   // منحنى التقدم في الحفظ عبر الزمن
@@ -1198,6 +1209,130 @@ class _FloatingToggle extends StatelessWidget {
                     fontSize: 13)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+
+/// **تقدّمُه في كلّ خطّةٍ على حدة.**
+///
+/// وكان التقريرُ لا يعرف الخططَ أصلاً: بُني كلُّه على التسميعات، فيقيس
+/// **الطالبَ** لا **الخطة**. ومن كان في ثلاث حلقاتٍ لم يعرف من رقمٍ
+/// واحدٍ يجمع عملَه فيها جميعاً أيَّ حلقةٍ يُقصّر فيها.
+///
+/// ولكلّ خطّةٍ **اسمُ حلقتها**: خطّتان عنوانُهما «خطة الحلقة» لا
+/// يُميَّزان بغيره.
+class _PlansCard extends StatelessWidget {
+  final List<Map<String, dynamic>> plans;
+  const _PlansCard({required this.plans});
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassCard(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _SectionTitle(
+              icon: Icons.assignment_outlined, title: 'تقدّمه في خططه'),
+          const SizedBox(height: 4),
+          Text(
+            'لكل خطةٍ جدولُها ونسبتُها — والحضور يمضي بجدول حلقته وحدها.',
+            style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+          ),
+          const SizedBox(height: 12),
+          for (final p in plans) _row(p),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(Map<String, dynamic> p) {
+    final percent = (p['percent'] as num?)?.toDouble() ?? 0;
+    final done = (p['done'] as num?)?.toInt() ?? 0;
+    final total = (p['total'] as num?)?.toInt() ?? 0;
+    final required = (p['requiredPerMeeting'] as num?)?.toDouble() ?? 0;
+    final perMeeting = (p['perMeeting'] as num?)?.toDouble();
+    // متأخّرٌ إن لزمته سرعةٌ أعلى ممّا وُضع له — وهو حكمُ شاشة الجدول
+    final behind = perMeeting != null && perMeeting > 0 && required > perMeeting;
+    final group = '${p['groupName'] ?? ''}';
+    final track = p['track'] == 'review' ? 'مراجعة' : 'حفظ';
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                p['track'] == 'review'
+                    ? Icons.replay_outlined
+                    : Icons.menu_book_outlined,
+                size: 16,
+                color: AppTheme.primaryColor,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${p['planTitle'] ?? ''} — $track',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w600, fontSize: 13),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Text('${percent.toStringAsFixed(0)}%',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 13)),
+            ],
+          ),
+          if (group.isNotEmpty || p['isPrimary'] == true)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, right: 22),
+              child: Row(
+                children: [
+                  if (group.isNotEmpty)
+                    Flexible(
+                      child: Text('حلقة: $group',
+                          style: TextStyle(
+                              fontSize: 11, color: Colors.grey[600]),
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                  if (p['isPrimary'] == true) ...[
+                    if (group.isNotEmpty) const SizedBox(width: 8),
+                    Icon(Icons.emoji_events_outlined,
+                        size: 11, color: AppTheme.secondaryColor),
+                    const SizedBox(width: 3),
+                    Text('بها يُقاس الترتيب',
+                        style: TextStyle(
+                            fontSize: 11, color: AppTheme.secondaryColor)),
+                  ],
+                ],
+              ),
+            ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: total > 0 ? done / total : 0,
+              minHeight: 6,
+              backgroundColor: Colors.grey.withValues(alpha: 0.25),
+              color: behind ? Colors.orange[700] : AppTheme.primaryColor,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            behind
+                ? '$done من $total لقاءً — يلزمه ${required.toStringAsFixed(2)} '
+                    'صفحة في اللقاء بدل $perMeeting'
+                : '$done من $total لقاءً',
+            style: TextStyle(
+              fontSize: 11,
+              color: behind ? Colors.orange[800] : Colors.grey[600],
+            ),
+          ),
+        ],
       ),
     );
   }
