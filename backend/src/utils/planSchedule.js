@@ -332,8 +332,49 @@ function cycleVessel(seq) {
   return seq.slice();
 }
 
+/**
+ * **الكميةُ في اللقاء التي يبلغ بها الطالبُ آخرَ المدى مع آخرِ لقاء.**
+ *
+ * قال صاحبُ الدار: «يقسم المادة المطلوبة على عدد اللقاءات». وظاهرُ
+ * القسمة `صفحات ÷ لقاءات`، **وهو خطأ**: الاختباراتُ لقاءاتٌ أيضاً ولا
+ * مقرَّرَ جديدَ فيها. فجزءٌ من عشرين صفحةً بأربعة اختبارات يحتاج
+ * أربعةً وعشرين لقاءً لا عشرين — فمن قسم على العشرين خرج جدولُه أطولَ
+ * من فصله بمقدار اختباراته، **ويظهر ذلك بعد فوات الفصل لا قبله**.
+ *
+ * ولا يُحسَب ذلك بصيغةٍ تقريبية: كتلُ الاختبارات تتبع حدودَ الأجزاء،
+ * والأجزاءُ متفاوتة. فيُجرَّب المكيالُ نفسُه الذي يُبنى به الجدول —
+ * نصفاً فنصفاً — ويُؤخذ **أصغرُ كميةٍ يسعها الفصل**: أصغرُها أرفقُ
+ * بالطالب، وما دونها يفيض عن الفصل.
+ *
+ * @returns {{pagesPerMeeting:number, meetingsNeeded:number}|null}
+ *   و`null` لمدىً لا يصحّ أو لقاءاتٍ لا تُعقَل
+ */
+function paceFor({ unit, from, to, testsPerPart = 4, meetings } = {}) {
+  const range = toPageRange({ unit, from, to });
+  const cap = Math.trunc(Number(meetings));
+  if (!range || !Number.isFinite(cap) || cap < 1) return null;
+
+  const tries = [];
+  // من نصف صفحةٍ إلى عشرين — وهو مدى ما يقبله النموذج
+  for (let half = 1; half <= 40; half += 1) tries.push(half / 2);
+
+  let fallback = null;
+  for (const step of tries) {
+    const r = generateSchedule({
+      unit, from, to, pagesPerMeeting: step, testsPerPart, meetings: null
+    });
+    if (r.items.length === 0) continue;
+    fallback = { pagesPerMeeting: step, meetingsNeeded: r.items.length };
+    if (r.items.length <= cap) return fallback;
+  }
+  // ولو لم يسعه الفصلُ بأوسع مكيال رُدَّ أوسعُه: يُقال للشيخ إنّه لا
+  // يكفي، ولا يُترك بلا رقم
+  return fallback;
+}
+
 module.exports = {
   generateSchedule,
+  paceFor,
   cycleVessel,
   pageSequence,
   cycleSequence,

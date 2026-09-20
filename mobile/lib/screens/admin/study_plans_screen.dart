@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -1228,7 +1230,6 @@ class _PlanFormState extends State<PlanForm> {
                     icon: Icons.menu_book_outlined,
                     value: _memorize,
                     termMeetings: _totalMeetings,
-                    isIndividual: _isStudentPlan,
                     onChanged: (t) => setState(() => _memorize = t),
                   ),
                   const SizedBox(height: 8),
@@ -1238,7 +1239,6 @@ class _PlanFormState extends State<PlanForm> {
                     isReview: true,
                     value: _review,
                     termMeetings: _totalMeetings,
-                    isIndividual: _isStudentPlan,
                     onChanged: (t) => setState(() => _review = t),
                   ),
                 ],
@@ -1458,21 +1458,12 @@ class _TrackEditor extends StatefulWidget {
   /// أمسارُ مراجعةٍ هو؟ — للمراجعة وحدها سؤالُ الدوران على المحفوظ
   final bool isReview;
 
-  /// **أخطةُ طالبٍ واحدٍ هي؟**
-  ///
-  /// فإن كانت سقط سؤالُ اتجاه الحفظ: الاتجاهُ يُستنبَط من محفوظ الطالب
-  /// نفسِه، ولا معنى لأن يُسأل عنه من يكتب لطالبٍ بعينه — فمحفوظُه
-  /// أمامَه، ومن حفظ ٣٠ و٢٩ اتجاهُه بيّن. وإنّما يُسأل في خطة الحلقة
-  /// والدار: ثَمَّ طلابٌ شتّى لا محفوظَ واحدٌ يُقاس عليه.
-  final bool isIndividual;
-
   const _TrackEditor({
     required this.label,
     required this.icon,
     required this.value,
     required this.onChanged,
     this.isReview = false,
-    this.isIndividual = false,
     this.termMeetings,
   });
 
@@ -1491,6 +1482,19 @@ class _TrackEditorState extends State<_TrackEditor> {
   /// أسماءُ السور — تُجلَب عند الحاجة إليها لا عند فتح كلّ استمارة
   List<Map<String, dynamic>> _surahs = const [];
 
+  /// **الكميةُ المحسوبة** — من المدى ولقاءاتِ الفصل والاختبارات.
+  ///
+  /// وتُملأ في الحقل ما لم يختر الشيخُ غيرَها. فإن اختار، بقي اختيارُه
+  /// ولم تُزحزحه: هو أدرى بحلقته، والحسابُ اقتراحٌ لا إلزام.
+  ({double pace, int meetingsNeeded, bool fits})? _computed;
+
+  /// أمسَّ الشيخُ الكميةَ بيده؟ — فلا تُملأ عليه بعدها
+  bool _paceTouched = false;
+
+  /// مؤقّتُ الحساب: الحقولُ نصٌّ يُكتَب حرفاً حرفاً، فلا يُسأل الخادمُ
+  /// مع كلِّ حرف
+  Timer? _paceDebounce;
+
   @override
   void initState() {
     super.initState();
@@ -1501,6 +1505,10 @@ class _TrackEditorState extends State<_TrackEditor> {
     if (widget.value.unit == 'surah') {
       WidgetsBinding.instance.addPostFrameCallback((_) => _loadSurahs());
     }
+    // وخطّةٌ محفوظةٌ كميتُها مكتوبة: لا تُزحزَح، وإنّما يُعرَض الحسابُ
+    // إلى جانبها ليرى الشيخُ أَيسعُ فصلَه أم لا
+    _paceTouched = widget.value.from != null && widget.value.to != null;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _recomputePace());
   }
 
   /// والمزوّدُ يحفظها بعد أوّل طلب، فلا تُسأل الشبكةُ مرّتين
@@ -1513,10 +1521,42 @@ class _TrackEditorState extends State<_TrackEditor> {
 
   @override
   void dispose() {
+    _paceDebounce?.cancel();
     for (final c in [_fromC, _toC, _meetingsC, _amountC]) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  /// يُعاد الحسابُ كلّما تبدّل ما يقوم عليه: المدى، أو الاختبارات، أو
+  /// لقاءاتُ الفصل.
+  void _recomputePace() {
+    final t = _current;
+    if (t.isQuantity || !t.enabled) return;
+    final from = t.from;
+    final to = t.to;
+    final meetings = widget.termMeetings ?? t.meetings;
+    if (from == null || to == null || meetings == null || meetings < 1) {
+      if (_computed != null) setState(() => _computed = null);
+      return;
+    }
+    _paceDebounce?.cancel();
+    _paceDebounce = Timer(const Duration(milliseconds: 450), () async {
+      if (!mounted) return;
+      final got = await context.read<StudyPlanProvider>().suggestPace(
+            unit: t.unit,
+            from: from,
+            to: to,
+            testsPerPart: t.testsPerPart,
+            meetings: meetings,
+          );
+      if (!mounted || got == null) return;
+      setState(() => _computed = got);
+      // ولا يُملأ على الشيخ ما مسّه بيده
+      if (!_paceTouched && got.pace != _current.pagesPerMeeting) {
+        widget.onChanged(_current.copyWith(pagesPerMeeting: got.pace));
+      }
+    });
   }
 
   /// نجمع ما في الحقول مع ما في الحالة — الحقول نصٌّ حرّ لا يمرّ بـsetState.
@@ -1577,6 +1617,65 @@ class _TrackEditorState extends State<_TrackEditor> {
   /// **وإن تعذّر جلبُها رجع الحقلُ رقماً يُكتَب**: من لا شبكةَ عنده
   /// يكتب «٦٧» ويمضي — والخادمُ يفهمها — ولا يُحبَس عن وضع خطةٍ
   /// لأنّ قائمةَ أسماءٍ لم تصل.
+  /// **بيانُ الكمية المحسوبة** — ولِمَ هي كذلك.
+  ///
+  /// ولا يُكتفى برقمٍ يُملأ في الحقل صامتاً: الشيخُ يرى «صفحة» فلا
+  /// يدري أهي اختيارُه أم حسابُ الآلة، ولا يدري أتسع فصلَه أم تفيض.
+  /// فيُقال له الأمران: كم يلزم من لقاء، وأيسعُه فصلُه.
+  Widget _paceNote(
+      ({double pace, int meetingsNeeded, bool fits}) c, PlanTrack t) {
+    final term = widget.termMeetings ?? t.meetings;
+    final over = c.fits ? null : (c.meetingsNeeded - (term ?? 0));
+    final color = c.fits ? AppTheme.primaryColor : AppTheme.errorColor;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.09),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(c.fits ? Icons.calculate_outlined : Icons.warning_amber,
+                  size: 15, color: color),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  c.fits
+                      ? 'يُتِمُّ الطالبُ المدى في ${c.meetingsNeeded} لقاءً '
+                          'بـ${planAmountLabel(c.pace)} في اللقاء'
+                      : 'لا يسع الفصلَ: يلزمه ${c.meetingsNeeded} لقاءً '
+                          'بأوسع كميةٍ — أي $over فوق لقاءات الفصل',
+                  style: TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.bold, color: color),
+                ),
+              ),
+            ],
+          ),
+          if (!c.fits) ...[
+            const SizedBox(height: 4),
+            Text(
+              'قصِّر المدى، أو زِد لقاءات الفصل في خطة الحلقة، أو '
+              'أَنقِص الاختبارات — فهي لقاءاتٌ أيضاً.',
+              style: TextStyle(fontSize: 11, color: Colors.grey[700]),
+            ),
+          ] else if (_paceTouched && t.pagesPerMeeting != c.pace) ...[
+            const SizedBox(height: 4),
+            Text(
+              'والمختارُ الآن ${planAmountLabel(t.pagesPerMeeting)} — '
+              'وهو اختيارُك، لا يُبدَّل.',
+              style: TextStyle(fontSize: 11, color: Colors.grey[700]),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _surahField(String label, TextEditingController c) {
     if (_surahs.isEmpty) {
       return _num('$label (رقمها)', c);
@@ -1598,6 +1697,7 @@ class _TrackEditorState extends State<_TrackEditor> {
       onChanged: (v) {
         c.text = v == null ? '' : '$v';
         _emit(_current);
+        _recomputePace();
       },
     );
   }
@@ -1608,7 +1708,10 @@ class _TrackEditorState extends State<_TrackEditor> {
         textAlign: TextAlign.center,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         decoration: InputDecoration(labelText: label, isDense: true),
-        onChanged: (_) => _emit(_current),
+        onChanged: (_) {
+          _emit(_current);
+          _recomputePace();
+        },
       );
 
   @override
@@ -1636,34 +1739,36 @@ class _TrackEditorState extends State<_TrackEditor> {
               onChanged: (v) => _emit(t.copyWith(enabled: v)),
             ),
             if (t.enabled) ...[
-              // النمط: أيّهما يقود، المدى أم عددُ اللقاءات؟
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(
-                      value: 'range',
-                      label: Text('بالمدى'),
-                      icon: Icon(Icons.straighten, size: 16)),
-                  ButtonSegment(
-                      value: 'quantity',
-                      label: Text('بالكمية'),
-                      icon: Icon(Icons.pie_chart_outline, size: 16)),
-                ],
-                selected: {t.mode},
-                onSelectionChanged: (s) => _emit(t.copyWith(mode: s.first)),
-              ),
-              const SizedBox(height: 6),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  t.isQuantity
-                      ? 'الكميةُ تُقسَم على لقاءات الفصل، وإن غاب الطالب '
-                          'في لقاءٍ قُسّمت بقيّتُه على ما بقي تلقائياً.'
-                      : 'المدى يقود: الجدول يطول أو يقصر بحسب الكمية في '
-                          'كل لقاء، وفيه الاختبارات.',
-                  style: const TextStyle(fontSize: 12),
+              /**
+               * **ولا يُسأل عن النمط.**
+               *
+               * كان يُبدَّل بين «بالمدى» و«بالكمية»، وهو سؤالٌ عن
+               * **آليّةٍ** لا عن **مقصد**: الشيخُ يعرف ما يريد أن
+               * يحفظ حلقتُه، ولا يعنيه أيُّهما يتكيّف. فصار المدى هو
+               * الأصل، والكميةُ في اللقاء تُحسَب من المدى ولقاءاتِ
+               * الفصل فتُملأ له.
+               *
+               * **ويبقى الكمّيُّ لمن حُفظ عليه** ولا يُقلَب قسراً:
+               * الكمّيّةُ لا مدى `to` لها يُقرأ، فقلبُها إلى المدى
+               * يُفرغ جدولَ خطّةٍ قائمة.
+               */
+              if (t.isQuantity) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppTheme.secondaryColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Text(
+                    'هذه خطةٌ كُتبت بالنمط الكمّيّ: الكميةُ تُقسَم على '
+                    'لقاءات الفصل، ولا اختباراتِ فيها. وتبقى كما هي — '
+                    'والخططُ الجديدة تُكتب بالمدى.',
+                    style: TextStyle(fontSize: 12),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
+                const SizedBox(height: 10),
+              ],
 
               /**
                * نقطةُ البداية — **فوق الطيّ لا تحته.**
@@ -1743,38 +1848,15 @@ class _TrackEditorState extends State<_TrackEditor> {
               // ومن حفظ ٣٠ و٢٩ اتجاهُه بيّنٌ يُستنبَط. وإنّما يُسأل في
               // خطة الحلقة والدار: ثَمَّ طلابٌ شتّى لا محفوظَ واحدٌ
               // يُقاس عليه، فيحتاج الشيخُ أن يُلزمهم اتجاهاً.
-              if (!widget.isIndividual) ...[
-                const Align(
-                  alignment: Alignment.centerRight,
-                  child: Text('اتجاه الحفظ:', style: TextStyle(fontSize: 13)),
-                ),
-                const SizedBox(height: 4),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'auto', label: Text('تلقائي')),
-                    ButtonSegment(value: 'asc', label: Text('صاعد ١→٣٠')),
-                    ButtonSegment(value: 'desc', label: Text('نازل ٣٠→١')),
-                  ],
-                  selected: {t.direction},
-                  onSelectionChanged: (s) =>
-                      _emit(_current.copyWith(direction: s.first)),
-                ),
-                const SizedBox(height: 6),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    switch (t.direction) {
-                      'asc' => 'من الجزء الأول إلى الثلاثين.',
-                      'desc' => 'من الثلاثين إلى الأول — ويُكمل الطالبُ جزأه '
-                          'صعوداً ثم ينزل إلى أوّل الذي قبله.',
-                      _ => 'يُستنبَط من محفوظ كل طالب: من حفظ ٣٠ و٢٩ '
-                          'اتجاهُه نازل. وحدّده يدوياً إن خالف حلقتَه.',
-                    },
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
+              /**
+               * **ولا يُسأل عن اتجاه الحفظ.**
+               *
+               * كان يُسأل في خطة الحلقة والدار (تلقائي/صاعد/نازل)،
+               * وسقط من الفردية في طلبٍ سابق. وهو `auto` الآن في
+               * الجميع: يُستنبَط من محفوظ كلِّ طالبٍ على حدة — فمن حفظ
+               * ٣٠ و٢٩ اتجاهُه نازلٌ بيّن، ولا يستوي طلابُ حلقةٍ واحدةٍ
+               * على اتجاهٍ يُفرَض عليهم جميعاً.
+               */
               if (t.isQuantity) ...[
                 if (t.followsStudent)
                   // «كلُّ محفوظه»: لا كميةَ تُكتب — تُحسَب لكلٍّ من محفوظه
@@ -1970,6 +2052,10 @@ class _TrackEditorState extends State<_TrackEditor> {
                     style: TextStyle(fontSize: 13)),
               ),
               const SizedBox(height: 4),
+              if (_computed != null) ...[
+                _paceNote(_computed!, t),
+                const SizedBox(height: 6),
+              ],
               // النصفُ أوّلُ الخيارات: أقلُّ ما يُطلَب من مبتدئ، ودونَه
               // ثلثُ صفحةٍ لا يراه الطالبُ في مصحفه ولا يُقال في الدرس.
               //
@@ -1991,8 +2077,11 @@ class _TrackEditorState extends State<_TrackEditor> {
                     .map((n) => ChoiceChip(
                           label: Text(planAmountLabel(n)),
                           selected: t.pagesPerMeeting == n,
-                          onSelected: (_) =>
-                              _emit(t.copyWith(pagesPerMeeting: n)),
+                          onSelected: (_) {
+                            // مسَّها بيده، فلا تُملأ عليه بعدها
+                            _paceTouched = true;
+                            _emit(t.copyWith(pagesPerMeeting: n));
+                          },
                         ))
                     .toList(),
               ),
@@ -2021,8 +2110,10 @@ class _TrackEditorState extends State<_TrackEditor> {
                               .map((o) => ChoiceChip(
                                     label: Text(o.$2),
                                     selected: t.testsPerPart == o.$1,
-                                    onSelected: (_) => _emit(
-                                        t.copyWith(testsPerPart: o.$1)),
+                                    onSelected: (_) {
+                                      _emit(t.copyWith(testsPerPart: o.$1));
+                                      _recomputePace();
+                                    },
                                   ))
                               .toList(),
                         ),

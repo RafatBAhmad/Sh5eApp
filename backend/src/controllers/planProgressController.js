@@ -23,6 +23,7 @@ const {
   partFirstPage,
   partLastPage,
   toPageRange,
+  paceFor,
   UNIT_MAX
 } = require('../utils/planSchedule');
 
@@ -522,6 +523,44 @@ const configFor = async (plan, track, studentId, cache) => {
  * ويُفتحان للاختبار وحدهما: القصدُ المحفوظ وحكمُ «لا موضعَ له» حسابان
  * خالصان، وسَوقُهما عبر الإسناد كلِّه يقتضي قاعدةَ بيانات.
  */
+/**
+ * **كم صفحةً في اللقاء ليبلغ الطالبُ آخرَ المدى مع آخرِ لقاء؟**
+ *
+ * يُسأل عنه من الاستمارة كلّما تبدّل المدى أو الاختبارات أو لقاءاتُ
+ * الفصل، فيُملأ الحقلُ تلقائياً — وللشيخ أن يختار غيرَه.
+ *
+ * **ويُحسَب هنا لا في الهاتف**: كتلُ الاختبارات تتبع حدودَ الأجزاء،
+ * والأجزاءُ متفاوتة (الأوّل إحدى وعشرون صفحةً والسابع تسع عشرة).
+ * وجدولُها في الخادم لا يُكرَّر في التطبيق — وهو الأصلُ نفسُه الذي
+ * جرى عليه جدولُ السور.
+ */
+exports.suggestPace = async (req, res) => {
+  try {
+    const b = req.body || {};
+    const got = paceFor({
+      unit: b.unit,
+      from: b.from,
+      to: b.to,
+      testsPerPart: b.testsPerPart == null ? 4 : Number(b.testsPerPart),
+      meetings: b.meetings
+    });
+    if (!got) {
+      return res.status(400).json({
+        success: false,
+        message: 'حدّد المدى وعدد لقاءات الفصل'
+      });
+    }
+    // و`fits` صريحةٌ لا تُستنبَط: الشاشةُ تقولها للشيخ بلفظها
+    res.json({
+      success: true,
+      data: { ...got, fits: got.meetingsNeeded <= Math.trunc(Number(b.meetings)) }
+    });
+  } catch (error) {
+    logger.error('Error in suggestPace:', { error: error.message });
+    res.status(500).json({ success: false, message: 'تعذّر حساب الكمية' });
+  }
+};
+
 exports.__spanOf = spanOf;
 exports.__configFor = configFor;
 exports.__startedBlind = startedBlind;
