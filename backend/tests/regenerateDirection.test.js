@@ -36,6 +36,22 @@ describe('إعادةُ التوليد لا تقلب الاتجاه', () => {
     expect(body).not.toMatch(/direction:\s*['"]desc['"]\s*[,}]/);
   });
 
+  /**
+   * **ولا يُستأنَف النازلُ بقاعٍ مرفوع.**
+   *
+   * فالمتبقّي يُقرأ من اللقاءات الباقية: قاعُه أدناها، وبدؤه صفحةُ
+   * أوّلِها، وسقفُه آخرُ الجزء الذي هو فيه. وثلاثتُها تسقط بسقوط
+   * `descResume` من مواضعها الثلاثة.
+   */
+  test('**والنازلُ يُستأنَف من اللقاءات الباقية لا بقاعٍ مرفوع**', () => {
+    // قاعُه أدنى الباقي
+    expect(body).toMatch(/from:[^\n]*descResume[^\n]*Math\.min/);
+    // وسقفُه آخرُ جزءِ أوّلِ الباقي
+    expect(body).toMatch(/descResume[\s\S]{0,200}partLastPage\(partOfPage\(descResume\)\)/);
+    // والمُستأنَفُ يُمرَّر إلى المولِّد
+    expect(body).toMatch(/generateSchedule\(\{[^\n]*resumeFrom: descResume/);
+  });
+
   test('والنازلُ وحدَه يُحفَظ نازلاً وما سواه صاعد', () => {
     const keep = (old) => (old === 'desc' ? 'desc' : 'asc');
     expect(keep('desc')).toBe('desc');

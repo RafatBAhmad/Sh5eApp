@@ -540,7 +540,16 @@ const configFor = async (plan, track, studentId, cache) => {
            * والصاعدُ يَقيه هذا بأنّ `from > to` فيُردّ `null`، وكان
            * النازلُ يَتّسع بلا حارس — وهو شرٌّ من الردّ فارغاً.
            */
-          out.to = Math.min(out.to, planSpan.lastPage);
+          /**
+           * **ولا يُقصّ بسقفٍ لم تكتبه الخطة.**
+           *
+           * فـ`to` خالٍ مقبولٌ معناه «إلى آخر المصحف»، و`spanOf` تردُّ
+           * لمدىً بلا سقفٍ **سقفَ قاعِه** (من الجزء ١ بلا سقف: ١-٢١).
+           * فكان يُقصّ به بلا شرط، فيخرج لطالبٍ في الجزء ٢٨ جدولُ
+           * ٢١ صفحةً من أوّل المصحف — وقد أُسقط سبعةٌ وعشرون جزءاً
+           * صامتاً.
+           */
+          if (cfg.to != null) out.to = Math.min(out.to, planSpan.lastPage);
 
           /**
            * **ومن نزل دون قاع الخطة فقد أتمّ ما طلبته — فلا جدولَ له.**
@@ -1525,14 +1534,35 @@ exports.regenerate = async (req, res) => {
 
     // من أين يُستأنف: بعد آخر صفحةٍ جديدة نُفِّذت، وإلا من أول ما بقي
     const doneNew = kept.filter((i) => i.type === 'new' && i.status === 'done');
+    const pageOf = (i) => i.newFromPage || i.fromPage;
     const resumeFrom = doneNew.length
       ? Math.max(...doneNew.map((i) => i.newToPage || i.toPage)) + 1
-      : Math.min(...pending.map((i) => i.newFromPage || i.fromPage));
+      : Math.min(...pending.map(pageOf));
 
     const old = progress.config || {};
+
+    /**
+     * **والنازلُ لا يُستأنَف بـ«آخرُ ما تمّ + ١».**
+     *
+     * فترتيبُ زيارته ليس ترتيبَ الأرقام: من كان في الجزء ٢٨ وأتمّ ٥٥٠
+     * بقي عليه ٥٥١-٥٦١ **ثمّ الجزءُ ٢٧ كلُّه**. فلو رُفع قاعُ المدى
+     * إلى ٥٥١ سقط الجزءُ ٢٧ صامتاً؛ ولو أُتمّ الجزءُ ٢٨ كلُّه صار
+     * القاعُ ٥٦٢ فوق السقف ٥٦١، **فقيل «لا صفحات باقية» وجزءٌ كاملٌ
+     * لم يُجدوَل بعد**.
+     *
+     * فيُقرأ المتبقّي من اللقاءات الباقية نفسِها — وهي مرتَّبةٌ بترتيب
+     * الزيارة: قاعُه أدنى صفحةٍ فيها، وبدؤه صفحةُ أوّلِها، وسقفُه آخرُ
+     * الجزء الذي هو فيه.
+     */
+    const descend = old.direction === 'desc';
+    const pendingPages = pending.map(pageOf).filter(Number.isInteger);
+    const descResume = descend && pendingPages.length
+      && Number.isInteger(pageOf(pending[0]))
+      ? pageOf(pending[0])
+      : null;
     const cfg = {
       unit: 'page',
-      from: resumeFrom,
+      from: descResume != null ? Math.min(...pendingPages) : resumeFrom,
       to: Number(req.body.to) || Number(old.toPage) || Number(old.to) || 604,
       // نصفاً نصفاً لا بتراً: `trunc` كانت تُسقط النصفَ فتعود صفحة
       pagesPerMeeting: halfSteps(req.body.pagesPerMeeting, old.pagesPerMeeting),
@@ -1551,11 +1581,17 @@ exports.regenerate = async (req, res) => {
       const whole = UNIT_MAX[old.unit] || 604;
       cfg.to = spanOf(old.unit, 1, Number(old.to) || whole).lastPage;
     }
+    // وسقفُ النازل آخرُ الجزء الذي فيه أوّلُ الباقي — لا سقفُ الخطة،
+    // إذ ما فوقه قد زِير وتمّ
+    if (descResume != null) {
+      cfg.to = Math.min(cfg.to, partLastPage(partOfPage(descResume)));
+    }
     if (cfg.from > cfg.to) {
       return res.status(400).json({ success: false, message: 'لا صفحات باقية في المدى' });
     }
 
-    const { items } = generateSchedule(cfg);
+    // والمُستأنَفُ يُمرَّر ولا يُحفَظ: موضعٌ عارضٌ لهذه التولِيدة وحدَها
+    const { items } = generateSchedule({ ...cfg, resumeFrom: descResume });
     if (items.length === 0) {
       return res.status(400).json({
         success: false,

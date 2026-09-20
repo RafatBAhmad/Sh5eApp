@@ -156,7 +156,8 @@ function generateSchedule({
   pagesPerMeeting = 1,
   testsPerPart = 4,
   meetings = null,
-  direction = 'asc'
+  direction = 'asc',
+  resumeFrom = null
 } = {}) {
   const range = toPageRange({ unit, from, to });
   if (!range) return { items: [], totalPages: 0, truncated: false };
@@ -182,7 +183,32 @@ function generateSchedule({
 
   const { firstPage, lastPage } = range;
   const items = [];
-  const total = lastPage - firstPage + 1;
+
+  /**
+   * **مُستأنَفٌ داخلَ أوّلِ جزءٍ يُزار** — وللنازل قامت.
+   *
+   * فالصاعدُ يُستأنَف بأن يُرفَع قاعُ المدى: من أتمّ إلى ٥٥٠ يُولَّد له
+   * من ٥٥١. والنازلُ لا يُستأنَف كذلك، إذ ترتيبُ زيارته ليس ترتيبَ
+   * الأرقام: من كان في الجزء ٢٨ وأتمّ ٥٥٠ بقي عليه ٥٥١-٥٦١ **ثمّ
+   * الجزءُ ٢٧ كلُّه** — فلو رُفع قاعُ المدى إلى ٥٥١ سقط الجزءُ ٢٧
+   * صامتاً، ولو أُتمّ الجزءُ ٢٨ كلُّه صار القاعُ فوق السقف فقيل «لا
+   * صفحات باقية» وجزءٌ كاملٌ لم يُجدوَل بعد.
+   *
+   * فالقاعُ يبقى قاعَ الخطة، ويُرفَع البدءُ **في أوّل جزءٍ يُزار وحدَه**.
+   *
+   * ولا يُعمَل به في الصاعد: قاعُ مداه هو مُستأنَفُه، فلا حاجةَ به
+   * ولا معنى لرفعِ بدءٍ فوق آخرِ أوّلِ جزء.
+   */
+  const resume = Math.trunc(Number(resumeFrom));
+  let skipTo = direction === 'desc'
+    && Number.isFinite(resume) && resume > firstPage && resume <= lastPage
+    ? resume
+    : null;
+
+  const total = lastPage - firstPage + 1
+    - (skipTo
+      ? Math.max(0, skipTo - Math.max(firstPage, partFirstPage(partOfPage(lastPage))))
+      : 0);
   let stopped = false;
 
   const push = (item) => {
@@ -210,7 +236,11 @@ function generateSchedule({
   const desc = direction === 'desc';
   let partNo = desc ? partOfPage(lastPage) : partOfPage(firstPage);
   while (partNo >= 1 && partNo <= 30 && !stopped) {
-    const partStart = Math.max(partFirstPage(partNo), firstPage);
+    // والمُستأنَفُ يرفع البدءَ في أوّل جزءٍ يُزار، ثمّ يسقط أثرُه
+    const partStart = Math.max(
+      partFirstPage(partNo), firstPage, skipTo || 0
+    );
+    skipTo = null;
     const partEnd = Math.min(partLastPage(partNo), lastPage);
     if (desc ? partEnd < firstPage : partStart > lastPage) break;
 

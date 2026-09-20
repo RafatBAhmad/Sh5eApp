@@ -104,6 +104,50 @@ describe('الجدولُ النازل', () => {
     expect(tests[0].fromPage).toBe(542);
   });
 
+  /**
+   * **والمُستأنَفُ يرفع البدءَ في أوّل جزءٍ يُزار وحدَه.**
+   *
+   * فالصاعدُ يُستأنَف برفع قاع المدى، والنازلُ لا — إذ ترتيبُ زيارته
+   * ليس ترتيبَ الأرقام. فمن أتمّ ٥٤٢-٥٥٠ بقي عليه ٥٥١-٥٦١ **ثمّ
+   * الجزءُ ٢٧ كلُّه**، ولو رُفع القاعُ إلى ٥٥١ سقط الجزءُ ٢٧ صامتاً.
+   */
+  test('**المُستأنَفُ يرفع البدءَ ولا يُسقط ما تحته**', () => {
+    const pages = newPages({
+      unit: 'page', from: 522, to: 561, direction: 'desc', resumeFrom: 551
+    });
+    expect(pages[0]).toBe(551);
+    expect(pages[10]).toBe(561);
+    expect(pages[11]).toBe(522);
+    expect(pages[pages.length - 1]).toBe(541);
+    expect(pages).toHaveLength(31);
+  });
+
+  test('ولا يُعمَل به في الصاعد: قاعُ مداه مُستأنَفُه', () => {
+    const withResume = newPages({
+      unit: 'page', from: 1, to: 30, direction: 'asc', resumeFrom: 15
+    });
+    expect(withResume[0]).toBe(1);
+  });
+
+  test('ومُستأنَفٌ خارجَ المدى أو فاسدٌ لا يُغيّر شيئاً', () => {
+    const plain = newPages({ unit: 'page', from: 522, to: 561, direction: 'desc' });
+    for (const bad of [null, undefined, 0, -5, 'س', 522, 700, NaN]) {
+      expect(newPages({
+        unit: 'page', from: 522, to: 561, direction: 'desc', resumeFrom: bad
+      })).toEqual(plain);
+    }
+  });
+
+  test('ومُستأنَفٌ عند أوّل جزءٍ آخَرَ يُتمّ ما تحته كاملاً', () => {
+    // أُتمّ الجزءُ ٢٨ كلُّه، فالباقي الجزءُ ٢٧ وحدَه
+    const pages = newPages({
+      unit: 'page', from: 522, to: partLastPage(27), direction: 'desc'
+    });
+    expect(pages[0]).toBe(522);
+    expect(pages[pages.length - 1]).toBe(541);
+    expect(pages).toHaveLength(20);
+  });
+
   test('وحدُّ لقاءات الفصل يقصّ من آخر النازل لا من آخر الصاعد', () => {
     const r = generateSchedule({
       unit: 'page', from: 522, to: 561, pagesPerMeeting: 1,
