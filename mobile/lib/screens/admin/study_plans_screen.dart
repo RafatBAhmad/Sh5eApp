@@ -557,6 +557,18 @@ class _PlanFormState extends State<PlanForm> {
   DateTime? _startDate;
   DateTime? _endDate;
 
+  /// **أمفتوحٌ قسمُ جدول اللقاءات؟** — لخطة الحلقة وحدها.
+  ///
+  /// فأكثرُ ما يُسأل عنه الشيخُ في خطة حلقته: متى الفصل، وكم لقاءً،
+  /// وكم جزءاً يُراد فيه. وأمّا ضبطُ المدى والكمية والاختبارات فبابٌ
+  /// يُفتَح عند الحاجة لا يُزاحم ما قبله في كلّ مرّة.
+  ///
+  /// **ولا يُطوى على جدولٍ قائم**: من ضبطَه ثمّ فتح خطّتَه فلم يرَ له
+  /// أثراً ظنّه ذهب. فيُفتَح إن كان أحدُ المسارَين مُفعَّلاً.
+  ///
+  /// والفرديّةُ لا تُطوى أصلاً: المسارُ فيها هو الخطةُ لا زيادةٌ عليها.
+  bool _tracksOpen = false;
+
   /// خطة الدار التي تُشتقّ منها هذه — لخطط الحلقات
   String? _parentId;
   List<Map<String, dynamic>> _termPlans = const [];
@@ -662,6 +674,7 @@ class _PlanFormState extends State<PlanForm> {
             ? Map<String, dynamic>.from(tracks['review'] as Map)
             : null);
       }
+      _tracksOpen = _memorize.enabled || _review.enabled;
     } else if (!_isStudentPlan) {
       // خطّتا الدار والحلقة فصليّتان بطبعهما — ولا يُسأل عنه صاحبُهما.
       // والفرديّةُ وحدها تحتمل ورداً أسبوعياً أو شهرياً
@@ -1184,38 +1197,51 @@ class _PlanFormState extends State<PlanForm> {
               // لا الطريق
               if (!_isInstitutePlan) ...[
                 const Divider(height: 28),
-                const Align(
-                  alignment: Alignment.centerRight,
-                  child: Text('جدول اللقاءات:',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
-                ),
-                const Align(
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    'يُقسّم المادّة على اللقاءات ويضع الاختبارات، فيجد الشيخ '
-                    'مادّة اليوم جاهزةً ويضع العلامة فقط.',
-                    style: TextStyle(fontSize: 12),
+                // **ويُطوى في خطة الحلقة دون الفردية.**
+                //
+                // فأكثرُ ما يُسأل عنه الشيخُ في خطة حلقته: متى الفصل،
+                // وكم لقاءً، وكم جزءاً يُراد فيه. وأمّا ضبطُ المدى
+                // والكمية والاختبارات فبابٌ يُفتَح عند الحاجة.
+                // والفرديّةُ بخلافه: المسارُ فيها هو الخطةُ لا زيادةٌ
+                // عليها، فلا معنى لطيِّ ما جاء صاحبُها لأجله.
+                if (_isStudentPlan)
+                  const Align(
+                    alignment: Alignment.centerRight,
+                    child: Text('جدول اللقاءات:',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                  )
+                else
+                  _tracksHeader(),
+                if (_isStudentPlan || _tracksOpen)
+                  const Align(
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      'يُقسّم المادّة على اللقاءات ويضع الاختبارات، فيجد '
+                      'الشيخ مادّة اليوم جاهزةً ويضع العلامة فقط.',
+                      style: TextStyle(fontSize: 12),
+                    ),
                   ),
-                ),
                 const SizedBox(height: 8),
-                _TrackEditor(
-                  label: 'الحفظ',
-                  icon: Icons.menu_book_outlined,
-                  value: _memorize,
-                  termMeetings: _totalMeetings,
-                  isIndividual: _isStudentPlan,
-                  onChanged: (t) => setState(() => _memorize = t),
-                ),
-                const SizedBox(height: 8),
-                _TrackEditor(
-                  label: 'المراجعة',
-                  icon: Icons.replay_outlined,
-                  isReview: true,
-                  value: _review,
-                  termMeetings: _totalMeetings,
-                  isIndividual: _isStudentPlan,
-                  onChanged: (t) => setState(() => _review = t),
-                ),
+                if (_isStudentPlan || _tracksOpen) ...[
+                  _TrackEditor(
+                    label: 'الحفظ',
+                    icon: Icons.menu_book_outlined,
+                    value: _memorize,
+                    termMeetings: _totalMeetings,
+                    isIndividual: _isStudentPlan,
+                    onChanged: (t) => setState(() => _memorize = t),
+                  ),
+                  const SizedBox(height: 8),
+                  _TrackEditor(
+                    label: 'المراجعة',
+                    icon: Icons.replay_outlined,
+                    isReview: true,
+                    value: _review,
+                    termMeetings: _totalMeetings,
+                    isIndividual: _isStudentPlan,
+                    onChanged: (t) => setState(() => _review = t),
+                  ),
+                ],
               ],
               const SizedBox(height: 12),
               TextField(
@@ -1347,6 +1373,53 @@ class _PlanFormState extends State<PlanForm> {
           ),
         ],
       );
+
+  /// **رأسُ «جدول اللقاءات» يُكبَس فيُفتَح** — في خطة الحلقة وحدها.
+  ///
+  /// ويحمل خلاصةَ ما تحته وهو مطويّ، فلا يُطوى على مجهول: من رأى
+  /// «مضبوط» علم أنّ ثَمَّ ما يُنظَر فيه، ومن رأى «بلا جدول» علم أنّ
+  /// شيخَ الحلقة يكتب الواجبَ بيده في الكشف — وكلاهما حالٌ صحيحة.
+  Widget _tracksHeader() {
+    final on = _memorize.enabled || _review.enabled;
+    return InkWell(
+      onTap: () => setState(() => _tracksOpen = !_tracksOpen),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Icon(_tracksOpen ? Icons.expand_less : Icons.expand_more,
+                size: 20, color: AppTheme.primaryColor),
+            const SizedBox(width: 6),
+            const Text('جدول اللقاءات',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(width: 8),
+            Text('(إعدادات متقدّمة)',
+                style: TextStyle(fontSize: 11, color: Colors.grey[600])),
+            const Spacer(),
+            if (!_tracksOpen)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: (on ? AppTheme.successColor : Colors.grey)
+                      .withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  on ? 'مضبوط' : 'بلا جدول',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: on ? AppTheme.successColor : Colors.grey[700],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _dateField(String label, DateTime? value, VoidCallback onTap) =>
       InkWell(
