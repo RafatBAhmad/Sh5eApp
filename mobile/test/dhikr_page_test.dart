@@ -99,6 +99,11 @@ void main() {
     await tester.tap(find.text('الذكر الأول'));
     await tester.pump();
     await tester.tap(find.text('الذكر الأول'));
+
+    // المهلةُ قبل القلب `Timer` لا حركةُ رسم، و`pumpAndSettle` إنّما
+    // يُقدّم الزمنَ ما دام في الأفق إطارٌ مجدول — فلو اكتُفي به لم
+    // تبلغ الساعةُ المهلةَ ولم يقع القلب. فيُقدَّم الزمنُ صراحةً أوّلاً
+    await tester.pump(const Duration(milliseconds: 700));
     await tester.pumpAndSettle();
 
     expect(find.text('الذكر الثاني'), findsOneWidget);
