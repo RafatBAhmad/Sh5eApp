@@ -1501,7 +1501,13 @@ class _TrackEditorState extends State<_TrackEditor> {
   ///
   /// وتُملأ في الحقل ما لم يختر الشيخُ غيرَها. فإن اختار، بقي اختيارُه
   /// ولم تُزحزحه: هو أدرى بحلقته، والحسابُ اقتراحٌ لا إلزام.
-  ({double pace, int meetingsNeeded, bool fits})? _computed;
+  /// **ويُحفَظ معها عددُ اللقاءات الذي حُسبت عليه.**
+  ///
+  /// فلو قُرئ العددُ الحاضرُ عند العرض لَاجتمع في السطر الواحد رقمان
+  /// من عهدين: «يلزمه كذا» من الردّ القديم، و«أي كذا فوق الفصل»
+  /// مطروحاً من العدد الجديد — في الذبذبة التي بين تبدُّل العدد
+  /// ووصولِ الردّ.
+  ({double pace, int meetingsNeeded, bool fits, int term})? _computed;
 
   /// أمسَّ الشيخُ الكميةَ بيده؟ — فلا تُملأ عليه بعدها
   bool _paceTouched = false;
@@ -1589,7 +1595,12 @@ class _TrackEditorState extends State<_TrackEditor> {
           );
       // ردٌّ سبقه ما هو أحدثُ منه يُطرَح
       if (!mounted || got == null || seq != _paceSeq) return;
-      setState(() => _computed = got);
+      setState(() => _computed = (
+            pace: got.pace,
+            meetingsNeeded: got.meetingsNeeded,
+            fits: got.fits,
+            term: meetings,
+          ));
       // ولا يُملأ على الشيخ ما مسّه بيده
       if (!_paceTouched && got.pace != _current.pagesPerMeeting) {
         widget.onChanged(_current.copyWith(pagesPerMeeting: got.pace));
@@ -1660,10 +1671,9 @@ class _TrackEditorState extends State<_TrackEditor> {
   /// ولا يُكتفى برقمٍ يُملأ في الحقل صامتاً: الشيخُ يرى «صفحة» فلا
   /// يدري أهي اختيارُه أم حسابُ الآلة، ولا يدري أتسع فصلَه أم تفيض.
   /// فيُقال له الأمران: كم يلزم من لقاء، وأيسعُه فصلُه.
-  Widget _paceNote(
-      ({double pace, int meetingsNeeded, bool fits}) c, PlanTrack t) {
-    final term = widget.termMeetings ?? t.meetings;
-    final over = c.fits ? null : (c.meetingsNeeded - (term ?? 0));
+  Widget _paceNote(({double pace, int meetingsNeeded, bool fits, int term}) c) {
+    // والفرقُ يُطرَح من العدد الذي حُسب عليه، لا من العدد الحاضر
+    final over = c.fits ? null : (c.meetingsNeeded - c.term);
     final color = c.fits ? AppTheme.primaryColor : AppTheme.errorColor;
     return Container(
       width: double.infinity,
@@ -2091,7 +2101,7 @@ class _TrackEditorState extends State<_TrackEditor> {
               ),
               const SizedBox(height: 4),
               if (_computed != null) ...[
-                _paceNote(_computed!, t),
+                _paceNote(_computed!),
                 const SizedBox(height: 6),
               ],
               // النصفُ أوّلُ الخيارات: أقلُّ ما يُطلَب من مبتدئ، ودونَه
@@ -2109,8 +2119,11 @@ class _TrackEditorState extends State<_TrackEditor> {
                           label: Text(planAmountLabel(n)),
                           selected: t.pagesPerMeeting == n,
                           onSelected: (_) {
-                            // مسَّها بيده، فلا تُملأ عليه بعدها
-                            _paceTouched = true;
+                            // مسَّها بيده، فلا تُملأ عليه بعدها.
+                            // وفي `setState` صريحاً: كانت تتّكل على أنّ
+                            // الأبَ يُعيد البناءَ من `_emit` — وهو
+                            // اتّكالٌ مستورٌ يسقط إن تبدّل الأب
+                            setState(() => _paceTouched = true);
                             _emit(t.copyWith(pagesPerMeeting: n));
                           },
                         ))
