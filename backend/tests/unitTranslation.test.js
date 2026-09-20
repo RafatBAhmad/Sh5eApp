@@ -32,7 +32,9 @@ describe('ترجمةُ وحدة المدى', () => {
       // التعليقاتُ تذكرها للشرح، فلا تُحسَب
       const code = line.trim();
       if (code.startsWith('*') || code.startsWith('//')) return;
-      if (/(?<!amount)[Uu]nit\s*===?\s*'part'/.test(line)) {
+      // والاقتباسان سواء: `'part'` و`"part"`. ولولا ذلك لَمرّ من
+      // كتبها بالمزدوجة صامتاً — وهذا الحارسُ إنّما وُضع لئلّا يمرّ
+      if (/(?<!amount)[Uu]nit\s*===?\s*['"]part['"]/.test(line)) {
         out.push(`${i + 1}: ${code}`);
       }
     });

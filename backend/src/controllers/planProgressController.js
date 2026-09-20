@@ -22,7 +22,8 @@ const {
   partOfPage,
   partFirstPage,
   partLastPage,
-  toPageRange
+  toPageRange,
+  UNIT_MAX
 } = require('../utils/planSchedule');
 
 /**
@@ -37,8 +38,6 @@ const {
  *
  * فمن زاد وحدةً سادسةً زادها في `toPageRange` وحدَها.
  */
-const UNIT_MAX = { page: 604, part: 30, surah: 114 };
-
 const spanOf = (unit, from, to) => {
   const u = UNIT_MAX[unit] ? unit : 'page';
   const max = UNIT_MAX[u];

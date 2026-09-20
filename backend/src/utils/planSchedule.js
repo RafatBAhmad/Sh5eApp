@@ -11,7 +11,7 @@
  * وتردّ صفَّ اللقاءات. وهذا مقصود — الحساب هو موضع الخطأ، فيُختبر وحده.
  */
 
-const { surahPageRange } = require('./surahs');
+const { surahPageRange, LAST_PAGE } = require('./surahs');
 
 /**
  * أوائل صفحات الأجزاء في مصحف المدينة (٦٠٤ صفحة).
@@ -26,8 +26,14 @@ const PART_START_PAGE = [
   402, 422, 442, 462, 482, 502, 522, 542, 562, 582
 ];
 
-/** آخر صفحة في المصحف */
-const LAST_PAGE = 604;
+/**
+ * **سقفُ كلِّ وحدة** — به يُعرَف ما خرج عن مداه.
+ *
+ * ويُكتب ههنا لا في كلِّ قارئ: هو الحقيقةُ نفسُها، ونسختان منها
+ * تفترقان يوماً ولا يُدرى أيُّهما الصواب — وهو ما يُحذَّر منه في
+ * `toPageRange` أدناه وفي `surahs.js`. فمن زاد وحدةً زادها هنا.
+ */
+const UNIT_MAX = Object.freeze({ page: LAST_PAGE, part: 30, surah: 114 });
 
 /** أول صفحة في الجزء [n] (١-٣٠) */
 const partFirstPage = (n) => PART_START_PAGE[n - 1];
@@ -337,5 +343,6 @@ module.exports = {
   partOfPage,
   toPageRange,
   PART_START_PAGE,
+  UNIT_MAX,
   LAST_PAGE
 };

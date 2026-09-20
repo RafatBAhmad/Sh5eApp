@@ -7,7 +7,7 @@ const PlanProgress = require('../models/PlanProgress');
 const logger = require('../utils/logger');
 const { canViewStudent } = require('../utils/studentScope');
 const { meetingsPerWeek } = require('../utils/planDistribution');
-const { LAST_PAGE } = require('../utils/planSchedule');
+const { LAST_PAGE, UNIT_MAX } = require('../utils/planSchedule');
 const { halfSteps } = require('../utils/pageLines');
 const {
   SURAHS,
@@ -95,8 +95,8 @@ const pickPlanFields = (body) => {
     // **وحدُّ الوحدة يُحرَس عند الباب.** فالنموذجُ يشترط `min: 1` ولا
     // سقفَ له، فيُقبَل «الجزء ٤٥» و«السورة ٢٠٠». ومن قرأهما بعد ذلك
     // قيّدهما أو قرأهما صفحاتٍ — وأيّاً كان فالمكتوبُ غيرُ المقصود.
-    // فيُقَصّ ههنا مرّةً، فلا يدخل المستودعَ ما لا وجودَ له.
-    const UNIT_MAX = { page: 604, part: 30, surah: 114 };
+    // فيُقَصّ ههنا مرّةً، فلا يدخل المستودعَ ما لا وجودَ له. والسقفُ
+    // من `planSchedule` لا يُكتَب ههنا: نسختان منه تفترقان يوماً.
     const bounded = (unit) => (v) => {
       const n = num(v);
       if (n == null) return null;
