@@ -542,7 +542,11 @@ exports.suggestPace = async (req, res) => {
       from: b.from,
       to: b.to,
       testsPerPart: b.testsPerPart == null ? 4 : Number(b.testsPerPart),
-      meetings: b.meetings
+      meetings: b.meetings,
+      // سقفُ المسار: الحفظُ خمسٌ والمراجعةُ عشرون. ولولاه لَاقتُرحت
+      // كميةٌ لا يُعرَض لها خيارٌ في الشاشة، فتُكتَب في الخطة ولا يرى
+      // الشيخُ شيئاً مختاراً
+      maxPace: b.maxPace
     });
     if (!got) {
       return res.status(400).json({

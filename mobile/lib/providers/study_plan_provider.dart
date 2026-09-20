@@ -390,6 +390,7 @@ class StudyPlanProvider with ChangeNotifier {
     required int to,
     required int testsPerPart,
     required int meetings,
+    required double maxPace,
   }) async {
     try {
       final res = await _api.post('/plan-progress/pace', {
@@ -398,6 +399,9 @@ class StudyPlanProvider with ChangeNotifier {
         'to': to,
         'testsPerPart': testsPerPart,
         'meetings': meetings,
+        // سقفُ المسار: الحفظُ خمسٌ والمراجعةُ عشرون — ولا يُقترَح ما
+        // لا يُعرَض له خيارٌ في الشاشة
+        'maxPace': maxPace,
       }, requiresAuth: true);
       if (res['success'] != true) return null;
       final d = res['data'];

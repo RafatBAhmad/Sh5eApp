@@ -90,3 +90,41 @@ describe('كميةُ اللقاء المحسوبة', () => {
     expect(paceFor()).toBeNull();
   });
 });
+
+/**
+ * **ولا يُقترَح ما لا يُعرَض في الشاشة.**
+ *
+ * فسقفُ الحفظ خمسُ صفحاتٍ وسقفُ المراجعة عشرون — والحافظُ لا يحفظ
+ * خمساً فما فوق. وكان الحسابُ يبحث إلى العشرين في المسارَين، فيردُّ
+ * لمسارِ حفظٍ عشرين، فتُكتَب في الخطة **ولا يُوافقها خيارٌ معروض** —
+ * فينظر الشيخُ فلا يرى شيئاً مختاراً ولا يدري لِمَ.
+ */
+describe('سقفُ المسار', () => {
+  const wide = { unit: 'part', from: 1, to: 30, testsPerPart: 4, meetings: 10 };
+
+  test('**الحفظُ لا يتجاوز خمساً ولو ضاق الفصل**', () => {
+    expect(paceFor({ ...wide, maxPace: 5 }).pagesPerMeeting).toBe(5);
+    // وبلا سقفٍ كان يردّ عشرين
+    expect(paceFor(wide).pagesPerMeeting).toBe(20);
+  });
+
+  test('ولا يتجاوزه في حالٍ من الأحوال', () => {
+    for (const to of [1, 5, 15, 30]) {
+      for (const meetings of [1, 3, 10, 40, 300]) {
+        const got = paceFor({
+          unit: 'part', from: 1, to, testsPerPart: 4, meetings, maxPace: 5
+        });
+        expect(got.pagesPerMeeting).toBeLessThanOrEqual(5);
+      }
+    }
+  });
+
+  test('وسقفٌ فاسدٌ أو غائبٌ يعود إلى العشرين لا يُسقِط', () => {
+    for (const bad of [null, undefined, 0, -3, 'س', NaN, 1e9]) {
+      const got = paceFor({ ...wide, maxPace: bad });
+      expect(got).not.toBeNull();
+      expect(got.pagesPerMeeting).toBeLessThanOrEqual(20);
+      expect(got.pagesPerMeeting).toBeGreaterThanOrEqual(0.5);
+    }
+  });
+});

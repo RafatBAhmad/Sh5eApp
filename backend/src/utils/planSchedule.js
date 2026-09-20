@@ -35,6 +35,18 @@ const PART_START_PAGE = [
  */
 const UNIT_MAX = Object.freeze({ page: LAST_PAGE, part: 30, surah: 114 });
 
+/**
+ * **حدّا الكمية في اللقاء** — نصفُ صفحةٍ إلى عشرين.
+ *
+ * ودونَ النصف لا يُقبَل: ثلثُ صفحةٍ لا يراه الطالبُ في مصحفه ولا
+ * يُقال في الدرس. وفوقَ العشرين لا معنى له: الجزءُ نفسُه عشرون.
+ *
+ * وتُكتب هنا لا في كلِّ قارئ — والمسارُ الواحد قد يُضيّق سقفَه
+ * (الحفظُ خمسٌ) فيُمرّره إلى `paceFor`.
+ */
+const MIN_PACE = 0.5;
+const MAX_PACE = 20;
+
 /** أول صفحة في الجزء [n] (١-٣٠) */
 const partFirstPage = (n) => PART_START_PAGE[n - 1];
 
@@ -349,14 +361,29 @@ function cycleVessel(seq) {
  * @returns {{pagesPerMeeting:number, meetingsNeeded:number}|null}
  *   و`null` لمدىً لا يصحّ أو لقاءاتٍ لا تُعقَل
  */
-function paceFor({ unit, from, to, testsPerPart = 4, meetings } = {}) {
+function paceFor({
+  unit, from, to, testsPerPart = 4, meetings, maxPace = MAX_PACE
+} = {}) {
   const range = toPageRange({ unit, from, to });
   const cap = Math.trunc(Number(meetings));
   if (!range || !Number.isFinite(cap) || cap < 1) return null;
 
+  /**
+   * **ولا يُقترَح ما لا يُعرَض.**
+   *
+   * فسقفُ الحفظ خمسُ صفحاتٍ وسقفُ المراجعة عشرون — والحافظُ لا يحفظ
+   * خمساً فما فوق. ولو بحث الحسابُ إلى العشرين لمسارِ حفظٍ لَردَّ
+   * عشرين، فتُكتَب في الخطة **ولا يُوافقها خيارٌ معروض** — فينظر
+   * الشيخُ فلا يرى شيئاً مختاراً ولا يدري لِمَ.
+   */
+  const ceiling = Math.min(
+    MAX_PACE,
+    Math.max(MIN_PACE, Number(maxPace) || MAX_PACE)
+  );
   const tries = [];
-  // من نصف صفحةٍ إلى عشرين — وهو مدى ما يقبله النموذج
-  for (let half = 1; half <= 40; half += 1) tries.push(half / 2);
+  for (let half = MIN_PACE * 2; half <= ceiling * 2; half += 1) {
+    tries.push(half / 2);
+  }
 
   let fallback = null;
   for (const step of tries) {

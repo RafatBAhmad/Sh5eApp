@@ -1482,6 +1482,23 @@ class _TrackEditorState extends State<_TrackEditor> {
   /// أسماءُ السور — تُجلَب عند الحاجة إليها لا عند فتح كلّ استمارة
   List<Map<String, dynamic>> _surahs = const [];
 
+  /// **سُلَّمُ الكميات المعروضة** — والسقفُ يُشتقّ منه لا يُكتَب.
+  ///
+  /// فالمراجعُ يسرد الجزءَ في لقاء، والحافظُ لا يحفظ خمساً فما فوق.
+  ///
+  /// **ومنه يُؤخَذ السقفُ الذي يُرسَل إلى الخادم** ليبحث تحته: ولو
+  /// كُتب السقفُ في موضعٍ والقائمةُ في آخر لَافترقا يوماً، فاقتُرحت
+  /// كميةٌ لا يُعرَض لها خيار — فتُكتَب في الخطة **ولا يرى الشيخُ
+  /// شيئاً مختاراً ولا يدري لِمَ**.
+  List<double> get _ladder => widget.isReview
+      ? const [
+          0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5,
+          5.0, 6.0, 8.0, 10.0, 15.0, 20.0
+        ]
+      : const [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0];
+
+  double get _maxPace => _ladder.last;
+
   /// **الكميةُ المحسوبة** — من المدى ولقاءاتِ الفصل والاختبارات.
   ///
   /// وتُملأ في الحقل ما لم يختر الشيخُ غيرَها. فإن اختار، بقي اختيارُه
@@ -1494,6 +1511,14 @@ class _TrackEditorState extends State<_TrackEditor> {
   /// مؤقّتُ الحساب: الحقولُ نصٌّ يُكتَب حرفاً حرفاً، فلا يُسأل الخادمُ
   /// مع كلِّ حرف
   Timer? _paceDebounce;
+
+  /// **رقمُ الطلب** — وإلغاءُ المؤقّت لا يُلغي طلباً انطلق.
+  ///
+  /// فمن بدّل المدى ثمّ بدّل الاختبارات انطلق طلبان، وقد يسبق الأوّلُ
+  /// الثاني في العودة لتعثّرِ شبكة — **فيغلب الأقدمُ الأحدثَ** ويُكتب
+  /// في الخطة حسابٌ لمدىً لم يعد قائماً. فلا يُقبَل إلّا ردُّ آخرِ
+  /// طلبٍ أُرسل.
+  int _paceSeq = 0;
 
   @override
   void initState() {
@@ -1541,6 +1566,7 @@ class _TrackEditorState extends State<_TrackEditor> {
       return;
     }
     _paceDebounce?.cancel();
+    final seq = ++_paceSeq;
     _paceDebounce = Timer(const Duration(milliseconds: 450), () async {
       if (!mounted) return;
       final got = await context.read<StudyPlanProvider>().suggestPace(
@@ -1549,8 +1575,10 @@ class _TrackEditorState extends State<_TrackEditor> {
             to: to,
             testsPerPart: t.testsPerPart,
             meetings: meetings,
+            maxPace: _maxPace,
           );
-      if (!mounted || got == null) return;
+      // ردٌّ سبقه ما هو أحدثُ منه يُطرَح
+      if (!mounted || got == null || seq != _paceSeq) return;
       setState(() => _computed = got);
       // ولا يُملأ على الشيخ ما مسّه بيده
       if (!_paceTouched && got.pace != _current.pagesPerMeeting) {
@@ -2066,14 +2094,7 @@ class _TrackEditorState extends State<_TrackEditor> {
               // لا يبلغ ما يقبله.
               Wrap(
                 spacing: 8,
-                children: (widget.isReview
-                        ? const [
-                            0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5,
-                            5.0, 6.0, 8.0, 10.0, 15.0, 20.0
-                          ]
-                        : const [
-                            0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0
-                          ])
+                children: _ladder
                     .map((n) => ChoiceChip(
                           label: Text(planAmountLabel(n)),
                           selected: t.pagesPerMeeting == n,

@@ -63,7 +63,10 @@ router.post(
     body('testsPerPart').optional().isInt({ min: 0, max: 10 })
       .withMessage('اختبارات الجزء من صفر إلى عشرة'),
     body('meetings').isInt({ min: 1 })
-      .withMessage('عدد اللقاءات مطلوب (١ فأكثر)')
+      .withMessage('عدد اللقاءات مطلوب (١ فأكثر)'),
+    body('maxPace').optional().isFloat({ min: 0.5, max: 20 })
+      .custom((v) => Number.isInteger(Number(v) * 2))
+      .withMessage('السقف أنصافُ صفحاتٍ من نصفٍ إلى عشرين')
   ],
   validate,
   suggestPace
