@@ -1854,6 +1854,9 @@ class _TrackEditorState extends State<_TrackEditor> {
                   // من حقلٍ ظاهرٍ مُهمَل.
                   if (perStudent) _fromC.clear();
                   _emit(_current.copyWith(startFrom: s.first));
+                  // و`clear` لا تُوقظ `onChanged`، فيبقى بيانُ الكمية
+                  // محسوباً على مدىً مُحي من الحقول
+                  _recomputePace();
                 },
               ),
               const SizedBox(height: 6),
@@ -2073,6 +2076,10 @@ class _TrackEditorState extends State<_TrackEditor> {
                         amount: t.amount,
                       )
                       .copyWith(unit: s.first));
+                  // و`clear` لا تُوقظ `onChanged`، فيبقى بيانُ الكمية
+                  // محسوباً على مدىً مُحي من الحقول — وبمكيالٍ غيرِ
+                  // مكياله
+                  _recomputePace();
                   if (s.first == 'surah') _loadSurahs();
                 },
               ),
