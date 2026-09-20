@@ -671,17 +671,45 @@ class _PlanFormState extends State<PlanForm> {
     if (_isGroupPlan && !_isEdit) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _loadTermPlans());
     }
-    if (_isStudentPlan && !_isEdit) {
+    if (_isStudentPlan) {
       _termPlans = (widget.parentPlans ?? const [])
           .where((p) => p['period'] == 'term')
           .toList();
-      // وحلقةٌ واحدةٌ للطالب في الغالب: فتُورَث حدودُها من غير أن
-      // يُسأل — وإنّما يُسأل من كان في أكثر من واحدة
-      if (_termPlans.length == 1) {
-        WidgetsBinding.instance.addPostFrameCallback(
-            (_) => _adoptParent('${_termPlans.first['_id']}'));
+      // **وتُقرأ في التعديل كما تُقرأ في الإنشاء.**
+      //
+      // وكانت لا تُقرأ إلّا عند الإنشاء، فيبقى في الخطة ما نُسخ يومَ
+      // كُتبت. فلو بدّلت الحلقةُ لقاءاتِها بعدها ثمّ فُتحت الخطةُ
+      // لتعديل عنوانٍ لا غير، أُعيد حفظُ العدد القديم **وأُعيد توليدُ
+      // الجدول عليه** — واللوحُ المقفل يقول فوقَه «من خطة حلقته» وهو
+      // ليس منها. وذاك أسوأُ من حقلٍ يُكتَب: من رأى حقلاً يُكتَب علم
+      // أنّه رقمُه هو، ومن رأى قفلاً صدَّقه.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncFromGroup());
+    }
+  }
+
+  /// **ردُّ حدودِ الفصل إلى خطة الحلقة التي تخصّها هذه الفردية.**
+  ///
+  /// فتُلتمَس خطةُ الحلقة المختارة، وإن لم تُعرَف الحلقةُ بعدُ ولم يكن
+  /// إلّا خطةٌ فصليّةٌ واحدة فهي — وحلقةٌ واحدةٌ للطالب في الغالب.
+  void _syncFromGroup() {
+    if (!_isStudentPlan || _termPlans.isEmpty) return;
+    String idOf(dynamic g) {
+      if (g is Map) return '${g['_id'] ?? g['id'] ?? ''}';
+      return g == null ? '' : '$g';
+    }
+
+    Map<String, dynamic>? parent;
+    if (_studentGroupId != null) {
+      for (final p in _termPlans) {
+        if (idOf(p['group']) == _studentGroupId) {
+          parent = p;
+          break;
+        }
       }
     }
+    parent ??= _termPlans.length == 1 ? _termPlans.first : null;
+    if (parent == null) return;
+    _adoptParent('${parent['_id']}');
   }
 
   Future<void> _loadTermPlans() async {
@@ -887,7 +915,12 @@ class _PlanFormState extends State<PlanForm> {
                         child: Text('${g['name']}'),
                       ),
                   ],
-                  onChanged: (v) => setState(() => _studentGroupId = v),
+                  onChanged: (v) {
+                    // وحدودُ الفصل تتبع الحلقةَ المختارة: لكلِّ حلقةٍ
+                    // فصلُها ولقاءاتُها، فلا تبقى حدودُ الأولى على الثانية
+                    setState(() => _studentGroupId = v);
+                    _syncFromGroup();
+                  },
                 ),
               ],
               // الدوريّةُ تُختار للخطة الفردية وحدها — قد يضع الشيخ
@@ -967,7 +1000,10 @@ class _PlanFormState extends State<PlanForm> {
               ),
               // ولا تُكتب الحدودُ مرّتين: خطةُ الحلقة تشتقّها من الدار،
               // والفرديّةُ من حلقة صاحبها
-              if (!_isEdit && _termPlans.isNotEmpty) ...[
+              // **ولا يُعرَض للفردية**: حدودُها تتبع حلقتَها المختارة
+              // في «تخصّ حلقة» أعلاه (`_syncFromGroup`)، فمنتقٍ ثانٍ
+              // يُخالفه يجعل للحدود بابين يفترقان
+              if (!_isEdit && !_isStudentPlan && _termPlans.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 DropdownButtonFormField<String>(
                   value: _parentId,
@@ -1205,7 +1241,11 @@ class _PlanFormState extends State<PlanForm> {
     String at(DateTime d) => '${d.day}/${d.month}/${d.year}';
 
     if (!has && meetings == null) {
-      // ولا يُقال «ثلاثةٌ من حلقته» ولا حلقةَ اختيرت بعد
+      // ولا يُقال «ثلاثةٌ من حلقته» ولا حدودَ وصلت.
+      //
+      // **ويُفرَّق بين عُذرَين**: أن تكون لحلقته خطةٌ فصليّةٌ ولم
+      // تُختَر حلقتُها بعد، وأن لا تكون له خطةٌ أصلاً. ولو قيل
+      // «اختر أعلاه» لمن لا خطةَ لحلقته لَبحث عمّا ليس هناك.
       return Container(
         width: double.infinity,
         padding: const EdgeInsets.all(10),
@@ -1213,10 +1253,13 @@ class _PlanFormState extends State<PlanForm> {
           color: AppTheme.secondaryColor.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(8),
         ),
-        child: const Text(
-          'اختر خطةَ حلقته أعلاه لتُؤخَذ منها حدودُ الفصل وعددُ لقاءاته. '
-          'وإن لم يكن لحلقته خطةٌ فصلية فضَعْها هناك أوّلاً.',
-          style: TextStyle(fontSize: 12),
+        child: Text(
+          _termPlans.isEmpty
+              ? 'ليس لحلقته خطةٌ فصليّة، ومنها تُؤخَذ حدودُ الفصل وعددُ '
+                  'لقاءاته. ضَعْها في خطة الحلقة أوّلاً.'
+              : 'اختر حلقتَها في «تخصّ حلقة» أعلاه لتُؤخَذ منها حدودُ '
+                  'الفصل وعددُ لقاءاته.',
+          style: const TextStyle(fontSize: 12),
         ),
       );
     }

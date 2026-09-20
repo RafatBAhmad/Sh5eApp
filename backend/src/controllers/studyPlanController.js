@@ -19,6 +19,20 @@ const {
   __generateSchedules: generateSchedules
 } = require('./planProgressController');
 
+/**
+ * جدولُ السور جاهزاً للإرسال — يُبنى مرّةً عند تحميل الوحدة لا مع كلِّ
+ * طلب: مئةٌ وأربع عشرة ثابتةٌ لا تتبدّل بين طلبٍ وطلب.
+ *
+ * **وحسابُ المدى لا يُعاد ههنا**: `surahPageRange` تعرف أنّ الصفحة
+ * الواحدة تحمل أكثر من سورة فلا تسبقُ النهايةُ البداية، وهي مُختبَرة.
+ * ونسخةٌ ثانيةٌ من الصيغة نفسِها تفترق عنها يوماً ولا يُدرى أيُّهما
+ * الصواب — وهو عينُ ما يُحذَّر منه في هذا الملفّ.
+ */
+const SURAH_LIST = Object.freeze(
+  SURAHS.map(([number, name]) =>
+    Object.freeze({ number, name, ...surahPageRange(number, number) }))
+);
+
 /** متوسط طول الجزء — به تُترجَم الصفحاتُ أجزاءً في الأهداف الكليّة */
 const PAGES_PER_PART = LAST_PAGE / 30;
 
@@ -1109,16 +1123,8 @@ exports.getStudentPlan = async (req, res) => {
  */
 exports.listSurahs = async (req, res) => {
   try {
-    // **وحسابُ المدى لا يُعاد ههنا**: `surahPageRange` تعرف أنّ الصفحة
-    // الواحدة تحمل أكثر من سورة فلا تسبقُ النهايةُ البداية، وهي مُختبَرة.
-    // ونسخةٌ ثانيةٌ من الصيغة نفسِها تفترق عنها يوماً ولا يُدرى أيُّهما
-    // الصواب — وهو عينُ ما يُحذَّر منه في هذا الملفّ.
-    const surahs = SURAHS.map(([number, name]) => ({
-      number,
-      name,
-      ...surahPageRange(number, number)
-    }));
-    res.json({ success: true, data: { surahs, lastPage: SURAH_LAST_PAGE } });
+    res.set('Cache-Control', 'public, max-age=86400, immutable');
+    res.json({ success: true, data: { surahs: SURAH_LIST, lastPage: SURAH_LAST_PAGE } });
   } catch (error) {
     console.error('listSurahs error:', error);
     res.status(500).json({ success: false, message: 'تعذّر جلب السور' });
