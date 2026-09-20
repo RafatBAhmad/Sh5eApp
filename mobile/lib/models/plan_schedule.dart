@@ -101,7 +101,9 @@ class PlanTrack {
     final m = j ?? const {};
     return PlanTrack(
       enabled: m['enabled'] == true,
-      unit: m['unit'] == 'part' ? 'part' : 'page',
+      unit: const ['part', 'surah'].contains(m['unit'])
+          ? '${m['unit']}'
+          : 'page',
       from: _int(m['from']),
       to: _int(m['to']),
       pagesPerMeeting: _halfSteps(m['pagesPerMeeting']),
@@ -173,9 +175,59 @@ class PlanTrack {
         cycle: cycle ?? this.cycle,
       );
 
-  /// أعلى حدٍّ للإدخال بحسب الوحدة — ٦٠٤ صفحة أو ٣٠ جزءاً
-  int get maxValue => unit == 'part' ? 30 : 604;
-  String get unitLabel => unit == 'part' ? 'جزء' : 'صفحة';
+  /// نسخةٌ بأرقامٍ جديدة، وكلُّ ما سواها يبقى كما هو.
+  ///
+  /// **ولِمَ لا `copyWith`؟** لأنّها تقرأ `from ?? this.from`، فلا
+  /// تستطيع **محوَ** رقم: يمسح الشيخ «٢١» من الحقل فتبقى ٢١ في الخطة.
+  /// فلزم بناءٌ صريح.
+  ///
+  /// **ولِمَ لا بناءٌ صريحٌ في الشاشة؟** لأنّ البناء الصريح يُسقط كلَّ
+  /// حقلٍ لا يُسمّى إلى أصله، ومن كتبه هناك نسي ثلاثة: الاتجاهَ
+  /// والدورانَ ومكيالَ القسمة. وهو يُبنى مع **كلِّ حرفٍ يُكتَب في أيّ
+  /// رقم**، فكان الشيخُ يختار «نازل ٣٠→١» ثمّ يكتب المدى فيعود
+  /// «تلقائي» بلا أن يُنبَّه — ولا يظهر ذلك إلّا في جدولٍ خرج على غير
+  /// ما أراد.
+  ///
+  /// فجُمع الأمران ههنا: الأرقامُ تُمحى، وما سواها محفوظٌ بحكم الموضع.
+  /// ومن زاد حقلاً في `PlanTrack` زاده هنا مرّةً واحدة.
+  PlanTrack withNumbers({
+    required int? from,
+    required int? to,
+    required int? meetings,
+    required int? amount,
+  }) =>
+      PlanTrack(
+        enabled: enabled,
+        unit: unit,
+        from: from,
+        to: to,
+        pagesPerMeeting: pagesPerMeeting,
+        testsPerPart: testsPerPart,
+        meetings: meetings,
+        startFrom: startFrom,
+        mode: mode,
+        amount: amount,
+        amountUnit: amountUnit,
+        splitBy: splitBy,
+        direction: direction,
+        cycle: cycle,
+      );
+
+  /// أعلى حدٍّ للإدخال بحسب الوحدة: ٦٠٤ صفحةً، أو ٣٠ جزءاً، أو ١١٤ سورة.
+  ///
+  /// **ولا يُستعمَل اليوم في موضع** — وإنّما يُذكَر ههنا لأنّه لو أُغفل
+  /// لَورث منه أوّلُ من يربط حدودَ الإدخال سقفَ الصفحات لسورةٍ سقفُها
+  /// مئةٌ وأربع عشرة، فيقبل الحقلُ «٥٠٠» ويردّها الخادمُ بلا بيان.
+  int get maxValue => switch (unit) {
+        'part' => 30,
+        'surah' => 114,
+        _ => 604,
+      };
+  String get unitLabel => switch (unit) {
+        'part' => 'جزء',
+        'surah' => 'سورة',
+        _ => 'صفحة',
+      };
 }
 
 /// لقاءٌ واحد في جدول طالب

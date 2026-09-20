@@ -11,6 +11,8 @@
  * وتردّ صفَّ اللقاءات. وهذا مقصود — الحساب هو موضع الخطأ، فيُختبر وحده.
  */
 
+const { surahPageRange, LAST_PAGE } = require('./surahs');
+
 /**
  * أوائل صفحات الأجزاء في مصحف المدينة (٦٠٤ صفحة).
  *
@@ -24,8 +26,14 @@ const PART_START_PAGE = [
   402, 422, 442, 462, 482, 502, 522, 542, 562, 582
 ];
 
-/** آخر صفحة في المصحف */
-const LAST_PAGE = 604;
+/**
+ * **سقفُ كلِّ وحدة** — به يُعرَف ما خرج عن مداه.
+ *
+ * ويُكتب ههنا لا في كلِّ قارئ: هو الحقيقةُ نفسُها، ونسختان منها
+ * تفترقان يوماً ولا يُدرى أيُّهما الصواب — وهو ما يُحذَّر منه في
+ * `toPageRange` أدناه وفي `surahs.js`. فمن زاد وحدةً زادها هنا.
+ */
+const UNIT_MAX = Object.freeze({ page: LAST_PAGE, part: 30, surah: 114 });
 
 /** أول صفحة في الجزء [n] (١-٣٠) */
 const partFirstPage = (n) => PART_START_PAGE[n - 1];
@@ -88,8 +96,12 @@ const partOfPage = (page) => {
 };
 
 /**
- * تحويل مدى الخطة إلى صفحات — تُدخَل بالصفحة أو بالجزء، والحساب كلّه
- * بالصفحات فلا يتفرّق المولِّد بحسب ما اختار الشيخ.
+ * تحويل مدى الخطة إلى صفحات — تُدخَل بالصفحة أو بالجزء أو بالسورة،
+ * والحساب كلّه بالصفحات فلا يتفرّق المولِّد بحسب ما اختار الشيخ.
+ *
+ * **وهذا هو الموضعُ الوحيدُ الذي تُترجَم فيه الوحدة.** فمن أضاف وحدةً
+ * رابعةً لم يلزمه أن يمسّ حساباً ولا اختباراً ولا توزيعاً: الجدولُ
+ * كلُّه يعمل بالصفحات ولا يعرف بأيّ لسانٍ كُتبت له.
  */
 const toPageRange = ({ unit, from, to }) => {
   const a = Number(from);
@@ -100,6 +112,9 @@ const toPageRange = ({ unit, from, to }) => {
     if (a < 1 || b > 30 || a > b) return null;
     return { firstPage: partFirstPage(a), lastPage: partLastPage(b) };
   }
+  // والسورُ جدولُها في `surahs` لا يُكرَّر ههنا: جدولان من مئةٍ وأربع
+  // عشرة يفترقان يوماً ولا يُدرى أيُّهما الصواب
+  if (unit === 'surah') return surahPageRange(a, b);
   if (a < 1 || b > LAST_PAGE || a > b) return null;
   return { firstPage: a, lastPage: b };
 };
@@ -328,5 +343,6 @@ module.exports = {
   partOfPage,
   toPageRange,
   PART_START_PAGE,
+  UNIT_MAX,
   LAST_PAGE
 };

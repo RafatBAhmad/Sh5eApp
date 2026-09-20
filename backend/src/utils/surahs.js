@@ -124,11 +124,37 @@ function ayahLabel(from, to) {
   return `${a} ${from.ayah} إلى ${b} ${to.ayah}`;
 }
 
+/**
+ * مدى الصفحات الذي تشغله السور من `a` إلى `b` — «من الملك إلى الناس».
+ *
+ * **والصفحةُ الواحدة تحمل أكثر من سورة**، وهذا موضعُ الزلل: آخرُ صفحةٍ
+ * في سورةٍ ليست «أوّلَ التي بعدها ناقصةً واحدة» على إطلاقه. فالعصرُ
+ * والهُمَزةُ والفيلُ كلُّها تبدأ في ٦٠١، فلو حُسبت نهايةُ العصرِ
+ * بالطرح لخرجت ٦٠٠ — وهي قبل أوّلها. وكذلك الإخلاصُ والفلقُ والناسُ
+ * في ٦٠٤.
+ *
+ * فتُقيَّد النهايةُ بألّا تسبق البداية.
+ *
+ * @returns {{firstPage:number, lastPage:number}|null} `null` لمدىً لا يصحّ
+ */
+function surahPageRange(a, b) {
+  const x = Math.trunc(Number(a));
+  const y = Math.trunc(Number(b));
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  if (x < 1 || y > SURAHS.length || x > y) return null;
+
+  const firstPage = SURAHS[x - 1][2];
+  const nextStart = y < SURAHS.length ? SURAHS[y][2] : LAST_PAGE + 1;
+  const lastPage = Math.max(SURAHS[y - 1][2], nextStart - 1);
+  return { firstPage, lastPage };
+}
+
 module.exports = {
   SURAHS,
   surahsInRange,
   surahAt,
   surahLabel,
   ayahLabel,
+  surahPageRange,
   LAST_PAGE
 };

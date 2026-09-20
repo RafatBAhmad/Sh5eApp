@@ -671,17 +671,66 @@ class _PlanFormState extends State<PlanForm> {
     if (_isGroupPlan && !_isEdit) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _loadTermPlans());
     }
-    if (_isStudentPlan && !_isEdit) {
+    if (_isStudentPlan) {
       _termPlans = (widget.parentPlans ?? const [])
           .where((p) => p['period'] == 'term')
           .toList();
-      // وحلقةٌ واحدةٌ للطالب في الغالب: فتُورَث حدودُها من غير أن
-      // يُسأل — وإنّما يُسأل من كان في أكثر من واحدة
-      if (_termPlans.length == 1) {
-        WidgetsBinding.instance.addPostFrameCallback(
-            (_) => _adoptParent('${_termPlans.first['_id']}'));
+      // **وتُقرأ في التعديل كما تُقرأ في الإنشاء.**
+      //
+      // وكانت لا تُقرأ إلّا عند الإنشاء، فيبقى في الخطة ما نُسخ يومَ
+      // كُتبت. فلو بدّلت الحلقةُ لقاءاتِها بعدها ثمّ فُتحت الخطةُ
+      // لتعديل عنوانٍ لا غير، أُعيد حفظُ العدد القديم **وأُعيد توليدُ
+      // الجدول عليه** — واللوحُ المقفل يقول فوقَه «من خطة حلقته» وهو
+      // ليس منها. وذاك أسوأُ من حقلٍ يُكتَب: من رأى حقلاً يُكتَب علم
+      // أنّه رقمُه هو، ومن رأى قفلاً صدَّقه.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncFromGroup());
+    }
+  }
+
+  /// **ردُّ حدودِ الفصل إلى خطة الحلقة التي تخصّها هذه الفردية.**
+  ///
+  /// فتُلتمَس خطةُ الحلقة المختارة، وإن لم تُعرَف الحلقةُ بعدُ ولم يكن
+  /// إلّا خطةٌ فصليّةٌ واحدة فهي — وحلقةٌ واحدةٌ للطالب في الغالب.
+  ///
+  /// و[clearIfMissing] لمن بدّل حلقتَه بيده: إن لم يكن للجديدة خطةٌ
+  /// فصليّة **مُحيت حدودُ القديمة**، ولو تُركت لبقيت معروضةً تحت قفلٍ
+  /// يقول «من خطة حلقته» وهي من حلقةٍ فارقها. ولا تُمحى عند أوّل فتحٍ:
+  /// ثَمَّ لم يُبدّل أحدٌ شيئاً، ومحوُ ما في خطّةٍ قائمةٍ عند فتحها
+  /// للنظر عدوانٌ عليها.
+  void _syncFromGroup({bool clearIfMissing = false}) {
+    if (!_isStudentPlan) return;
+    void clear() {
+      if (!clearIfMissing) return;
+      setState(() {
+        _startDate = null;
+        _endDate = null;
+        _meetingsC.text = '';
+      });
+    }
+
+    if (_termPlans.isEmpty) return clear();
+    String idOf(dynamic g) {
+      if (g is Map) return '${g['_id'] ?? g['id'] ?? ''}';
+      return g == null ? '' : '$g';
+    }
+
+    Map<String, dynamic>? parent;
+    if (_studentGroupId != null) {
+      for (final p in _termPlans) {
+        if (idOf(p['group']) == _studentGroupId) {
+          parent = p;
+          break;
+        }
       }
     }
+    // **ولا يُلتمَس البديلُ إلّا إن لم تُعرَف الحلقة.** فإن عُرفت ولم
+    // توجد لها خطةٌ فصليّة فلا حدودَ تُؤخَذ — وأخذُها من حلقةٍ أخرى
+    // يملأ اللوحَ المقفل بفصلِ غيرِها وهو يقول «من خطة حلقته».
+    if (_studentGroupId == null && _termPlans.length == 1) {
+      parent = _termPlans.first;
+    }
+    if (parent == null) return clear();
+    _adoptParent('${parent['_id']}');
   }
 
   Future<void> _loadTermPlans() async {
@@ -692,6 +741,9 @@ class _PlanFormState extends State<PlanForm> {
 
   /// استيراد حدود الفصل من خطة الدار — مرّةً عند الاختيار، ثم تُعدَّل
   void _adoptParent(String? id) {
+    // ويُنادى من `addPostFrameCallback`، فقد تُغلَق الورقةُ قبل أوّل
+    // إطار — و`setState` بعد التخلّص ترمي
+    if (!mounted) return;
     setState(() {
       _parentId = id;
       final parent = _termPlans.firstWhere(
@@ -705,10 +757,13 @@ class _PlanFormState extends State<PlanForm> {
       _endDate = parent['endDate'] == null
           ? _endDate
           : DateTime.tryParse('${parent['endDate']}');
-      if (_meetingsC.text.trim().isEmpty) {
-        final term = TermInfo.fromJson(parent['term'] is Map
-            ? Map<String, dynamic>.from(parent['term'] as Map)
-            : null);
+      final term = TermInfo.fromJson(parent['term'] is Map
+          ? Map<String, dynamic>.from(parent['term'] as Map)
+          : null);
+      // **وفي الفرديّة يغلب ما في الأمّ ما في الحقل.** فحدودُها تُعرَض
+      // مقفلةً، فلو حُفظ فيها عددٌ قديمٌ ثمّ بدّلت الحلقةُ لقاءاتِها
+      // لَبقي القديمُ معروضاً «من خطة حلقته» وهو ليس منها
+      if (_isStudentPlan || _meetingsC.text.trim().isEmpty) {
         _meetingsC.text = term.totalMeetings?.toString() ?? '';
       }
     });
@@ -884,7 +939,12 @@ class _PlanFormState extends State<PlanForm> {
                         child: Text('${g['name']}'),
                       ),
                   ],
-                  onChanged: (v) => setState(() => _studentGroupId = v),
+                  onChanged: (v) {
+                    // وحدودُ الفصل تتبع الحلقةَ المختارة: لكلِّ حلقةٍ
+                    // فصلُها ولقاءاتُها، فلا تبقى حدودُ الأولى على الثانية
+                    setState(() => _studentGroupId = v);
+                    _syncFromGroup(clearIfMissing: true);
+                  },
                 ),
               ],
               // الدوريّةُ تُختار للخطة الفردية وحدها — قد يضع الشيخ
@@ -964,7 +1024,10 @@ class _PlanFormState extends State<PlanForm> {
               ),
               // ولا تُكتب الحدودُ مرّتين: خطةُ الحلقة تشتقّها من الدار،
               // والفرديّةُ من حلقة صاحبها
-              if (!_isEdit && _termPlans.isNotEmpty) ...[
+              // **ولا يُعرَض للفردية**: حدودُها تتبع حلقتَها المختارة
+              // في «تخصّ حلقة» أعلاه (`_syncFromGroup`)، فمنتقٍ ثانٍ
+              // يُخالفه يجعل للحدود بابين يفترقان
+              if (!_isEdit && !_isStudentPlan && _termPlans.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 DropdownButtonFormField<String>(
                   value: _parentId,
@@ -984,44 +1047,65 @@ class _PlanFormState extends State<PlanForm> {
                       .toList(),
                   onChanged: _adoptParent,
                 ),
-                const Align(
+                Align(
                   alignment: Alignment.centerRight,
                   child: Text(
-                    'تُستورَد تواريخُ الفصل وعددُ لقاءاته، ثم تُعدَّل كما تشاء.',
-                    style: TextStyle(fontSize: 12),
+                    _isStudentPlan
+                        ? 'تُؤخَذ تواريخُ الفصل وعددُ لقاءاته منها.'
+                        : 'تُستورَد تواريخُ الفصل وعددُ لقاءاته، '
+                            'ثم تُعدَّل كما تشاء.',
+                    style: const TextStyle(fontSize: 12),
                   ),
                 ),
               ],
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: _dateField('بداية الفصل', _startDate,
-                        () => _pickDate(start: true)),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _dateField('نهاية الفصل', _endDate,
-                        () => _pickDate(start: false)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              // عددُ اللقاءات ليس سؤالاً للدار: حلقةٌ تلقى طلابَها ثلاثين
-              // مرّةً في الفصل وأخرى عشرين، وكلُّ شيخٍ أدرى بحلقته. فيُسأل
-              // عنه هناك ويُقسَّم عليه هناك
-              if (!_isInstitutePlan)
-                TextField(
-                  controller: _meetingsC,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(
-                    labelText: 'العدد الإجمالي للقاءات الفصل',
-                    prefixIcon: Icon(Icons.event_repeat),
-                    isDense: true,
-                  ),
-                  onChanged: (_) => setState(() {}),
+
+              /**
+               * **حدودُ الفصل ولقاءاتُه في الخطة الفردية تُقرأ ولا تُكتَب.**
+               *
+               * فالطالبُ يلقى شيخَه في لقاءات حلقته لا في لقاءاتٍ له
+               * وحدَه: إن كتبتَ له أربعين وحلقتُه ثلاثون قُسّمت مادّتُه
+               * على أربعين لقاءً لن تنعقد، فيخرج من الفصل وقد بقي عليه
+               * رُبعُه — **ولا يُدرى لِمَ**، إذ الخطةُ صحيحةٌ في ذاتها
+               * والحلقةُ صحيحةٌ في ذاتها، وإنّما افترقا.
+               *
+               * فتُعرَض هنا مقروءةً ليراها الشيخُ ويطمئنّ، ويُغيّرها من
+               * خطة الحلقة إن أراد — هناك موضعُها، وهناك تُغيَّر لطلابها
+               * جميعاً معاً.
+               */
+              if (_isStudentPlan)
+                _adoptedFrame()
+              else ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: _dateField('بداية الفصل', _startDate,
+                          () => _pickDate(start: true)),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _dateField('نهاية الفصل', _endDate,
+                          () => _pickDate(start: false)),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 10),
+                // عددُ اللقاءات ليس سؤالاً للدار: حلقةٌ تلقى طلابَها ثلاثين
+                // مرّةً في الفصل وأخرى عشرين، وكلُّ شيخٍ أدرى بحلقته. فيُسأل
+                // عنه هناك ويُقسَّم عليه هناك
+                if (!_isInstitutePlan)
+                  TextField(
+                    controller: _meetingsC,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: const InputDecoration(
+                      labelText: 'العدد الإجمالي للقاءات الفصل',
+                      prefixIcon: Icon(Icons.event_repeat),
+                      isDense: true,
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+              ],
               if (_perWeek != null) ...[
                 const SizedBox(height: 6),
                 Container(
@@ -1119,6 +1203,7 @@ class _PlanFormState extends State<PlanForm> {
                   icon: Icons.menu_book_outlined,
                   value: _memorize,
                   termMeetings: _totalMeetings,
+                  isIndividual: _isStudentPlan,
                   onChanged: (t) => setState(() => _memorize = t),
                 ),
                 const SizedBox(height: 8),
@@ -1128,6 +1213,7 @@ class _PlanFormState extends State<PlanForm> {
                   isReview: true,
                   value: _review,
                   termMeetings: _totalMeetings,
+                  isIndividual: _isStudentPlan,
                   onChanged: (t) => setState(() => _review = t),
                 ),
               ],
@@ -1167,6 +1253,101 @@ class _PlanFormState extends State<PlanForm> {
         decoration: InputDecoration(labelText: label, isDense: true),
       );
 
+  /// **إطارُ الفصل في الخطة الفردية — مقروءاً من خطة الحلقة.**
+  ///
+  /// ثلاثةٌ تُعرَض ولا تُكتَب: متى يبدأ، ومتى ينتهي، وكم لقاءً. وليست
+  /// حجباً عن الشيخ بل صوناً من تناقضٍ لا يظهر إلّا بعد فوات الفصل —
+  /// فمادّةُ الطالب تُقسَم على لقاءاتٍ يلقى شيخَه فيها، وهي لقاءاتُ
+  /// حلقته لا لقاءاتٌ له وحدَه.
+  Widget _adoptedFrame() {
+    final has = _startDate != null && _endDate != null;
+    final meetings = _totalMeetings;
+    String at(DateTime d) => '${d.day}/${d.month}/${d.year}';
+
+    if (!has && meetings == null) {
+      // ولا يُقال «ثلاثةٌ من حلقته» ولا حدودَ وصلت.
+      //
+      // **ويُفرَّق بين عُذرَين**: أن تكون لحلقته خطةٌ فصليّةٌ ولم
+      // تُختَر حلقتُها بعد، وأن لا تكون له خطةٌ أصلاً. ولو قيل
+      // «اختر أعلاه» لمن لا خطةَ لحلقته لَبحث عمّا ليس هناك.
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppTheme.secondaryColor.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          _termPlans.isEmpty
+              ? 'ليس لحلقته خطةٌ فصليّة، ومنها تُؤخَذ حدودُ الفصل وعددُ '
+                  'لقاءاته. ضَعْها في خطة الحلقة أوّلاً.'
+              : 'اختر حلقتَها في «تخصّ حلقة» أعلاه لتُؤخَذ منها حدودُ '
+                  'الفصل وعددُ لقاءاته.',
+          style: const TextStyle(fontSize: 12),
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.primaryColor.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: AppTheme.primaryColor.withValues(alpha: 0.2),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.lock_outline,
+                  size: 15, color: AppTheme.primaryColor),
+              const SizedBox(width: 6),
+              Text(
+                'من خطة حلقته',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.primaryColor,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (has)
+            _frameLine(Icons.calendar_today,
+                'الفصل: ${at(_startDate!)} — ${at(_endDate!)}'),
+          if (meetings != null) ...[
+            const SizedBox(height: 4),
+            _frameLine(Icons.event_repeat, 'لقاءات الفصل: $meetings'),
+            const SizedBox(height: 4),
+            _frameLine(Icons.calculate_outlined,
+                'وعليها تُقسَم مادّتُه المطلوبة.'),
+          ],
+          const SizedBox(height: 6),
+          Text(
+            'تُغيَّر من خطة الحلقة — هناك موضعُها، وهناك تُغيَّر '
+            'لطلابها جميعاً معاً.',
+            style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _frameLine(IconData icon, String text) => Row(
+        children: [
+          Icon(icon, size: 14, color: Colors.grey[600]),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(text, style: const TextStyle(fontSize: 12.5)),
+          ),
+        ],
+      );
+
   Widget _dateField(String label, DateTime? value, VoidCallback onTap) =>
       InkWell(
         onTap: onTap,
@@ -1204,12 +1385,21 @@ class _TrackEditor extends StatefulWidget {
   /// أمسارُ مراجعةٍ هو؟ — للمراجعة وحدها سؤالُ الدوران على المحفوظ
   final bool isReview;
 
+  /// **أخطةُ طالبٍ واحدٍ هي؟**
+  ///
+  /// فإن كانت سقط سؤالُ اتجاه الحفظ: الاتجاهُ يُستنبَط من محفوظ الطالب
+  /// نفسِه، ولا معنى لأن يُسأل عنه من يكتب لطالبٍ بعينه — فمحفوظُه
+  /// أمامَه، ومن حفظ ٣٠ و٢٩ اتجاهُه بيّن. وإنّما يُسأل في خطة الحلقة
+  /// والدار: ثَمَّ طلابٌ شتّى لا محفوظَ واحدٌ يُقاس عليه.
+  final bool isIndividual;
+
   const _TrackEditor({
     required this.label,
     required this.icon,
     required this.value,
     required this.onChanged,
     this.isReview = false,
+    this.isIndividual = false,
     this.termMeetings,
   });
 
@@ -1225,6 +1415,9 @@ class _TrackEditorState extends State<_TrackEditor> {
   List<PlanItem>? _preview;
   bool _previewing = false;
 
+  /// أسماءُ السور — تُجلَب عند الحاجة إليها لا عند فتح كلّ استمارة
+  List<Map<String, dynamic>> _surahs = const [];
+
   @override
   void initState() {
     super.initState();
@@ -1232,6 +1425,17 @@ class _TrackEditorState extends State<_TrackEditor> {
     _toC.text = widget.value.to?.toString() ?? '';
     _meetingsC.text = widget.value.meetings?.toString() ?? '';
     _amountC.text = widget.value.amount?.toString() ?? '';
+    if (widget.value.unit == 'surah') {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadSurahs());
+    }
+  }
+
+  /// والمزوّدُ يحفظها بعد أوّل طلب، فلا تُسأل الشبكةُ مرّتين
+  Future<void> _loadSurahs() async {
+    if (_surahs.isNotEmpty) return;
+    final list = await context.read<StudyPlanProvider>().fetchSurahs();
+    if (!mounted || list.isEmpty) return;
+    setState(() => _surahs = list);
   }
 
   @override
@@ -1244,20 +1448,16 @@ class _TrackEditorState extends State<_TrackEditor> {
 
   /// نجمع ما في الحقول مع ما في الحالة — الحقول نصٌّ حرّ لا يمرّ بـsetState.
   ///
-  /// وبناءٌ صريح لا copyWith: تلك تقرأ `from ?? this.from`، فمحوُ الحقل
-  /// يُبقي القيمة القديمة — يمسح الشيخ «٢١» فتبقى ٢١ في الخطة.
-  PlanTrack get _current => PlanTrack(
-        enabled: widget.value.enabled,
-        unit: widget.value.unit,
+  /// **ولا يُبنى `PlanTrack` ههنا حقلاً حقلاً.** كان يُبنى فنُسيت فيه
+  /// ثلاثة — الاتجاهُ والدورانُ ومكيالُ القسمة — وهو يُبنى مع كلِّ حرفٍ
+  /// يُكتَب في أيّ رقم، فكانت تسقط إلى أصلها كلّما لمسَ الشيخُ رقماً.
+  /// فصار في `PlanTrack.withNumbers`: موضعٌ واحدٌ مُختبَر، ومن زاد
+  /// حقلاً زاده فيه مرّةً لا في كلِّ شاشة.
+  PlanTrack get _current => widget.value.withNumbers(
         from: int.tryParse(_fromC.text.trim()),
         to: int.tryParse(_toC.text.trim()),
-        pagesPerMeeting: widget.value.pagesPerMeeting,
-        testsPerPart: widget.value.testsPerPart,
         meetings: int.tryParse(_meetingsC.text.trim()),
-        startFrom: widget.value.startFrom,
-        mode: widget.value.mode,
         amount: int.tryParse(_amountC.text.trim()),
-        amountUnit: widget.value.amountUnit,
       );
 
   void _emit(PlanTrack t) {
@@ -1293,6 +1493,40 @@ class _TrackEditorState extends State<_TrackEditor> {
     if (items == null) {
       showAppSnackBar(context, provider.error ?? 'تعذّر التوليد', isError: true);
     }
+  }
+
+  /// **منتقي السورة باسمها** — «من الملك» لا «من ٦٧».
+  ///
+  /// والأسماءُ من الخادم (`fetchSurahs`) لا تُكتَب في التطبيق: جدولٌ من
+  /// مئةٍ وأربع عشرة يُكتب مرّتين يفترقان يوماً ولا يُدرى أيُّهما
+  /// الصواب.
+  ///
+  /// **وإن تعذّر جلبُها رجع الحقلُ رقماً يُكتَب**: من لا شبكةَ عنده
+  /// يكتب «٦٧» ويمضي — والخادمُ يفهمها — ولا يُحبَس عن وضع خطةٍ
+  /// لأنّ قائمةَ أسماءٍ لم تصل.
+  Widget _surahField(String label, TextEditingController c) {
+    if (_surahs.isEmpty) {
+      return _num('$label (رقمها)', c);
+    }
+    final now = int.tryParse(c.text.trim());
+    int numOf(Map<String, dynamic> x) => (x['number'] as num).toInt();
+    final known = now != null && _surahs.any((x) => numOf(x) == now);
+    return DropdownButtonFormField<int>(
+      value: known ? now : null,
+      isExpanded: true,
+      decoration: InputDecoration(labelText: label, isDense: true),
+      items: _surahs
+          .map((x) => DropdownMenuItem(
+                value: numOf(x),
+                child: Text('${numOf(x)}. ${x['name']}',
+                    overflow: TextOverflow.ellipsis),
+              ))
+          .toList(),
+      onChanged: (v) {
+        c.text = v == null ? '' : '$v';
+        _emit(_current);
+      },
+    );
   }
 
   Widget _num(String label, TextEditingController c) => TextField(
@@ -1431,36 +1665,43 @@ class _TrackEditorState extends State<_TrackEditor> {
                * لا صلةَ لها بموضعه. والنازلُ ليس عكسَ الصاعد: صاعدٌ داخل
                * الجزء نازلٌ بين الأجزاء — ٥٤٢ حتى ٥٦١ ثم يقفز إلى ٥٢٢.
                */
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Text('اتجاه الحفظ:', style: TextStyle(fontSize: 13)),
-              ),
-              const SizedBox(height: 4),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'auto', label: Text('تلقائي')),
-                  ButtonSegment(value: 'asc', label: Text('صاعد ١→٣٠')),
-                  ButtonSegment(value: 'desc', label: Text('نازل ٣٠→١')),
-                ],
-                selected: {t.direction},
-                onSelectionChanged: (s) =>
-                    _emit(_current.copyWith(direction: s.first)),
-              ),
-              const SizedBox(height: 6),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  switch (t.direction) {
-                    'asc' => 'من الجزء الأول إلى الثلاثين.',
-                    'desc' => 'من الثلاثين إلى الأول — ويُكمل الطالبُ جزأه '
-                        'صعوداً ثم ينزل إلى أوّل الذي قبله.',
-                    _ => 'يُستنبَط من محفوظ كل طالب: من حفظ ٣٠ و٢٩ '
-                        'اتجاهُه نازل. وحدّده يدوياً إن خالف حلقتَه.',
-                  },
-                  style: const TextStyle(fontSize: 12),
+              //
+              // **ولا يُسأل عنه في خطة طالبٍ واحد**: محفوظُه أمامَه،
+              // ومن حفظ ٣٠ و٢٩ اتجاهُه بيّنٌ يُستنبَط. وإنّما يُسأل في
+              // خطة الحلقة والدار: ثَمَّ طلابٌ شتّى لا محفوظَ واحدٌ
+              // يُقاس عليه، فيحتاج الشيخُ أن يُلزمهم اتجاهاً.
+              if (!widget.isIndividual) ...[
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('اتجاه الحفظ:', style: TextStyle(fontSize: 13)),
                 ),
-              ),
-              const SizedBox(height: 10),
+                const SizedBox(height: 4),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'auto', label: Text('تلقائي')),
+                    ButtonSegment(value: 'asc', label: Text('صاعد ١→٣٠')),
+                    ButtonSegment(value: 'desc', label: Text('نازل ٣٠→١')),
+                  ],
+                  selected: {t.direction},
+                  onSelectionChanged: (s) =>
+                      _emit(_current.copyWith(direction: s.first)),
+                ),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    switch (t.direction) {
+                      'asc' => 'من الجزء الأول إلى الثلاثين.',
+                      'desc' => 'من الثلاثين إلى الأول — ويُكمل الطالبُ جزأه '
+                          'صعوداً ثم ينزل إلى أوّل الذي قبله.',
+                      _ => 'يُستنبَط من محفوظ كل طالب: من حفظ ٣٠ و٢٩ '
+                          'اتجاهُه نازل. وحدّده يدوياً إن خالف حلقتَه.',
+                    },
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
               if (t.isQuantity) ...[
                 if (t.followsStudent)
                   // «كلُّ محفوظه»: لا كميةَ تُكتب — تُحسَب لكلٍّ من محفوظه
@@ -1483,22 +1724,34 @@ class _TrackEditorState extends State<_TrackEditor> {
                 else ...[
                   // وحدةُ نقطة البداية — بها يُفهم «يبدأ من ٢»: أهو الجزء
                   // الثاني أم الصفحة الثانية؟
+                  //
+                  // **والسورةُ فيها كالمدى سواء.** وكانت ناقصةً منها،
+                  // والوحدةُ والنمطُ حقلان مستقلّان: فمن اختار السورةَ
+                  // في نمط المدى ثمّ قلَب النمطَ إلى الكمية وجدَ
+                  // مُبدِّلاً لا يُظهر المختارَ فيه — إذ ليس من خياراته
+                  // — فأيَّ الزرّين كبسَ ذهبت سورتُه إلى صفحةٍ أو جزء
+                  // **بلا أن يُقال له إنّ اختيارَه طُرح**.
                   SegmentedButton<String>(
                     segments: const [
                       ButtonSegment(value: 'page', label: Text('يبدأ بصفحة')),
                       ButtonSegment(value: 'part', label: Text('يبدأ بجزء')),
+                      ButtonSegment(value: 'surah', label: Text('يبدأ بسورة')),
                     ],
                     selected: {t.unit},
                     onSelectionChanged: (s) {
                       _fromC.clear();
                       _emit(_current.copyWith(unit: s.first));
+                      if (s.first == 'surah') _loadSurahs();
                     },
                   ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
                       Expanded(
-                          child: _num('يبدأ من ${t.unitLabel}', _fromC)),
+                        child: t.unit == 'surah'
+                            ? _surahField('يبدأ من سورة', _fromC)
+                            : _num('يبدأ من ${t.unitLabel}', _fromC),
+                      ),
                       const SizedBox(width: 8),
                       Expanded(child: _num('كمية الفصل', _amountC)),
                     ],
@@ -1585,10 +1838,14 @@ class _TrackEditorState extends State<_TrackEditor> {
                 ),
                 if (_preview != null) _previewBox(_preview!),
               ] else ...[
+              // **والسورةُ لسانُ أهل الدار**: «من الملك إلى الناس» يقولها
+              // الشيخُ ويفهمها الطالب، و«من ٥٦٢ إلى ٦٠٤» لا يقولها أحد.
+              // والخادمُ يُترجمها إلى صفحاتٍ في موضعٍ واحد
               SegmentedButton<String>(
                 segments: const [
                   ButtonSegment(value: 'page', label: Text('بالصفحة')),
                   ButtonSegment(value: 'part', label: Text('بالجزء')),
+                  ButtonSegment(value: 'surah', label: Text('بالسورة')),
                 ],
                 selected: {t.unit},
                 onSelectionChanged: (s) {
@@ -1596,32 +1853,41 @@ class _TrackEditorState extends State<_TrackEditor> {
                   // وتركُه يُنشئ مدىً لا يقصده أحد
                   _fromC.clear();
                   _toC.clear();
-                  // بناءٌ صريح: copyWith لا تُفرّغ حقلاً إلى null
-                  _emit(PlanTrack(
-                    enabled: t.enabled,
-                    unit: s.first,
-                    pagesPerMeeting: t.pagesPerMeeting,
-                    testsPerPart: t.testsPerPart,
-                    meetings: t.meetings,
-                    startFrom: t.startFrom,
-                    // البناءُ الصريح يُسقط ما لا يُذكر — والاتجاهُ
-                    // والدورانُ اختياران لا يُمحيان بتبديل الوحدة
-                    direction: t.direction,
-                    cycle: t.cycle,
-                  ));
+                  // ويُمحى المدى وحدَه: كان ههنا بناءٌ صريحٌ يُسقط معه
+                  // مكيالَ القسمة والكميةَ ووحدتَها إلى أصلها. و`withNumbers`
+                  // تمحو الأرقامَ وتحفظ ما سواها بحكم الموضع
+                  _emit(t
+                      .withNumbers(
+                        from: null,
+                        to: null,
+                        meetings: t.meetings,
+                        amount: t.amount,
+                      )
+                      .copyWith(unit: s.first));
+                  if (s.first == 'surah') _loadSurahs();
                 },
               ),
               const SizedBox(height: 10),
               // ونهايةُ المدى تبقى في الحالين: «من موضعه» تُبدّل نقطةَ
               // البداية وحدها، وسقفُ الخطة سقفٌ للجميع
               if (fromStudent)
-                _num('إلى ${t.unitLabel}', _toC)
+                (t.unit == 'surah'
+                    ? _surahField('إلى سورة', _toC)
+                    : _num('إلى ${t.unitLabel}', _toC))
               else
                 Row(
                   children: [
-                    Expanded(child: _num('من ${t.unitLabel}', _fromC)),
+                    Expanded(
+                      child: t.unit == 'surah'
+                          ? _surahField('من سورة', _fromC)
+                          : _num('من ${t.unitLabel}', _fromC),
+                    ),
                     const SizedBox(width: 8),
-                    Expanded(child: _num('إلى ${t.unitLabel}', _toC)),
+                    Expanded(
+                      child: t.unit == 'surah'
+                          ? _surahField('إلى سورة', _toC)
+                          : _num('إلى ${t.unitLabel}', _toC),
+                    ),
                   ],
                 ),
               const SizedBox(height: 12),
@@ -1631,10 +1897,24 @@ class _TrackEditorState extends State<_TrackEditor> {
                     style: TextStyle(fontSize: 13)),
               ),
               const SizedBox(height: 4),
-              // النصفُ أوّلُ الخيارات: أقلُّ ما يُطلَب من مبتدئ
+              // النصفُ أوّلُ الخيارات: أقلُّ ما يُطلَب من مبتدئ، ودونَه
+              // ثلثُ صفحةٍ لا يراه الطالبُ في مصحفه ولا يُقال في الدرس.
+              //
+              // **وسُلَّمُ المراجعةِ يبلغ العشرين، والحفظُ يقف عند
+              // الخمس**: المراجعُ يسرد الجزءَ في لقاء، والحافظُ لا
+              // يحفظ خمساً فما فوق. وكان السُّلَّمان واحداً يقف عند
+              // الخمس — وسقفُ الخادم عشرون منذ أوّل يوم، فكان الشيخُ
+              // لا يبلغ ما يقبله.
               Wrap(
                 spacing: 8,
-                children: const [0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0]
+                children: (widget.isReview
+                        ? const [
+                            0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5,
+                            5.0, 6.0, 8.0, 10.0, 15.0, 20.0
+                          ]
+                        : const [
+                            0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0
+                          ])
                     .map((n) => ChoiceChip(
                           label: Text(planAmountLabel(n)),
                           selected: t.pagesPerMeeting == n,
@@ -1650,16 +1930,26 @@ class _TrackEditorState extends State<_TrackEditor> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('اختبارات كل جزء',
+                        // **يُسأل بلسان الشيخ لا بلسان المخزون.** فهو
+                        // يقول «اختبارٌ كلَّ خمس صفحات»، والمخزونُ عددُ
+                        // الاختبارات في الجزء — والجزءُ عشرون صفحة،
+                        // فأربعةٌ هي كلَّ خمس. وكان يُعرَض «٢» و«٤»
+                        // مجرَّدَين لا يُدرى ممّاذا هما.
+                        const Text('الاختبارات',
                             style: TextStyle(fontSize: 13)),
                         Wrap(
                           spacing: 6,
-                          children: [0, 2, 4]
-                              .map((n) => ChoiceChip(
-                                    label: Text(n == 0 ? 'بلا' : '$n'),
-                                    selected: t.testsPerPart == n,
-                                    onSelected: (_) =>
-                                        _emit(t.copyWith(testsPerPart: n)),
+                          children: const [
+                            (0, 'بلا'),
+                            (4, 'كل ٥ صفحات'),
+                            (2, 'كل ١٠'),
+                            (1, 'كل جزء'),
+                          ]
+                              .map((o) => ChoiceChip(
+                                    label: Text(o.$2),
+                                    selected: t.testsPerPart == o.$1,
+                                    onSelected: (_) => _emit(
+                                        t.copyWith(testsPerPart: o.$1)),
                                   ))
                               .toList(),
                         ),

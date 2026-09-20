@@ -8,8 +8,16 @@ const mongoose = require('mongoose');
  */
 const trackSchema = new mongoose.Schema({
   enabled: { type: Boolean, default: false },
-  // الإدخال بالصفحة أو بالجزء — والحساب كلّه بالصفحات
-  unit: { type: String, enum: ['page', 'part'], default: 'page' },
+  /**
+   * الإدخال بالصفحة أو بالجزء أو بالسورة — والحساب كلّه بالصفحات.
+   *
+   * و`from`/`to` تُقرآن بحسبها: صفحتان (١-٦٠٤)، أو جزآن (١-٣٠)، أو
+   * سورتان (١-١١٤). والترجمةُ في `planSchedule.toPageRange` وحدَه.
+   *
+   * **والسورةُ لسانُ أهل الدار**: «من الملك إلى الناس» يقولها الشيخُ
+   * ويفهمها الطالب، و«من ٥٦٢ إلى ٦٠٤» لا يقولها أحد.
+   */
+  unit: { type: String, enum: ['page', 'part', 'surah'], default: 'page' },
   from: { type: Number, default: null, min: 1 },
   to: { type: Number, default: null, min: 1 },
   /**

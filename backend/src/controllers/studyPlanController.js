@@ -7,12 +7,31 @@ const PlanProgress = require('../models/PlanProgress');
 const logger = require('../utils/logger');
 const { canViewStudent } = require('../utils/studentScope');
 const { meetingsPerWeek } = require('../utils/planDistribution');
-const { LAST_PAGE } = require('../utils/planSchedule');
+const { LAST_PAGE, UNIT_MAX } = require('../utils/planSchedule');
 const { halfSteps } = require('../utils/pageLines');
+const {
+  SURAHS,
+  surahPageRange,
+  LAST_PAGE: SURAH_LAST_PAGE
+} = require('../utils/surahs');
 const { effectiveKind } = require('../services/planPriority');
 const {
   __generateSchedules: generateSchedules
 } = require('./planProgressController');
+
+/**
+ * جدولُ السور جاهزاً للإرسال — يُبنى مرّةً عند تحميل الوحدة لا مع كلِّ
+ * طلب: مئةٌ وأربع عشرة ثابتةٌ لا تتبدّل بين طلبٍ وطلب.
+ *
+ * **وحسابُ المدى لا يُعاد ههنا**: `surahPageRange` تعرف أنّ الصفحة
+ * الواحدة تحمل أكثر من سورة فلا تسبقُ النهايةُ البداية، وهي مُختبَرة.
+ * ونسخةٌ ثانيةٌ من الصيغة نفسِها تفترق عنها يوماً ولا يُدرى أيُّهما
+ * الصواب — وهو عينُ ما يُحذَّر منه في هذا الملفّ.
+ */
+const SURAH_LIST = Object.freeze(
+  SURAHS.map(([number, name]) =>
+    Object.freeze({ number, name, ...surahPageRange(number, number) }))
+);
 
 /** متوسط طول الجزء — به تُترجَم الصفحاتُ أجزاءً في الأهداف الكليّة */
 const PAGES_PER_PART = LAST_PAGE / 30;
@@ -73,27 +92,41 @@ const pickPlanFields = (body) => {
   if (body.tracks !== undefined) {
     const num = (v, dflt = null) =>
       v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : dflt;
-    const one = (t = {}) => ({
-      enabled: !!t.enabled,
-      unit: t.unit === 'part' ? 'part' : 'page',
-      from: num(t.from),
-      to: num(t.to),
-      pagesPerMeeting: halfSteps(t.pagesPerMeeting),
-      testsPerPart: Math.min(10, Math.max(0, Math.trunc(num(t.testsPerPart, 4)))),
-      meetings: num(t.meetings),
-      startFrom: t.startFrom === 'student' ? 'student' : 'plan',
-      direction: ['asc', 'desc'].includes(t.direction) ? t.direction : 'auto',
-      // الدورانُ هو الأصل، فلا يُوقَف إلا بطلبٍ صريح
-      cycle: t.cycle !== false,
-      mode: t.mode === 'quantity' ? 'quantity' : 'range',
-      amountUnit: ['page', 'memorized'].includes(t.amountUnit)
-        ? t.amountUnit
-        : 'part',
-      // ومكيالُ القسمة حين تفيض اللقاءات: الصفحةُ هي الأصل، ودونها
-      // نصفُها، ودونهما الآية
-      splitBy: ['ayah', 'half'].includes(t.splitBy) ? t.splitBy : 'page',
-      amount: num(t.amount)
-    });
+    // **وحدُّ الوحدة يُحرَس عند الباب.** فالنموذجُ يشترط `min: 1` ولا
+    // سقفَ له، فيُقبَل «الجزء ٤٥» و«السورة ٢٠٠». ومن قرأهما بعد ذلك
+    // قيّدهما أو قرأهما صفحاتٍ — وأيّاً كان فالمكتوبُ غيرُ المقصود.
+    // فيُقَصّ ههنا مرّةً، فلا يدخل المستودعَ ما لا وجودَ له. والسقفُ
+    // من `planSchedule` لا يُكتَب ههنا: نسختان منه تفترقان يوماً.
+    const bounded = (unit) => (v) => {
+      const n = num(v);
+      if (n == null) return null;
+      return Math.min(UNIT_MAX[unit], Math.max(1, Math.trunc(n)));
+    };
+    const one = (t = {}) => {
+      const unit = ['part', 'surah'].includes(t.unit) ? t.unit : 'page';
+      const bound = bounded(unit);
+      return {
+        enabled: !!t.enabled,
+        unit,
+        from: bound(t.from),
+        to: bound(t.to),
+        pagesPerMeeting: halfSteps(t.pagesPerMeeting),
+        testsPerPart: Math.min(10, Math.max(0, Math.trunc(num(t.testsPerPart, 4)))),
+        meetings: num(t.meetings),
+        startFrom: t.startFrom === 'student' ? 'student' : 'plan',
+        direction: ['asc', 'desc'].includes(t.direction) ? t.direction : 'auto',
+        // الدورانُ هو الأصل، فلا يُوقَف إلا بطلبٍ صريح
+        cycle: t.cycle !== false,
+        mode: t.mode === 'quantity' ? 'quantity' : 'range',
+        amountUnit: ['page', 'memorized'].includes(t.amountUnit)
+          ? t.amountUnit
+          : 'part',
+        // ومكيالُ القسمة حين تفيض اللقاءات: الصفحةُ هي الأصل، ودونها
+        // نصفُها، ودونهما الآية
+        splitBy: ['ayah', 'half'].includes(t.splitBy) ? t.splitBy : 'page',
+        amount: num(t.amount)
+      };
+    };
     const src = body.tracks || {};
     out.tracks = {
       memorize: one(src.memorize),
@@ -1089,5 +1122,28 @@ exports.getStudentPlan = async (req, res) => {
   } catch (error) {
     logger.error('Error in getStudentPlan:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب خطة الطالب' });
+  }
+};
+
+/**
+ * **جدولُ السور** — رقمُها واسمُها وأوّلُ صفحةٍ فيها وآخرُها.
+ *
+ * ولمَ يُرسَل ولا يُكتَب في التطبيق؟ لأنّ جدولاً من مئةٍ وأربع عشرة
+ * يُكتب مرّتين يفترقان يوماً، ولا يُدرى أيُّهما الصواب. **فالخادمُ
+ * يُسمّي والتطبيقُ يعرض** — وهو الأصلُ الذي بُني عليه `surahs.js`
+ * منذ أوّل يوم، وهذا البابُ يُبقيه على حاله.
+ *
+ * وهو ثابتٌ لا يتبدّل، فيُطلَب مرّةً ويُحفَظ في الجهاز.
+ */
+exports.listSurahs = async (req, res) => {
+  try {
+    res.set('Cache-Control', 'public, max-age=86400, immutable');
+    res.json({
+      success: true,
+      data: { surahs: SURAH_LIST, lastPage: SURAH_LAST_PAGE }
+    });
+  } catch (error) {
+    logger.error('Error in listSurahs:', { error: error.message });
+    res.status(500).json({ success: false, message: 'تعذّر جلب السور' });
   }
 };
