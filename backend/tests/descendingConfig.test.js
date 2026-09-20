@@ -102,12 +102,32 @@ describe('النازلُ من موضع الطالب', () => {
     expect(cfg.from).toBe(522);
   });
 
-  test('ولا يقع `from` فوق `to` بحال', async () => {
-    for (const parts of [[30], [30, 29], [30, 29, 28], [30, 29, 28, 27]]) {
+  /**
+   * **ولا يكفي `from <= to`: جدولُ صفحةٍ واحدةٍ يستوفيه وهو باطل.**
+   *
+   * وكان هذا الفحصُ يقتصر عليه، فمرَّت به الحالةُ الآتية سالمةً.
+   */
+  test('وكلُّ ما يُولَّد داخلَ ما طلبته الخطة', async () => {
+    for (const parts of [[30], [30, 29], [30, 29, 28]]) {
       memorized(parts);
       const cfg = await cfgFor({ from: 522, to: 561 });
-      if (cfg) expect(cfg.from).toBeLessThanOrEqual(cfg.to);
+      expect(cfg.from).toBeLessThanOrEqual(cfg.to);
+      expect(cfg.from).toBeGreaterThanOrEqual(522);
+      expect(cfg.to).toBeLessThanOrEqual(561);
     }
+  });
+
+  /**
+   * **ومن نزل دون قاع الخطة فقد أتمّ ما طلبته.**
+   *
+   * فحفظ ٣٠ و٢٩ و٢٨ و٢٧ وخطّتُه في ٢٧-٢٨: موضعُه السادسُ والعشرون،
+   * خارجَ الخطة من تحتها. وكان يُقصّ سقفُه إلى ٥٢١ ثمّ يُقصّ قاعُه
+   * إليه، فيخرج جدولُ صفحةٍ واحدةٍ في جزءٍ لم تذكره الخطةُ قطّ.
+   */
+  test('**ومن أتمّ ما طلبته الخطةُ يُردّ فارغاً لا بصفحةٍ دخيلة**', async () => {
+    memorized([30, 29, 28, 27]);
+    const cfg = await cfgFor({ from: 522, to: 561 });
+    expect(cfg).toBeNull();
   });
 
   /** والصاعدُ لم يُمَسّ: موضعُه بدايةُ المدى كما كان */
@@ -117,6 +137,36 @@ describe('النازلُ من موضع الطالب', () => {
     expect(cfg.direction).toBe('asc');
     expect(cfg.from).toBe(partLastPage(2) + 1);
     expect(cfg.to).toBe(100);
+  });
+});
+
+/**
+ * **ولا يُسأل عن محفوظه إلّا حيث يُنتفَع بالجواب.**
+ *
+ * ويُنتفَع به في اثنتين: أن يُستنبَط منه الاتجاه، أو أن يُبدَأ من
+ * موضعه. وكان السؤالُ مشروطاً بالثانية، فوسّعتُه لأجل الأولى حتى صار
+ * بلا شرط — فخطّةٌ كُتب فيها الاتجاهُ صريحاً وتبدأ من نقطتها تقرأ
+ * محفوظَ كلِّ طالبٍ في الحلقة من قاعدة البيانات ثمّ ترميه.
+ */
+describe('قراءةُ المحفوظ لا تقع عبثاً', () => {
+  test('**فلا تُقرأ لخطّةٍ اتجاهُها مكتوبٌ وتبدأ من نقطتها**', async () => {
+    memorized([30, 29]);
+    const cfg = await cfgFor({ from: 1, to: 100, direction: 'asc', startFrom: 'plan' });
+    expect(cfg.direction).toBe('asc');
+    expect(User.findById).not.toHaveBeenCalled();
+  });
+
+  test('وتُقرأ حيث يُستنبَط الاتجاه', async () => {
+    memorized([30, 29]);
+    const cfg = await cfgFor({ from: 1, to: 100, startFrom: 'plan' });
+    expect(cfg.direction).toBe('desc');
+    expect(User.findById).toHaveBeenCalled();
+  });
+
+  test('وتُقرأ حيث يُبدَأ من الموضع وإن كُتب الاتجاه', async () => {
+    memorized([1, 2]);
+    await cfgFor({ from: 1, to: 100, direction: 'asc', startFrom: 'student' });
+    expect(User.findById).toHaveBeenCalled();
   });
 });
 

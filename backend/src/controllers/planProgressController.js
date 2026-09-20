@@ -468,7 +468,20 @@ const configFor = async (plan, track, studentId, cache) => {
    * صاعداً من ٥٢٢، وهو **لا يحفظ هكذا**: يُكمل جزأه الثامن والعشرين
    * أوّلاً (٥٤٢→٥٦١) ثمّ ينزل إلى السابع والعشرين.
    */
-  const found = await cachedLastPage(plan.institute, studentId, cache);
+  /**
+   * **ولا يُسأل عن محفوظه إلّا حيث يُنتفَع بالجواب.**
+   *
+   * ويُنتفَع به في اثنتين: أن يُستنبَط منه الاتجاه، أو أن يُبدَأ من
+   * موضعه. فخطّةٌ قديمةٌ كُتب فيها الاتجاهُ صريحاً وتبدأ من نقطتها:
+   * لا حاجةَ بها إليه، و`directionFor` تطرحه أصلاً — فكان يُقرأ من
+   * قاعدة البيانات لكلِّ طالبٍ في الحلقة ثمّ يُرمى.
+   *
+   * وكان مشروطاً قبل هذا العمل، فوسّعتُه لأجل الاتجاه وحدَه.
+   */
+  const explicit = cfg.direction === 'asc' || cfg.direction === 'desc';
+  const found = (explicit && cfg.startFrom !== 'student')
+    ? { last: null, parts: [] }
+    : await cachedLastPage(plan.institute, studentId, cache);
   const direction = directionFor(cfg, found.parts);
 
   const out = {
@@ -528,7 +541,20 @@ const configFor = async (plan, track, studentId, cache) => {
            * النازلُ يَتّسع بلا حارس — وهو شرٌّ من الردّ فارغاً.
            */
           out.to = Math.min(out.to, planSpan.lastPage);
-          out.from = Math.min(planSpan.firstPage, out.to);
+
+          /**
+           * **ومن نزل دون قاع الخطة فقد أتمّ ما طلبته — فلا جدولَ له.**
+           *
+           * فطالبٌ حفظ ٣٠ و٢٩ و٢٨ و٢٧ وخطّتُه في ٢٧-٢٨: موضعُه
+           * السادسُ والعشرون، وهو خارجَ الخطة من تحتها. وكان يُقصّ
+           * سقفُه إلى ٥٢١ ثمّ يُقصّ قاعُه إليه، فيخرج **جدولُ صفحةٍ
+           * واحدةٍ في الجزء السادس والعشرين** — جزءٍ لم تذكره الخطةُ
+           * قطّ، ولا يُدرى من أين جاء.
+           *
+           * والصاعدُ يَرُدّ في نظيرها فارغاً بحارس `from > to`.
+           */
+          if (out.to < planSpan.firstPage) return null;
+          out.from = planSpan.firstPage;
         }
       }
       // المدى الأعلى يبقى كما وضعته الخطة، ويُترجَم إلى صفحاتٍ بوحدته.
