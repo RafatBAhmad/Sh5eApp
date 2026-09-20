@@ -1348,6 +1348,9 @@ class _TrackEditorState extends State<_TrackEditor> {
   List<PlanItem>? _preview;
   bool _previewing = false;
 
+  /// أسماءُ السور — تُجلَب عند الحاجة إليها لا عند فتح كلّ استمارة
+  List<Map<String, dynamic>> _surahs = const [];
+
   @override
   void initState() {
     super.initState();
@@ -1355,6 +1358,17 @@ class _TrackEditorState extends State<_TrackEditor> {
     _toC.text = widget.value.to?.toString() ?? '';
     _meetingsC.text = widget.value.meetings?.toString() ?? '';
     _amountC.text = widget.value.amount?.toString() ?? '';
+    if (widget.value.unit == 'surah') {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadSurahs());
+    }
+  }
+
+  /// والمزوّدُ يحفظها بعد أوّل طلب، فلا تُسأل الشبكةُ مرّتين
+  Future<void> _loadSurahs() async {
+    if (_surahs.isNotEmpty) return;
+    final list = await context.read<StudyPlanProvider>().fetchSurahs();
+    if (!mounted || list.isEmpty) return;
+    setState(() => _surahs = list);
   }
 
   @override
@@ -1412,6 +1426,40 @@ class _TrackEditorState extends State<_TrackEditor> {
     if (items == null) {
       showAppSnackBar(context, provider.error ?? 'تعذّر التوليد', isError: true);
     }
+  }
+
+  /// **منتقي السورة باسمها** — «من الملك» لا «من ٦٧».
+  ///
+  /// والأسماءُ من الخادم (`fetchSurahs`) لا تُكتَب في التطبيق: جدولٌ من
+  /// مئةٍ وأربع عشرة يُكتب مرّتين يفترقان يوماً ولا يُدرى أيُّهما
+  /// الصواب.
+  ///
+  /// **وإن تعذّر جلبُها رجع الحقلُ رقماً يُكتَب**: من لا شبكةَ عنده
+  /// يكتب «٦٧» ويمضي — والخادمُ يفهمها — ولا يُحبَس عن وضع خطةٍ
+  /// لأنّ قائمةَ أسماءٍ لم تصل.
+  Widget _surahField(String label, TextEditingController c) {
+    if (_surahs.isEmpty) {
+      return _num('$label (رقمها)', c);
+    }
+    final now = int.tryParse(c.text.trim());
+    int numOf(Map<String, dynamic> x) => (x['number'] as num).toInt();
+    final known = now != null && _surahs.any((x) => numOf(x) == now);
+    return DropdownButtonFormField<int>(
+      value: known ? now : null,
+      isExpanded: true,
+      decoration: InputDecoration(labelText: label, isDense: true),
+      items: _surahs
+          .map((x) => DropdownMenuItem(
+                value: numOf(x),
+                child: Text('${numOf(x)}. ${x['name']}',
+                    overflow: TextOverflow.ellipsis),
+              ))
+          .toList(),
+      onChanged: (v) {
+        c.text = v == null ? '' : '$v';
+        _emit(_current);
+      },
+    );
   }
 
   Widget _num(String label, TextEditingController c) => TextField(
@@ -1737,19 +1785,30 @@ class _TrackEditorState extends State<_TrackEditor> {
                         amount: t.amount,
                       )
                       .copyWith(unit: s.first));
+                  if (s.first == 'surah') _loadSurahs();
                 },
               ),
               const SizedBox(height: 10),
               // ونهايةُ المدى تبقى في الحالين: «من موضعه» تُبدّل نقطةَ
               // البداية وحدها، وسقفُ الخطة سقفٌ للجميع
               if (fromStudent)
-                _num('إلى ${t.unitLabel}', _toC)
+                (t.unit == 'surah'
+                    ? _surahField('إلى سورة', _toC)
+                    : _num('إلى ${t.unitLabel}', _toC))
               else
                 Row(
                   children: [
-                    Expanded(child: _num('من ${t.unitLabel}', _fromC)),
+                    Expanded(
+                      child: t.unit == 'surah'
+                          ? _surahField('من سورة', _fromC)
+                          : _num('من ${t.unitLabel}', _fromC),
+                    ),
                     const SizedBox(width: 8),
-                    Expanded(child: _num('إلى ${t.unitLabel}', _toC)),
+                    Expanded(
+                      child: t.unit == 'surah'
+                          ? _surahField('إلى سورة', _toC)
+                          : _num('إلى ${t.unitLabel}', _toC),
+                    ),
                   ],
                 ),
               const SizedBox(height: 12),

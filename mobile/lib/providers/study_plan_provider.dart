@@ -67,6 +67,34 @@ class StudyPlanProvider with ChangeNotifier {
   /// طلبٌ مستقلٌّ لا يمسّ `plans`: شاشةُ خطة الحلقة تعرض خططَ حلقتها
   /// وتحتاج في الوقت نفسه أن تُري الشيخ خططَ الدار ليختار منها أمّاً،
   /// فلو كتبت هذه فوق تلك لاختفت قائمتُه تحت يده.
+  /// **جدولُ السور** — رقمُها واسمُها، يُطلَب من الخادم لا يُكتَب هنا.
+  ///
+  /// فجدولٌ من مئةٍ وأربع عشرة يُكتب مرّتين يفترقان يوماً، ولا يُدرى
+  /// أيُّهما الصواب — والخادمُ يُسمّي والتطبيقُ يعرض.
+  ///
+  /// **ويُحفَظ في الذاكرة بعد أوّل طلب**: ثابتٌ لا يتبدّل، فلا يُسأل
+  /// عنه كلّما فُتحت استمارة.
+  List<Map<String, dynamic>>? _surahs;
+
+  Future<List<Map<String, dynamic>>> fetchSurahs() async {
+    if (_surahs != null) return _surahs!;
+    try {
+      final res = await _api.get('/study-plans/surahs', requiresAuth: true);
+      if (res['success'] == true) {
+        final list = (res['data']?['surahs'] as List? ?? const [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        // ولا يُحفَظ ردٌّ فارغ: لو حُفظ لَبقي الباب معطّلاً إلى أن
+        // يُغلَق التطبيق، ولو كان تعذّرَ الشبكةِ لحظةً
+        if (list.isNotEmpty) _surahs = list;
+        return list;
+      }
+    } catch (_) {
+      // قائمةُ اختيارٍ لا أكثر: تعذّرُها يُبقي الإدخالَ بالرقم
+    }
+    return const [];
+  }
+
   Future<List<Map<String, dynamic>>> fetchTermPlans() async {
     try {
       final res = await _api.get(
