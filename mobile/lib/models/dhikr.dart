@@ -121,7 +121,20 @@ class Dhikr {
         'isActive': isActive,
       };
 
-  bool get hasAudio => audioUrl.trim().isNotEmpty;
+  /// أله صوتٌ يُشغَّل؟
+  ///
+  /// **ولا يُقبَل إلّا `http` أو `https`**: ما يُسلَّم إلى مشغّل المنصّة
+  /// يُفتَح به ما يدلّ عليه، فلو جاء `file://` دلَّ على قرص الجهاز.
+  /// والحقلُ اليوم من لوحة المطوّر — وهو حدُّ الثقة نفسُه الذي يأتي منه
+  /// النصّ — لكنّ الحدود تتبدّل، والشرطُ ههنا سطرٌ لا يُثقِل.
+  ///
+  /// والزرُّ معلَّقٌ عليه، فما لم يُقبَل لم يُعرَض له زرٌّ يُكبَس فلا يعمل.
+  bool get hasAudio {
+    final uri = Uri.tryParse(audioUrl.trim());
+    return uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
 
   /// «٣ مرّات» أو «١٠٠ مرّة» — والواحدة لا تُكتب
   String get repeatLabel {

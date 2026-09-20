@@ -115,6 +115,21 @@ void main() {
       expect(d.repeat, 1);
       expect(d.hasAudio, isFalse);
     });
+
+    test('ولا صوتَ إلّا من رابطِ شبكةٍ صريح', () {
+      Dhikr at(String url) =>
+          Dhikr.fromJson({'key': 'a', 'category': 'x', 'audioUrl': url});
+
+      expect(at('https://cdn.example.com/a.mp3').hasAudio, isTrue);
+      expect(at('http://cdn.example.com/a.mp3').hasAudio, isTrue);
+      expect(at('  https://cdn.example.com/a.mp3  ').hasAudio, isTrue);
+
+      // ما يُسلَّم إلى مشغّل المنصّة يُفتَح به ما يدلّ عليه
+      expect(at('file:///etc/passwd').hasAudio, isFalse);
+      expect(at('/assets/a.mp3').hasAudio, isFalse);
+      expect(at('cdn.example.com/a.mp3').hasAudio, isFalse);
+      expect(at('https://').hasAudio, isFalse);
+    });
   });
 
   group('الأصل المرفق', () {
