@@ -76,8 +76,18 @@ class StudyPlanProvider with ChangeNotifier {
   /// عنه كلّما فُتحت استمارة.
   List<Map<String, dynamic>>? _surahs;
 
-  Future<List<Map<String, dynamic>>> fetchSurahs() async {
-    if (_surahs != null) return _surahs!;
+  /// **والطلبُ الواحدُ يكفي المحرّرَين.** فمحرّرا الحفظ والمراجعة
+  /// يُحمَّلان في الإطار نفسِه، فيسبق كلاهما حفظَ الآخر ويسأل الشبكةَ
+  /// مرّتين. فيُحفَظ الطلبُ نفسُه لا نتيجتُه وحدَها.
+  Future<List<Map<String, dynamic>>>? _surahsInFlight;
+
+  Future<List<Map<String, dynamic>>> fetchSurahs() {
+    if (_surahs != null) return Future.value(_surahs!);
+    return _surahsInFlight ??= _fetchSurahs()
+      ..whenComplete(() => _surahsInFlight = null);
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchSurahs() async {
     try {
       final res = await _api.get('/study-plans/surahs', requiresAuth: true);
       if (res['success'] == true) {

@@ -691,8 +691,24 @@ class _PlanFormState extends State<PlanForm> {
   ///
   /// فتُلتمَس خطةُ الحلقة المختارة، وإن لم تُعرَف الحلقةُ بعدُ ولم يكن
   /// إلّا خطةٌ فصليّةٌ واحدة فهي — وحلقةٌ واحدةٌ للطالب في الغالب.
-  void _syncFromGroup() {
-    if (!_isStudentPlan || _termPlans.isEmpty) return;
+  ///
+  /// و[clearIfMissing] لمن بدّل حلقتَه بيده: إن لم يكن للجديدة خطةٌ
+  /// فصليّة **مُحيت حدودُ القديمة**، ولو تُركت لبقيت معروضةً تحت قفلٍ
+  /// يقول «من خطة حلقته» وهي من حلقةٍ فارقها. ولا تُمحى عند أوّل فتحٍ:
+  /// ثَمَّ لم يُبدّل أحدٌ شيئاً، ومحوُ ما في خطّةٍ قائمةٍ عند فتحها
+  /// للنظر عدوانٌ عليها.
+  void _syncFromGroup({bool clearIfMissing = false}) {
+    if (!_isStudentPlan) return;
+    void clear() {
+      if (!clearIfMissing) return;
+      setState(() {
+        _startDate = null;
+        _endDate = null;
+        _meetingsC.text = '';
+      });
+    }
+
+    if (_termPlans.isEmpty) return clear();
     String idOf(dynamic g) {
       if (g is Map) return '${g['_id'] ?? g['id'] ?? ''}';
       return g == null ? '' : '$g';
@@ -713,7 +729,7 @@ class _PlanFormState extends State<PlanForm> {
     if (_studentGroupId == null && _termPlans.length == 1) {
       parent = _termPlans.first;
     }
-    if (parent == null) return;
+    if (parent == null) return clear();
     _adoptParent('${parent['_id']}');
   }
 
@@ -725,6 +741,9 @@ class _PlanFormState extends State<PlanForm> {
 
   /// استيراد حدود الفصل من خطة الدار — مرّةً عند الاختيار، ثم تُعدَّل
   void _adoptParent(String? id) {
+    // ويُنادى من `addPostFrameCallback`، فقد تُغلَق الورقةُ قبل أوّل
+    // إطار — و`setState` بعد التخلّص ترمي
+    if (!mounted) return;
     setState(() {
       _parentId = id;
       final parent = _termPlans.firstWhere(
@@ -924,7 +943,7 @@ class _PlanFormState extends State<PlanForm> {
                     // وحدودُ الفصل تتبع الحلقةَ المختارة: لكلِّ حلقةٍ
                     // فصلُها ولقاءاتُها، فلا تبقى حدودُ الأولى على الثانية
                     setState(() => _studentGroupId = v);
-                    _syncFromGroup();
+                    _syncFromGroup(clearIfMissing: true);
                   },
                 ),
               ],

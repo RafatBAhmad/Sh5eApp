@@ -72,3 +72,49 @@ describe('ترجمةُ وحدة المدى', () => {
       .toBe(604);
   });
 });
+
+/**
+ * **والرقمُ الخارجُ عن وحدته يُقيَّد فيها ولا يُقرأ صفحة.**
+ *
+ * فالنموذج يشترط `min: 1` بلا سقف، فيدخل «الجزء ٤٥» و«السورة ٢٠٠».
+ * وكان من يقرؤهما بعد ذلك يردُّ فارغاً، فيحتاط الذي ناداه بأن يقرأ
+ * الرقمَ صفحةً — وهو العطبُ نفسُه من بابِ الاحتياط.
+ */
+describe('تقييدُ الرقم في وحدته', () => {
+  const { __spanOf: spanOf } =
+    require('../src/controllers/planProgressController');
+
+  test('الجزءُ ٤٥ آخرُ جزءٍ لا الصفحةُ ٤٥', () => {
+    expect(spanOf('part', 45).firstPage).toBe(582);
+    expect(spanOf('part', 45).firstPage).not.toBe(45);
+  });
+
+  test('والسورةُ ٢٠٠ آخرُ سورةٍ لا الصفحةُ ٢٠٠', () => {
+    expect(spanOf('surah', 200).firstPage).toBe(604);
+    expect(spanOf('surah', 200).firstPage).not.toBe(200);
+  });
+
+  test('والصفرُ والسالبُ يعودان إلى الأوّل', () => {
+    expect(spanOf('part', 0).firstPage).toBe(1);
+    expect(spanOf('surah', -7).firstPage).toBe(1);
+    expect(spanOf('page', 0).firstPage).toBe(1);
+  });
+
+  test('**ولا يُردّ فارغاً أبداً** — فلا يحتاج نادٍ إلى احتياط', () => {
+    for (const unit of ['page', 'part', 'surah', 'قمر', undefined]) {
+      for (const v of [null, undefined, NaN, 'س', 0, -1, 1e9]) {
+        expect(spanOf(unit, v)).not.toBeNull();
+      }
+    }
+  });
+
+  test('والنهايةُ لا تسبق البداية', () => {
+    const s = spanOf('surah', 100, 5);
+    expect(s.lastPage).toBeGreaterThanOrEqual(s.firstPage);
+  });
+
+  test('ووحدةٌ لا تُعرَف تُقرأ صفحاتٍ لا تُسقِط', () => {
+    expect(spanOf('قمر', 300).firstPage).toBe(300);
+    expect(spanOf(undefined, 700).firstPage).toBe(604);
+  });
+});
