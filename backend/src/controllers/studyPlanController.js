@@ -11,6 +11,7 @@ const { LAST_PAGE } = require('../utils/planSchedule');
 const { halfSteps } = require('../utils/pageLines');
 const {
   SURAHS,
+  surahPageRange,
   LAST_PAGE: SURAH_LAST_PAGE
 } = require('../utils/surahs');
 const { effectiveKind } = require('../services/planPriority');
@@ -1108,18 +1109,15 @@ exports.getStudentPlan = async (req, res) => {
  */
 exports.listSurahs = async (req, res) => {
   try {
-    const surahs = SURAHS.map(([number, name, firstPage], i) => {
-      const nextStart = i + 1 < SURAHS.length
-        ? SURAHS[i + 1][2]
-        : SURAH_LAST_PAGE + 1;
-      return {
-        number,
-        name,
-        firstPage,
-        // والصفحةُ الواحدة تحمل أكثر من سورة، فلا تسبقُ النهايةُ البداية
-        lastPage: Math.max(firstPage, nextStart - 1)
-      };
-    });
+    // **وحسابُ المدى لا يُعاد ههنا**: `surahPageRange` تعرف أنّ الصفحة
+    // الواحدة تحمل أكثر من سورة فلا تسبقُ النهايةُ البداية، وهي مُختبَرة.
+    // ونسخةٌ ثانيةٌ من الصيغة نفسِها تفترق عنها يوماً ولا يُدرى أيُّهما
+    // الصواب — وهو عينُ ما يُحذَّر منه في هذا الملفّ.
+    const surahs = SURAHS.map(([number, name]) => ({
+      number,
+      name,
+      ...surahPageRange(number, number)
+    }));
     res.json({ success: true, data: { surahs, lastPage: SURAH_LAST_PAGE } });
   } catch (error) {
     console.error('listSurahs error:', error);
