@@ -26,6 +26,7 @@ class DhikrService {
   static const _assetPath = 'assets/dhikr.json';
   static const _cacheFile = 'dhikr_cache.json';
   static const _countersFile = 'dhikr_counters.json';
+  static const _prefsFile = 'dhikr_prefs.json';
 
   DhikrBundle? _memory;
 
@@ -183,6 +184,36 @@ class DhikrService {
           jsonEncode({'day': _today(), 'counts': counters}));
     } catch (_) {
       // العدّاد راحةٌ لا سجلّ: ضياعُه لا يستحق إزعاجاً
+    }
+  }
+
+  // ===== شكلُ التصفّح =====
+
+  /// أيُقرأ الذكرُ صفحةً صفحة أم تُمرَّر الأذكارُ قائمةً؟
+  ///
+  /// **ويُحفَظ ولا يُنسى مع كلِّ فتحة**: من اختار الرأسيَّ اختاره لأنّه
+  /// يريد أن يرى أذكارَه كلَّها بلا كبس، فلو رجع إلى الصفحات في كلِّ
+  /// مرّةٍ لَصار الزرُّ مِعْوَلاً يُعاد كلَّ يوم. ولا يُحفَظ مع العدّادات:
+  /// تلك تُمحى مع كلِّ يومٍ جديد، وهذا اختيارٌ يبقى.
+  Future<bool> loadVerticalPref() async {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final file = File('${dir.path}/$_prefsFile');
+      if (!await file.exists()) return false;
+      final raw = jsonDecode(await file.readAsString());
+      return raw is Map && raw['vertical'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> saveVerticalPref(bool vertical) async {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final file = File('${dir.path}/$_prefsFile');
+      await file.writeAsString(jsonEncode({'vertical': vertical}));
+    } catch (_) {
+      // اختيارُ شكلٍ لا سجلٌّ يُحاسَب عليه: ضياعُه يُعيده إلى الأصل
     }
   }
 

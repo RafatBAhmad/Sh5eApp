@@ -12,6 +12,11 @@ class DhikrProvider with ChangeNotifier {
   bool _loading = false;
   bool _loaded = false;
 
+  /// بذرةُ الاختبار لا تسأل الشبكة: `unawaitedRefresh` يُطلَق ولا يُنتظَر،
+  /// فلو سأل الخادمَ في اختبارِ واجهةٍ لَبقي طلبٌ معلّقٌ بعد انتهاء
+  /// الاختبار — وذاك عطبٌ يظهر في اختبارٍ آخرَ لا في هذا.
+  bool _offline = false;
+
   DhikrBundle get bundle => _bundle;
   bool get isLoading => _loading;
   bool get isEmpty => _bundle.isEmpty;
@@ -26,6 +31,7 @@ class DhikrProvider with ChangeNotifier {
     _bundle = bundle;
     if (counters != null) _counters = Map.of(counters);
     _loaded = true;
+    _offline = true;
   }
 
   /// كم مرّةً كُبس هذا الذكر اليوم
@@ -62,6 +68,7 @@ class DhikrProvider with ChangeNotifier {
 
   /// تحديثٌ صامت — لا يُظهر دوّارةً ولا يُعلن خطأً
   void unawaitedRefresh() {
+    if (_offline) return;
     _service.refresh().then((fresh) {
       if (fresh == null) return;
       _bundle = fresh;
