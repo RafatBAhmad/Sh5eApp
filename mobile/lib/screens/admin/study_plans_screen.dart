@@ -1601,9 +1601,14 @@ class _TrackEditorState extends State<_TrackEditor> {
             fits: got.fits,
             term: meetings,
           ));
-      // ولا يُملأ على الشيخ ما مسّه بيده
+      // ولا يُملأ على الشيخ ما مسّه بيده.
+      //
+      // **ويُبَثُّ بـ`_emit` لا بـ`onChanged` رأساً**: فيها تُمحى
+      // المعاينةُ المعروضة. وكانت تُبَثّ رأساً فتبقى معاينةٌ محسوبةٌ
+      // على كميةٍ سالفة إلى جانب كميةٍ تبدّلت — فيرى الشيخُ جدولاً
+      // ليس جدولَ ما بين يديه.
       if (!_paceTouched && got.pace != _current.pagesPerMeeting) {
-        widget.onChanged(_current.copyWith(pagesPerMeeting: got.pace));
+        _emit(_current.copyWith(pagesPerMeeting: got.pace));
       }
     });
   }
