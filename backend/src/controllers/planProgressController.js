@@ -515,7 +515,21 @@ const configFor = async (plan, track, studentId, cache) => {
        */
       if (direction === 'desc') {
         out.to = partLastPage(partOfPage(start));
-        if (planSpan) out.from = Math.min(planSpan.firstPage, out.to);
+        if (planSpan) {
+          /**
+           * **ولا يتجاوز موضعُ الطالب ما وضعته الخطة.**
+           *
+           * فموضعُه يُقاس من محفوظه المسجَّل في الدار كلِّها، لا من
+           * هذه الخطة. فطالبٌ حفظ الثلاثين وحدَه وخطّتُه في ٢٧-٢٨:
+           * موضعُه التاسعُ والعشرون، وسقفُ جزئه ٥٨١ — **فيتّسع المدى
+           * إلى جزءٍ لم تطلبه الخطةُ قطّ** ويُسمَّع صامتاً.
+           *
+           * والصاعدُ يَقيه هذا بأنّ `from > to` فيُردّ `null`، وكان
+           * النازلُ يَتّسع بلا حارس — وهو شرٌّ من الردّ فارغاً.
+           */
+          out.to = Math.min(out.to, planSpan.lastPage);
+          out.from = Math.min(planSpan.firstPage, out.to);
+        }
       }
       // المدى الأعلى يبقى كما وضعته الخطة، ويُترجَم إلى صفحاتٍ بوحدته.
       //
@@ -569,9 +583,10 @@ exports.suggestPace = async (req, res) => {
       to: b.to,
       testsPerPart: b.testsPerPart == null ? 4 : Number(b.testsPerPart),
       meetings: b.meetings,
-      // سقفُ المسار: الحفظُ خمسٌ والمراجعةُ عشرون. ولولاه لَاقتُرحت
-      // كميةٌ لا يُعرَض لها خيارٌ في الشاشة، فتُكتَب في الخطة ولا يرى
-      // الشيخُ شيئاً مختاراً
+      // سلَّمُ الشاشة نفسُه — فلا يُقترَح ما لا يُعرَض له خيار. وكان
+      // سقفاً وحدَه، والسلَّمُ متفاوتُ الدرجات فوق الخمسة (٦ و٨ و١٠
+      // و١٥ و٢٠)، فكان يُردّ سبعةٌ أو أحدَ عشرَ ولا خيارَ لهما
+      allowed: Array.isArray(b.allowed) ? b.allowed : undefined,
       maxPace: b.maxPace
     });
     if (!got) {

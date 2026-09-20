@@ -102,6 +102,82 @@ describe('كميةُ اللقاء المحسوبة', () => {
 describe('سقفُ المسار', () => {
   const wide = { unit: 'part', from: 1, to: 30, testsPerPart: 4, meetings: 10 };
 
+  /**
+   * **ولا يكفي السقفُ وحدَه: السلَّمُ متفاوتُ الدرجات.**
+   *
+   * سلَّمُ المراجعة أنصافٌ إلى الخمسة ثمّ ٦ و٨ و١٠ و١٥ و٢٠. وكان
+   * الحسابُ يبحث نصفاً نصفاً إلى السقف، فيردُّ سبعةً أو أحدَ عشرَ —
+   * **وهي داخلَ السقف ولا خيارَ لها معروض**. فتُكتَب في الخطة، فينظر
+   * الشيخُ إلى صفِّ الخيارات فلا يرى شيئاً مختاراً ولا يدري لِمَ.
+   */
+  const REVIEW = [
+    0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 8, 10, 15, 20
+  ];
+
+  test('**لا يُقترَح إلّا ما في سلَّم الشاشة**', () => {
+    for (const to of [3, 7, 12, 20, 30]) {
+      for (const meetings of [4, 9, 17, 40, 120]) {
+        const got = paceFor({
+          unit: 'part', from: 1, to, testsPerPart: 4, meetings, allowed: REVIEW
+        });
+        expect(REVIEW).toContain(got.pagesPerMeeting);
+      }
+    }
+  });
+
+  /** ثلاثةُ أجزاءٍ في ثمانيةَ عشرَ لقاءً: جوابُ الأنصاف **سبعةٌ** */
+  const between = { unit: 'part', from: 1, to: 3, testsPerPart: 4, meetings: 18 };
+
+  test('وبلا سلَّمٍ يردُّ ما بين درجتين فلا يُوافقه خيار', () => {
+    const free = paceFor(between);
+    expect(free.pagesPerMeeting).toBe(7);
+    expect(REVIEW).not.toContain(7);
+
+    const snapped = paceFor({ ...between, allowed: REVIEW });
+    expect(snapped.pagesPerMeeting).toBe(8);
+  });
+
+  test('ويبقى أصغرَ ما يسع الفصلَ من درجات السلَّم', () => {
+    const got = paceFor({ ...between, allowed: REVIEW });
+    expect(REVIEW).toContain(got.pagesPerMeeting);
+    expect(got.meetingsNeeded).toBeLessThanOrEqual(18);
+
+    // والدرجةُ التي تحته في السلَّم تفيض عن الفصل
+    const at = REVIEW.indexOf(got.pagesPerMeeting);
+    expect(at).toBeGreaterThan(0);
+    const below = REVIEW[at - 1];
+    const needs = generateSchedule({
+      ...between, pagesPerMeeting: below, meetings: null
+    }).items.length;
+    expect(needs).toBeGreaterThan(18);
+  });
+
+  test('وسلَّمُ الحفظِ لا يُتجاوَز ولو ضاق الفصل', () => {
+    const MEMORIZE = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
+    const got = paceFor({ ...wide, allowed: MEMORIZE });
+    expect(got.pagesPerMeeting).toBe(5);
+    expect(got.meetingsNeeded).toBeGreaterThan(10);
+  });
+
+  test('وسلَّمٌ فاسدٌ يعود إلى الأنصاف ولا يُسقِط الحساب', () => {
+    for (const bad of [[], ['س', null], [0, -3, 1e9], 'سلّم', {}, null]) {
+      const got = paceFor({ ...wide, allowed: bad });
+      expect(got).not.toBeNull();
+      expect(got.pagesPerMeeting).toBeGreaterThanOrEqual(0.5);
+      expect(got.pagesPerMeeting).toBeLessThanOrEqual(20);
+    }
+  });
+
+  test('ودرجاتٌ مبعثرةٌ أو مكرَّرةٌ أو فاسدةٌ تُرتَّب وتُنقَّى', () => {
+    // سلَّمٌ مقلوبٌ فيه مكرَّرٌ وفاسدٌ وما يتجاوز الحدّ
+    const got = paceFor({
+      ...between, allowed: [20, 8, 'س', 8, 6, 99, 0.1, null]
+    });
+    // فيُؤخَذ أصغرُ الثلاثة الصحيحة الذي يسع الفصل — لا أوّلُ المكتوب
+    expect(got.pagesPerMeeting).toBe(8);
+    expect(got.meetingsNeeded).toBeLessThanOrEqual(18);
+  });
+
   test('**الحفظُ لا يتجاوز خمساً ولو ضاق الفصل**', () => {
     expect(paceFor({ ...wide, maxPace: 5 }).pagesPerMeeting).toBe(5);
     // وبلا سقفٍ كان يردّ عشرين

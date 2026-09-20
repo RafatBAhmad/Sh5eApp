@@ -358,6 +358,40 @@ function cycleVessel(seq) {
 }
 
 /**
+ * **سُلَّمُ الكميات التي تُجرَّب — وهو ما تعرضه الشاشةُ لا غير.**
+ *
+ * ولا يُقترَح ما لا يُعرَض: شاشةُ الخطة تعرض كمياتٍ معدودةً في صفٍّ من
+ * الخيارات، والسلَّمُ فيها **مُتفاوتُ الدرجات**: أنصافٌ إلى الخمسة، ثمّ
+ * ٦ و٨ و١٠ و١٥ و٢٠ في المراجعة. فلو بحث الحسابُ نصفاً نصفاً لَردَّ
+ * سبعةً أو أحدَ عشرَ — **فتُكتَب في الخطة ولا يُوافقها خيارٌ معروض**،
+ * فينظر الشيخُ إلى صفِّ الخيارات فلا يرى شيئاً مختاراً ولا يدري لِمَ.
+ *
+ * فيُمرَّر السلَّمُ من الشاشة نفسِها، فلا يُكتَب في موضعين ولا يفترقان.
+ * ومن لم يُمرِّره فأنصافٌ إلى سقفه — وهو الأصلُ القديم.
+ *
+ * @param {number[]} [allowed] سلَّمُ الشاشة
+ * @param {number} [maxPace] سقفٌ يُعمَل به حين لا سلَّم
+ */
+function paceLadder(allowed, maxPace) {
+  if (Array.isArray(allowed)) {
+    const clean = [...new Set(allowed.map(Number))]
+      .filter((n) => Number.isFinite(n) && n >= MIN_PACE && n <= MAX_PACE)
+      .sort((a, b) => a - b);
+    // والسلَّمُ الفاسدُ بجملته يعود إلى الأنصاف، ولا يُردّ الحسابُ فارغاً
+    if (clean.length) return clean;
+  }
+  const ceiling = Math.min(
+    MAX_PACE,
+    Math.max(MIN_PACE, Number(maxPace) || MAX_PACE)
+  );
+  const out = [];
+  for (let half = MIN_PACE * 2; half <= ceiling * 2; half += 1) {
+    out.push(half / 2);
+  }
+  return out;
+}
+
+/**
  * **الكميةُ في اللقاء التي يبلغ بها الطالبُ آخرَ المدى مع آخرِ لقاء.**
  *
  * قال صاحبُ الدار: «يقسم المادة المطلوبة على عدد اللقاءات». وظاهرُ
@@ -375,28 +409,13 @@ function cycleVessel(seq) {
  *   و`null` لمدىً لا يصحّ أو لقاءاتٍ لا تُعقَل
  */
 function paceFor({
-  unit, from, to, testsPerPart = 4, meetings, maxPace = MAX_PACE
+  unit, from, to, testsPerPart = 4, meetings, maxPace = MAX_PACE, allowed
 } = {}) {
   const range = toPageRange({ unit, from, to });
   const cap = Math.trunc(Number(meetings));
   if (!range || !Number.isFinite(cap) || cap < 1) return null;
 
-  /**
-   * **ولا يُقترَح ما لا يُعرَض.**
-   *
-   * فسقفُ الحفظ خمسُ صفحاتٍ وسقفُ المراجعة عشرون — والحافظُ لا يحفظ
-   * خمساً فما فوق. ولو بحث الحسابُ إلى العشرين لمسارِ حفظٍ لَردَّ
-   * عشرين، فتُكتَب في الخطة **ولا يُوافقها خيارٌ معروض** — فينظر
-   * الشيخُ فلا يرى شيئاً مختاراً ولا يدري لِمَ.
-   */
-  const ceiling = Math.min(
-    MAX_PACE,
-    Math.max(MIN_PACE, Number(maxPace) || MAX_PACE)
-  );
-  const tries = [];
-  for (let half = MIN_PACE * 2; half <= ceiling * 2; half += 1) {
-    tries.push(half / 2);
-  }
+  const tries = paceLadder(allowed, maxPace);
 
   let fallback = null;
   for (const step of tries) {
@@ -415,6 +434,7 @@ function paceFor({
 module.exports = {
   generateSchedule,
   paceFor,
+  paceLadder,
   cycleVessel,
   pageSequence,
   cycleSequence,

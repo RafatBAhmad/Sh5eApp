@@ -1497,8 +1497,6 @@ class _TrackEditorState extends State<_TrackEditor> {
         ]
       : const [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0];
 
-  double get _maxPace => _ladder.last;
-
   /// **الكميةُ المحسوبة** — من المدى ولقاءاتِ الفصل والاختبارات.
   ///
   /// وتُملأ في الحقل ما لم يختر الشيخُ غيرَها. فإن اختار، بقي اختيارُه
@@ -1575,7 +1573,7 @@ class _TrackEditorState extends State<_TrackEditor> {
             to: to,
             testsPerPart: t.testsPerPart,
             meetings: meetings,
-            maxPace: _maxPace,
+            allowed: _ladder,
           );
       // ردٌّ سبقه ما هو أحدثُ منه يُطرَح
       if (!mounted || got == null || seq != _paceSeq) return;

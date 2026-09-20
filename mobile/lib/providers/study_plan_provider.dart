@@ -390,7 +390,7 @@ class StudyPlanProvider with ChangeNotifier {
     required int to,
     required int testsPerPart,
     required int meetings,
-    required double maxPace,
+    required List<double> allowed,
   }) async {
     try {
       final res = await _api.post('/plan-progress/pace', {
@@ -399,9 +399,10 @@ class StudyPlanProvider with ChangeNotifier {
         'to': to,
         'testsPerPart': testsPerPart,
         'meetings': meetings,
-        // سقفُ المسار: الحفظُ خمسٌ والمراجعةُ عشرون — ولا يُقترَح ما
-        // لا يُعرَض له خيارٌ في الشاشة
-        'maxPace': maxPace,
+        // **سلَّمُ الشاشة نفسُه** — فلا يُقترَح ما لا يُعرَض له خيار.
+        // وكان يُرسَل سقفُه وحدَه، والسلَّمُ متفاوتُ الدرجات فوق
+        // الخمسة، فكان يُردّ ما بين درجتين فلا يُوافقه خيارٌ معروض
+        'allowed': allowed,
       }, requiresAuth: true);
       if (res['success'] != true) return null;
       final d = res['data'];

@@ -1,0 +1,121 @@
+/**
+ * **موضعُ الطالب في النازل: سقفُ المدى لا قاعُه — ولا يتجاوز الخطة.**
+ *
+ * `descendingRange.test.js` يفحص المولِّدَ وحدَه، وهذا يفحص ما يُغذّيه:
+ * `configFor` حين يجتمع فيها **النازلُ والبدءُ من موضع الطالب** — وهو
+ * الموضعُ الذي يقع فيه الحسابُ حقّاً.
+ *
+ * وموضعُ الطالب يُقاس من محفوظه المسجَّل **في الدار كلِّها**، لا من هذه
+ * الخطة. فقد يقع خارجَ ما وضعته — والصاعدُ يَقيه ذلك بأنّ `from > to`
+ * فيُردّ `null` ولا يُولَّد جدول، وكان النازلُ **يَتّسع بلا حارس**
+ * فيُسمِّع الطالبَ جزءاً لم تطلبه الخطةُ قطّ، صامتاً.
+ */
+
+jest.mock('../src/models/Recitation', () => ({ find: jest.fn() }));
+jest.mock('../src/models/User', () => ({ findById: jest.fn() }));
+
+const Recitation = require('../src/models/Recitation');
+const User = require('../src/models/User');
+const { __configFor: configFor } = require('../src/controllers/planProgressController');
+const { partFirstPage, partLastPage } = require('../src/utils/planSchedule');
+
+const INSTITUTE = 'inst-1';
+const STUDENT = 'stu-1';
+
+/** طالبٌ بمحفوظٍ مسجَّلٍ بالأجزاء */
+const memorized = (parts) => {
+  Recitation.find.mockReturnValue({ select: () => ({ lean: async () => [] }) });
+  User.findById.mockReturnValue({
+    select: async () => ({
+      membershipFor: () => ({ priorMemorization: { parts } })
+    })
+  });
+};
+
+/** خطةٌ مدَويّةٌ تبدأ من موضع كلِّ طالب */
+const plan = (track) => ({
+  institute: INSTITUTE,
+  tracks: {
+    memorize: {
+      enabled: true,
+      unit: 'page',
+      pagesPerMeeting: 1,
+      startFrom: 'student',
+      ...track
+    }
+  }
+});
+
+const cfgFor = (track) =>
+  configFor(plan(track), 'memorize', STUDENT, new Map());
+
+beforeEach(() => jest.clearAllMocks());
+
+describe('النازلُ من موضع الطالب', () => {
+  test('حدودُ الجزأين كما قالها صاحبُ الدار', () => {
+    expect([partFirstPage(27), partLastPage(27)]).toEqual([522, 541]);
+    expect([partFirstPage(28), partLastPage(28)]).toEqual([542, 561]);
+    expect(partLastPage(29)).toBe(581);
+  });
+
+  /**
+   * حالةُ صاحبِ الدار بعينها: حفظ ٣٠ و٢٩، وخطّتُه **من ٥٢٢ إلى ٥٦١**
+   * مكتوبةً صاعدةً. فموضعُه ٥٤٢، وسقفُ مداه آخرُ جزئه ٥٦١، وقاعُه ما
+   * وضعته الخطة ٥٢٢.
+   */
+  test('**موضعُه سقفُ المدى لا قاعُه**', async () => {
+    memorized([30, 29]);
+    const cfg = await cfgFor({ from: 522, to: 561 });
+    expect(cfg.direction).toBe('desc');
+    expect([cfg.from, cfg.to]).toEqual([522, 561]);
+  });
+
+  /**
+   * **وهذه هي العلّة**: حفظ الثلاثين وحدَه، فموضعُه التاسعُ والعشرون
+   * (٥٦٢) وسقفُ جزئه ٥٨١ — **وخطّتُه لا تتجاوز ٥٦١**.
+   *
+   * فكان المدى يصير ٥٢٢-٥٨١، فيدخل فيه الجزءُ التاسعُ والعشرون ولم
+   * تطلبه الخطةُ قطّ.
+   */
+  test('**ولا يتجاوز ما وضعته الخطةُ وإن تجاوزه محفوظُه**', async () => {
+    memorized([30]);
+    const cfg = await cfgFor({ from: 522, to: 561 });
+    expect(cfg.to).toBe(561);
+    expect(cfg.to).not.toBe(581);
+    expect(cfg.from).toBe(522);
+  });
+
+  test('ويعمل القيدُ بالأجزاء كما يعمل بالصفحات', async () => {
+    memorized([30]);
+    const cfg = await cfgFor({ unit: 'part', from: 27, to: 28 });
+    expect(cfg.to).toBe(561);
+  });
+
+  /**
+   * وموضعٌ **داخلَ** الخطة لا يُقصّ: من حفظ ٣٠ و٢٩ و٢٨ موضعُه ٥٢٢
+   * وسقفُ جزئه ٥٤١ — وهو دون سقف الخطة، فيبقى.
+   */
+  test('وموضعٌ داخلَ الخطة لا يُقصّ إلى سقفها', async () => {
+    memorized([30, 29, 28]);
+    const cfg = await cfgFor({ from: 522, to: 561 });
+    expect(cfg.to).toBe(541);
+    expect(cfg.from).toBe(522);
+  });
+
+  test('ولا يقع `from` فوق `to` بحال', async () => {
+    for (const parts of [[30], [30, 29], [30, 29, 28], [30, 29, 28, 27]]) {
+      memorized(parts);
+      const cfg = await cfgFor({ from: 522, to: 561 });
+      if (cfg) expect(cfg.from).toBeLessThanOrEqual(cfg.to);
+    }
+  });
+
+  /** والصاعدُ لم يُمَسّ: موضعُه بدايةُ المدى كما كان */
+  test('والصاعدُ على حاله: موضعُه بدايةٌ لا سقف', async () => {
+    memorized([1, 2]);
+    const cfg = await cfgFor({ from: 1, to: 100 });
+    expect(cfg.direction).toBe('asc');
+    expect(cfg.from).toBe(partLastPage(2) + 1);
+    expect(cfg.to).toBe(100);
+  });
+});
