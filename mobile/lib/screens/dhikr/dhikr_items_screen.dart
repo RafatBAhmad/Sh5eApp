@@ -16,7 +16,7 @@ import '../../widgets/common.dart';
 /// والقائمةُ التي تُمرَّر لا تصلح للذكر: الذاكرُ يُكرّر النصَّ مئةً وعينُه
 /// عليه لا على موضع إصبعه، فإن زاحمه ما قبلَه وما بعدَه تشتّت، وإن كان
 /// زرُّ العدّ زاويةً صغيرةً نظرَ إليها في كلِّ كبسة. فالنصُّ وحدَه، ومساحةُ
-/// الكبس الشاشةُ كلُّها، والعددُ يتناقص أمامه فيعرف كم بقي بلا حساب.
+/// الكبس الشاشةُ كلُّها ومعها مسبحةٌ ثابتةٌ أسفلَها تعدّ صاعدةً إلى العدد.
 ///
 /// **وتبقى القائمةُ خياراً** («التصفّح الرأسيّ»): من أراد أن يرى أذكارَ
 /// البابِ كلَّها مسروداً وجدها، ومن أراد أن يذكر صفحةً صفحةً فهو الأصل.
@@ -243,7 +243,7 @@ class _DhikrItemsScreenState extends State<DhikrItemsScreen> {
           if (_vertical) {
             return Column(
               children: [
-                _Totals(done: done, count: items.length),
+                _Totals(done: done, total: items.length),
                 Expanded(
                   child: ListView.separated(
                     padding: const EdgeInsets.fromLTRB(12, 10, 12, 28),
@@ -260,7 +260,6 @@ class _DhikrItemsScreenState extends State<DhikrItemsScreen> {
                 _Actions(
                   vertical: true,
                   playing: false,
-                  dhikr: null,
                   onLayout: _toggleLayout,
                   onListen: null,
                   onReset: null,
@@ -274,7 +273,6 @@ class _DhikrItemsScreenState extends State<DhikrItemsScreen> {
 
           return Column(
             children: [
-              _Totals(done: done, count: items.length),
               Expanded(
                 child: PageView.builder(
                   controller: _pages,
@@ -284,16 +282,17 @@ class _DhikrItemsScreenState extends State<DhikrItemsScreen> {
                     setState(() => _at = i);
                   },
                   itemBuilder: (_, i) => _DhikrPage(
-                    // مفتاحُ الذكر لا موضعُه: بلا مفتاحٍ تُعاد عناصرُ
-                    // الصفحات فيبقى «إظهار الدليل» مفتوحاً على ذكرٍ لم
-                    // يُفتَح دليلُه، أو يُنسَب دليلُ هذا إلى ذاك إن تغيّر
-                    // ترتيبُ الأذكار بتحديثٍ من الخادم
-                    key: ValueKey(items[i].key),
                     dhikr: items[i],
-                    count: provider.countOf(items[i].key),
                     onTap: () => _tap(provider, items, i),
                   ),
                 ),
+              ),
+              _CounterPanel(
+                count: provider.countOf(current.key),
+                repeat: current.repeat,
+                done: done,
+                total: items.length,
+                onTap: () => _tap(provider, items, at),
               ),
               _Pager(
                 at: at,
@@ -305,7 +304,6 @@ class _DhikrItemsScreenState extends State<DhikrItemsScreen> {
               _Actions(
                 vertical: false,
                 playing: _playing == current.key,
-                dhikr: current,
                 onLayout: _toggleLayout,
                 onListen:
                     current.hasAudio ? () => _listen(current) : null,
@@ -324,16 +322,17 @@ class _DhikrItemsScreenState extends State<DhikrItemsScreen> {
   }
 }
 
-/// «إجمالي الأذكار ٢ / ٢٨» — كم أُتمّ من البابِ اليوم
+/// «إجمالي الأذكار ٢ / ٢٨» في التصفّح الرأسيّ — إذ لا لوحَ عدٍّ هناك
+/// يحمله، والبطاقاتُ تعدّ كلٌّ لنفسها
 class _Totals extends StatelessWidget {
   final int done;
-  final int count;
+  final int total;
 
-  const _Totals({required this.done, required this.count});
+  const _Totals({required this.done, required this.total});
 
   @override
   Widget build(BuildContext context) {
-    final all = count > 0 && done >= count;
+    final all = total > 0 && done >= total;
     final color = all ? AppTheme.successColor : AppTheme.primaryColor;
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
@@ -343,7 +342,7 @@ class _Totals extends StatelessWidget {
               size: 16, color: color),
           const SizedBox(width: 6),
           Text(
-            'إجمالي الأذكار  $done / $count',
+            'إجمالي الأذكار  $done / $total',
             style: TextStyle(
                 fontSize: 12.5, fontWeight: FontWeight.bold, color: color),
           ),
@@ -352,7 +351,7 @@ class _Totals extends StatelessWidget {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
-                value: count == 0 ? 0 : done / count,
+                value: total == 0 ? 0 : done / total,
                 minHeight: 4,
                 color: color,
                 backgroundColor: color.withValues(alpha: 0.14),
@@ -365,45 +364,31 @@ class _Totals extends StatelessWidget {
   }
 }
 
-/// صفحةُ ذكرٍ واحد: نصُّه، ومسبحتُه، ودليلُه خلفَ كبسة.
+/// صفحةُ ذكرٍ واحد: نصُّه، ثم مصدرُه، ثم فضلُه — ثلاثتُها ظاهرة.
 ///
-/// **والصفحةُ كلُّها زرُّ العدّ** — لا دائرةٌ صغيرةٌ في أسفلها: الذاكرُ
-/// يُكرّر مئةً، فلو لزمه أن يُصيب موضعاً بعينه في كلِّ مرّةٍ انشغل بإصبعه
+/// **ولا يُخبَّأ المصدرُ خلفَ كبسة**: الذاكرُ يقرأ «[الإخلاص: ١-٤]»
+/// فيعرف ما يقرأ، و«[من قالها ثلاثاً حين يمسي كفاه اللهُ من كلِّ
+/// شيء]» فيعرف لِمَ يقرأ — وهما من الذكر لا حاشيةٌ عليه.
+///
+/// **والصفحةُ كلُّها زرُّ العدّ** مع الدائرةِ أسفلَها: الذاكرُ يُكرّر
+/// مئةً، فلو لزمه أن يُصيب موضعاً بعينه في كلِّ مرّةٍ انشغل بإصبعه
 /// عن ذكره.
-class _DhikrPage extends StatefulWidget {
+class _DhikrPage extends StatelessWidget {
   final Dhikr dhikr;
-  final int count;
   final VoidCallback onTap;
 
-  const _DhikrPage({
-    super.key,
-    required this.dhikr,
-    required this.count,
-    required this.onTap,
-  });
-
-  @override
-  State<_DhikrPage> createState() => _DhikrPageState();
-}
-
-class _DhikrPageState extends State<_DhikrPage> {
-  bool _proof = false;
+  const _DhikrPage({required this.dhikr, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final dhikr = widget.dhikr;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final done = widget.count >= dhikr.repeat;
-    final color = done ? AppTheme.successColor : AppTheme.primaryColor;
-    // ما بقي لا ما مضى: الذاكرُ يسأل «كم بقي» لا «كم قلت»
-    final left = (dhikr.repeat - widget.count).clamp(0, dhikr.repeat);
-    final hasProof = dhikr.source.isNotEmpty || dhikr.virtue.isNotEmpty;
+    final muted = Colors.grey[dark ? 400 : 700];
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: done ? null : widget.onTap,
+      onTap: onTap,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -411,84 +396,36 @@ class _DhikrPageState extends State<_DhikrPage> {
               Text(
                 dhikr.title,
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.bold,
-                  color: color,
+                  color: AppTheme.primaryColor,
                 ),
               ),
-              const SizedBox(height: 12),
-            ],
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: done
-                    ? AppTheme.successColor.withValues(alpha: dark ? .14 : .07)
-                    : Theme.of(context).cardColor,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: color.withValues(alpha: done ? .45 : (dark ? .22 : .14)),
-                ),
-              ),
-              child: Text(
-                dhikr.text,
-                textAlign: TextAlign.center,
-                // الذكرُ يُقرأ بخطٍّ فسيح: السطرُ المزدحم يُخطئ فيه البصر
-                style: const TextStyle(fontSize: 19, height: 2.1),
-              ),
-            ),
-            const SizedBox(height: 18),
-            _Beads(left: left, repeat: dhikr.repeat, done: done, color: color),
-            if (hasProof) ...[
               const SizedBox(height: 14),
-              Center(
-                child: TextButton.icon(
-                  onPressed: () => setState(() => _proof = !_proof),
-                  icon: Icon(
-                    _proof ? Icons.expand_less : Icons.expand_more,
-                    size: 18,
-                  ),
-                  label: Text(_proof ? 'إخفاء الدليل' : 'إظهار الدليل'),
-                ),
-              ),
-              if (_proof)
-                Container(
-                  margin: const EdgeInsets.only(top: 2),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppTheme.secondaryColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (dhikr.source.isNotEmpty)
-                        Text(
-                          dhikr.source,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.grey[dark ? 300 : 700],
-                          ),
-                        ),
-                      if (dhikr.source.isNotEmpty && dhikr.virtue.isNotEmpty)
-                        const SizedBox(height: 8),
-                      if (dhikr.virtue.isNotEmpty)
-                        Text(
-                          dhikr.virtue,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            height: 1.8,
-                            color: Colors.grey[dark ? 400 : 700],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
             ],
-            const SizedBox(height: 10),
+            Text(
+              dhikr.text,
+              textAlign: TextAlign.center,
+              // الذكرُ يُقرأ بخطٍّ فسيح: السطرُ المزدحم يُخطئ فيه البصر
+              style: const TextStyle(fontSize: 20, height: 2.2),
+            ),
+            if (dhikr.source.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                '[${dhikr.source}]',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 14, height: 1.8, color: muted),
+              ),
+            ],
+            if (dhikr.virtue.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                '[${dhikr.virtue}]',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13.5, height: 1.9, color: muted),
+              ),
+            ],
           ],
         ),
       ),
@@ -496,77 +433,147 @@ class _DhikrPageState extends State<_DhikrPage> {
   }
 }
 
-/// المسبحة: دائرةٌ فيها ما بقي، وتحتها بيانُ ما هي.
+/// لوحُ العدّ الثابتُ أسفلَ النصّ: إجمالي البابِ يساراً، والمسبحةُ
+/// وسطاً، وعددُ مرّاتِ الذكر يميناً.
 ///
-/// ولا تُعرَض لذكرٍ يُقال مرّةً واحدة — الدائرةُ هناك عدٌّ لا معنى له،
-/// وإنّما تُعرَض علامةُ «قيل» أو «لم يُقَل».
-class _Beads extends StatelessWidget {
-  final int left;
-  final int repeat;
-  final bool done;
-  final Color color;
+/// **وهو ثابتٌ لا يُمرَّر مع النصّ**: الذاكرُ يكبس وعينُه على عدده،
+/// فلو ذهب العدّادُ مع التمرير لبحث عنه في كلِّ ذكرٍ طال نصُّه.
+///
+/// **والدائرةُ تعدّ صاعدةً**: تبدأ من صفرٍ وتبلغ العدد. وهي كالمسبحةِ
+/// في اليد يُحصي بها ما قال، لا عدّاً تنازليّاً لما بقي.
+class _CounterPanel extends StatelessWidget {
+  /// كم قيل من هذا الذكر
+  final int count;
 
-  const _Beads({
-    required this.left,
+  /// كم يُقال — «عدد مرّات الذكر»
+  final int repeat;
+
+  /// كم أُتمّ من أذكار البابِ اليوم، ومن كم
+  final int done;
+  final int total;
+
+  final VoidCallback onTap;
+
+  const _CounterPanel({
+    required this.count,
     required this.repeat,
     required this.done,
+    required this.total,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final complete = count >= repeat;
+    final color = complete ? AppTheme.successColor : AppTheme.primaryColor;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: _Side(
+              label: 'عدد مرّات الذكر',
+              value: '$repeat',
+              color: AppTheme.primaryColor,
+            ),
+          ),
+          _Bead(count: count, complete: complete, color: color, onTap: onTap),
+          Expanded(
+            child: _Side(
+              label: 'إجمالي الأذكار',
+              value: '$done / $total',
+              color: done >= total && total > 0
+                  ? AppTheme.successColor
+                  : AppTheme.primaryColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// عمودُ بيانٍ إلى جانب المسبحة: عنوانٌ فوقَ رقمه
+class _Side extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+
+  const _Side({
+    required this.label,
+    required this.value,
     required this.color,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (repeat <= 1) {
-      return Column(
-        children: [
-          Icon(
-            done ? Icons.check_circle : Icons.touch_app_outlined,
-            size: 44,
-            color: done ? AppTheme.successColor : color.withValues(alpha: 0.6),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            done ? 'تمّ' : 'اكبس في أيّ موضعٍ لتعدّ',
-            style: TextStyle(
-                fontSize: 12,
-                color: done ? AppTheme.successColor : Colors.grey[600]),
-          ),
-        ],
-      );
-    }
-
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          width: 108,
-          height: 108,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: color.withValues(alpha: 0.12),
-            border: Border.all(color: color.withValues(alpha: 0.45), width: 3),
-          ),
-          child: done
-              ? const Icon(Icons.check_rounded,
-                  size: 46, color: AppTheme.successColor)
-              : Text(
-                  '$left',
-                  style: TextStyle(
-                    fontSize: 38,
-                    fontWeight: FontWeight.bold,
-                    color: color,
-                  ),
-                ),
-        ),
-        const SizedBox(height: 8),
         Text(
-          done ? 'تمّ العدد' : 'عدد مرّات الذكر  $repeat',
+          label,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 11.5, color: Colors.grey[600]),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
           style: TextStyle(
-            fontSize: 12,
+            fontSize: 19,
             fontWeight: FontWeight.bold,
-            color: done ? AppTheme.successColor : Colors.grey[600],
+            color: color,
           ),
         ),
       ],
+    );
+  }
+}
+
+/// المسبحة نفسُها — دائرةٌ تُكبَس فتزيد، وتقف عند العدد
+class _Bead extends StatelessWidget {
+  final int count;
+  final bool complete;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _Bead({
+    required this.count,
+    required this.complete,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: color.withValues(alpha: 0.12),
+      shape: CircleBorder(
+        side: BorderSide(color: color.withValues(alpha: 0.5), width: 3),
+      ),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: complete ? null : onTap,
+        child: SizedBox(
+          width: 96,
+          height: 96,
+          child: Center(
+            child: complete
+                ? const Icon(Icons.check_rounded,
+                    size: 42, color: AppTheme.successColor)
+                : Text(
+                    '$count',
+                    style: TextStyle(
+                      fontSize: 34,
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                    ),
+                  ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -631,7 +638,6 @@ class _Pager extends StatelessWidget {
 class _Actions extends StatelessWidget {
   final bool vertical;
   final bool playing;
-  final Dhikr? dhikr;
   final VoidCallback onLayout;
   final VoidCallback? onListen;
   final VoidCallback? onReset;
@@ -639,7 +645,6 @@ class _Actions extends StatelessWidget {
   const _Actions({
     required this.vertical,
     required this.playing,
-    required this.dhikr,
     required this.onLayout,
     required this.onListen,
     required this.onReset,

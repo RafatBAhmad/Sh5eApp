@@ -9,13 +9,15 @@ import 'package:sh5eapp/screens/dhikr/dhikr_items_screen.dart';
 ///
 /// وهذه الأحكامُ الأربعةُ هي التي تفرّق الشاشةَ الجديدةَ عن القائمة التي
 /// كانت قبلها، فلو انتُكست واحدةٌ منها رجعَ البابُ إلى ما كان عليه وهو
-/// لا يُرى في مراجعةِ شيفرة.
+/// لا يُرى في مراجعةِ شيفرة: الصفحةُ أصلاً، والمسبحةُ تعدّ **صاعدةً**،
+/// والانتقالُ عند تمامِ العدد، والمصدرُ والفضلُ ظاهرانِ لا مخبوءان.
 void main() {
   Dhikr dhikr(
     String key,
     String text,
     int repeat, {
     String source = '',
+    String virtue = '',
   }) =>
       Dhikr.fromJson({
         'key': key,
@@ -23,6 +25,7 @@ void main() {
         'text': text,
         'repeat': repeat,
         'source': source,
+        'virtue': virtue,
       });
 
   Future<DhikrProvider> pump(WidgetTester tester, List<Dhikr> items) async {
@@ -65,19 +68,24 @@ void main() {
     expect(find.text('الذكر الثاني'), findsNothing);
   });
 
-  testWidgets('والدائرةُ تُري ما بقي لا ما مضى', (tester) async {
+  testWidgets('والمسبحةُ تعدّ صاعدةً من صفرٍ إلى العدد', (tester) async {
     await pump(tester, [
       dhikr('a', 'الذكر الأول', 3),
       dhikr('b', 'الذكر الثاني', 3),
     ]);
 
+    // صفرٌ في الدائرة، والعددُ المطلوبُ إلى جانبها
+    expect(find.text('0'), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
+    expect(find.text('عدد مرّات الذكر'), findsOneWidget);
 
     await tester.tap(find.text('الذكر الأول'));
     await tester.pump();
 
-    expect(find.text('2'), findsOneWidget);
-    expect(find.text('3'), findsNothing);
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('0'), findsNothing);
+    // والمطلوبُ لا يتغيّر بالكبس
+    expect(find.text('3'), findsOneWidget);
   });
 
   testWidgets('وإذا تمّ العددُ انتقلت إلى الذكر الذي بعده', (tester) async {
@@ -96,16 +104,19 @@ void main() {
     expect(find.text('الذكر الثاني'), findsOneWidget);
   });
 
-  testWidgets('والدليلُ خلفَ كبسةٍ لا يُزاحم النصّ', (tester) async {
+  testWidgets('والمصدرُ والفضلُ ظاهرانِ بين معقوفتَين', (tester) async {
     await pump(tester, [
-      dhikr('a', 'الذكر الأول', 3, source: 'رواه البخاري'),
+      dhikr(
+        'a',
+        'الذكر الأول',
+        3,
+        source: 'الإخلاص: ١ - ٤',
+        virtue: 'من قالها ثلاثاً كفاه الله',
+      ),
     ]);
 
-    expect(find.text('رواه البخاري'), findsNothing);
-
-    await tester.tap(find.text('إظهار الدليل'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('رواه البخاري'), findsOneWidget);
+    // ولا يُخبّآن خلفَ كبسة: الذاكرُ يعرف ما يقرأ ولِمَ يقرأ بلا طلب
+    expect(find.text('[الإخلاص: ١ - ٤]'), findsOneWidget);
+    expect(find.text('[من قالها ثلاثاً كفاه الله]'), findsOneWidget);
   });
 }
