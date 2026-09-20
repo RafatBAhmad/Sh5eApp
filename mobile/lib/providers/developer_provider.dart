@@ -242,6 +242,29 @@ class DeveloperProvider with ChangeNotifier {
   Future<String?> cancelAccountDeletion(String id) =>
       _accountAction(id, 'cancel-deletion');
 
+  /// **كلمةُ سرٍّ جديدةٍ لحسابٍ نسي صاحبُه كلمتَه** — بلا القديمة.
+  ///
+  /// وتُنهى جلساتُه كلُّها في الخادم: فهذا بابُ «فقدتُها»، واحتمالُ أن
+  /// يكون غيرُ صاحبها قد دخلها قائم.
+  Future<String?> setAccountPassword(String id, String newPassword) async {
+    try {
+      final res = await _apiService.put(
+        '/admin/accounts/$id/password',
+        {'newPassword': newPassword},
+        requiresAuth: true,
+      );
+      if (res['success'] == true) {
+        await fetchAccounts();
+        return null;
+      }
+      return res['message']?.toString() ?? 'تعذّر تعيين كلمة السر';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'تعذّر تعيين كلمة السر';
+    }
+  }
+
   /// حذف نهائي فوري — لا رجعة فيه
   /// حذف دار نهائياً الآن بلا مهلة — يُشترط كتابة اسمها كما هو
   Future<String?> deleteInstituteNow(String id, String confirmName) async {

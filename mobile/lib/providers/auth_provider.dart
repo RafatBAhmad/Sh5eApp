@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import '../services/api_service.dart';
 import '../services/secure_storage_service.dart';
 import '../services/push_notification_service.dart';
 import '../services/chat_service.dart';
+import '../services/biometric_service.dart';
 import '../models/user_model.dart';
 import '../utils/exceptions.dart';
 
@@ -90,6 +92,124 @@ class AuthProvider with ChangeNotifier {
   }
 
   /// الدخول الاعتيادي: رقم الجوال + كلمة السر
+  /// ــــــ الدخولُ بالبصمة ــــــ
+  ///
+  /// **والبصمةُ تفتح خزانةَ الجهاز، والرمزُ هو الذي يُدخِل.** فالخادمُ
+  /// لا يُصدّق دعوى لمسٍ من العميل، وإنّما يعرف رمزاً أصدره هو.
+
+  final BiometricService _biometrics = BiometricService();
+
+  /// أَمُفعَّلٌ الدخولُ بالبصمة على هذا الجهاز؟ (أي: أَثَمَّ رمزٌ محفوظ)
+  Future<bool> biometricEnabled() async =>
+      (await SecureStorageService().getDeviceToken()) != null;
+
+  Future<bool> biometricAvailable() => _biometrics.isAvailable();
+
+  /// اسمُ ما في الجهاز: «بصمة الإصبع» أو «بصمة الوجه»
+  Future<String> biometricLabel() => _biometrics.label();
+
+  /// رقمُه المحفوظ — يُعبَّأ في شاشة الدخول
+  Future<String?> lastPhone() => SecureStorageService().getLastPhone();
+
+  /// **تفعيلُه**: تُطلَب البصمةُ أوّلاً — فمن لا يُثبت أنّه صاحبُ الجهاز
+  /// لا يُفتَح له بابٌ يدخل منه بعد اليوم بلا كلمة سر.
+  Future<bool> enableBiometric() async {
+    _error = null;
+    if (!await _biometrics.isAvailable()) {
+      _error = 'لا بصمةَ مُسجَّلةٌ في هذا الجهاز';
+      notifyListeners();
+      return false;
+    }
+    final label = await _biometrics.label();
+    if (!await _biometrics.confirm(reason: 'أكّد $label لتفعيل الدخول بها')) {
+      return false;
+    }
+    try {
+      final res = await _apiService.post('/auth/devices', {
+        'name': _user?.name ?? 'جهاز',
+        'platform': Platform.isIOS ? 'ios' : 'android',
+      }, requiresAuth: true);
+      if (res['success'] == true) {
+        await SecureStorageService()
+            .saveDeviceToken('${res['data']['deviceToken']}');
+        notifyListeners();
+        return true;
+      }
+      _error = res['message']?.toString();
+    } on AppException catch (e) {
+      _error = e.message;
+    } catch (_) {
+      _error = 'تعذّر تفعيل الدخول بالبصمة';
+    }
+    notifyListeners();
+    return false;
+  }
+
+  /// **وإطفاؤه يُبطل الرمزَ عند الخادم أيضاً** — ولا يُكتفى بمحوه من
+  /// الجهاز: رمزٌ مُلقىً في القاعدة ستّةَ أشهر بابُ دخولٍ قائم.
+  Future<void> disableBiometric() async {
+    final token = await SecureStorageService().getDeviceToken();
+    await SecureStorageService().deleteDeviceToken();
+    if (token != null) {
+      try {
+        // ويُبطَل بالرمز نفسِه لا بمعرّفٍ لم يُحفَظ
+        await _apiService.post('/auth/devices/revoke-mine', {
+          'deviceToken': token,
+        }, requiresAuth: true);
+      } catch (_) {
+        // وإن تعذّر فالرمزُ ممحوٌّ من الجهاز على كلّ حال، ويبقى في
+        // «أجهزتي» ليُبطَل بيده
+      }
+    }
+    notifyListeners();
+  }
+
+  /// **الدخولُ به**: تُطلَب البصمةُ فيُفتَح الرمزُ فيُرسَل.
+  Future<bool> loginWithBiometric() async {
+    _error = null;
+    final token = await SecureStorageService().getDeviceToken();
+    if (token == null) return false;
+
+    final label = await _biometrics.label();
+    if (!await _biometrics.confirm(reason: 'أكّد $label للدخول إلى حسابك')) {
+      return false;
+    }
+
+    _setLoading(true);
+    try {
+      final res = await _apiService.post('/auth/devices/login', {
+        'deviceToken': token,
+      });
+      if (res['success'] == true) {
+        await _apiService.saveTokens(
+          accessToken: res['data']['accessToken'],
+          refreshToken: res['data']['refreshToken'],
+          userId: res['data']['user']['id'],
+        );
+        _user = null;
+        await getCurrentUser();
+        _setLoading(false);
+        return _user != null;
+      }
+      /**
+       * **ورمزٌ ردّه الخادمُ يُمحى من الجهاز.**
+       *
+       * فقد أُبطل — ضاع الجهازُ فأُبطل من «أجهزتي»، أو عُيّنت كلمةُ سرٍّ
+       * جديدةٌ للحساب فأُنهيت جلساتُه، أو انقضى أجلُه. ولو بقي لَعُرض
+       * زرُّ البصمة في كلّ مرّة ثمّ رُدّ صاحبُه بلا سبب.
+       */
+      await SecureStorageService().deleteDeviceToken();
+      _error = res['message']?.toString();
+    } on AppException catch (e) {
+      // وعطبُ الشبكة لا يُبطل الرمز: الخادمُ لم يقل فيه شيئاً
+      _error = e.message;
+    } catch (_) {
+      _error = 'تعذّر الدخول بالبصمة';
+    }
+    _setLoading(false);
+    return false;
+  }
+
   Future<PasswordLoginResult> loginWithPassword({
     required String phoneNumber,
     required String password,
@@ -106,6 +226,8 @@ class AuthProvider with ChangeNotifier {
       });
 
       if (response['success'] == true) {
+        // ورقمُه يُحفَظ فيُعبَّأ في المرّة القادمة — ليس سرّاً فلا ثمنَ له
+        await SecureStorageService().saveLastPhone(phoneNumber);
         await _apiService.saveTokens(
           accessToken: response['data']['accessToken'],
           refreshToken: response['data']['refreshToken'],

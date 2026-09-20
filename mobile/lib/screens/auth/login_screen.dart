@@ -51,12 +51,51 @@ class _LoginScreenState extends State<LoginScreen> {
   // عدّاد إعادة الإرسال: 3 دقائق (رسائل SMS قد تتأخر بالوصول)
   static const _resendCooldownSeconds = 180;
 
+  /// أَمُفعَّلٌ الدخولُ بالبصمة على هذا الجهاز؟ وبأيّ اسمٍ يُدعى؟
+  bool _biometricReady = false;
+  String _biometricLabel = 'البصمة';
+
   @override
   void initState() {
     super.initState();
     if (widget.registerMode) {
       _mode = 'otp';
       _otpPurpose = 'register';
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _prepareEntry());
+  }
+
+  /// **رقمُه يُعبَّأ، وزرُّ البصمة يظهر إن كان مُفعَّلاً.**
+  ///
+  /// ورقمُ الهاتف ليس سرّاً، فيُحفَظ بلا شرطٍ ولا سؤال — وكتابتُه في كلّ
+  /// مرّة عملٌ لا معنى له. وأمّا كلمةُ السر فلا تُحفَظ: يُغني عنها رمزُ
+  /// الجهاز خلف البصمة.
+  Future<void> _prepareEntry() async {
+    final auth = context.read<AuthProvider>();
+    final phone = await auth.lastPhone();
+    final enabled = await auth.biometricEnabled();
+    final label = enabled ? await auth.biometricLabel() : 'البصمة';
+    if (!mounted) return;
+    setState(() {
+      if (phone != null && _phoneController.text.trim().isEmpty) {
+        _phoneController.text = phone;
+      }
+      _biometricReady = enabled;
+      _biometricLabel = label;
+    });
+  }
+
+  Future<void> _loginWithBiometric() async {
+    final auth = context.read<AuthProvider>();
+    final ok = await auth.loginWithBiometric();
+    if (!mounted) return;
+    if (ok) return; // الموجّهُ ينقله، فلا رسالة
+    // وإن سقط الرمزُ اختفى الزرّ: أُبطل أو انقضى أجلُه
+    final still = await auth.biometricEnabled();
+    if (!mounted) return;
+    setState(() => _biometricReady = still);
+    if (auth.error != null) {
+      showAppSnackBar(context, auth.error!, isError: true);
     }
   }
 
@@ -382,6 +421,31 @@ class _LoginScreenState extends State<LoginScreen> {
   // ---------- واجهة الدخول بكلمة السر ----------
   List<Widget> _buildPasswordMode(AuthProvider auth) {
     return [
+      // **وزرُّ البصمة قبل كلمة السر** — فمن فعّله لا يريد كتابتها
+      if (_biometricReady) ...[
+        OutlinedButton.icon(
+          onPressed: auth.isLoading ? null : _loginWithBiometric,
+          icon: const Icon(Icons.fingerprint),
+          label: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text('الدخول بـ$_biometricLabel',
+                style: const TextStyle(fontSize: 16)),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            const Expanded(child: Divider()),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text('أو بكلمة السر',
+                  style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+            ),
+            const Expanded(child: Divider()),
+          ],
+        ),
+        const SizedBox(height: 16),
+      ],
       TextFormField(
         controller: _passwordController,
         decoration: InputDecoration(

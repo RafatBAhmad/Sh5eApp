@@ -17,7 +17,12 @@ const {
   deleteProfile,
   previewAccountDeletion,
   deleteAccount,
-  changePassword
+  changePassword,
+  enrollTrustedDevice,
+  loginWithTrustedDevice,
+  revokeMyTrustedDevice,
+  listTrustedDevices,
+  revokeTrustedDevice
 } = require('../controllers/authController');
 const { protect } = require('../middlewares/auth');
 
@@ -94,6 +99,19 @@ router.post(
   validate,
   changePassword
 );
+
+/**
+ * **الدخولُ بالبصمة**: الجهازُ يُمنَح رمزاً، والبصمةُ تفتحه في الجهاز.
+ *
+ * والدخولُ به بابٌ عامٌّ كالدخول بكلمة السر، فيلزمه حدُّ المحاولات
+ * نفسُه: رمزٌ يُخمَّن بلا حدٍّ هو كلمةُ سرٍّ تُخمَّن بلا حدّ. وإن كان
+ * الرمزُ أطولَ من أن يُخمَّن، فالحدُّ يمنع أن يُجرَّب ما سُرق من قائمة.
+ */
+router.post('/devices', protect, enrollTrustedDevice);
+router.post('/devices/login', loginLimiter, loginWithTrustedDevice);
+router.post('/devices/revoke-mine', protect, revokeMyTrustedDevice);
+router.get('/devices', protect, listTrustedDevices);
+router.delete('/devices/:id', protect, revokeTrustedDevice);
 
 // حذف الحساب نهائياً — متطلّب App Store 5.1.1(v).
 // المعاينة تُخبر المستخدم بما سيُحذف، والتنفيذ يطلب كلمة تأكيد + كلمة السر.

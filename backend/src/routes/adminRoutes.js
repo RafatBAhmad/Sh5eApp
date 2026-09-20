@@ -13,6 +13,7 @@ const {
   rejectInstitute,
   listAccounts,
   setAccountFrozen,
+  setAccountPassword,
   requestAccountDeletion,
   cancelAccountDeletion,
   deleteAccountNow
@@ -177,6 +178,19 @@ router.delete('/institutes/:id',
 
 // ===== إدارة الحسابات: تجميد، حذف مؤجَّل 30 يوماً، حذف نهائي فوري =====
 router.get('/accounts', listAccounts);
+// كلمةُ سرٍّ جديدةٍ لحسابٍ نسي صاحبُه كلمتَه — بلا القديمة، وتُنهى
+// جلساتُه كلُّها إذ هذا بابُ «فقدتُها»
+router.put(
+  '/accounts/:id/password',
+  [
+    param('id').isMongoId().withMessage('معرف غير صحيح'),
+    body('newPassword').isLength({ min: 6 })
+      .withMessage('كلمة السر الجديدة 6 أحرف على الأقل')
+  ],
+  validate,
+  setAccountPassword
+);
+
 router.post('/accounts/:id/freeze',
   [param('id').isMongoId()], validate, setAccountFrozen(true));
 router.post('/accounts/:id/unfreeze',

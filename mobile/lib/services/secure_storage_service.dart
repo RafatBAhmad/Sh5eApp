@@ -36,6 +36,15 @@ class SecureStorageService {
   static const String _activeProfileKey = 'active_profile_id';
   static const String _cachedUserKey = 'cached_user';
 
+  /// **رمزُ الجهاز المأذون** — به يُدخَل بالبصمة بلا كلمة سر.
+  ///
+  /// ولا تُحفَظ كلمةُ المرور مكانَه: هي واحدةٌ يُعيدها الناسُ في مواضعَ
+  /// أخرى، ولا تُبطَل عن بُعد إلّا بتغييرها كلِّها. وهذا يُبطَل وحدَه.
+  static const String _deviceTokenKey = 'biometric_device_token';
+
+  /// ورقمُ هاتفه — ليس سرّاً، فيُعبَّأ تلقائياً ولا يُكتب في كلّ مرّة
+  static const String _lastPhoneKey = 'last_phone';
+
   /// نسخة مخزَّنة من بيانات المستخدم — تُستخدم لعرض الواجهة فوراً عند
   /// الإقلاع بدل انتظار الشبكة، ثم تُحدَّث من الخادم في الخلفية.
   Future<void> saveCachedUser(String userJson) async {
@@ -224,6 +233,40 @@ class SecureStorageService {
       if (kDebugMode) {
         print('❌ Error clearing auth data: $e');
       }
+    }
+  }
+
+  Future<void> saveDeviceToken(String token) async {
+    try {
+      await _storage.write(key: _deviceTokenKey, value: token);
+    } catch (_) {}
+  }
+
+  Future<String?> getDeviceToken() async {
+    try {
+      return await _storage.read(key: _deviceTokenKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> deleteDeviceToken() async {
+    try {
+      await _storage.delete(key: _deviceTokenKey);
+    } catch (_) {}
+  }
+
+  Future<void> saveLastPhone(String phone) async {
+    try {
+      await _storage.write(key: _lastPhoneKey, value: phone);
+    } catch (_) {}
+  }
+
+  Future<String?> getLastPhone() async {
+    try {
+      return await _storage.read(key: _lastPhoneKey);
+    } catch (_) {
+      return null;
     }
   }
 

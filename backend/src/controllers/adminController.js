@@ -4,6 +4,8 @@ const Institute = require('../models/Institute');
 const Recitation = require('../models/Recitation');
 const Certificate = require('../models/Certificate');
 const PlatformSettings = require('../models/PlatformSettings');
+const RefreshToken = require('../models/RefreshToken');
+const TrustedDevice = require('../models/TrustedDevice');
 const { notify } = require('../utils/notify');
 const { isPlatformAdmin } = require('../utils/platformAdmin');
 const { deleteAccount: deleteAccountData } = require('../services/accountDeletion');
@@ -733,6 +735,75 @@ exports.listAccounts = async (req, res) => {
 
 // @desc    تجميد حساب / فك تجميده (يمنع الدخول فوراً بلا حذف بيانات)
 // @route   POST /api/admin/accounts/:id/freeze   |  /unfreeze
+/**
+ * **تعيينُ كلمة سرٍّ جديدةٍ لحسابٍ نسي صاحبُه كلمتَه.**
+ *
+ * فمن نسيها تواصل مع المطوِّر، ولا سبيلَ إلى مساعدته: `changePassword`
+ * يشترط القديمةَ لمن له قديمة — وهو شرطٌ في موضعه هناك (من ترك جهازَه
+ * مفتوحاً لحظةً أُخذ حسابُه بغيره)، ولكنّه يسدّ البابَ على الناسي.
+ *
+ * **ولا تُقرأ القديمةُ ولا تُردّ**: هي مُجزَّأةٌ بـ`bcrypt` لا تُفَكّ،
+ * وإنّما تُكتب جديدةٌ فوقها.
+ *
+ * **وجلساتُ الحساب تُنهى كلُّها** — بخلاف تغييرها من داخل الحساب. فهذا
+ * بابُ «فقدتُها»، واحتمالُ أن يكون غيرُ صاحبها قد دخلها قائم: فتُبطَل
+ * رموزُ التجديد ورموزُ الأجهزة المأذونة، فلا يبقى لأحدٍ دخولٌ إلّا
+ * بالكلمة الجديدة.
+ *
+ * ولا يُفعَل هذا بملفٍّ فرعيّ: الدخولُ دخولُ الحساب المالك.
+ */
+exports.setAccountPassword = async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id).select('+password name accountOwner');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'الحساب غير موجود' });
+    }
+    if (user.accountOwner) {
+      return res.status(400).json({
+        success: false,
+        message: 'هذا ملفٌّ فرعيّ — كلمةُ السر لحساب مالكه'
+      });
+    }
+
+    const newPassword = `${req.body?.newPassword ?? ''}`;
+    if (newPassword.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'كلمة السر الجديدة 6 أحرف على الأقل'
+      });
+    }
+
+    user.password = newPassword; // تُجزّأ في pre-save
+    await user.save();
+
+    // ويُنهى ما كان من دخولٍ قائم — فهذا بابُ «فقدتُها»
+    await Promise.all([
+      RefreshToken.updateMany(
+        { user: user._id, revoked: false },
+        { $set: { revoked: true, revokedAt: new Date() } }
+      ),
+      TrustedDevice.updateMany(
+        { user: user._id, revokedAt: null },
+        { $set: { revokedAt: new Date() } }
+      )
+    ]);
+
+    // **ويُسجَّل باسم من فعله**: بابٌ يُعيّن كلمةَ سرٍّ بلا إثباتٍ من
+    // صاحبها لا يُترَك بلا أثرٍ يُراجَع
+    logger.info(
+      `Platform admin ${req.user._id} reset password for account ${user._id}`
+    );
+
+    res.status(200).json({
+      success: true,
+      message: `عُيّنت كلمةُ سرٍّ جديدة لـ${user.name} — وأُنهيت جلساتُه`
+    });
+  } catch (error) {
+    logger.error('Error in setAccountPassword:', { error: error.message });
+    res.status(500).json({ success: false, message: 'تعذّر تعيين كلمة السر' });
+  }
+};
+
 exports.setAccountFrozen = (frozen) => async (req, res) => {
   try {
     const user = await User.findById(req.params.id);

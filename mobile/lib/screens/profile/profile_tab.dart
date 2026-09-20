@@ -27,6 +27,7 @@ class _ProfileTabState extends State<ProfileTab> {
   void initState() {
     super.initState();
     _loadInstitute();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadBiometric());
   }
 
   Future<void> _loadInstitute() async {
@@ -47,6 +48,53 @@ class _ProfileTabState extends State<ProfileTab> {
 
   bool _uploadingAvatar = false;
   bool _uploadingLogo = false;
+
+  /// حالُ الدخول بالبصمة — تُقرأ مرّةً عند فتح الشاشة
+  bool _biometricAvailable = false;
+  bool _biometricOn = false;
+  bool _biometricBusy = false;
+  String _biometricLabel = 'البصمة';
+
+  Future<void> _loadBiometric() async {
+    final auth = context.read<AuthProvider>();
+    final available = await auth.biometricAvailable();
+    final on = await auth.biometricEnabled();
+    final label = available ? await auth.biometricLabel() : 'البصمة';
+    if (!mounted) return;
+    setState(() {
+      _biometricAvailable = available;
+      _biometricOn = on;
+      _biometricLabel = label;
+    });
+  }
+
+  Future<void> _toggleBiometric(bool want) async {
+    setState(() => _biometricBusy = true);
+    final auth = context.read<AuthProvider>();
+    if (want) {
+      final ok = await auth.enableBiometric();
+      if (!mounted) return;
+      setState(() {
+        _biometricOn = ok;
+        _biometricBusy = false;
+      });
+      showAppSnackBar(
+        context,
+        ok
+            ? 'فُعِّل الدخول بـ$_biometricLabel على هذا الجهاز'
+            : (auth.error ?? 'لم يُؤكَّد $_biometricLabel'),
+        isError: !ok,
+      );
+      return;
+    }
+    await auth.disableBiometric();
+    if (!mounted) return;
+    setState(() {
+      _biometricOn = false;
+      _biometricBusy = false;
+    });
+    showAppSnackBar(context, 'أُطفئ الدخول بـ$_biometricLabel');
+  }
 
   /// الدعم الفني: يختار المشرف/المدير بين محادثة داخل التطبيق مع المطوّر
   /// أو محادثة واتساب معه
@@ -749,6 +797,35 @@ class _ProfileTabState extends State<ProfileTab> {
             onTap: _changePassword,
           ),
         ),
+
+        /**
+         * **الدخولُ بالبصمة** — ولا تُحفَظ كلمةُ السر لأجله.
+         *
+         * جلسةُ المستخدم تنقضي بعد أيّامٍ من تركها فيُطلَب منه كتابتُها،
+         * فيُمنَح الجهازُ رمزاً يُحفَظ خلف بصمته. ويُبطَل الرمزُ وحدَه إن
+         * ضاع الجهاز — بخلاف كلمة السر التي لا تُبطَل إلّا بتغييرها كلِّها.
+         *
+         * ولا يُعرَض إلّا لمن في جهازه بصمةٌ مُسجَّلة: عرضُ مفتاحٍ لا يعمل
+         * وعدٌ بما لا يقع.
+         */
+        if (_biometricAvailable)
+          Card(
+            child: SwitchListTile(
+              secondary: const Icon(Icons.fingerprint,
+                  color: AppTheme.primaryColor),
+              title: Text('الدخول بـ$_biometricLabel',
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text(
+                _biometricOn
+                    ? 'تدخل بلمسةٍ بدل كتابة كلمة السر. ولا تُحفَظ كلمةُ '
+                        'سرك في الجهاز.'
+                    : 'بدل كتابة كلمة السر في كل مرة',
+                style: const TextStyle(fontSize: 11),
+              ),
+              value: _biometricOn,
+              onChanged: _biometricBusy ? null : _toggleBiometric,
+            ),
+          ),
 
         // الملفات المتعددة (أشخاص مختلفون تحت نفس الحساب) + تبديل بينها
         Card(
