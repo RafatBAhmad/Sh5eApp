@@ -21,8 +21,24 @@ const {
   memorizedSpan,
   partOfPage,
   partFirstPage,
-  partLastPage
+  partLastPage,
+  toPageRange
 } = require('../utils/planSchedule');
+
+/**
+ * **أوّلُ صفحةٍ وآخرُها لمدىً بوحدته** — صفحةً أو جزءاً أو سورة.
+ *
+ * ويُنادى ههنا في كلّ موضعٍ كان يفحص `unit === 'part'` بنفسه. فقد
+ * كانت خمسةُ مواضعَ تُترجم الوحدةَ كلٌّ على حدة، فلمّا زيدت السورةُ
+ * لم تبلغها — فكان رقمُ السورة يُقرأ صفحةً: «٦٧» تُقرأ الصفحةَ
+ * السابعةَ والستّين وهي للملك الصفحةُ ٥٦٢. **ولا يُخطئ ذلك خطأً
+ * يُرى**: جدولٌ يُبنى على موضعٍ غير موضعه، أو مدىً ينعكس فيُردّ فارغاً
+ * بلا بيان.
+ *
+ * فمن زاد وحدةً سادسةً زادها في `toPageRange` وحدَها.
+ */
+const spanOf = (unit, from, to) =>
+  toPageRange({ unit, from, to: to == null ? from : to });
 // و`termSpan` وحده يكفي: يردّ عددَ الصفحات وآخرَها معاً ويعرف الاتجاه.
 // وكان `lastPageFor` يُستعمل في إعادة التوليد فيحسب صاعداً دائماً.
 const {
@@ -270,9 +286,8 @@ const firstPageFor = async (
   }
   const from = Number(cfg.from);
   if (!Number.isFinite(from) || from < 1) return 1;
-  return cfg.unit === 'part'
-    ? partFirstPage(Math.min(30, Math.max(1, Math.trunc(from))))
-    : Math.min(604, Math.trunc(from));
+  const span = spanOf(cfg.unit, Math.trunc(from));
+  return span ? span.firstPage : Math.min(604, Math.trunc(from));
 };
 
 /**
@@ -459,9 +474,16 @@ const configFor = async (plan, track, studentId, cache) => {
     if (start) {
       out.unit = 'page';
       out.from = start;
-      // المدى الأعلى يبقى كما وضعته الخطة (بالصفحات)
-      if (cfg.unit === 'part') {
-        out.to = partLastPage(Math.min(30, Math.max(1, Number(cfg.to) || 30)));
+      // المدى الأعلى يبقى كما وضعته الخطة، ويُترجَم إلى صفحاتٍ بوحدته.
+      //
+      // **وكان يُترجَم للجزء وحدَه**، فبقي رقمُ السورة سورةً بإزاء
+      // بدايةٍ صارت صفحة: طالبٌ عند ٤٠٠ ومدىً إلى «١١٤» فيقع
+      // `from > to` فيُردّ `null` — **جدولٌ لا يُولَّد ولا يُقال لِمَ**.
+      if (cfg.unit && cfg.unit !== 'page') {
+        // وبلا نهايةٍ مكتوبة يبلغ المدى آخرَ المصحف — كما كان للجزء
+        const whole = cfg.unit === 'surah' ? 114 : 30;
+        const span = spanOf(cfg.unit, 1, Number(cfg.to) || whole);
+        if (span) out.to = span.lastPage;
       }
       // ولا تتجاوز المراجعةُ آخرَ ما حفظ
       if (owned) {
@@ -500,7 +522,7 @@ exports.previewSchedule = async (req, res) => {
       // بسواء. وبلا هذا التحويل كانت المعاينةُ تُري «يبدأ بالجزء ٢» من
       // الصفحة الثانية، ثم يبدأ الجدولُ الحقيقي من الثانية والعشرين:
       // معاينةٌ تُخالف ما تُعاين.
-      const unit = b.unit === 'part' ? 'part' : 'page';
+      const unit = ['part', 'surah'].includes(b.unit) ? b.unit : 'page';
       const direction = b.direction === 'desc' ? 'desc' : 'asc';
 
       /**
@@ -519,8 +541,11 @@ exports.previewSchedule = async (req, res) => {
       const raw = perStudent
         ? 1
         : Math.trunc(Number(b.firstPage) || Number(b.from) || 1);
-      const firstPage = (unit === 'part' && !perStudent)
-        ? partFirstPage(Math.min(30, Math.max(1, raw)))
+      // **والمعاينةُ تُترجم كما يُترجم الإسناد**، وإلّا أرت مدىً غيرَ
+      // الذي يقع — وهو ما يُحذَّر منه في هذا الموضع نفسِه
+      const firstSpan = perStudent ? null : spanOf(unit, Math.max(1, raw));
+      const firstPage = firstSpan
+        ? firstSpan.firstPage
         : Math.min(604, Math.max(1, raw));
       /**
        * و«كلُّ محفوظه» لا عددَ لها في المعاينة — فلا طالبَ هنا يُقاس
@@ -573,7 +598,7 @@ exports.previewSchedule = async (req, res) => {
     }
 
     const result = generateSchedule({
-      unit: b.unit === 'part' ? 'part' : 'page',
+      unit: ['part', 'surah'].includes(b.unit) ? b.unit : 'page',
       from: Number(b.from),
       to: Number(b.to),
       pagesPerMeeting: Number(b.pagesPerMeeting) || 1,
@@ -1365,9 +1390,13 @@ exports.regenerate = async (req, res) => {
       meetings: req.body.meetings ? Number(req.body.meetings) : null
     };
 
-    // المدى الأعلى القديم كان قد يُدخَل بالجزء — نحوّله مرةً واحدة
-    if (old.unit === 'part' && !req.body.to) {
-      cfg.to = partLastPage(Math.min(30, Math.max(1, Number(old.to) || 30)));
+    // المدى الأعلى القديم قد يُدخَل بالجزء أو بالسورة — يُحوَّل مرةً
+    // واحدة. وكان يُحوَّل للجزء وحدَه، فيُقَصّ جدولُ «إلى الناس» عند
+    // الصفحة ١١٤ بدل ٦٠٤
+    if (old.unit && old.unit !== 'page' && !req.body.to) {
+      const whole = old.unit === 'surah' ? 114 : 30;
+      const span = spanOf(old.unit, 1, Number(old.to) || whole);
+      if (span) cfg.to = span.lastPage;
     }
     if (cfg.from > cfg.to) {
       return res.status(400).json({ success: false, message: 'لا صفحات باقية في المدى' });

@@ -707,7 +707,12 @@ class _PlanFormState extends State<PlanForm> {
         }
       }
     }
-    parent ??= _termPlans.length == 1 ? _termPlans.first : null;
+    // **ولا يُلتمَس البديلُ إلّا إن لم تُعرَف الحلقة.** فإن عُرفت ولم
+    // توجد لها خطةٌ فصليّة فلا حدودَ تُؤخَذ — وأخذُها من حلقةٍ أخرى
+    // يملأ اللوحَ المقفل بفصلِ غيرِها وهو يقول «من خطة حلقته».
+    if (_studentGroupId == null && _termPlans.length == 1) {
+      parent = _termPlans.first;
+    }
     if (parent == null) return;
     _adoptParent('${parent['_id']}');
   }
