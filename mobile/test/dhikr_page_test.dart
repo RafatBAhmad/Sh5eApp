@@ -109,6 +109,33 @@ void main() {
     expect(find.text('الذكر الثاني'), findsOneWidget);
   });
 
+  testWidgets('والرجوعُ من التصفّحِ الرأسيِّ يُعيدنا إلى ذكرِنا',
+      (tester) async {
+    await pump(tester, [
+      dhikr('a', 'الذكر الأول', 3),
+      dhikr('b', 'الذكر الثاني', 3),
+      dhikr('c', 'الذكر الثالث', 3),
+    ]);
+
+    await tester.tap(find.byTooltip('التالي'));
+    await tester.pumpAndSettle();
+    expect(find.text('الذكر الثاني'), findsOneWidget);
+
+    await tester.tap(find.text('التصفّح الرأسيّ'));
+    await tester.pumpAndSettle();
+    // في القائمةِ تُعرَض الأذكارُ كلُّها
+    expect(find.text('الذكر الأول'), findsOneWidget);
+    expect(find.text('الذكر الثالث'), findsOneWidget);
+
+    await tester.tap(find.text('صفحةً صفحة'));
+    await tester.pumpAndSettle();
+
+    // ولو عاد المسيّرُ إلى الأولى و`_at` على الثانية لَعُدَّ الذكرُ
+    // المعروضُ بعدّادِ ذكرٍ غيرِه
+    expect(find.text('الذكر الثاني'), findsOneWidget);
+    expect(find.text('الذكر الأول'), findsNothing);
+  });
+
   testWidgets('والمصدرُ والفضلُ ظاهرانِ بين معقوفتَين', (tester) async {
     await pump(tester, [
       dhikr(

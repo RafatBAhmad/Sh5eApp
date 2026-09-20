@@ -84,10 +84,36 @@ class _DhikrItemsScreenState extends State<DhikrItemsScreen> {
     context.read<DhikrProvider>().resetCategory(widget.categoryKey);
   }
 
+  /// **يُسكَت الصوتُ متى فارقنا ذِكرَه.**
+  ///
+  /// وإلّا بقي صوتُ ذكرٍ يُسمَع ونحن في غيره: فزرُّ الصفحةِ التي نحن
+  /// فيها يقول «الاستماع» — إذ `_playing` لذِكرٍ آخر — فلا يجد السامعُ
+  /// ما يُسكِت به ما يسمع. وفي التصفّحِ الرأسيِّ لا زرَّ استماعٍ أصلاً،
+  /// فيبقى الصوتُ لا يُدرَك له مُطفِئ.
+  void _hush() {
+    if (_playing == null) return;
+    _audio?.stop();
+    setState(() => _playing = null);
+  }
+
   void _toggleLayout() {
     _advance?.cancel();
+    _hush();
+    final wasVertical = _vertical;
     setState(() => _vertical = !_vertical);
     DhikrService.instance.saveVerticalPref(_vertical);
+
+    // **والرجوعُ إلى الصفحاتِ يُعيدنا إلى الذكر الذي كنّا عليه.**
+    //
+    // فـ`PageView` يُنزَع من الشجرة في التصفّح الرأسيّ ويُعاد بناؤه عند
+    // الرجوع، وقد يعود مُسيّرُه إلى أوّل صفحةٍ بينما `_at` لا يزال على
+    // موضعنا القديم — فيُعَدّ الذِكرُ المعروضُ بعدّادِ ذكرٍ غيرِه.
+    // فيُلزَم الاثنان أن يتّفقا بعد أن يُبنى.
+    if (!wasVertical) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_pages.hasClients) return;
+      if ((_pages.page ?? 0).round() != _at) _pages.jumpToPage(_at);
+    });
   }
 
   void _go(int to, int count) {
@@ -279,6 +305,10 @@ class _DhikrItemsScreenState extends State<DhikrItemsScreen> {
                   itemCount: items.length,
                   onPageChanged: (i) {
                     _advance?.cancel();
+                    // وهنا مجمعُ كلِّ انتقال: السحبُ باليد، والسهمان،
+                    // والقفزُ من القائمة، والقلبُ بعد تمام العدد — كلُّها
+                    // تمرّ بهذا، فيكفي أن يُسكَت الصوتُ فيه مرّةً واحدة
+                    _hush();
                     setState(() => _at = i);
                   },
                   itemBuilder: (_, i) => _DhikrPage(
