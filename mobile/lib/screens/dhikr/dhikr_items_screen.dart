@@ -162,11 +162,19 @@ class _DhikrItemsScreenState extends State<DhikrItemsScreen> {
     if (index >= items.length - 1) return;
     // مهلةٌ يرى فيها الذاكرُ أنّ عددَه تمّ قبل أن تُقلَب الصفحة — ولو
     // قُلبت في اللحظة نفسها لَشكّ أكمَل أم أخطأ الكبس
+    //
+    // **ويُحفَظ مفتاحُ التالي لا رقمُه.** فالمهلةُ نصفُ ثانيةٍ تكفي
+    // مزامنةً صامتةً أن تُقحم ذكراً أو تُبدّل ترتيباً، فيقع الرقمُ على
+    // غير من قصدناه. وهو حكمُ `_atKey` نفسُه في موضعٍ آخر.
+    final nextKey = items[index + 1].key;
     _advance?.cancel();
     _advance = Timer(const Duration(milliseconds: 550), () {
       if (!mounted || !_pages.hasClients) return;
+      final now = provider.bundle.itemsOf(widget.categoryKey);
+      final to = now.indexWhere((d) => d.key == nextKey);
+      if (to < 0) return;
       _pages.animateToPage(
-        index + 1,
+        to,
         duration: const Duration(milliseconds: 260),
         curve: Curves.easeOut,
       );

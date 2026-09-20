@@ -121,8 +121,11 @@ void main() {
           Dhikr.fromJson({'key': 'a', 'category': 'x', 'audioUrl': url});
 
       expect(at('https://cdn.example.com/a.mp3').hasAudio, isTrue);
-      expect(at('http://cdn.example.com/a.mp3').hasAudio, isTrue);
       expect(at('  https://cdn.example.com/a.mp3  ').hasAudio, isTrue);
+
+      // و`http` المكشوف تمنعه iOS من نفسها، فلا يُعرَض له زرٌّ يسقط
+      // في يد صاحبه على الآيفون وحده
+      expect(at('http://cdn.example.com/a.mp3').hasAudio, isFalse);
 
       // ما يُسلَّم إلى مشغّل المنصّة يُفتَح به ما يدلّ عليه
       expect(at('file:///etc/passwd').hasAudio, isFalse);
