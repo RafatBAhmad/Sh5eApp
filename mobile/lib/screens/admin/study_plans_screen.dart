@@ -1724,22 +1724,34 @@ class _TrackEditorState extends State<_TrackEditor> {
                 else ...[
                   // وحدةُ نقطة البداية — بها يُفهم «يبدأ من ٢»: أهو الجزء
                   // الثاني أم الصفحة الثانية؟
+                  //
+                  // **والسورةُ فيها كالمدى سواء.** وكانت ناقصةً منها،
+                  // والوحدةُ والنمطُ حقلان مستقلّان: فمن اختار السورةَ
+                  // في نمط المدى ثمّ قلَب النمطَ إلى الكمية وجدَ
+                  // مُبدِّلاً لا يُظهر المختارَ فيه — إذ ليس من خياراته
+                  // — فأيَّ الزرّين كبسَ ذهبت سورتُه إلى صفحةٍ أو جزء
+                  // **بلا أن يُقال له إنّ اختيارَه طُرح**.
                   SegmentedButton<String>(
                     segments: const [
                       ButtonSegment(value: 'page', label: Text('يبدأ بصفحة')),
                       ButtonSegment(value: 'part', label: Text('يبدأ بجزء')),
+                      ButtonSegment(value: 'surah', label: Text('يبدأ بسورة')),
                     ],
                     selected: {t.unit},
                     onSelectionChanged: (s) {
                       _fromC.clear();
                       _emit(_current.copyWith(unit: s.first));
+                      if (s.first == 'surah') _loadSurahs();
                     },
                   ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
                       Expanded(
-                          child: _num('يبدأ من ${t.unitLabel}', _fromC)),
+                        child: t.unit == 'surah'
+                            ? _surahField('يبدأ من سورة', _fromC)
+                            : _num('يبدأ من ${t.unitLabel}', _fromC),
+                      ),
                       const SizedBox(width: 8),
                       Expanded(child: _num('كمية الفصل', _amountC)),
                     ],
