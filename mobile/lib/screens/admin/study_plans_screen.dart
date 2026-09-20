@@ -1671,7 +1671,8 @@ class _TrackEditorState extends State<_TrackEditor> {
   /// ولا يُكتفى برقمٍ يُملأ في الحقل صامتاً: الشيخُ يرى «صفحة» فلا
   /// يدري أهي اختيارُه أم حسابُ الآلة، ولا يدري أتسع فصلَه أم تفيض.
   /// فيُقال له الأمران: كم يلزم من لقاء، وأيسعُه فصلُه.
-  Widget _paceNote(({double pace, int meetingsNeeded, bool fits, int term}) c) {
+  Widget _paceNote(
+      ({double pace, int meetingsNeeded, bool fits, int term}) c, PlanTrack t) {
     // والفرقُ يُطرَح من العدد الذي حُسب عليه، لا من العدد الحاضر
     final over = c.fits ? null : (c.meetingsNeeded - c.term);
     final color = c.fits ? AppTheme.primaryColor : AppTheme.errorColor;
@@ -2101,7 +2102,7 @@ class _TrackEditorState extends State<_TrackEditor> {
               ),
               const SizedBox(height: 4),
               if (_computed != null) ...[
-                _paceNote(_computed!),
+                _paceNote(_computed!, t),
                 const SizedBox(height: 6),
               ],
               // النصفُ أوّلُ الخيارات: أقلُّ ما يُطلَب من مبتدئ، ودونَه
