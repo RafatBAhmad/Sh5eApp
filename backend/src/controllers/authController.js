@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const User = require('../models/User');
 const OTP = require('../models/OTP');
 const RefreshToken = require('../models/RefreshToken');
+const TrustedDevice = require('../models/TrustedDevice');
 const Press = require('../models/Press');
 const Institute = require('../models/Institute');
 const { deleteAccount: deleteAccountData } = require('../services/accountDeletion');
@@ -40,6 +41,24 @@ const MAX_DEVICE_TOKENS = Math.max(
  * على حال: يُثقل الوثيقةَ ويُثقل كلَّ إشعارٍ يُرسَل بعده.
  */
 const MAX_TOKEN_LENGTH = 512;
+
+/**
+ * **عمرُ رمز الجهاز المأذون** — ومئةٌ وثمانون يوماً افتراضُه.
+ *
+ * فالغرضُ منه أن يُغني عن كتابة كلمة المرور لمن فتح تطبيقَه بعد أيّام،
+ * فلو قَصُر عاد العطبُ الذي قام لعلاجه. ولا يُترَك بلا أجل: جهازٌ هُجر
+ * يبقى مأذوناً له إلى الأبد، ومن وجده دخل به.
+ *
+ * ويُقوَّم كما يُقوَّم حدُّ رموز الإشعارات: يوماً أدناه، فالسالبُ والصفرُ
+ * يُبطلان البابَ من أصله بلا أن يشتكي أحد.
+ */
+const TRUSTED_DEVICE_DAYS = Math.max(
+  parseInt(process.env.TRUSTED_DEVICE_DAYS) || 180, 1
+);
+/** وحدُّ ما يُحفَظ من أجهزةٍ للحساب الواحد — كحدّ رموز الإشعارات */
+const MAX_TRUSTED_DEVICES = Math.max(
+  parseInt(process.env.MAX_TRUSTED_DEVICES) || 5, 1
+);
 
 /**
  * إنشاء Access Token (قصير المدى)
@@ -118,6 +137,189 @@ const issueTokens = async (req, user) => {
   const ipAddress = req.ip || req.connection.remoteAddress;
   const { token: refreshToken } = await generateRefreshToken(user._id, ipAddress);
   return { accessToken, refreshToken };
+};
+
+/**
+ * **الدخولُ ببصمة الإصبع — رمزٌ للجهاز لا كلمةُ مرورٍ مخزَّنة.**
+ *
+ * جلسةُ المستخدم تنقضي بعد سبعة أيّام من تركها، فيُطلَب منه كتابةُ كلمة
+ * مروره من جديد. والمطلوبُ أن يدخل ببصمته.
+ *
+ * **ولا تُحفَظ كلمةُ المرور في الجهاز لأجل ذلك**: هي واحدةٌ يُعيدها
+ * الناسُ في مواضعَ أخرى، ومن كسر جهازاً بلغها، ولا تُبطَل عن بُعد إلّا
+ * بتغييرها كلِّها. فيُمنَح الجهازُ رمزاً له وحده، يُحفَظ خلف بصمة صاحبه
+ * في Keychain أو EncryptedSharedPreferences.
+ *
+ * **والبصمةُ حارسُ الجهاز لا حجّةٌ عند الخادم**: الخادمُ لا يعلم — ولا
+ * ينبغي أن يُصدّق — أنّ لمساً وقع. إنّما يعلم أنّ الرمزَ الذي أصدره جاءه،
+ * والبصمةُ هي التي فتحت خزانةَ الجهاز عنه. ولو صُدّق العميلُ في دعوى
+ * البصمة لصارت بابَ التفافٍ على المصادقة لا حارساً لها.
+ */
+
+// @desc    إصدارُ رمز جهازٍ مأذونٍ له بالدخول بالبصمة
+// @route   POST /api/auth/devices
+// @access  Private
+exports.enrollTrustedDevice = async (req, res) => {
+  try {
+    // ولصاحب الحساب لا للملفّ الفرعيّ: الدخولُ دخولُ الحساب
+    const ownerId = accountOwnerId(req);
+
+    const token = TrustedDevice.newToken();
+    const expiresAt = new Date(
+      Date.now() + TRUSTED_DEVICE_DAYS * 24 * 60 * 60 * 1000
+    );
+    const name = `${req.body?.name ?? ''}`.trim().slice(0, 60) || 'جهاز';
+    const platform = ['android', 'ios'].includes(req.body?.platform)
+      ? req.body.platform
+      : 'other';
+
+    const device = await TrustedDevice.create({
+      user: ownerId,
+      tokenHash: TrustedDevice.hash(token),
+      name,
+      platform,
+      expiresAt
+    });
+
+    /**
+     * **وما زاد على الحدّ يسقط أقدمُه استعمالاً.**
+     *
+     * فالرموزُ تتراكم كما تراكمت رموزُ الإشعارات حتى بلغت أربعين: يُعاد
+     * تثبيتُ التطبيق فيُصدَر رمزٌ جديد، ويبقى القديمُ مأذوناً له ستّة
+     * أشهر. وكلُّ رمزٍ باقٍ بابُ دخولٍ إلى الحساب.
+     *
+     * ويُبطَل ولا يُمحى: السجلُّ يُقرأ في «أجهزتي» فيُعرَف متى أُبطل.
+     */
+    const live = await TrustedDevice.find({
+      user: ownerId, revokedAt: null, expiresAt: { $gt: new Date() }
+    }).sort({ lastUsedAt: -1, createdAt: -1 }).select('_id').lean();
+    if (live.length > MAX_TRUSTED_DEVICES) {
+      const stale = live.slice(MAX_TRUSTED_DEVICES).map((d) => d._id);
+      await TrustedDevice.updateMany(
+        { _id: { $in: stale } }, { $set: { revokedAt: new Date() } }
+      );
+    }
+
+    logger.info(`Trusted device enrolled for account ${ownerId}`);
+    // **والرمزُ الخامُ يُردّ مرّةً واحدةً ولا يُكتب في مكان** — فالمخزون
+    // جُزاءتُه، ومن قرأ القاعدةَ لم يجد ما يدخل به
+    res.status(201).json({
+      success: true,
+      message: 'فُعِّل الدخول بالبصمة على هذا الجهاز',
+      data: { deviceToken: token, deviceId: device._id, expiresAt }
+    });
+  } catch (error) {
+    logger.error('Error in enrollTrustedDevice:', { error: error.message });
+    res.status(500).json({ success: false, message: 'تعذّر تفعيل الدخول بالبصمة' });
+  }
+};
+
+// @desc    الدخولُ برمز الجهاز (بعد أن تفتحه البصمةُ في الجهاز)
+// @route   POST /api/auth/devices/login
+// @access  Public
+exports.loginWithTrustedDevice = async (req, res) => {
+  try {
+    const raw = `${req.body?.deviceToken ?? ''}`.trim();
+    // **ورمزٌ لا يُعرَف كرمزٍ أُبطل**: لا يُفرَّق بينهما في الردّ، لئلّا
+    // يُعرَف من التفريق أيُّ الرموز كان صحيحاً يوماً
+    const deny = () => res.status(401).json({
+      success: false,
+      code: 'DEVICE_NOT_TRUSTED',
+      message: 'انتهت صلاحية الدخول بالبصمة — ادخل بكلمة السر مرّةً'
+    });
+    if (!raw) return deny();
+
+    const device = await TrustedDevice.findOne({
+      tokenHash: TrustedDevice.hash(raw)
+    });
+    if (!device || !device.isActive()) return deny();
+
+    const user = await User.findById(device.user);
+    // وحسابٌ أُوقف لا يُفتَح برمزٍ قديم
+    if (!user || !user.isActive) return deny();
+
+    device.lastUsedAt = new Date();
+    await device.save();
+
+    const tokens = await issueTokens(req, user);
+    logger.info(`Biometric login for account ${user._id}`);
+    res.status(200).json({
+      success: true,
+      message: 'تم تسجيل الدخول',
+      data: { ...tokens, user: await userPayload(user) }
+    });
+  } catch (error) {
+    logger.error('Error in loginWithTrustedDevice:', { error: error.message });
+    res.status(500).json({ success: false, message: 'تعذّر تسجيل الدخول' });
+  }
+};
+
+// @desc    إبطالُ إذن هذا الجهاز برمزه — لمن أطفأ البصمةَ من جهازه
+// @route   POST /api/auth/devices/revoke-mine
+// @access  Private
+exports.revokeMyTrustedDevice = async (req, res) => {
+  try {
+    /**
+     * وبالرمز لا بالمعرِّف: الجهازُ يحفظ رمزَه ولا يحفظ رقمَ سطره.
+     *
+     * **ويُقيَّد بالحساب مع ذلك**: الرمزُ وحده كافٍ للدلالة، ولكنّ
+     * تقييدَه يمنع أن يُبطِل حاملُ رمزٍ مسروقٍ جهازاً لغير صاحبه.
+     */
+    const raw = `${req.body?.deviceToken ?? ''}`.trim();
+    if (raw) {
+      await TrustedDevice.updateOne(
+        {
+          tokenHash: TrustedDevice.hash(raw),
+          user: accountOwnerId(req),
+          revokedAt: null
+        },
+        { $set: { revokedAt: new Date() } }
+      );
+    }
+    // **ويُردّ النجاحُ على كلّ حال**: الغرضُ أن يُطفأ البابُ، وقد مُحي
+    // الرمزُ من الجهاز قبل النداء. ولو رُدّ خطأٌ لرأى المستخدمُ عطباً
+    // في عمليةٍ تمّت عنده
+    res.status(200).json({ success: true, message: 'أُطفئ الدخول بالبصمة' });
+  } catch (error) {
+    logger.error('Error in revokeMyTrustedDevice:', { error: error.message });
+    res.status(500).json({ success: false, message: 'تعذّر إطفاء الدخول بالبصمة' });
+  }
+};
+
+// @desc    أجهزةُ الحساب المأذون لها
+// @route   GET /api/auth/devices
+// @access  Private
+exports.listTrustedDevices = async (req, res) => {
+  try {
+    const devices = await TrustedDevice.find({
+      user: accountOwnerId(req), revokedAt: null, expiresAt: { $gt: new Date() }
+    }).sort({ lastUsedAt: -1, createdAt: -1 })
+      .select('name platform lastUsedAt createdAt expiresAt').lean();
+    res.status(200).json({ success: true, data: devices });
+  } catch (error) {
+    logger.error('Error in listTrustedDevices:', { error: error.message });
+    res.status(500).json({ success: false, message: 'تعذّر جلب الأجهزة' });
+  }
+};
+
+// @desc    إبطالُ إذن جهاز — للجهاز الضائع، ولمن أطفأ البصمة
+// @route   DELETE /api/auth/devices/:id
+// @access  Private
+exports.revokeTrustedDevice = async (req, res) => {
+  try {
+    // **وبالحساب يُقيَّد لا بالمعرِّف وحده** — وإلّا أبطل أحدُهم أجهزةَ غيره
+    const { modifiedCount } = await TrustedDevice.updateOne(
+      { _id: req.params.id, user: accountOwnerId(req), revokedAt: null },
+      { $set: { revokedAt: new Date() } }
+    );
+    if (modifiedCount === 0) {
+      return res.status(404).json({ success: false, message: 'الجهاز غير موجود' });
+    }
+    res.status(200).json({ success: true, message: 'أُبطل إذن الجهاز' });
+  } catch (error) {
+    logger.error('Error in revokeTrustedDevice:', { error: error.message });
+    res.status(500).json({ success: false, message: 'تعذّر إبطال الجهاز' });
+  }
 };
 
 // @desc    Request OTP for login/register

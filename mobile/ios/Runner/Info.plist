@@ -47,6 +47,8 @@
 	<string>يُستخدم لالتقاط صورة أو تصوير مقطع فيديو لإرساله في محادثات الدار، ولالتقاط صورة الملف الشخصي أو شعار الدار</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>يُستخدم لاختيار صورة الملف الشخصي وشعار الدار وإرسال الصور ومقاطع الفيديو في محادثات الدار</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>لتدخل إلى حسابك ببصمتك أو بوجهك بدل كتابة كلمة السر في كل مرة.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>يُستخدم لتسجيل الملاحظات الصوتية ولتسجيل الصوت مع مقاطع الفيديو داخل محادثات الدار</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>

@@ -1781,6 +1781,74 @@ class _AccountsTabState extends State<_AccountsTab> {
         : '✦ شيخي AI: $seconds ثانية';
   }
 
+  /**
+   * **كلمةُ سرٍّ جديدةٍ لمن نسي كلمتَه.**
+   *
+   * فـ«تغيير كلمة السر» من داخل الحساب يشترط القديمة — وهو شرطٌ في
+   * موضعه (من ترك جهازَه مفتوحاً لحظةً أُخذ حسابُه)، ولكنّه يسدّ البابَ
+   * على الناسي، فلا يبقى له إلّا أن يتواصل مع المطوّر.
+   *
+   * **والقديمةُ لا تُقرأ**: هي مُجزَّأةٌ بـbcrypt لا تُفَكّ. وإنّما
+   * تُكتب جديدةٌ فوقها، **وتُنهى جلساتُه كلُّها** — فهذا بابُ «فقدتُها»،
+   * واحتمالُ أن يكون غيرُ صاحبها قد دخلها قائم.
+   */
+  Future<void> _setPassword(String id, String name) async {
+    final controller = TextEditingController();
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text('كلمة سر جديدة لـ$name'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'تُكتب جديدةٌ بلا سؤالٍ عن القديمة — والقديمةُ لا تُقرأ. '
+              'وتُنهى جلساتُ الحساب كلُّها وأجهزتُه المأذونة بالبصمة، '
+              'فلا يبقى دخولٌ إلّا بالجديدة.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'كلمة السر الجديدة',
+                helperText: '6 أحرف على الأقل — أبلِغْه بها ليُغيّرها',
+                helperMaxLines: 2,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('تعيين')),
+        ],
+      ),
+    );
+    final value = controller.text;
+    controller.dispose();
+    if (go != true || !mounted) return;
+
+    if (value.length < 6) {
+      showAppSnackBar(context, 'كلمة السر 6 أحرف على الأقل', isError: true);
+      return;
+    }
+    final provider = context.read<DeveloperProvider>();
+    final err = await provider.setAccountPassword(id, value);
+    if (!mounted) return;
+    showAppSnackBar(
+      context,
+      err ?? 'عُيّنت كلمةُ سرٍّ جديدة لـ$name — وأُنهيت جلساتُه',
+      isError: err != null,
+    );
+  }
+
   Future<void> _act(
       Map<String, dynamic> user, String action) async {
     final provider = context.read<DeveloperProvider>();
@@ -1791,6 +1859,9 @@ class _AccountsTabState extends State<_AccountsTab> {
     String? err;
 
     switch (action) {
+      case 'set-password':
+        await _setPassword(id, name);
+        return;
       case 'freeze':
         if (!await _ask('تجميد الحساب',
             'لن يستطيع «$name» الدخول حتى تفكّ التجميد. بياناته تبقى كما هي.')) {
@@ -2024,6 +2095,19 @@ class _AccountsTabState extends State<_AccountsTab> {
                                           color: AppTheme.accentColor),
                                       SizedBox(width: 8),
                                       Text('منح رصيد شيخي AI'),
+                                    ]),
+                                  ),
+                                  // **ومن نسي كلمةَ سره**: تُعيَّن له
+                                  // جديدةٌ بلا القديمة — وهي لا تُقرأ
+                                  // ولا تُردّ، إنّما تُكتب فوقها
+                                  const PopupMenuItem(
+                                    value: 'set-password',
+                                    child: Row(children: [
+                                      Icon(Icons.key_outlined,
+                                          size: 20,
+                                          color: AppTheme.primaryColor),
+                                      SizedBox(width: 8),
+                                      Text('تعيين كلمة سر جديدة'),
                                     ]),
                                   ),
                                   // وما سواه لا يُوجَّه إلى مطوّرٍ: لا
