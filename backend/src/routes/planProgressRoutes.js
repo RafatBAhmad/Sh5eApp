@@ -4,6 +4,7 @@ const { param, body } = require('express-validator');
 const validate = require('../middlewares/validate');
 const {
   previewSchedule,
+  suggestPace,
   assignPlan,
   getStudentProgress,
   getMeetings,
@@ -48,6 +49,32 @@ router.post(
   ],
   validate,
   previewSchedule
+);
+
+// كميةُ اللقاء المحسوبة — تُملأ بها الاستمارةُ تلقائياً، ولا تكتب شيئاً
+router.post(
+  '/pace',
+  authorize('super_admin', 'admin', 'teacher'),
+  [
+    body('unit').optional().isIn(['page', 'part', 'surah'])
+      .withMessage('وحدة غير معروفة'),
+    body('from').isInt({ min: 1 }).withMessage('البداية مطلوبة'),
+    body('to').isInt({ min: 1 }).withMessage('النهاية مطلوبة'),
+    body('testsPerPart').optional().isInt({ min: 0, max: 10 })
+      .withMessage('اختبارات الجزء من صفر إلى عشرة'),
+    body('meetings').isInt({ min: 1 })
+      .withMessage('عدد اللقاءات مطلوب (١ فأكثر)'),
+    body('maxPace').optional().isFloat({ min: 0.5, max: 20 })
+      .custom((v) => Number.isInteger(Number(v) * 2))
+      .withMessage('السقف أنصافُ صفحاتٍ من نصفٍ إلى عشرين'),
+    // سلَّمُ الشاشة: ما تعرضه من كمياتٍ لا غير
+    body('allowed').optional().isArray({ max: 64 })
+      .withMessage('سلّم الكميات قائمةٌ لا تزيد على أربعٍ وستين'),
+    body('allowed.*').isFloat({ min: 0.5, max: 20 })
+      .withMessage('كمياتُ السلّم من نصفٍ إلى عشرين')
+  ],
+  validate,
+  suggestPace
 );
 
 router.post(

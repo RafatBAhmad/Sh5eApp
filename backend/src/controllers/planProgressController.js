@@ -23,6 +23,7 @@ const {
   partFirstPage,
   partLastPage,
   toPageRange,
+  paceFor,
   UNIT_MAX
 } = require('../utils/planSchedule');
 
@@ -459,6 +460,30 @@ const configFor = async (plan, track, studentId, cache) => {
     };
   }
 
+  /**
+   * **والاتجاهُ يُستنبَط للمدَويّ كما يُستنبَط للكمّيّ.**
+   *
+   * وكان يُستنبَط في الكمّيّ وحده، ولا يبلغ `generateSchedule` أصلاً
+   * — فهي لا تقبله. فطالبٌ حفظ ٣٠ و٢٩ ومدى خطّته [٥٢٢‑٥٦١] كان يُساق
+   * صاعداً من ٥٢٢، وهو **لا يحفظ هكذا**: يُكمل جزأه الثامن والعشرين
+   * أوّلاً (٥٤٢→٥٦١) ثمّ ينزل إلى السابع والعشرين.
+   */
+  /**
+   * **ولا يُسأل عن محفوظه إلّا حيث يُنتفَع بالجواب.**
+   *
+   * ويُنتفَع به في اثنتين: أن يُستنبَط منه الاتجاه، أو أن يُبدَأ من
+   * موضعه. فخطّةٌ قديمةٌ كُتب فيها الاتجاهُ صريحاً وتبدأ من نقطتها:
+   * لا حاجةَ بها إليه، و`directionFor` تطرحه أصلاً — فكان يُقرأ من
+   * قاعدة البيانات لكلِّ طالبٍ في الحلقة ثمّ يُرمى.
+   *
+   * وكان مشروطاً قبل هذا العمل، فوسّعتُه لأجل الاتجاه وحدَه.
+   */
+  const explicit = cfg.direction === 'asc' || cfg.direction === 'desc';
+  const found = (explicit && cfg.startFrom !== 'student')
+    ? { last: null, parts: [] }
+    : await cachedLastPage(plan.institute, studentId, cache);
+  const direction = directionFor(cfg, found.parts);
+
   const out = {
     unit: cfg.unit || 'page',
     from: cfg.from,
@@ -466,6 +491,7 @@ const configFor = async (plan, track, studentId, cache) => {
     pagesPerMeeting: cfg.pagesPerMeeting || 1,
     testsPerPart: cfg.testsPerPart == null ? 4 : cfg.testsPerPart,
     meetings: cfg.meetings || null,
+    direction,
     /**
      * **ويُحفَظ القصدُ هنا كما يُحفَظ في النمط الكمّي.**
      *
@@ -480,22 +506,72 @@ const configFor = async (plan, track, studentId, cache) => {
   // «من موضع كل طالب»: يُستأنف من موضعه هو، فمن دخل متأخراً لا يُرمى في
   // وسط الجدول ولا يُعاد إلى ما حفظه
   if (cfg.startFrom === 'student') {
-    const found = await cachedLastPage(plan.institute, studentId, cache);
-    const direction = directionFor(cfg, found.parts);
     // والمراجعةُ من محفوظه لا ممّا هو فيه — كما في النمط الكمّي
     const owned = track === 'review'
       ? memorizedSpan(found.parts, direction)
       : null;
     const start = owned ? owned.firstPage : nextPageFrom(found, direction);
     if (start) {
+      const planSpan = spanOf(cfg.unit, cfg.from, cfg.to);
       out.unit = 'page';
       out.from = start;
+
+      /**
+       * **وفي النازل لا يكون موضعُ الطالب بدايةَ المدى بل سقفَه.**
+       *
+       * فالمولِّد يزور الأجزاء من أعلاها إلى أدناها، ويصعد داخل كلِّ
+       * جزء. فمن كان عند ٥٤٢ يُكمل جزأه إلى ٥٦١ ثمّ ينزل — فسقفُ مداه
+       * آخرُ جزئه هو، وقاعُه ما وضعته الخطة.
+       *
+       * ولو تُرك موضعُه بدايةً لَبدأ المولّدُ من أعلى ما وضعته الخطة —
+       * وقد يكون جزءاً حفظه أصلاً.
+       */
+      if (direction === 'desc') {
+        out.to = partLastPage(partOfPage(start));
+        if (planSpan) {
+          /**
+           * **ولا يتجاوز موضعُ الطالب ما وضعته الخطة.**
+           *
+           * فموضعُه يُقاس من محفوظه المسجَّل في الدار كلِّها، لا من
+           * هذه الخطة. فطالبٌ حفظ الثلاثين وحدَه وخطّتُه في ٢٧-٢٨:
+           * موضعُه التاسعُ والعشرون، وسقفُ جزئه ٥٨١ — **فيتّسع المدى
+           * إلى جزءٍ لم تطلبه الخطةُ قطّ** ويُسمَّع صامتاً.
+           *
+           * والصاعدُ يَقيه هذا بأنّ `from > to` فيُردّ `null`، وكان
+           * النازلُ يَتّسع بلا حارس — وهو شرٌّ من الردّ فارغاً.
+           */
+          /**
+           * **ولا يُقصّ بسقفٍ لم تكتبه الخطة.**
+           *
+           * فـ`to` خالٍ مقبولٌ معناه «إلى آخر المصحف»، و`spanOf` تردُّ
+           * لمدىً بلا سقفٍ **سقفَ قاعِه** (من الجزء ١ بلا سقف: ١-٢١).
+           * فكان يُقصّ به بلا شرط، فيخرج لطالبٍ في الجزء ٢٨ جدولُ
+           * ٢١ صفحةً من أوّل المصحف — وقد أُسقط سبعةٌ وعشرون جزءاً
+           * صامتاً.
+           */
+          if (cfg.to != null) out.to = Math.min(out.to, planSpan.lastPage);
+
+          /**
+           * **ومن نزل دون قاع الخطة فقد أتمّ ما طلبته — فلا جدولَ له.**
+           *
+           * فطالبٌ حفظ ٣٠ و٢٩ و٢٨ و٢٧ وخطّتُه في ٢٧-٢٨: موضعُه
+           * السادسُ والعشرون، وهو خارجَ الخطة من تحتها. وكان يُقصّ
+           * سقفُه إلى ٥٢١ ثمّ يُقصّ قاعُه إليه، فيخرج **جدولُ صفحةٍ
+           * واحدةٍ في الجزء السادس والعشرين** — جزءٍ لم تذكره الخطةُ
+           * قطّ، ولا يُدرى من أين جاء.
+           *
+           * والصاعدُ يَرُدّ في نظيرها فارغاً بحارس `from > to`.
+           */
+          if (out.to < planSpan.firstPage) return null;
+          out.from = planSpan.firstPage;
+        }
+      }
       // المدى الأعلى يبقى كما وضعته الخطة، ويُترجَم إلى صفحاتٍ بوحدته.
       //
       // **وكان يُترجَم للجزء وحدَه**، فبقي رقمُ السورة سورةً بإزاء
       // بدايةٍ صارت صفحة: طالبٌ عند ٤٠٠ ومدىً إلى «١١٤» فيقع
       // `from > to` فيُردّ `null` — **جدولٌ لا يُولَّد ولا يُقال لِمَ**.
-      if (cfg.unit && cfg.unit !== 'page') {
+      if (direction !== 'desc' && cfg.unit && cfg.unit !== 'page') {
         // **وتُترجَم دائماً لا عند الإمكان**: البدايةُ صارت صفحةً
         // أعلاه، فلو بقيت النهايةُ بوحدتها قِيسَ مدىً بمكيالَين.
         // وبلا نهايةٍ مكتوبة يبلغ المدى آخرَ المصحف — كما كان للجزء
@@ -511,6 +587,25 @@ const configFor = async (plan, track, studentId, cache) => {
         });
         const end = seq[seq.length - 1];
         if (Number.isInteger(end)) out.to = Math.max(out.from, end);
+
+        /**
+         * **وسقفُ الخطةِ يعلو سقفَ المحفوظ — وكان هذا السطرُ ينسخه.**
+         *
+         * فالمراجعةُ محدودةٌ بحدَّين لا بحدٍّ واحد: آخرِ ما حفظ الطالب،
+         * وآخرِ ما طلبته الخطة. وهذا الموضعُ يكتب الأوّلَ فوق الثاني،
+         * فيمضي الجدولُ إلى ما لم تطلبه الخطة.
+         *
+         * فطالبٌ حفظ الثلاثين والتاسعَ والعشرين ومراجعتُه في ٢٧-٢٨
+         * (٥٢٢-٥٦١): يقف قيدُ النازل بسقفه عند ٥٦١، ثمّ يجيء هذا
+         * فيرفعه إلى ٥٨١ — **فيدخل التاسعُ والعشرون ولم يُطلَب**. وهي
+         * العلّةُ عينُها التي قام لها القيد، دخلت من باب المراجعة.
+         *
+         * ولا يُقيَّد إلّا حيث كتبت الخطةُ سقفاً: خطّةٌ بلا `to` تبلغ
+         * آخرَ المصحف، ولو قِيست بـ`spanOf` لَانحدر سقفُها إلى قاعها.
+         */
+        if (planSpan && cfg.to != null) {
+          out.to = Math.min(out.to, planSpan.lastPage);
+        }
       }
       if (out.from > out.to) return null;
     }
@@ -522,6 +617,54 @@ const configFor = async (plan, track, studentId, cache) => {
  * ويُفتحان للاختبار وحدهما: القصدُ المحفوظ وحكمُ «لا موضعَ له» حسابان
  * خالصان، وسَوقُهما عبر الإسناد كلِّه يقتضي قاعدةَ بيانات.
  */
+/**
+ * **كم صفحةً في اللقاء ليبلغ الطالبُ آخرَ المدى مع آخرِ لقاء؟**
+ *
+ * يُسأل عنه من الاستمارة كلّما تبدّل المدى أو الاختبارات أو لقاءاتُ
+ * الفصل، فيُملأ الحقلُ تلقائياً — وللشيخ أن يختار غيرَه.
+ *
+ * **ويُحسَب هنا لا في الهاتف**: كتلُ الاختبارات تتبع حدودَ الأجزاء،
+ * والأجزاءُ متفاوتة (الأوّل إحدى وعشرون صفحةً والسابع تسع عشرة).
+ * وجدولُها في الخادم لا يُكرَّر في التطبيق — وهو الأصلُ نفسُه الذي
+ * جرى عليه جدولُ السور.
+ */
+exports.suggestPace = async (req, res) => {
+  try {
+    const b = req.body || {};
+    const got = paceFor({
+      unit: b.unit,
+      from: b.from,
+      to: b.to,
+      testsPerPart: b.testsPerPart == null ? 4 : Number(b.testsPerPart),
+      meetings: b.meetings,
+      // سلَّمُ الشاشة نفسُه — فلا يُقترَح ما لا يُعرَض له خيار. وكان
+      // سقفاً وحدَه، والسلَّمُ متفاوتُ الدرجات فوق الخمسة (٦ و٨ و١٠
+      // و١٥ و٢٠)، فكان يُردّ سبعةٌ أو أحدَ عشرَ ولا خيارَ لهما
+      allowed: Array.isArray(b.allowed) ? b.allowed : undefined,
+      maxPace: b.maxPace
+    });
+    if (!got) {
+      /**
+       * واللقاءاتُ مُتحقَّقٌ منها في الطريق (عددٌ صحيحٌ ١ فأكثر)، فلا
+       * يبلغ هذا الموضعَ إلّا مدىً لا يصحّ — وأكثرُه مقلوب. فلا يُقال
+       * للشيخ «حدّد اللقاءات» وقد حدّدها.
+       */
+      return res.status(400).json({
+        success: false,
+        message: 'المدى غير صحيح: ابدأ من الأدنى وانتهِ إلى الأعلى'
+      });
+    }
+    // و`fits` صريحةٌ لا تُستنبَط: الشاشةُ تقولها للشيخ بلفظها
+    res.json({
+      success: true,
+      data: { ...got, fits: got.meetingsNeeded <= Math.trunc(Number(b.meetings)) }
+    });
+  } catch (error) {
+    logger.error('Error in suggestPace:', { error: error.message });
+    res.status(500).json({ success: false, message: 'تعذّر حساب الكمية' });
+  }
+};
+
 exports.__spanOf = spanOf;
 exports.__configFor = configFor;
 exports.__startedBlind = startedBlind;
@@ -618,7 +761,10 @@ exports.previewSchedule = async (req, res) => {
       to: Number(b.to),
       pagesPerMeeting: Number(b.pagesPerMeeting) || 1,
       testsPerPart: b.testsPerPart == null ? 4 : Number(b.testsPerPart),
-      meetings: b.meetings ? Number(b.meetings) : null
+      meetings: b.meetings ? Number(b.meetings) : null,
+      // **والمعاينةُ تُري ما يقع**: لو سقط الاتجاهُ هنا لَأرت صاعداً
+      // وأُسنِد نازلٌ — وهو ما يُحذَّر منه في هذا الموضع نفسِه
+      direction: b.direction === 'desc' ? 'desc' : 'asc'
     });
     if (result.items.length === 0) {
       return res.status(400).json({
@@ -1388,21 +1534,44 @@ exports.regenerate = async (req, res) => {
 
     // من أين يُستأنف: بعد آخر صفحةٍ جديدة نُفِّذت، وإلا من أول ما بقي
     const doneNew = kept.filter((i) => i.type === 'new' && i.status === 'done');
+    const pageOf = (i) => i.newFromPage || i.fromPage;
     const resumeFrom = doneNew.length
       ? Math.max(...doneNew.map((i) => i.newToPage || i.toPage)) + 1
-      : Math.min(...pending.map((i) => i.newFromPage || i.fromPage));
+      : Math.min(...pending.map(pageOf));
 
     const old = progress.config || {};
+
+    /**
+     * **والنازلُ لا يُستأنَف بـ«آخرُ ما تمّ + ١».**
+     *
+     * فترتيبُ زيارته ليس ترتيبَ الأرقام: من كان في الجزء ٢٨ وأتمّ ٥٥٠
+     * بقي عليه ٥٥١-٥٦١ **ثمّ الجزءُ ٢٧ كلُّه**. فلو رُفع قاعُ المدى
+     * إلى ٥٥١ سقط الجزءُ ٢٧ صامتاً؛ ولو أُتمّ الجزءُ ٢٨ كلُّه صار
+     * القاعُ ٥٦٢ فوق السقف ٥٦١، **فقيل «لا صفحات باقية» وجزءٌ كاملٌ
+     * لم يُجدوَل بعد**.
+     *
+     * فيُقرأ المتبقّي من اللقاءات الباقية نفسِها — وهي مرتَّبةٌ بترتيب
+     * الزيارة: قاعُه أدنى صفحةٍ فيها، وبدؤه صفحةُ أوّلِها، وسقفُه آخرُ
+     * الجزء الذي هو فيه.
+     */
+    const descend = old.direction === 'desc';
+    const pendingPages = pending.map(pageOf).filter(Number.isInteger);
+    const descResume = descend && pendingPages.length
+      && Number.isInteger(pageOf(pending[0]))
+      ? pageOf(pending[0])
+      : null;
     const cfg = {
       unit: 'page',
-      from: resumeFrom,
+      from: descResume != null ? Math.min(...pendingPages) : resumeFrom,
       to: Number(req.body.to) || Number(old.toPage) || Number(old.to) || 604,
       // نصفاً نصفاً لا بتراً: `trunc` كانت تُسقط النصفَ فتعود صفحة
       pagesPerMeeting: halfSteps(req.body.pagesPerMeeting, old.pagesPerMeeting),
       testsPerPart: req.body.testsPerPart == null
         ? (old.testsPerPart == null ? 4 : old.testsPerPart)
         : Math.max(0, Math.trunc(Number(req.body.testsPerPart))),
-      meetings: req.body.meetings ? Number(req.body.meetings) : null
+      meetings: req.body.meetings ? Number(req.body.meetings) : null,
+      // واتجاهُ الجدول محفوظٌ في إعداده — فلا يُقلَب صاعداً بإعادة توليده
+      direction: old.direction === 'desc' ? 'desc' : 'asc'
     };
 
     // المدى الأعلى القديم قد يُدخَل بالجزء أو بالسورة — يُحوَّل مرةً
@@ -1412,11 +1581,17 @@ exports.regenerate = async (req, res) => {
       const whole = UNIT_MAX[old.unit] || 604;
       cfg.to = spanOf(old.unit, 1, Number(old.to) || whole).lastPage;
     }
+    // وسقفُ النازل آخرُ الجزء الذي فيه أوّلُ الباقي — لا سقفُ الخطة،
+    // إذ ما فوقه قد زِير وتمّ
+    if (descResume != null) {
+      cfg.to = Math.min(cfg.to, partLastPage(partOfPage(descResume)));
+    }
     if (cfg.from > cfg.to) {
       return res.status(400).json({ success: false, message: 'لا صفحات باقية في المدى' });
     }
 
-    const { items } = generateSchedule(cfg);
+    // والمُستأنَفُ يُمرَّر ولا يُحفَظ: موضعٌ عارضٌ لهذه التولِيدة وحدَها
+    const { items } = generateSchedule({ ...cfg, resumeFrom: descResume });
     if (items.length === 0) {
       return res.status(400).json({
         success: false,

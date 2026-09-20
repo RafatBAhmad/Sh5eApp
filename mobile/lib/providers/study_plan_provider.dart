@@ -377,6 +377,45 @@ class StudyPlanProvider with ChangeNotifier {
   ///
   /// و[meetings] يُمرَّر في النمط الكمّي: عددُ لقاءات الفصل يأتي من خطة
   /// الحلقة لا من المسار، فيُعطى صراحةً حتى تُري المعاينةُ ما سيقع فعلاً.
+  /// **كم صفحةً في اللقاء ليبلغ الطالبُ آخرَ المدى مع آخرِ لقاء؟**
+  ///
+  /// ويُحسَب في الخادم لا هنا: كتلُ الاختبارات تتبع حدودَ الأجزاء،
+  /// والأجزاءُ متفاوتة — وجدولُها لا يُكرَّر في التطبيق.
+  ///
+  /// و`fits` تقول أيسعُ الفصلُ ذلك بأوسع مكيال، فإن لم يسعه عُرض
+  /// للشيخ كم لقاءً يلزمه.
+  Future<({double pace, int meetingsNeeded, bool fits})?> suggestPace({
+    required String unit,
+    required int from,
+    required int to,
+    required int testsPerPart,
+    required int meetings,
+    required List<double> allowed,
+  }) async {
+    try {
+      final res = await _api.post('/plan-progress/pace', {
+        'unit': unit,
+        'from': from,
+        'to': to,
+        'testsPerPart': testsPerPart,
+        'meetings': meetings,
+        // **سلَّمُ الشاشة نفسُه** — فلا يُقترَح ما لا يُعرَض له خيار.
+        // وكان يُرسَل سقفُه وحدَه، والسلَّمُ متفاوتُ الدرجات فوق
+        // الخمسة، فكان يُردّ ما بين درجتين فلا يُوافقه خيارٌ معروض
+        'allowed': allowed,
+      }, requiresAuth: true);
+      if (res['success'] != true) return null;
+      final d = res['data'];
+      final pace = (d?['pagesPerMeeting'] as num?)?.toDouble();
+      final need = (d?['meetingsNeeded'] as num?)?.toInt();
+      if (pace == null || need == null) return null;
+      return (pace: pace, meetingsNeeded: need, fits: d['fits'] == true);
+    } catch (_) {
+      // اقتراحٌ لا إلزام: تعذّرُه يُبقي ما اختاره الشيخُ بيده
+      return null;
+    }
+  }
+
   Future<List<PlanItem>?> previewSchedule(PlanTrack track,
       {int? meetings}) async {
     _error = null;
@@ -407,6 +446,13 @@ class StudyPlanProvider with ChangeNotifier {
               'pagesPerMeeting': track.pagesPerMeeting,
               'testsPerPart': track.testsPerPart,
               if (track.meetings != null) 'meetings': track.meetings,
+              // **والاتجاهُ يُرسَل في النمطين لا في الكمّيّ وحدَه.**
+              //
+              // فالمعاينةُ تُري ما يقع، والجدولُ النازلُ يبدأ من أعلى
+              // الأجزاء. وخطّةٌ قديمةٌ كُتب فيها الاتجاهُ صريحاً كان
+              // يُسنَد نازلاً وتُعرَض معاينتُه صاعدة — **فيرى الشيخُ
+              // غيرَ ما يقع**
+              'direction': track.direction,
             };
       final res =
           await _api.post('/plan-progress/preview', body, requiresAuth: true);

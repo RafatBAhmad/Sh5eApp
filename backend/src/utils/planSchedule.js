@@ -35,6 +35,20 @@ const PART_START_PAGE = [
  */
 const UNIT_MAX = Object.freeze({ page: LAST_PAGE, part: 30, surah: 114 });
 
+/**
+ * **حدّا الكمية في اللقاء** — نصفُ صفحةٍ إلى عشرين.
+ *
+ * ودونَ النصف لا يُقبَل: ثلثُ صفحةٍ لا يراه الطالبُ في مصحفه ولا
+ * يُقال في الدرس. وفوقَ العشرين لا معنى له: العشرون جزءٌ كامل — وقد
+ * تزيد الأجزاءُ وتنقص (من تسعَ عشرةَ إلى ثلاثٍ وعشرين) فيقع الحدُّ
+ * في وسطها، ومن أراد جزءاً بعينه فاللقاءُ يسعه بالمكيال الأوسع.
+ *
+ * وتُكتب هنا لا في كلِّ قارئ — والمسارُ الواحد قد يُضيّق سقفَه
+ * (الحفظُ خمسٌ) فيُمرّره إلى `paceFor`.
+ */
+const MIN_PACE = 0.5;
+const MAX_PACE = 20;
+
 /** أول صفحة في الجزء [n] (١-٣٠) */
 const partFirstPage = (n) => PART_START_PAGE[n - 1];
 
@@ -141,7 +155,9 @@ function generateSchedule({
   to,
   pagesPerMeeting = 1,
   testsPerPart = 4,
-  meetings = null
+  meetings = null,
+  direction = 'asc',
+  resumeFrom = null
 } = {}) {
   const range = toPageRange({ unit, from, to });
   if (!range) return { items: [], totalPages: 0, truncated: false };
@@ -167,7 +183,32 @@ function generateSchedule({
 
   const { firstPage, lastPage } = range;
   const items = [];
-  const total = lastPage - firstPage + 1;
+
+  /**
+   * **مُستأنَفٌ داخلَ أوّلِ جزءٍ يُزار** — وللنازل قامت.
+   *
+   * فالصاعدُ يُستأنَف بأن يُرفَع قاعُ المدى: من أتمّ إلى ٥٥٠ يُولَّد له
+   * من ٥٥١. والنازلُ لا يُستأنَف كذلك، إذ ترتيبُ زيارته ليس ترتيبَ
+   * الأرقام: من كان في الجزء ٢٨ وأتمّ ٥٥٠ بقي عليه ٥٥١-٥٦١ **ثمّ
+   * الجزءُ ٢٧ كلُّه** — فلو رُفع قاعُ المدى إلى ٥٥١ سقط الجزءُ ٢٧
+   * صامتاً، ولو أُتمّ الجزءُ ٢٨ كلُّه صار القاعُ فوق السقف فقيل «لا
+   * صفحات باقية» وجزءٌ كاملٌ لم يُجدوَل بعد.
+   *
+   * فالقاعُ يبقى قاعَ الخطة، ويُرفَع البدءُ **في أوّل جزءٍ يُزار وحدَه**.
+   *
+   * ولا يُعمَل به في الصاعد: قاعُ مداه هو مُستأنَفُه، فلا حاجةَ به
+   * ولا معنى لرفعِ بدءٍ فوق آخرِ أوّلِ جزء.
+   */
+  const resume = Math.trunc(Number(resumeFrom));
+  let skipTo = direction === 'desc'
+    && Number.isFinite(resume) && resume > firstPage && resume <= lastPage
+    ? resume
+    : null;
+
+  const total = lastPage - firstPage + 1
+    - (skipTo
+      ? Math.max(0, skipTo - Math.max(firstPage, partFirstPage(partOfPage(lastPage))))
+      : 0);
   let stopped = false;
 
   const push = (item) => {
@@ -179,13 +220,29 @@ function generateSchedule({
     return true;
   };
 
-  // نمضي جزءاً جزءاً: حدّ الجزء هو ما يرجع إليه الاختبار وما تُستأنف عنده
-  // أرقام الاختبارات، فلكلّ جزءٍ اختباراته الأربعة لا أكثر
-  let partNo = partOfPage(firstPage);
-  while (partNo <= 30 && !stopped) {
-    const partStart = Math.max(partFirstPage(partNo), firstPage);
+  /**
+   * نمضي جزءاً جزءاً: حدّ الجزء هو ما يرجع إليه الاختبار وما تُستأنف
+   * عنده أرقامُ الاختبارات، فلكلّ جزءٍ اختباراته الأربعة لا أكثر.
+   *
+   * **والنازلُ ليس عكسَ الصاعد**: صاعدٌ داخل الجزء، نازلٌ بين الأجزاء.
+   * فمن حفظ ٣٠ و٢٩ ومدى خطّته [٥٢٢‑٥٦١] يبدأ من ٥٤٢ (أوّلِ الجزء ٢٨)
+   * فيمضي إلى ٥٦١، **ثمّ يرجع إلى ٥٢٢** (أوّلِ الجزء ٢٧) فيمضي إلى
+   * ٥٤١. ولا يُكتَب المدى معكوساً: يُكتَب كما يُكتَب كلُّ مدىً —
+   * الأصغرُ فالأكبر — والاتجاهُ يُستنبَط من محفوظ الطالب.
+   *
+   * وكلُّ ما يتبدّل هنا **ترتيبُ زيارة الأجزاء**: كتلُ الاختبارات
+   * وحدودُها وتراكمُ التسميع داخل الجزء لا يمسُّها شيء.
+   */
+  const desc = direction === 'desc';
+  let partNo = desc ? partOfPage(lastPage) : partOfPage(firstPage);
+  while (partNo >= 1 && partNo <= 30 && !stopped) {
+    // والمُستأنَفُ يرفع البدءَ في أوّل جزءٍ يُزار، ثمّ يسقط أثرُه
+    const partStart = Math.max(
+      partFirstPage(partNo), firstPage, skipTo || 0
+    );
+    skipTo = null;
     const partEnd = Math.min(partLastPage(partNo), lastPage);
-    if (partStart > lastPage) break;
+    if (desc ? partEnd < firstPage : partStart > lastPage) break;
 
     const partPages = partEnd - partStart + 1;
 
@@ -256,7 +313,7 @@ function generateSchedule({
       }
     }
 
-    partNo += 1;
+    partNo += desc ? -1 : 1;
   }
 
   return { items, totalPages: total, truncated: stopped };
@@ -332,8 +389,84 @@ function cycleVessel(seq) {
   return seq.slice();
 }
 
+/**
+ * **سُلَّمُ الكميات التي تُجرَّب — وهو ما تعرضه الشاشةُ لا غير.**
+ *
+ * ولا يُقترَح ما لا يُعرَض: شاشةُ الخطة تعرض كمياتٍ معدودةً في صفٍّ من
+ * الخيارات، والسلَّمُ فيها **مُتفاوتُ الدرجات**: أنصافٌ إلى الخمسة، ثمّ
+ * ٦ و٨ و١٠ و١٥ و٢٠ في المراجعة. فلو بحث الحسابُ نصفاً نصفاً لَردَّ
+ * سبعةً أو أحدَ عشرَ — **فتُكتَب في الخطة ولا يُوافقها خيارٌ معروض**،
+ * فينظر الشيخُ إلى صفِّ الخيارات فلا يرى شيئاً مختاراً ولا يدري لِمَ.
+ *
+ * فيُمرَّر السلَّمُ من الشاشة نفسِها، فلا يُكتَب في موضعين ولا يفترقان.
+ * ومن لم يُمرِّره فأنصافٌ إلى سقفه — وهو الأصلُ القديم.
+ *
+ * @param {number[]} [allowed] سلَّمُ الشاشة
+ * @param {number} [maxPace] سقفٌ يُعمَل به حين لا سلَّم
+ */
+function paceLadder(allowed, maxPace) {
+  if (Array.isArray(allowed)) {
+    const clean = [...new Set(allowed.map(Number))]
+      .filter((n) => Number.isFinite(n) && n >= MIN_PACE && n <= MAX_PACE)
+      .sort((a, b) => a - b);
+    // والسلَّمُ الفاسدُ بجملته يعود إلى الأنصاف، ولا يُردّ الحسابُ فارغاً
+    if (clean.length) return clean;
+  }
+  const ceiling = Math.min(
+    MAX_PACE,
+    Math.max(MIN_PACE, Number(maxPace) || MAX_PACE)
+  );
+  const out = [];
+  for (let half = MIN_PACE * 2; half <= ceiling * 2; half += 1) {
+    out.push(half / 2);
+  }
+  return out;
+}
+
+/**
+ * **الكميةُ في اللقاء التي يبلغ بها الطالبُ آخرَ المدى مع آخرِ لقاء.**
+ *
+ * قال صاحبُ الدار: «يقسم المادة المطلوبة على عدد اللقاءات». وظاهرُ
+ * القسمة `صفحات ÷ لقاءات`، **وهو خطأ**: الاختباراتُ لقاءاتٌ أيضاً ولا
+ * مقرَّرَ جديدَ فيها. فجزءٌ من عشرين صفحةً بأربعة اختبارات يحتاج
+ * أربعةً وعشرين لقاءً لا عشرين — فمن قسم على العشرين خرج جدولُه أطولَ
+ * من فصله بمقدار اختباراته، **ويظهر ذلك بعد فوات الفصل لا قبله**.
+ *
+ * ولا يُحسَب ذلك بصيغةٍ تقريبية: كتلُ الاختبارات تتبع حدودَ الأجزاء،
+ * والأجزاءُ متفاوتة. فيُجرَّب المكيالُ نفسُه الذي يُبنى به الجدول —
+ * نصفاً فنصفاً — ويُؤخذ **أصغرُ كميةٍ يسعها الفصل**: أصغرُها أرفقُ
+ * بالطالب، وما دونها يفيض عن الفصل.
+ *
+ * @returns {{pagesPerMeeting:number, meetingsNeeded:number}|null}
+ *   و`null` لمدىً لا يصحّ أو لقاءاتٍ لا تُعقَل
+ */
+function paceFor({
+  unit, from, to, testsPerPart = 4, meetings, maxPace = MAX_PACE, allowed
+} = {}) {
+  const range = toPageRange({ unit, from, to });
+  const cap = Math.trunc(Number(meetings));
+  if (!range || !Number.isFinite(cap) || cap < 1) return null;
+
+  const tries = paceLadder(allowed, maxPace);
+
+  let fallback = null;
+  for (const step of tries) {
+    const r = generateSchedule({
+      unit, from, to, pagesPerMeeting: step, testsPerPart, meetings: null
+    });
+    if (r.items.length === 0) continue;
+    fallback = { pagesPerMeeting: step, meetingsNeeded: r.items.length };
+    if (r.items.length <= cap) return fallback;
+  }
+  // ولو لم يسعه الفصلُ بأوسع مكيال رُدَّ أوسعُه: يُقال للشيخ إنّه لا
+  // يكفي، ولا يُترك بلا رقم
+  return fallback;
+}
+
 module.exports = {
   generateSchedule,
+  paceFor,
+  paceLadder,
   cycleVessel,
   pageSequence,
   cycleSequence,
