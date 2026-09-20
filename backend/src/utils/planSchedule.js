@@ -153,7 +153,8 @@ function generateSchedule({
   to,
   pagesPerMeeting = 1,
   testsPerPart = 4,
-  meetings = null
+  meetings = null,
+  direction = 'asc'
 } = {}) {
   const range = toPageRange({ unit, from, to });
   if (!range) return { items: [], totalPages: 0, truncated: false };
@@ -191,13 +192,25 @@ function generateSchedule({
     return true;
   };
 
-  // نمضي جزءاً جزءاً: حدّ الجزء هو ما يرجع إليه الاختبار وما تُستأنف عنده
-  // أرقام الاختبارات، فلكلّ جزءٍ اختباراته الأربعة لا أكثر
-  let partNo = partOfPage(firstPage);
-  while (partNo <= 30 && !stopped) {
+  /**
+   * نمضي جزءاً جزءاً: حدّ الجزء هو ما يرجع إليه الاختبار وما تُستأنف
+   * عنده أرقامُ الاختبارات، فلكلّ جزءٍ اختباراته الأربعة لا أكثر.
+   *
+   * **والنازلُ ليس عكسَ الصاعد**: صاعدٌ داخل الجزء، نازلٌ بين الأجزاء.
+   * فمن حفظ ٣٠ و٢٩ ومدى خطّته [٥٢٢‑٥٦١] يبدأ من ٥٤٢ (أوّلِ الجزء ٢٨)
+   * فيمضي إلى ٥٦١، **ثمّ يرجع إلى ٥٢٢** (أوّلِ الجزء ٢٧) فيمضي إلى
+   * ٥٤١. ولا يُكتَب المدى معكوساً: يُكتَب كما يُكتَب كلُّ مدىً —
+   * الأصغرُ فالأكبر — والاتجاهُ يُستنبَط من محفوظ الطالب.
+   *
+   * وكلُّ ما يتبدّل هنا **ترتيبُ زيارة الأجزاء**: كتلُ الاختبارات
+   * وحدودُها وتراكمُ التسميع داخل الجزء لا يمسُّها شيء.
+   */
+  const desc = direction === 'desc';
+  let partNo = desc ? partOfPage(lastPage) : partOfPage(firstPage);
+  while (partNo >= 1 && partNo <= 30 && !stopped) {
     const partStart = Math.max(partFirstPage(partNo), firstPage);
     const partEnd = Math.min(partLastPage(partNo), lastPage);
-    if (partStart > lastPage) break;
+    if (desc ? partEnd < firstPage : partStart > lastPage) break;
 
     const partPages = partEnd - partStart + 1;
 
@@ -268,7 +281,7 @@ function generateSchedule({
       }
     }
 
-    partNo += 1;
+    partNo += desc ? -1 : 1;
   }
 
   return { items, totalPages: total, truncated: stopped };

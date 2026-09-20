@@ -460,6 +460,17 @@ const configFor = async (plan, track, studentId, cache) => {
     };
   }
 
+  /**
+   * **والاتجاهُ يُستنبَط للمدَويّ كما يُستنبَط للكمّيّ.**
+   *
+   * وكان يُستنبَط في الكمّيّ وحده، ولا يبلغ `generateSchedule` أصلاً
+   * — فهي لا تقبله. فطالبٌ حفظ ٣٠ و٢٩ ومدى خطّته [٥٢٢‑٥٦١] كان يُساق
+   * صاعداً من ٥٢٢، وهو **لا يحفظ هكذا**: يُكمل جزأه الثامن والعشرين
+   * أوّلاً (٥٤٢→٥٦١) ثمّ ينزل إلى السابع والعشرين.
+   */
+  const found = await cachedLastPage(plan.institute, studentId, cache);
+  const direction = directionFor(cfg, found.parts);
+
   const out = {
     unit: cfg.unit || 'page',
     from: cfg.from,
@@ -467,6 +478,7 @@ const configFor = async (plan, track, studentId, cache) => {
     pagesPerMeeting: cfg.pagesPerMeeting || 1,
     testsPerPart: cfg.testsPerPart == null ? 4 : cfg.testsPerPart,
     meetings: cfg.meetings || null,
+    direction,
     /**
      * **ويُحفَظ القصدُ هنا كما يُحفَظ في النمط الكمّي.**
      *
@@ -481,22 +493,36 @@ const configFor = async (plan, track, studentId, cache) => {
   // «من موضع كل طالب»: يُستأنف من موضعه هو، فمن دخل متأخراً لا يُرمى في
   // وسط الجدول ولا يُعاد إلى ما حفظه
   if (cfg.startFrom === 'student') {
-    const found = await cachedLastPage(plan.institute, studentId, cache);
-    const direction = directionFor(cfg, found.parts);
     // والمراجعةُ من محفوظه لا ممّا هو فيه — كما في النمط الكمّي
     const owned = track === 'review'
       ? memorizedSpan(found.parts, direction)
       : null;
     const start = owned ? owned.firstPage : nextPageFrom(found, direction);
     if (start) {
+      const planSpan = spanOf(cfg.unit, cfg.from, cfg.to);
       out.unit = 'page';
       out.from = start;
+
+      /**
+       * **وفي النازل لا يكون موضعُ الطالب بدايةَ المدى بل سقفَه.**
+       *
+       * فالمولِّد يزور الأجزاء من أعلاها إلى أدناها، ويصعد داخل كلِّ
+       * جزء. فمن كان عند ٥٤٢ يُكمل جزأه إلى ٥٦١ ثمّ ينزل — فسقفُ مداه
+       * آخرُ جزئه هو، وقاعُه ما وضعته الخطة.
+       *
+       * ولو تُرك موضعُه بدايةً لَبدأ المولّدُ من أعلى ما وضعته الخطة —
+       * وقد يكون جزءاً حفظه أصلاً.
+       */
+      if (direction === 'desc') {
+        out.to = partLastPage(partOfPage(start));
+        if (planSpan) out.from = Math.min(planSpan.firstPage, out.to);
+      }
       // المدى الأعلى يبقى كما وضعته الخطة، ويُترجَم إلى صفحاتٍ بوحدته.
       //
       // **وكان يُترجَم للجزء وحدَه**، فبقي رقمُ السورة سورةً بإزاء
       // بدايةٍ صارت صفحة: طالبٌ عند ٤٠٠ ومدىً إلى «١١٤» فيقع
       // `from > to` فيُردّ `null` — **جدولٌ لا يُولَّد ولا يُقال لِمَ**.
-      if (cfg.unit && cfg.unit !== 'page') {
+      if (direction !== 'desc' && cfg.unit && cfg.unit !== 'page') {
         // **وتُترجَم دائماً لا عند الإمكان**: البدايةُ صارت صفحةً
         // أعلاه، فلو بقيت النهايةُ بوحدتها قِيسَ مدىً بمكيالَين.
         // وبلا نهايةٍ مكتوبة يبلغ المدى آخرَ المصحف — كما كان للجزء
@@ -661,7 +687,10 @@ exports.previewSchedule = async (req, res) => {
       to: Number(b.to),
       pagesPerMeeting: Number(b.pagesPerMeeting) || 1,
       testsPerPart: b.testsPerPart == null ? 4 : Number(b.testsPerPart),
-      meetings: b.meetings ? Number(b.meetings) : null
+      meetings: b.meetings ? Number(b.meetings) : null,
+      // **والمعاينةُ تُري ما يقع**: لو سقط الاتجاهُ هنا لَأرت صاعداً
+      // وأُسنِد نازلٌ — وهو ما يُحذَّر منه في هذا الموضع نفسِه
+      direction: b.direction === 'desc' ? 'desc' : 'asc'
     });
     if (result.items.length === 0) {
       return res.status(400).json({
@@ -1445,7 +1474,9 @@ exports.regenerate = async (req, res) => {
       testsPerPart: req.body.testsPerPart == null
         ? (old.testsPerPart == null ? 4 : old.testsPerPart)
         : Math.max(0, Math.trunc(Number(req.body.testsPerPart))),
-      meetings: req.body.meetings ? Number(req.body.meetings) : null
+      meetings: req.body.meetings ? Number(req.body.meetings) : null,
+      // واتجاهُ الجدول محفوظٌ في إعداده — فلا يُقلَب صاعداً بإعادة توليده
+      direction: old.direction === 'desc' ? 'desc' : 'asc'
     };
 
     // المدى الأعلى القديم قد يُدخَل بالجزء أو بالسورة — يُحوَّل مرةً
