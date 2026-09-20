@@ -59,6 +59,14 @@ class _DhikrItemsScreenState extends State<DhikrItemsScreen> {
   AudioPlayer? _audio;
 
   int _at = 0;
+
+  /// **مفتاحُ الذكر الذي نحن عليه، لا موضعُه وحدَه.**
+  ///
+  /// فالموضعُ رقمٌ في قائمةٍ تُرتَّب بـ`order`، ومزامنةٌ صامتةٌ قد
+  /// تُبدّل ترتيبَ ذكرٍ أو تُقحم بينها جديداً — فيقع الرقمُ على غير
+  /// صاحبه، وينتقل القارئُ من ذكره وهو لم يتحرّك. فيُحفَظ المفتاحُ
+  /// ليُردَّ الموضعُ إليه إن زاغ.
+  String? _atKey;
   bool _vertical = false;
   String? _playing;
   StreamSubscription<void>? _completion;
@@ -179,10 +187,21 @@ class _DhikrItemsScreenState extends State<DhikrItemsScreen> {
       if (mounted) setState(() => _playing = null);
       return;
     }
+
+    // **يُعلَن المُشتغِلُ قبل الانتظار لا بعده.**
+    //
+    // فـ`play` تُهيّئ المصدرَ وتنتظر، وقد يطول ذلك برابطٍ بعيد. فلو
+    // أُعلن بعدها لَمرّ من انتقل في أثناء التهيئة بـ`_hush` وهو يرى
+    // `_playing` فارغاً فلا يُسكِت شيئاً، ثمّ ينطق الصوتُ لذكرٍ
+    // فارقناه — ولعلّ الصفحةَ التي صرنا إليها لا زرَّ استماعٍ فيها،
+    // فلا يُدرَك له مُطفِئ.
+    setState(() => _playing = dhikr.key);
     try {
       await player.stop();
       await player.play(UrlSource(dhikr.audioUrl.trim()));
-      if (mounted) setState(() => _playing = dhikr.key);
+      if (!mounted) return;
+      // وإن أُسكِتَ في أثناء التهيئة فقد بطل أمرُه: يُوقَف ما بدأ الآن
+      if (_playing != dhikr.key) await player.stop();
     } catch (_) {
       if (!mounted) return;
       setState(() => _playing = null);
@@ -310,6 +329,21 @@ class _DhikrItemsScreenState extends State<DhikrItemsScreen> {
           }
 
           final at = _at.clamp(0, items.length - 1);
+          // أوّلُ ذكرٍ لا يمرّ بـ`onPageChanged` — لا يُنادى إلّا عند
+          // انتقال — فيُتبنّى ههنا. ولا `setState`: لا يُغيّر هذا شيئاً
+          // ممّا يُرسَم في هذا الإطار
+          _atKey ??= items[at].key;
+          // فإن بدّلت مزامنةٌ صامتةٌ الترتيبَ وقعنا على غير ذكرِنا،
+          // فنُردّ إليه. ولو ذهب الذكرُ نفسُه (أُطفئ) بقينا حيث نحن:
+          // ردُّ القارئ إلى أوّل الباب أسوأُ من إبقائه قريباً منه
+          if (items[at].key != _atKey) {
+            final moved = items.indexWhere((d) => d.key == _atKey);
+            if (moved >= 0 && moved != at) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _pages.hasClients) _pages.jumpToPage(moved);
+              });
+            }
+          }
           final current = items[at];
 
           return Column(
@@ -324,7 +358,10 @@ class _DhikrItemsScreenState extends State<DhikrItemsScreen> {
                     // والقفزُ من القائمة، والقلبُ بعد تمام العدد — كلُّها
                     // تمرّ بهذا، فيكفي أن يُسكَت الصوتُ فيه مرّةً واحدة
                     _hush();
-                    setState(() => _at = i);
+                    setState(() {
+                      _at = i;
+                      _atKey = i < items.length ? items[i].key : null;
+                    });
                   },
                   itemBuilder: (_, i) => _DhikrPage(
                     dhikr: items[i],
