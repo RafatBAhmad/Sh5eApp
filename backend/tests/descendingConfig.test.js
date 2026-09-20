@@ -32,11 +32,11 @@ const memorized = (parts) => {
   });
 };
 
-/** خطةٌ مدَويّةٌ تبدأ من موضع كلِّ طالب */
-const plan = (track) => ({
+/** خطةٌ مدَويّةٌ تبدأ من موضع كلِّ طالب — في أيِّ المسارين */
+const plan = (track, name) => ({
   institute: INSTITUTE,
   tracks: {
-    memorize: {
+    [name]: {
       enabled: true,
       unit: 'page',
       pagesPerMeeting: 1,
@@ -46,8 +46,8 @@ const plan = (track) => ({
   }
 });
 
-const cfgFor = (track) =>
-  configFor(plan(track), 'memorize', STUDENT, new Map());
+const cfgFor = (track, name = 'memorize') =>
+  configFor(plan(track, name), name, STUDENT, new Map());
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -117,5 +117,44 @@ describe('النازلُ من موضع الطالب', () => {
     expect(cfg.direction).toBe('asc');
     expect(cfg.from).toBe(partLastPage(2) + 1);
     expect(cfg.to).toBe(100);
+  });
+});
+
+/**
+ * **والمراجعةُ محدودةٌ بحدَّين: آخرِ ما حفظ، وآخرِ ما طلبته الخطة.**
+ *
+ * وكان القيدُ يقف بسقفه ثمّ يجيء حدُّ المحفوظ فيكتب فوقه — فتدخل
+ * العلّةُ عينُها من بابٍ آخر.
+ */
+describe('المراجعةُ من محفوظ الطالب', () => {
+  test('**ولا تتجاوز ما طلبته الخطةُ وإن جاوزه محفوظُه**', async () => {
+    memorized([30, 29]);
+    const cfg = await cfgFor({ from: 522, to: 561 }, 'review');
+    expect(cfg.direction).toBe('desc');
+    expect(cfg.to).toBe(561);
+    expect(cfg.to).not.toBe(581);
+  });
+
+  test('ويقع ذلك في الصاعد كما يقع في النازل', async () => {
+    memorized([1, 2, 3, 4, 5]);
+    const cfg = await cfgFor({ from: 1, to: 100 }, 'review');
+    expect(cfg.direction).toBe('asc');
+    expect(cfg.to).toBe(100);
+    expect(cfg.to).toBeLessThanOrEqual(100);
+  });
+
+  /** وحدُّ المحفوظ يبقى عاملاً: من حفظ جزءاً لا يُراجَع عشرة */
+  test('وحدُّ المحفوظ يبقى عاملاً حين يكون أدنى', async () => {
+    memorized([1]);
+    const cfg = await cfgFor({ from: 1, to: 200 }, 'review');
+    expect(cfg.to).toBe(partLastPage(1));
+    expect(cfg.to).toBeLessThan(200);
+  });
+
+  /** وخطّةٌ بلا سقفٍ مكتوبٍ لا يُنحدَر بسقفها إلى قاعها */
+  test('وخطّةٌ بلا سقفٍ مكتوبٍ تبقى على حدّ المحفوظ', async () => {
+    memorized([1, 2]);
+    const cfg = await cfgFor({ from: 1 }, 'review');
+    expect(cfg.to).toBe(partLastPage(2));
   });
 });

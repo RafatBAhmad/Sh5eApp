@@ -1534,6 +1534,18 @@ class _TrackEditorState extends State<_TrackEditor> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _recomputePace());
   }
 
+  /// **ولقاءاتُ الفصل تأتي من فوق، فلا يُنبّه إليها حقلٌ ههنا.**
+  ///
+  /// وهي أحدُ ثلاثةٍ يقوم عليها الحساب. وكان لا يُعاد إلّا من حقول هذا
+  /// المحرِّر، فمن كتب المدى والاختبارات ثمّ عاد إلى عدد لقاءات الفصل
+  /// — **وهو ترتيبٌ طبيعيّ** — بقي الحسابُ و«يسع/لا يسع» على العدد
+  /// القديم. وهو العددُ الذي قام هذا الحسابُ كلُّه ليقيس عليه.
+  @override
+  void didUpdateWidget(covariant _TrackEditor old) {
+    super.didUpdateWidget(old);
+    if (old.termMeetings != widget.termMeetings) _recomputePace();
+  }
+
   /// والمزوّدُ يحفظها بعد أوّل طلب، فلا تُسأل الشبكةُ مرّتين
   Future<void> _loadSurahs() async {
     if (_surahs.isNotEmpty) return;

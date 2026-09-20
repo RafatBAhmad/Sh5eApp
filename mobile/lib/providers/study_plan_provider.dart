@@ -446,6 +446,13 @@ class StudyPlanProvider with ChangeNotifier {
               'pagesPerMeeting': track.pagesPerMeeting,
               'testsPerPart': track.testsPerPart,
               if (track.meetings != null) 'meetings': track.meetings,
+              // **والاتجاهُ يُرسَل في النمطين لا في الكمّيّ وحدَه.**
+              //
+              // فالمعاينةُ تُري ما يقع، والجدولُ النازلُ يبدأ من أعلى
+              // الأجزاء. وخطّةٌ قديمةٌ كُتب فيها الاتجاهُ صريحاً كان
+              // يُسنَد نازلاً وتُعرَض معاينتُه صاعدة — **فيرى الشيخُ
+              // غيرَ ما يقع**
+              'direction': track.direction,
             };
       final res =
           await _api.post('/plan-progress/preview', body, requiresAuth: true);
