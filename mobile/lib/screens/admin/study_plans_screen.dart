@@ -705,10 +705,13 @@ class _PlanFormState extends State<PlanForm> {
       _endDate = parent['endDate'] == null
           ? _endDate
           : DateTime.tryParse('${parent['endDate']}');
-      if (_meetingsC.text.trim().isEmpty) {
-        final term = TermInfo.fromJson(parent['term'] is Map
-            ? Map<String, dynamic>.from(parent['term'] as Map)
-            : null);
+      final term = TermInfo.fromJson(parent['term'] is Map
+          ? Map<String, dynamic>.from(parent['term'] as Map)
+          : null);
+      // **وفي الفرديّة يغلب ما في الأمّ ما في الحقل.** فحدودُها تُعرَض
+      // مقفلةً، فلو حُفظ فيها عددٌ قديمٌ ثمّ بدّلت الحلقةُ لقاءاتِها
+      // لَبقي القديمُ معروضاً «من خطة حلقته» وهو ليس منها
+      if (_isStudentPlan || _meetingsC.text.trim().isEmpty) {
         _meetingsC.text = term.totalMeetings?.toString() ?? '';
       }
     });
@@ -984,44 +987,65 @@ class _PlanFormState extends State<PlanForm> {
                       .toList(),
                   onChanged: _adoptParent,
                 ),
-                const Align(
+                Align(
                   alignment: Alignment.centerRight,
                   child: Text(
-                    'تُستورَد تواريخُ الفصل وعددُ لقاءاته، ثم تُعدَّل كما تشاء.',
-                    style: TextStyle(fontSize: 12),
+                    _isStudentPlan
+                        ? 'تُؤخَذ تواريخُ الفصل وعددُ لقاءاته منها.'
+                        : 'تُستورَد تواريخُ الفصل وعددُ لقاءاته، '
+                            'ثم تُعدَّل كما تشاء.',
+                    style: const TextStyle(fontSize: 12),
                   ),
                 ),
               ],
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: _dateField('بداية الفصل', _startDate,
-                        () => _pickDate(start: true)),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _dateField('نهاية الفصل', _endDate,
-                        () => _pickDate(start: false)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              // عددُ اللقاءات ليس سؤالاً للدار: حلقةٌ تلقى طلابَها ثلاثين
-              // مرّةً في الفصل وأخرى عشرين، وكلُّ شيخٍ أدرى بحلقته. فيُسأل
-              // عنه هناك ويُقسَّم عليه هناك
-              if (!_isInstitutePlan)
-                TextField(
-                  controller: _meetingsC,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(
-                    labelText: 'العدد الإجمالي للقاءات الفصل',
-                    prefixIcon: Icon(Icons.event_repeat),
-                    isDense: true,
-                  ),
-                  onChanged: (_) => setState(() {}),
+
+              /**
+               * **حدودُ الفصل ولقاءاتُه في الخطة الفردية تُقرأ ولا تُكتَب.**
+               *
+               * فالطالبُ يلقى شيخَه في لقاءات حلقته لا في لقاءاتٍ له
+               * وحدَه: إن كتبتَ له أربعين وحلقتُه ثلاثون قُسّمت مادّتُه
+               * على أربعين لقاءً لن تنعقد، فيخرج من الفصل وقد بقي عليه
+               * رُبعُه — **ولا يُدرى لِمَ**، إذ الخطةُ صحيحةٌ في ذاتها
+               * والحلقةُ صحيحةٌ في ذاتها، وإنّما افترقا.
+               *
+               * فتُعرَض هنا مقروءةً ليراها الشيخُ ويطمئنّ، ويُغيّرها من
+               * خطة الحلقة إن أراد — هناك موضعُها، وهناك تُغيَّر لطلابها
+               * جميعاً معاً.
+               */
+              if (_isStudentPlan)
+                _adoptedFrame()
+              else ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: _dateField('بداية الفصل', _startDate,
+                          () => _pickDate(start: true)),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _dateField('نهاية الفصل', _endDate,
+                          () => _pickDate(start: false)),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 10),
+                // عددُ اللقاءات ليس سؤالاً للدار: حلقةٌ تلقى طلابَها ثلاثين
+                // مرّةً في الفصل وأخرى عشرين، وكلُّ شيخٍ أدرى بحلقته. فيُسأل
+                // عنه هناك ويُقسَّم عليه هناك
+                if (!_isInstitutePlan)
+                  TextField(
+                    controller: _meetingsC,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: const InputDecoration(
+                      labelText: 'العدد الإجمالي للقاءات الفصل',
+                      prefixIcon: Icon(Icons.event_repeat),
+                      isDense: true,
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+              ],
               if (_perWeek != null) ...[
                 const SizedBox(height: 6),
                 Container(
@@ -1167,6 +1191,94 @@ class _PlanFormState extends State<PlanForm> {
         textAlign: TextAlign.center,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         decoration: InputDecoration(labelText: label, isDense: true),
+      );
+
+  /// **إطارُ الفصل في الخطة الفردية — مقروءاً من خطة الحلقة.**
+  ///
+  /// ثلاثةٌ تُعرَض ولا تُكتَب: متى يبدأ، ومتى ينتهي، وكم لقاءً. وليست
+  /// حجباً عن الشيخ بل صوناً من تناقضٍ لا يظهر إلّا بعد فوات الفصل —
+  /// فمادّةُ الطالب تُقسَم على لقاءاتٍ يلقى شيخَه فيها، وهي لقاءاتُ
+  /// حلقته لا لقاءاتٌ له وحدَه.
+  Widget _adoptedFrame() {
+    final has = _startDate != null && _endDate != null;
+    final meetings = _totalMeetings;
+    String at(DateTime d) => '${d.day}/${d.month}/${d.year}';
+
+    if (!has && meetings == null) {
+      // ولا يُقال «ثلاثةٌ من حلقته» ولا حلقةَ اختيرت بعد
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppTheme.secondaryColor.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: const Text(
+          'اختر خطةَ حلقته أعلاه لتُؤخَذ منها حدودُ الفصل وعددُ لقاءاته. '
+          'وإن لم يكن لحلقته خطةٌ فصلية فضَعْها هناك أوّلاً.',
+          style: TextStyle(fontSize: 12),
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.primaryColor.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: AppTheme.primaryColor.withValues(alpha: 0.2),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.lock_outline,
+                  size: 15, color: AppTheme.primaryColor),
+              const SizedBox(width: 6),
+              Text(
+                'من خطة حلقته',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.primaryColor,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (has)
+            _frameLine(Icons.calendar_today,
+                'الفصل: ${at(_startDate!)} — ${at(_endDate!)}'),
+          if (meetings != null) ...[
+            const SizedBox(height: 4),
+            _frameLine(Icons.event_repeat, 'لقاءات الفصل: $meetings'),
+            const SizedBox(height: 4),
+            _frameLine(Icons.calculate_outlined,
+                'وعليها تُقسَم مادّتُه المطلوبة.'),
+          ],
+          const SizedBox(height: 6),
+          Text(
+            'تُغيَّر من خطة الحلقة — هناك موضعُها، وهناك تُغيَّر '
+            'لطلابها جميعاً معاً.',
+            style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _frameLine(IconData icon, String text) => Row(
+        children: [
+          Icon(icon, size: 14, color: Colors.grey[600]),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(text, style: const TextStyle(fontSize: 12.5)),
+          ),
+        ],
       );
 
   Widget _dateField(String label, DateTime? value, VoidCallback onTap) =>
