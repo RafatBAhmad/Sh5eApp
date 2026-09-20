@@ -1119,6 +1119,7 @@ class _PlanFormState extends State<PlanForm> {
                   icon: Icons.menu_book_outlined,
                   value: _memorize,
                   termMeetings: _totalMeetings,
+                  isIndividual: _isStudentPlan,
                   onChanged: (t) => setState(() => _memorize = t),
                 ),
                 const SizedBox(height: 8),
@@ -1128,6 +1129,7 @@ class _PlanFormState extends State<PlanForm> {
                   isReview: true,
                   value: _review,
                   termMeetings: _totalMeetings,
+                  isIndividual: _isStudentPlan,
                   onChanged: (t) => setState(() => _review = t),
                 ),
               ],
@@ -1204,12 +1206,21 @@ class _TrackEditor extends StatefulWidget {
   /// أمسارُ مراجعةٍ هو؟ — للمراجعة وحدها سؤالُ الدوران على المحفوظ
   final bool isReview;
 
+  /// **أخطةُ طالبٍ واحدٍ هي؟**
+  ///
+  /// فإن كانت سقط سؤالُ اتجاه الحفظ: الاتجاهُ يُستنبَط من محفوظ الطالب
+  /// نفسِه، ولا معنى لأن يُسأل عنه من يكتب لطالبٍ بعينه — فمحفوظُه
+  /// أمامَه، ومن حفظ ٣٠ و٢٩ اتجاهُه بيّن. وإنّما يُسأل في خطة الحلقة
+  /// والدار: ثَمَّ طلابٌ شتّى لا محفوظَ واحدٌ يُقاس عليه.
+  final bool isIndividual;
+
   const _TrackEditor({
     required this.label,
     required this.icon,
     required this.value,
     required this.onChanged,
     this.isReview = false,
+    this.isIndividual = false,
     this.termMeetings,
   });
 
@@ -1244,20 +1255,16 @@ class _TrackEditorState extends State<_TrackEditor> {
 
   /// نجمع ما في الحقول مع ما في الحالة — الحقول نصٌّ حرّ لا يمرّ بـsetState.
   ///
-  /// وبناءٌ صريح لا copyWith: تلك تقرأ `from ?? this.from`، فمحوُ الحقل
-  /// يُبقي القيمة القديمة — يمسح الشيخ «٢١» فتبقى ٢١ في الخطة.
-  PlanTrack get _current => PlanTrack(
-        enabled: widget.value.enabled,
-        unit: widget.value.unit,
+  /// **ولا يُبنى `PlanTrack` ههنا حقلاً حقلاً.** كان يُبنى فنُسيت فيه
+  /// ثلاثة — الاتجاهُ والدورانُ ومكيالُ القسمة — وهو يُبنى مع كلِّ حرفٍ
+  /// يُكتَب في أيّ رقم، فكانت تسقط إلى أصلها كلّما لمسَ الشيخُ رقماً.
+  /// فصار في `PlanTrack.withNumbers`: موضعٌ واحدٌ مُختبَر، ومن زاد
+  /// حقلاً زاده فيه مرّةً لا في كلِّ شاشة.
+  PlanTrack get _current => widget.value.withNumbers(
         from: int.tryParse(_fromC.text.trim()),
         to: int.tryParse(_toC.text.trim()),
-        pagesPerMeeting: widget.value.pagesPerMeeting,
-        testsPerPart: widget.value.testsPerPart,
         meetings: int.tryParse(_meetingsC.text.trim()),
-        startFrom: widget.value.startFrom,
-        mode: widget.value.mode,
         amount: int.tryParse(_amountC.text.trim()),
-        amountUnit: widget.value.amountUnit,
       );
 
   void _emit(PlanTrack t) {
@@ -1431,36 +1438,43 @@ class _TrackEditorState extends State<_TrackEditor> {
                * لا صلةَ لها بموضعه. والنازلُ ليس عكسَ الصاعد: صاعدٌ داخل
                * الجزء نازلٌ بين الأجزاء — ٥٤٢ حتى ٥٦١ ثم يقفز إلى ٥٢٢.
                */
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Text('اتجاه الحفظ:', style: TextStyle(fontSize: 13)),
-              ),
-              const SizedBox(height: 4),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'auto', label: Text('تلقائي')),
-                  ButtonSegment(value: 'asc', label: Text('صاعد ١→٣٠')),
-                  ButtonSegment(value: 'desc', label: Text('نازل ٣٠→١')),
-                ],
-                selected: {t.direction},
-                onSelectionChanged: (s) =>
-                    _emit(_current.copyWith(direction: s.first)),
-              ),
-              const SizedBox(height: 6),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  switch (t.direction) {
-                    'asc' => 'من الجزء الأول إلى الثلاثين.',
-                    'desc' => 'من الثلاثين إلى الأول — ويُكمل الطالبُ جزأه '
-                        'صعوداً ثم ينزل إلى أوّل الذي قبله.',
-                    _ => 'يُستنبَط من محفوظ كل طالب: من حفظ ٣٠ و٢٩ '
-                        'اتجاهُه نازل. وحدّده يدوياً إن خالف حلقتَه.',
-                  },
-                  style: const TextStyle(fontSize: 12),
+              //
+              // **ولا يُسأل عنه في خطة طالبٍ واحد**: محفوظُه أمامَه،
+              // ومن حفظ ٣٠ و٢٩ اتجاهُه بيّنٌ يُستنبَط. وإنّما يُسأل في
+              // خطة الحلقة والدار: ثَمَّ طلابٌ شتّى لا محفوظَ واحدٌ
+              // يُقاس عليه، فيحتاج الشيخُ أن يُلزمهم اتجاهاً.
+              if (!widget.isIndividual) ...[
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('اتجاه الحفظ:', style: TextStyle(fontSize: 13)),
                 ),
-              ),
-              const SizedBox(height: 10),
+                const SizedBox(height: 4),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'auto', label: Text('تلقائي')),
+                    ButtonSegment(value: 'asc', label: Text('صاعد ١→٣٠')),
+                    ButtonSegment(value: 'desc', label: Text('نازل ٣٠→١')),
+                  ],
+                  selected: {t.direction},
+                  onSelectionChanged: (s) =>
+                      _emit(_current.copyWith(direction: s.first)),
+                ),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    switch (t.direction) {
+                      'asc' => 'من الجزء الأول إلى الثلاثين.',
+                      'desc' => 'من الثلاثين إلى الأول — ويُكمل الطالبُ جزأه '
+                          'صعوداً ثم ينزل إلى أوّل الذي قبله.',
+                      _ => 'يُستنبَط من محفوظ كل طالب: من حفظ ٣٠ و٢٩ '
+                          'اتجاهُه نازل. وحدّده يدوياً إن خالف حلقتَه.',
+                    },
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
               if (t.isQuantity) ...[
                 if (t.followsStudent)
                   // «كلُّ محفوظه»: لا كميةَ تُكتب — تُحسَب لكلٍّ من محفوظه
@@ -1585,10 +1599,14 @@ class _TrackEditorState extends State<_TrackEditor> {
                 ),
                 if (_preview != null) _previewBox(_preview!),
               ] else ...[
+              // **والسورةُ لسانُ أهل الدار**: «من الملك إلى الناس» يقولها
+              // الشيخُ ويفهمها الطالب، و«من ٥٦٢ إلى ٦٠٤» لا يقولها أحد.
+              // والخادمُ يُترجمها إلى صفحاتٍ في موضعٍ واحد
               SegmentedButton<String>(
                 segments: const [
                   ButtonSegment(value: 'page', label: Text('بالصفحة')),
                   ButtonSegment(value: 'part', label: Text('بالجزء')),
+                  ButtonSegment(value: 'surah', label: Text('بالسورة')),
                 ],
                 selected: {t.unit},
                 onSelectionChanged: (s) {
@@ -1596,19 +1614,17 @@ class _TrackEditorState extends State<_TrackEditor> {
                   // وتركُه يُنشئ مدىً لا يقصده أحد
                   _fromC.clear();
                   _toC.clear();
-                  // بناءٌ صريح: copyWith لا تُفرّغ حقلاً إلى null
-                  _emit(PlanTrack(
-                    enabled: t.enabled,
-                    unit: s.first,
-                    pagesPerMeeting: t.pagesPerMeeting,
-                    testsPerPart: t.testsPerPart,
-                    meetings: t.meetings,
-                    startFrom: t.startFrom,
-                    // البناءُ الصريح يُسقط ما لا يُذكر — والاتجاهُ
-                    // والدورانُ اختياران لا يُمحيان بتبديل الوحدة
-                    direction: t.direction,
-                    cycle: t.cycle,
-                  ));
+                  // ويُمحى المدى وحدَه: كان ههنا بناءٌ صريحٌ يُسقط معه
+                  // مكيالَ القسمة والكميةَ ووحدتَها إلى أصلها. و`withNumbers`
+                  // تمحو الأرقامَ وتحفظ ما سواها بحكم الموضع
+                  _emit(t
+                      .withNumbers(
+                        from: null,
+                        to: null,
+                        meetings: t.meetings,
+                        amount: t.amount,
+                      )
+                      .copyWith(unit: s.first));
                 },
               ),
               const SizedBox(height: 10),
@@ -1631,10 +1647,24 @@ class _TrackEditorState extends State<_TrackEditor> {
                     style: TextStyle(fontSize: 13)),
               ),
               const SizedBox(height: 4),
-              // النصفُ أوّلُ الخيارات: أقلُّ ما يُطلَب من مبتدئ
+              // النصفُ أوّلُ الخيارات: أقلُّ ما يُطلَب من مبتدئ، ودونَه
+              // ثلثُ صفحةٍ لا يراه الطالبُ في مصحفه ولا يُقال في الدرس.
+              //
+              // **وسُلَّمُ المراجعةِ يبلغ العشرين، والحفظُ يقف عند
+              // الخمس**: المراجعُ يسرد الجزءَ في لقاء، والحافظُ لا
+              // يحفظ خمساً فما فوق. وكان السُّلَّمان واحداً يقف عند
+              // الخمس — وسقفُ الخادم عشرون منذ أوّل يوم، فكان الشيخُ
+              // لا يبلغ ما يقبله.
               Wrap(
                 spacing: 8,
-                children: const [0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0]
+                children: (widget.isReview
+                        ? const [
+                            0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5,
+                            5.0, 6.0, 8.0, 10.0, 15.0, 20.0
+                          ]
+                        : const [
+                            0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0
+                          ])
                     .map((n) => ChoiceChip(
                           label: Text(planAmountLabel(n)),
                           selected: t.pagesPerMeeting == n,
@@ -1650,16 +1680,26 @@ class _TrackEditorState extends State<_TrackEditor> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('اختبارات كل جزء',
+                        // **يُسأل بلسان الشيخ لا بلسان المخزون.** فهو
+                        // يقول «اختبارٌ كلَّ خمس صفحات»، والمخزونُ عددُ
+                        // الاختبارات في الجزء — والجزءُ عشرون صفحة،
+                        // فأربعةٌ هي كلَّ خمس. وكان يُعرَض «٢» و«٤»
+                        // مجرَّدَين لا يُدرى ممّاذا هما.
+                        const Text('الاختبارات',
                             style: TextStyle(fontSize: 13)),
                         Wrap(
                           spacing: 6,
-                          children: [0, 2, 4]
-                              .map((n) => ChoiceChip(
-                                    label: Text(n == 0 ? 'بلا' : '$n'),
-                                    selected: t.testsPerPart == n,
-                                    onSelected: (_) =>
-                                        _emit(t.copyWith(testsPerPart: n)),
+                          children: const [
+                            (0, 'بلا'),
+                            (4, 'كل ٥ صفحات'),
+                            (2, 'كل ١٠'),
+                            (1, 'كل جزء'),
+                          ]
+                              .map((o) => ChoiceChip(
+                                    label: Text(o.$2),
+                                    selected: t.testsPerPart == o.$1,
+                                    onSelected: (_) => _emit(
+                                        t.copyWith(testsPerPart: o.$1)),
                                   ))
                               .toList(),
                         ),
