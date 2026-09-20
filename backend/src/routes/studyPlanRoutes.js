@@ -8,7 +8,8 @@ const {
   updatePlan,
   deletePlan,
   getStudentPlan,
-  getPlanKpis
+  getPlanKpis,
+  listSurahs
 } = require('../controllers/studyPlanController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
@@ -16,6 +17,11 @@ router.use(protect, requireInstitute);
 
 // الخطط العامة — متاحة للقراءة لكل الأعضاء (الطالب يرى خطة داره)
 router.get('/', listPlans);
+
+// جدولُ السور لاستمارة الخطة — ثابتٌ لا يتبدّل، يُطلَب مرّةً ويُحفَظ.
+// **ويسبق `/:id/kpis`**: «surahs» ليست معرّفاً، ولو تأخّر لَالتقطها
+// مسارٌ ذو مُعامِل ثمّ ردّ «معرف غير صحيح»
+router.get('/surahs', listSurahs);
 
 // خطة طالب الفعّالة (فردية إن وُجدت، وإلا العامة حسب نوع فصله)
 router.get(

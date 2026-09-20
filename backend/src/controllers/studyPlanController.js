@@ -9,6 +9,10 @@ const { canViewStudent } = require('../utils/studentScope');
 const { meetingsPerWeek } = require('../utils/planDistribution');
 const { LAST_PAGE } = require('../utils/planSchedule');
 const { halfSteps } = require('../utils/pageLines');
+const {
+  SURAHS,
+  LAST_PAGE: SURAH_LAST_PAGE
+} = require('../utils/surahs');
 const { effectiveKind } = require('../services/planPriority');
 const {
   __generateSchedules: generateSchedules
@@ -75,7 +79,7 @@ const pickPlanFields = (body) => {
       v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : dflt;
     const one = (t = {}) => ({
       enabled: !!t.enabled,
-      unit: t.unit === 'part' ? 'part' : 'page',
+      unit: ['part', 'surah'].includes(t.unit) ? t.unit : 'page',
       from: num(t.from),
       to: num(t.to),
       pagesPerMeeting: halfSteps(t.pagesPerMeeting),
@@ -1089,5 +1093,36 @@ exports.getStudentPlan = async (req, res) => {
   } catch (error) {
     logger.error('Error in getStudentPlan:', { error: error.message });
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب خطة الطالب' });
+  }
+};
+
+/**
+ * **جدولُ السور** — رقمُها واسمُها وأوّلُ صفحةٍ فيها وآخرُها.
+ *
+ * ولمَ يُرسَل ولا يُكتَب في التطبيق؟ لأنّ جدولاً من مئةٍ وأربع عشرة
+ * يُكتب مرّتين يفترقان يوماً، ولا يُدرى أيُّهما الصواب. **فالخادمُ
+ * يُسمّي والتطبيقُ يعرض** — وهو الأصلُ الذي بُني عليه `surahs.js`
+ * منذ أوّل يوم، وهذا البابُ يُبقيه على حاله.
+ *
+ * وهو ثابتٌ لا يتبدّل، فيُطلَب مرّةً ويُحفَظ في الجهاز.
+ */
+exports.listSurahs = async (req, res) => {
+  try {
+    const surahs = SURAHS.map(([number, name, firstPage], i) => {
+      const nextStart = i + 1 < SURAHS.length
+        ? SURAHS[i + 1][2]
+        : SURAH_LAST_PAGE + 1;
+      return {
+        number,
+        name,
+        firstPage,
+        // والصفحةُ الواحدة تحمل أكثر من سورة، فلا تسبقُ النهايةُ البداية
+        lastPage: Math.max(firstPage, nextStart - 1)
+      };
+    });
+    res.json({ success: true, data: { surahs, lastPage: SURAH_LAST_PAGE } });
+  } catch (error) {
+    console.error('listSurahs error:', error);
+    res.status(500).json({ success: false, message: 'تعذّر جلب السور' });
   }
 };
