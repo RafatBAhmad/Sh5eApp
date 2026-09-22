@@ -64,12 +64,8 @@ const {
   redistribute,
   termSpan
 } = require('../utils/planDistribution');
-// اتجاهُ الحفظ يُستنبَط بالحساب نفسِه الذي يستعمله مسارُ السرد — ولا
-// يُكتب مرّتين: لو اختلفا لقال أحدُهما «نازل» والآخر «صاعد» للطالب نفسه
-const {
-  memorizationDirection,
-  consecutiveFromLast
-} = require('../utils/sardPlan');
+// موضعُ الطالب في النازل يُقاس بالحساب نفسِه الذي يستعمله مسارُ السرد
+const { consecutiveFromLast } = require('../utils/sardPlan');
 
 const TRACKS = ['memorize', 'review'];
 
@@ -271,16 +267,21 @@ const cachedLastPage = async (institute, studentId, cache) => {
 };
 
 /**
- * اتجاهُ الطالب: ما اختاره صاحبُ الخطة، وإلا ما يُستنبَط من محفوظه.
+ * **اتجاهُ الجدول: ما اختاره صاحبُ الخطة، لا ما يُستنبَط من محفوظ.**
  *
- * و`auto` هو الأصل — من حفظ ٣٠ و٢٩ و٢٨ اتجاهُه نازلٌ بيّن، ولا يُسأل
- * عنه. ويبقى الاختيارُ الصريح لمن خالف حلقتَه أو لمن لا محفوظَ له بعدُ
- * فلا يُستنبَط منه شيء.
+ * وكان يُستنبَط: من حفظ ٣٠ و٢٩ يُعَدّ نازلاً فتُقلَب خطّتُه ٥٢٢-٥٦١
+ * إلى ٥٤٢→٥٦١ ثمّ ٥٢٢→٥٤١ — **شاء الشيخُ أم أبى**. وقال صاحبُ الدار:
+ * «أحياناً حتى لو كان الطالبُ تنازليّاً يريد منه الشيخُ أن يحفظ جزء
+ * ٢٧ ثمّ ٢٨ وليس العكس». فالمحفوظُ يُخبر عن حال الطالب، ولا يحكم على
+ * ما يأمر به شيخُه.
+ *
+ * فصار النزولُ خانةً تُعلَّم في الاستمارة، و`auto` كالصاعد.
+ *
+ * **ويبقى الاستنباطُ حيث يصف الواقعَ لا حيث يفرض جدولاً**: في
+ * التقارير (`reportController`) واحتسابِ الدروع (`shieldAward`) —
+ * فثَمَّ يُقال «محفوظُ هذا نازل» خبراً عن حاله، وهو صدق.
  */
-const directionFor = (cfg, parts) => {
-  if (cfg.direction === 'asc' || cfg.direction === 'desc') return cfg.direction;
-  return memorizationDirection(parts || []);
-};
+const directionFor = (cfg) => (cfg.direction === 'desc' ? 'desc' : 'asc');
 
 /**
  * @param {string} [startFrom] البدايةُ المحسوبة — تُمرَّر صريحةً ولا
@@ -351,7 +352,7 @@ const configFor = async (plan, track, studentId, cache) => {
     }
 
     const found = await cachedLastPage(plan.institute, studentId, cache);
-    const direction = directionFor(cfg, found.parts);
+    const direction = directionFor(cfg);
 
     /**
      * **«كلُّ محفوظه» — كميةٌ تتبع الطالبَ ولا تُطارَد بالتعديل.**
@@ -472,17 +473,14 @@ const configFor = async (plan, track, studentId, cache) => {
    * **ولا يُسأل عن محفوظه إلّا حيث يُنتفَع بالجواب.**
    *
    * ويُنتفَع به في اثنتين: أن يُستنبَط منه الاتجاه، أو أن يُبدَأ من
-   * موضعه. فخطّةٌ قديمةٌ كُتب فيها الاتجاهُ صريحاً وتبدأ من نقطتها:
-   * لا حاجةَ بها إليه، و`directionFor` تطرحه أصلاً — فكان يُقرأ من
-   * قاعدة البيانات لكلِّ طالبٍ في الحلقة ثمّ يُرمى.
-   *
-   * وكان مشروطاً قبل هذا العمل، فوسّعتُه لأجل الاتجاه وحدَه.
+   * موضعه. ولمّا صار الاتجاهُ خانةً تُعلَّم لم يبقَ إلّا الثانية،
+   * فعاد الشرطُ إلى ما كان عليه قبل أن أُوسّعه: خطّةٌ تبدأ من نقطتها
+   * لا تقرأ محفوظَ أحد.
    */
-  const explicit = cfg.direction === 'asc' || cfg.direction === 'desc';
-  const found = (explicit && cfg.startFrom !== 'student')
-    ? { last: null, parts: [] }
-    : await cachedLastPage(plan.institute, studentId, cache);
-  const direction = directionFor(cfg, found.parts);
+  const found = cfg.startFrom === 'student'
+    ? await cachedLastPage(plan.institute, studentId, cache)
+    : { last: null, parts: [] };
+  const direction = directionFor(cfg);
 
   const out = {
     unit: cfg.unit || 'page',
