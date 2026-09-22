@@ -1613,6 +1613,45 @@ class _TrackEditorState extends State<_TrackEditor> {
     });
   }
 
+  /// **النزولُ بالأجزاء — خانةٌ تُعلَّم، لا حكمٌ يُستنبَط.**
+  ///
+  /// كان الاتجاهُ يُقاس من محفوظ الطالب: فمن حفظ ٣٠ و٢٩ يُعَدّ نازلاً،
+  /// فتُقلَب خطّتُه [٥٢٢-٥٦١] إلى ٥٤٢→٥٦١ ثمّ ٥٢٢→٥٤١ **شاء الشيخُ أم
+  /// أبى**. وقال صاحبُ الدار: «أحياناً حتى لو كان الطالبُ تنازليّاً
+  /// يريد منه الشيخُ أن يحفظ جزء ٢٧ ثمّ ٢٨ وليس العكس».
+  ///
+  /// **والمدى يُكتَب صاعداً في الحالين** — من الأدنى إلى الأعلى — ولا
+  /// يُكلَّف الشيخُ أن يعكسه. وإنّما تُبدّل هذه الخانةُ ترتيبَ الزيارة.
+  Widget _descendBox(PlanTrack t) {
+    final desc = t.direction == 'desc';
+    final color = desc ? AppTheme.primaryColor : Colors.grey;
+    return Container(
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: desc ? 0.07 : 0.04),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.25)),
+      ),
+      child: CheckboxListTile(
+        value: desc,
+        dense: true,
+        controlAffinity: ListTileControlAffinity.leading,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        onChanged: (v) => _emit(
+          _current.copyWith(direction: v == true ? 'desc' : 'asc'),
+        ),
+        title: const Text('النزول بالأجزاء',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+        subtitle: Text(
+          desc
+              ? 'يبدأ بأعلى الأجزاء فيُتِمُّه، ثمّ ينزل إلى ما دونه — '
+                  'وداخلَ كلِّ جزءٍ يصعد. والمدى يبقى مكتوباً كما هو.'
+              : 'يُسمَّع المدى صاعداً من أوّله إلى آخره.',
+          style: TextStyle(fontSize: 11, color: Colors.grey[700], height: 1.5),
+        ),
+      ),
+    );
+  }
+
   /// نجمع ما في الحقول مع ما في الحالة — الحقول نصٌّ حرّ لا يمرّ بـsetState.
   ///
   /// **ولا يُبنى `PlanTrack` ههنا حقلاً حقلاً.** كان يُبنى فنُسيت فيه
@@ -1893,27 +1932,8 @@ class _TrackEditorState extends State<_TrackEditor> {
               ],
               const SizedBox(height: 10),
 
-              /**
-               * اتجاهُ الحفظ — وكثيرٌ من الدور تبدأ بالثلاثين ثم تنزل.
-               *
-               * وكان المولّدُ صاعداً لا غير، فيُعطي من أتمّ ٣٠ و٢٩ صفحاتٍ
-               * لا صلةَ لها بموضعه. والنازلُ ليس عكسَ الصاعد: صاعدٌ داخل
-               * الجزء نازلٌ بين الأجزاء — ٥٤٢ حتى ٥٦١ ثم يقفز إلى ٥٢٢.
-               */
-              //
-              // **ولا يُسأل عنه في خطة طالبٍ واحد**: محفوظُه أمامَه،
-              // ومن حفظ ٣٠ و٢٩ اتجاهُه بيّنٌ يُستنبَط. وإنّما يُسأل في
-              // خطة الحلقة والدار: ثَمَّ طلابٌ شتّى لا محفوظَ واحدٌ
-              // يُقاس عليه، فيحتاج الشيخُ أن يُلزمهم اتجاهاً.
-              /**
-               * **ولا يُسأل عن اتجاه الحفظ.**
-               *
-               * كان يُسأل في خطة الحلقة والدار (تلقائي/صاعد/نازل)،
-               * وسقط من الفردية في طلبٍ سابق. وهو `auto` الآن في
-               * الجميع: يُستنبَط من محفوظ كلِّ طالبٍ على حدة — فمن حفظ
-               * ٣٠ و٢٩ اتجاهُه نازلٌ بيّن، ولا يستوي طلابُ حلقةٍ واحدةٍ
-               * على اتجاهٍ يُفرَض عليهم جميعاً.
-               */
+              _descendBox(t),
+              const SizedBox(height: 10),
               if (t.isQuantity) ...[
                 if (t.followsStudent)
                   // «كلُّ محفوظه»: لا كميةَ تُكتب — تُحسَب لكلٍّ من محفوظه

@@ -46,7 +46,17 @@ const plan = (track, name) => ({
   }
 });
 
+/**
+ * **والنزولُ يُطلَب صريحاً — لا يُستنبَط من محفوظ.**
+ *
+ * فمن أراد جدولاً نازلاً علَّم الخانةَ في الاستمارة. ولذلك تمرّ هذه
+ * الفحوصُ `direction: 'desc'` كما تمرّره الشاشة.
+ */
 const cfgFor = (track, name = 'memorize') =>
+  configFor(plan({ direction: 'desc', ...track }, name), name, STUDENT, new Map());
+
+/** وهذه بلا وسمٍ — كما تُكتَب الخطةُ حين تُترَك الخانةُ فارغة */
+const plainFor = (track, name = 'memorize') =>
   configFor(plan(track, name), name, STUDENT, new Map());
 
 beforeEach(() => jest.clearAllMocks());
@@ -150,7 +160,7 @@ describe('النازلُ من موضع الطالب', () => {
   /** والصاعدُ لم يُمَسّ: موضعُه بدايةُ المدى كما كان */
   test('والصاعدُ على حاله: موضعُه بدايةٌ لا سقف', async () => {
     memorized([1, 2]);
-    const cfg = await cfgFor({ from: 1, to: 100 });
+    const cfg = await plainFor({ from: 1, to: 100 });
     expect(cfg.direction).toBe('asc');
     expect(cfg.from).toBe(partLastPage(2) + 1);
     expect(cfg.to).toBe(100);
@@ -158,31 +168,59 @@ describe('النازلُ من موضع الطالب', () => {
 });
 
 /**
- * **ولا يُسأل عن محفوظه إلّا حيث يُنتفَع بالجواب.**
+ * **النزولُ يُختار ولا يُستنبَط.**
  *
- * ويُنتفَع به في اثنتين: أن يُستنبَط منه الاتجاه، أو أن يُبدَأ من
- * موضعه. وكان السؤالُ مشروطاً بالثانية، فوسّعتُه لأجل الأولى حتى صار
- * بلا شرط — فخطّةٌ كُتب فيها الاتجاهُ صريحاً وتبدأ من نقطتها تقرأ
- * محفوظَ كلِّ طالبٍ في الحلقة من قاعدة البيانات ثمّ ترميه.
+ * كان الاتجاهُ يُقاس من محفوظ الطالب: فمن حفظ ٣٠ و٢٩ يُعَدّ نازلاً،
+ * فتُقلَب خطّتُه [٥٢٢-٥٦١] إلى ٥٤٢→٥٦١ ثمّ ٥٢٢→٥٤١ — **شاء الشيخُ أم
+ * أبى**. وقال صاحبُ الدار: «أحياناً حتى لو كان الطالبُ تنازليّاً يريد
+ * منه الشيخُ أن يحفظ جزء ٢٧ ثمّ ٢٨ وليس العكس».
+ *
+ * فصار النزولُ خانةً تُعلَّم، والأصلُ الصاعد.
  */
-describe('قراءةُ المحفوظ لا تقع عبثاً', () => {
-  test('**فلا تُقرأ لخطّةٍ اتجاهُها مكتوبٌ وتبدأ من نقطتها**', async () => {
-    memorized([30, 29]);
-    const cfg = await cfgFor({ from: 1, to: 100, direction: 'asc', startFrom: 'plan' });
+describe('النزولُ يُختار لا يُستنبَط', () => {
+  /** محفوظٌ نازلٌ بيّن — ثلاثةُ أجزاءٍ من آخر المصحف */
+  const descendingStudent = [30, 29, 28];
+
+  test('**فخانةٌ فارغةٌ تُبقي الجدولَ صاعداً ولو كان محفوظُه نازلاً**', async () => {
+    memorized(descendingStudent);
+    const cfg = await plainFor({ from: 522, to: 561, startFrom: 'student' });
     expect(cfg.direction).toBe('asc');
+  });
+
+  test('وخانةٌ معلَّمةٌ تُنزِله ولو كان محفوظُه صاعداً', async () => {
+    memorized([1, 2, 3]);
+    const cfg = await plainFor({
+      from: 522, to: 561, startFrom: 'student', direction: 'desc'
+    });
+    expect(cfg.direction).toBe('desc');
+  });
+
+  test('و`auto` كالصاعد — فالخططُ القائمةُ لا تنقلب', async () => {
+    memorized(descendingStudent);
+    const auto = await plainFor({
+      from: 522, to: 561, startFrom: 'student', direction: 'auto'
+    });
+    const plain = await plainFor({ from: 522, to: 561, startFrom: 'student' });
+    expect(auto.direction).toBe('asc');
+    expect(plain.direction).toBe('asc');
+  });
+
+  /**
+   * **ولا يُسأل عن محفوظه إلّا حيث يُنتفَع بالجواب.**
+   *
+   * ولم يبقَ له إلّا بابٌ واحد: البدءُ من موضع الطالب. وكنتُ وسّعتُه
+   * لأجل استنباط الاتجاه، فصار يُقرأ محفوظُ كلِّ طالبٍ في الحلقة من
+   * قاعدة البيانات ثمّ يُرمى.
+   */
+  test('ولا يُقرأ محفوظُه لخطّةٍ تبدأ من نقطتها', async () => {
+    memorized(descendingStudent);
+    await plainFor({ from: 1, to: 100, startFrom: 'plan', direction: 'desc' });
     expect(User.findById).not.toHaveBeenCalled();
   });
 
-  test('وتُقرأ حيث يُستنبَط الاتجاه', async () => {
-    memorized([30, 29]);
-    const cfg = await cfgFor({ from: 1, to: 100, startFrom: 'plan' });
-    expect(cfg.direction).toBe('desc');
-    expect(User.findById).toHaveBeenCalled();
-  });
-
-  test('وتُقرأ حيث يُبدَأ من الموضع وإن كُتب الاتجاه', async () => {
+  test('ويُقرأ حيث يُبدَأ من الموضع', async () => {
     memorized([1, 2]);
-    await cfgFor({ from: 1, to: 100, direction: 'asc', startFrom: 'student' });
+    await plainFor({ from: 1, to: 100, startFrom: 'student' });
     expect(User.findById).toHaveBeenCalled();
   });
 });
@@ -204,7 +242,7 @@ describe('المراجعةُ من محفوظ الطالب', () => {
 
   test('ويقع ذلك في الصاعد كما يقع في النازل', async () => {
     memorized([1, 2, 3, 4, 5]);
-    const cfg = await cfgFor({ from: 1, to: 100 }, 'review');
+    const cfg = await plainFor({ from: 1, to: 100 }, 'review');
     expect(cfg.direction).toBe('asc');
     expect(cfg.to).toBe(100);
     expect(cfg.to).toBeLessThanOrEqual(100);
@@ -213,7 +251,7 @@ describe('المراجعةُ من محفوظ الطالب', () => {
   /** وحدُّ المحفوظ يبقى عاملاً: من حفظ جزءاً لا يُراجَع عشرة */
   test('وحدُّ المحفوظ يبقى عاملاً حين يكون أدنى', async () => {
     memorized([1]);
-    const cfg = await cfgFor({ from: 1, to: 200 }, 'review');
+    const cfg = await plainFor({ from: 1, to: 200 }, 'review');
     expect(cfg.to).toBe(partLastPage(1));
     expect(cfg.to).toBeLessThan(200);
   });
@@ -221,7 +259,7 @@ describe('المراجعةُ من محفوظ الطالب', () => {
   /** وخطّةٌ بلا سقفٍ مكتوبٍ لا يُنحدَر بسقفها إلى قاعها */
   test('وخطّةٌ بلا سقفٍ مكتوبٍ تبقى على حدّ المحفوظ', async () => {
     memorized([1, 2]);
-    const cfg = await cfgFor({ from: 1 }, 'review');
+    const cfg = await plainFor({ from: 1 }, 'review');
     expect(cfg.to).toBe(partLastPage(2));
   });
 });
