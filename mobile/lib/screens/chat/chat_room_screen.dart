@@ -2963,7 +2963,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   /// `_sendText` وحقلُ الكتابة فارغٌ أثناء التسجيل، فلا يقع شيءٌ ولا
   /// يُقال لماذا. فالسهمُ في هذه الحال يُنهي التسجيل ويُرسله.
   Widget _recordingBar() {
-    return Row(
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // وكبسولةُ التسجيل كبسولةُ الكتابة: الشريطُ من تحتهما شفّافٌ الآن،
+    // فلولاها لَسبحت السلّةُ والموجةُ على النقش بلا أرضٍ تحملها
+    return Container(
+      decoration: BoxDecoration(
+        color: dark ? AppTheme.darkSurfaceHigh : Colors.white,
+        borderRadius: BorderRadius.circular(26),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Row(
       children: [
         IconButton(
           tooltip: 'حذف التسجيل',
@@ -3011,76 +3020,174 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
           onPressed: _toggleRecord,
         ),
       ],
+      ),
     );
   }
 
   Widget _inputBar() {
     if (!_canSend) {
-      return Container(
-        padding: const EdgeInsets.all(14),
-        color: Colors.grey[100],
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.lock_outline, size: 16, color: Colors.grey[600]),
-            const SizedBox(width: 8),
-            Text(
-                _room?.mutedMembers.contains(_chat.myUid) == true
-                    ? 'تم كتمك في هذه المحادثة'
-                    : 'وضع الإعلانات فقط — لا يمكنك الإرسال',
-                style: TextStyle(color: Colors.grey[600], fontSize: 13)),
-          ],
+      // ورماديٌّ ثابتٌ (`grey[100]`) كان يصير لوحاً أبيضَ في الوضع
+      // الليليّ أسفلَ شاشةٍ سوداء. فصار من السمة، وفي كبسولةٍ كأختَيها
+      final dark = Theme.of(context).brightness == Brightness.dark;
+      final ink = Theme.of(context).hintColor;
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              color: dark ? AppTheme.darkSurfaceHigh : Colors.white,
+              borderRadius: BorderRadius.circular(26),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.lock_outline, size: 16, color: ink),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                      _room?.mutedMembers.contains(_chat.myUid) == true
+                          ? 'تم كتمك في هذه المحادثة'
+                          : 'وضع الإعلانات فقط — لا يمكنك الإرسال',
+                      style: TextStyle(color: ink, fontSize: 13)),
+                ),
+              ],
+            ),
+          ),
         ),
       );
     }
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return SafeArea(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        color: Theme.of(context).cardColor,
-        child: _recording ? _recordingBar() : Row(
-          children: [
-            IconButton(
-                tooltip: 'إرفاق',
-                icon: const Icon(Icons.add_circle_outline),
-                onPressed: _attachMenu),
-            // الملصق بكبسةٍ واحدة: كان في قائمة المرفقات فيلزمه ثلاث
-            IconButton(
-                tooltip: 'ملصق',
-                icon: const Icon(Icons.emoji_emotions_outlined),
-                onPressed: _stickerSheet),
-            IconButton(
-              tooltip: 'تسجيل صوتي',
-              icon: const Icon(Icons.mic_none),
-              onPressed: _toggleRecord,
-            ),
-            Expanded(
-              child: TextField(
-                controller: _textC,
-                minLines: 1,
-                maxLines: 4,
-                decoration: InputDecoration(
-                  hintText: 'اكتب رسالة',
-                  isDense: true,
-                  filled: true,
-                  // رمادي فاتح ثابت يُعمي النصّ الفاتح في الوضع الليلي
-                  fillColor: Theme.of(context).brightness == Brightness.dark
-                      ? Colors.white.withValues(alpha: 0.07)
-                      : Colors.grey[100],
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      borderSide: BorderSide.none),
-                ),
+      // **ولا لونَ على الشريط**: كان يُطلى بـ`cardColor` فينقطع عن
+      // المحادثة ويبدو لوحاً موضوعاً عليها. والخلفيةُ تجري تحته الآن كما
+      // تجري تحت الفقاعات، فتتّصل الشاشةُ بعضُها ببعض
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+        child: _recording
+            ? _recordingBar()
+            : Row(
+                // **والصفُّ من أسفل**: الحقلُ يعلو إلى أربعة أسطر، فلو
+                // تُوسِّط لَطار الزرُّ والأيقونات معه
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(child: _inputPill(dark)),
+                  const SizedBox(width: 6),
+                  _micOrSend(),
+                ],
               ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.send, color: AppTheme.primaryColor),
-              onPressed: _sendText,
-            ),
-          ],
-        ),
       ),
     );
   }
+
+  /// **الكبسولة: الأيقونات داخلَها لا حولَها.**
+  ///
+  /// كانت الأيقوناتُ الثلاثُ مصفوفةً خارج الحقل، والحقلُ مربّعٌ مؤطَّرٌ
+  /// بينها — إطارٌ رماديٌّ ساكناً وأخضرُ ثخينٌ عند الكتابة (من
+  /// `inputDecorationTheme` في السمة العامّة، لا من ههنا) — فبدا «مفصولاً
+  /// عن محيطه».
+  ///
+  /// فصار الجميعُ في كبسولةٍ واحدةٍ لا إطارَ لها: الملصقُ في صدرها،
+  /// والكتابةُ وسطَها، والمرفقُ في عَجُزها. ويُلغى الإطارُ في أحواله
+  /// الستّة صراحةً، إذ السمةُ تُعيده حالاً بعد حال.
+  Widget _inputPill(bool dark) {
+    return Container(
+      decoration: BoxDecoration(
+        color: dark ? AppTheme.darkSurfaceHigh : Colors.white,
+        borderRadius: BorderRadius.circular(26),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          // الملصق بكبسةٍ واحدة: كان في قائمة المرفقات فيلزمه ثلاث
+          _pillIcon(Icons.emoji_emotions_outlined, 'ملصق', _stickerSheet),
+          Expanded(
+            child: TextField(
+              controller: _textC,
+              minLines: 1,
+              maxLines: 4,
+              textAlignVertical: TextAlignVertical.center,
+              decoration: const InputDecoration(
+                hintText: 'اكتب رسالة',
+                isDense: true,
+                // والكبسولةُ هي التي تُلوَّن، فلا يُطلى الحقلُ فوقها
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                errorBorder: InputBorder.none,
+                focusedErrorBorder: InputBorder.none,
+                contentPadding:
+                    EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+              ),
+            ),
+          ),
+          _pillIcon(Icons.attach_file, 'إرفاق', _attachMenu),
+        ],
+      ),
+    );
+  }
+
+  /// أيقونةٌ داخل الكبسولة — بلا حشوة `IconButton` الواسعة (٤٨ نقطة)
+  /// التي تُطيل الكبسولةَ وتُباعد بين الأيقونة والنصّ
+  Widget _pillIcon(IconData icon, String tip, VoidCallback onTap) {
+    return IconButton(
+      tooltip: tip,
+      icon: Icon(icon, size: 22),
+      color: Theme.of(context).hintColor,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.all(10),
+      constraints: const BoxConstraints(),
+      onPressed: onTap,
+    );
+  }
+
+  /// **زرٌّ واحدٌ يتبدّل: ميكروفونٌ ما دام الحقلُ فارغاً، وسهمٌ متى كُتب.**
+  ///
+  /// وكانا زرّين: ميكروفونٌ بين الأيقونات وسهمٌ في الطرف — والسهمُ
+  /// يُكبَس والحقلُ فارغٌ فلا يقع شيء.
+  ///
+  /// و`ValueListenableBuilder` على المُراقِب وحدَه: `_onDraftChanged` لا
+  /// يُعيد البناءَ إلّا عند تبدّل ذِكرِ المخاطَبين، ولو أُعيد بناءُ الشاشة
+  /// كلِّها مع كلّ حرفٍ لَثقُلت المحادثةُ الطويلة.
+  Widget _micOrSend() {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _textC,
+      builder: (context, value, _) {
+        final writing = value.text.trim().isNotEmpty;
+        return Material(
+          color: AppTheme.primaryColor,
+          shape: const CircleBorder(),
+          child: _CircleTap(
+            onTap: writing ? _sendText : _toggleRecord,
+            tooltip: writing ? 'إرسال' : 'تسجيل صوتي',
+            child: Icon(writing ? Icons.send : Icons.mic,
+                color: Colors.white, size: 22),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// دائرةٌ تُكبَس بحجمٍ ثابت — والأثرُ يبقى داخل الدائرة لا يخرج مربّعاً
+class _CircleTap extends StatelessWidget {
+  const _CircleTap(
+      {required this.onTap, required this.child, required this.tooltip});
+  final VoidCallback onTap;
+  final Widget child;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: tooltip,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: SizedBox(width: 46, height: 46, child: Center(child: child)),
+        ),
+      );
 }
 
 /// نقطةٌ حمراء تنبض — تقول إنّ الميكروفون يعمل الآن.
