@@ -83,6 +83,25 @@ class Guard(unittest.TestCase):
         يمرّ صامتاً، فتُرفَع النسخةُ بلا «ما الجديد»."""
         self.assertEqual(check.main(self.pattern), 1)
 
+    def test_astral_text_is_weighed_by_the_store_count(self):
+        """والوجهُ الباسم يُحسَب وحدتين في المسار كلِّه لا في الدالّة
+        وحدَها: مئتان وواحدٌ وخمسون وجهاً — خمسُمئةٍ واثنان عند
+        المتجر، ومئتان وواحدٌ وخمسون عند `len`. فيُرَدّ."""
+        self.write('whatsnew-ar', '😀' * 251)
+        self.assertEqual(check.main(self.pattern), 1)
+
+    def test_broken_encoding_is_told_not_thrown(self):
+        """**وترميزٌ فاسدٌ يُقال ولا يُلقي أثرَ بايثون في السجلّ.**
+
+        فهذا حارسٌ وُضع ليُبيّن، ولو سقط بأثرٍ لا يُقرأ لَبحث صاحبُه
+        عن عطبٍ في الحارس وعلّتُه في الملفّ.
+        """
+        path = os.path.join(self.dir, 'whatsnew-ar')
+        with open(path, 'wb') as f:
+            # نصٌّ عربيٌّ بترميز UTF-16، وهو ما يُخرجه محرِّرٌ أُسيء ضبطُه
+            f.write('ذكرٌ ملءَ الشاشة'.encode('utf-16'))
+        self.assertEqual(check.main(self.pattern), 1)
+
     def test_trailing_newline_is_counted(self):
         """**والسطرُ الأخيرُ معدودٌ عمداً** — وهذه حالُ `whatsnew-ar`
         نفسِه، ينتهي بسطرٍ جديد.
@@ -110,12 +129,11 @@ class Rooted(unittest.TestCase):
         في الحارس وهي في النصّ. والنصُّ يُقاس في الخطوة التي تلي هذه من
         سير العمل، فلا يُقاس مرّتين.
         """
-        here = os.getcwd()
-        os.chdir(tempfile.gettempdir())
-        self.addCleanup(os.chdir, here)
+        # ولا يُبدَّل مجلَّدُ العمل ليُثبَت هذا: تبديلُه يعمّ العمليّةَ
+        # كلَّها. والنمطُ مطلقٌ، فاستقلالُه عن الموضع هو إطلاقُه بعينه
         self.assertTrue(os.path.isabs(check.PATTERN))
         self.assertTrue(glob.glob(check.PATTERN),
-                        'لم يجد نصَّ المتجر من مجلَّدٍ آخر')
+                        'لم يجد نصَّ المتجر بالنمط المطلق')
 
     def test_error_path_is_relative_to_the_root(self):
         """ويُطبَع المسارُ من الجذر لا مطلقاً — به يُعلّق GitHub على

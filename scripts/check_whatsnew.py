@@ -58,6 +58,10 @@ def read_text(path: str) -> str:
         return f.read()
 
 
+class NotUtf8(Exception):
+    """نصٌّ ليس بـUTF-8 — يُقال ولا يُلقى أثرُ بايثون في السجلّ."""
+
+
 def shown(path: str) -> str:
     """المسارُ من جذر المستودع — به يُعلِّق GitHub على الملفّ نفسِه."""
     if path.startswith(ROOT + os.sep):
@@ -73,7 +77,14 @@ def main(pattern: str = PATTERN, limit: int = LIMIT) -> int:
 
     bad = 0
     for path in paths:
-        n = store_length(read_text(path))
+        # **وترميزٌ فاسدٌ يُقال ولا يُلقي أثرَ بايثون في السجلّ**: هذا
+        # حارسٌ وُضع ليُبيّن، فلا يليق به أن يسقط بما لا يُقرأ
+        try:
+            n = store_length(read_text(path))
+        except (UnicodeDecodeError, NotUtf8) as e:
+            print(f'::error file={shown(path)}::نصُّ المتجر ليس بـUTF-8 — {e}')
+            bad = 1
+            continue
         print(f'{shown(path)}: {n} محرفاً من {limit}')
         if n > limit:
             print(f'::error file={shown(path)}::«ما الجديد» {n} محرفاً، '

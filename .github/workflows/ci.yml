@@ -113,6 +113,9 @@ jobs:
     name: نصّ المتجر
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # لا تحتاج أكثرَ من قراءة الشيفرة — كما في `release-android.yml`
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       # والحارسُ يُجرَّب قبل أن يَحرس: عدُّه ثلاثةُ أشياءَ يسهل أن
