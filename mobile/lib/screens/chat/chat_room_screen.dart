@@ -19,6 +19,7 @@ import '../../services/quran_sticker_service.dart';
 import '../../services/sticker_service.dart';
 import '../../utils/image_helper.dart';
 import '../../widgets/chat_background.dart';
+import '../../widgets/chat_send_button.dart';
 import '../../widgets/voice_wave.dart';
 import '../../utils/constants.dart';
 import '../../utils/time_format.dart';
@@ -2963,64 +2964,70 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   /// `_sendText` وحقلُ الكتابة فارغٌ أثناء التسجيل، فلا يقع شيءٌ ولا
   /// يُقال لماذا. فالسهمُ في هذه الحال يُنهي التسجيل ويُرسله.
   Widget _recordingBar() {
-    final dark = Theme.of(context).brightness == Brightness.dark;
     // وكبسولةُ التسجيل كبسولةُ الكتابة: الشريطُ من تحتهما شفّافٌ الآن،
     // فلولاها لَسبحت السلّةُ والموجةُ على النقش بلا أرضٍ تحملها
     return Container(
-      decoration: BoxDecoration(
-        color: dark ? AppTheme.darkSurfaceHigh : Colors.white,
-        borderRadius: BorderRadius.circular(26),
-      ),
+      decoration: _capsule(),
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: Row(
-      children: [
-        IconButton(
-          tooltip: 'حذف التسجيل',
-          icon: const Icon(Icons.delete_outline, color: Colors.red),
-          onPressed: _cancelRecord,
-        ),
-        // نقطةٌ تنبض: تقول إنّ الميكروفون يعمل الآن، وهي أوضحُ من كلمة
-        const _PulsingDot(color: Colors.red),
-        const SizedBox(width: 8),
-        ConstrainedBox(
-          // وحدٌّ أدنى لعرض المدّة: بدونه تهتزّ الموجةُ يميناً وشمالاً
-          // كلّما تبدّل عرضُ الرقم.
-          //
-          // **وأدنى لا ثابت**: `inMinutes` غيرُ محدودٍ بخانتين — ومن نسي
-          // تسجيلَه يعمل تجاوز المئة — فالعرضُ الثابت يُضيّق على الموجة
-          // ولا يزيد، والأدنى يتّسع لِما ندر ولا يهتزّ لِما شاع
-          constraints: const BoxConstraints(minWidth: 46),
-          child: ValueListenableBuilder<Duration>(
-            valueListenable: _recElapsed,
-            builder: (context, d, _) => Text(
-              '${d.inMinutes.toString().padLeft(2, '0')}:'
-              '${(d.inSeconds % 60).toString().padLeft(2, '0')}',
-              style: const TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.bold),
+        children: [
+          IconButton(
+            tooltip: 'حذف التسجيل',
+            icon: const Icon(Icons.delete_outline, color: Colors.red),
+            onPressed: _cancelRecord,
+          ),
+          // نقطةٌ تنبض: تقول إنّ الميكروفون يعمل الآن، وهي أوضحُ من كلمة
+          const _PulsingDot(color: Colors.red),
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            // وحدٌّ أدنى لعرض المدّة: بدونه تهتزّ الموجةُ يميناً وشمالاً
+            // كلّما تبدّل عرضُ الرقم.
+            //
+            // **وأدنى لا ثابت**: `inMinutes` غيرُ محدودٍ بخانتين — ومن نسي
+            // تسجيلَه يعمل تجاوز المئة — فالعرضُ الثابت يُضيّق على الموجة
+            // ولا يزيد، والأدنى يتّسع لِما ندر ولا يهتزّ لِما شاع
+            constraints: const BoxConstraints(minWidth: 46),
+            child: ValueListenableBuilder<Duration>(
+              valueListenable: _recElapsed,
+              builder: (context, d, _) => Text(
+                '${d.inMinutes.toString().padLeft(2, '0')}:'
+                '${(d.inSeconds % 60).toString().padLeft(2, '0')}',
+                style:
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+              ),
             ),
           ),
-        ),
-        // والموجةُ الحيّة تُري صاحبَها أنّ صوتَه يصل: مسجّلٌ صامتٌ لا
-        // يُعرَف عطبُه إلا بعد الإرسال
-        Expanded(
-          child: ValueListenableBuilder<List<int>>(
-            valueListenable: _recWave,
-            builder: (context, bars, _) => VoiceWave(
-              bars: bars,
-              progress: 1.0,
-              color: AppTheme.primaryColor,
-              height: 26,
+          // والموجةُ الحيّة تُري صاحبَها أنّ صوتَه يصل: مسجّلٌ صامتٌ لا
+          // يُعرَف عطبُه إلا بعد الإرسال
+          Expanded(
+            child: ValueListenableBuilder<List<int>>(
+              valueListenable: _recWave,
+              builder: (context, bars, _) => VoiceWave(
+                bars: bars,
+                progress: 1.0,
+                color: AppTheme.primaryColor,
+                height: 26,
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: 4),
-        IconButton(
-          tooltip: 'إرسال',
-          icon: const Icon(Icons.send, color: AppTheme.primaryColor),
-          onPressed: _toggleRecord,
-        ),
-      ],
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: 'إرسال',
+            icon: const Icon(Icons.send, color: AppTheme.primaryColor),
+            onPressed: _toggleRecord,
+          ),
+        ],
       ),
+    );
+  }
+
+  /// أرضُ الكبسولة — واحدةٌ للكتابة وللتسجيل وللمنع، فلا تفترق ألوانُها
+  /// إن تبدّل أحدُها
+  BoxDecoration _capsule() {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return BoxDecoration(
+      color: dark ? AppTheme.darkSurfaceHigh : Colors.white,
+      borderRadius: BorderRadius.circular(26),
     );
   }
 
@@ -3028,17 +3035,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     if (!_canSend) {
       // ورماديٌّ ثابتٌ (`grey[100]`) كان يصير لوحاً أبيضَ في الوضع
       // الليليّ أسفلَ شاشةٍ سوداء. فصار من السمة، وفي كبسولةٍ كأختَيها
-      final dark = Theme.of(context).brightness == Brightness.dark;
       final ink = Theme.of(context).hintColor;
       return SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: dark ? AppTheme.darkSurfaceHigh : Colors.white,
-              borderRadius: BorderRadius.circular(26),
-            ),
+            decoration: _capsule(),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -3057,7 +3060,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
         ),
       );
     }
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return SafeArea(
       // **ولا لونَ على الشريط**: كان يُطلى بـ`cardColor` فينقطع عن
       // المحادثة ويبدو لوحاً موضوعاً عليها. والخلفيةُ تجري تحته الآن كما
@@ -3071,9 +3073,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                 // تُوسِّط لَطار الزرُّ والأيقونات معه
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Expanded(child: _inputPill(dark)),
+                  Expanded(child: _inputPill()),
                   const SizedBox(width: 6),
-                  _micOrSend(),
+                  ChatSendButton(
+                    controller: _textC,
+                    onSend: _sendText,
+                    onRecord: _toggleRecord,
+                  ),
                 ],
               ),
       ),
@@ -3090,12 +3096,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   /// فصار الجميعُ في كبسولةٍ واحدةٍ لا إطارَ لها: الملصقُ في صدرها،
   /// والكتابةُ وسطَها، والمرفقُ في عَجُزها. ويُلغى الإطارُ في أحواله
   /// الستّة صراحةً، إذ السمةُ تُعيده حالاً بعد حال.
-  Widget _inputPill(bool dark) {
+  Widget _inputPill() {
     return Container(
-      decoration: BoxDecoration(
-        color: dark ? AppTheme.darkSurfaceHigh : Colors.white,
-        borderRadius: BorderRadius.circular(26),
-      ),
+      decoration: _capsule(),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
@@ -3143,51 +3146,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     );
   }
 
-  /// **زرٌّ واحدٌ يتبدّل: ميكروفونٌ ما دام الحقلُ فارغاً، وسهمٌ متى كُتب.**
-  ///
-  /// وكانا زرّين: ميكروفونٌ بين الأيقونات وسهمٌ في الطرف — والسهمُ
-  /// يُكبَس والحقلُ فارغٌ فلا يقع شيء.
-  ///
-  /// و`ValueListenableBuilder` على المُراقِب وحدَه: `_onDraftChanged` لا
-  /// يُعيد البناءَ إلّا عند تبدّل ذِكرِ المخاطَبين، ولو أُعيد بناءُ الشاشة
-  /// كلِّها مع كلّ حرفٍ لَثقُلت المحادثةُ الطويلة.
-  Widget _micOrSend() {
-    return ValueListenableBuilder<TextEditingValue>(
-      valueListenable: _textC,
-      builder: (context, value, _) {
-        final writing = value.text.trim().isNotEmpty;
-        return Material(
-          color: AppTheme.primaryColor,
-          shape: const CircleBorder(),
-          child: _CircleTap(
-            onTap: writing ? _sendText : _toggleRecord,
-            tooltip: writing ? 'إرسال' : 'تسجيل صوتي',
-            child: Icon(writing ? Icons.send : Icons.mic,
-                color: Colors.white, size: 22),
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// دائرةٌ تُكبَس بحجمٍ ثابت — والأثرُ يبقى داخل الدائرة لا يخرج مربّعاً
-class _CircleTap extends StatelessWidget {
-  const _CircleTap(
-      {required this.onTap, required this.child, required this.tooltip});
-  final VoidCallback onTap;
-  final Widget child;
-  final String tooltip;
-
-  @override
-  Widget build(BuildContext context) => Tooltip(
-        message: tooltip,
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const CircleBorder(),
-          child: SizedBox(width: 46, height: 46, child: Center(child: child)),
-        ),
-      );
 }
 
 /// نقطةٌ حمراء تنبض — تقول إنّ الميكروفون يعمل الآن.
