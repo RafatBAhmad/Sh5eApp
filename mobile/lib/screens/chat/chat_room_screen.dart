@@ -19,6 +19,7 @@ import '../../services/quran_sticker_service.dart';
 import '../../services/sticker_service.dart';
 import '../../utils/image_helper.dart';
 import '../../widgets/chat_background.dart';
+import '../../widgets/chat_input_decoration.dart';
 import '../../widgets/chat_send_button.dart';
 import '../../widgets/voice_wave.dart';
 import '../../utils/constants.dart';
@@ -3115,20 +3116,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
               minLines: 1,
               maxLines: 4,
               textAlignVertical: TextAlignVertical.center,
-              decoration: const InputDecoration(
-                hintText: 'اكتب رسالة',
-                isDense: true,
-                // والكبسولةُ هي التي تُلوَّن، فلا يُطلى الحقلُ فوقها
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                disabledBorder: InputBorder.none,
-                errorBorder: InputBorder.none,
-                focusedErrorBorder: InputBorder.none,
-                contentPadding:
-                    EdgeInsets.symmetric(horizontal: 4, vertical: 12),
-              ),
+              // وزينتُها مُفرَدةٌ في ملفّها لتُحرَس باختبار — فإلغاءُ
+              // الإطار هو موضعُ الشكوى، وعودتُه لا تُسقط شيئاً فتمرّ
+              decoration: chatFieldDecoration,
             ),
           ),
           _pillIcon(Icons.attach_file, 'إرفاق', _attachMenu),
