@@ -79,6 +79,16 @@ void main() {
     });
   });
 
+  /// ومَكبِسُه ثمانٍ وأربعون نقطةً كما توصي مادّةُ التصميم — وكان
+  /// ستّاً وأربعين، فرُدّ
+  testWidgets('ومَكبِسُه لا ينقص عن ثمانٍ وأربعين', (tester) async {
+    final c = TextEditingController();
+    await pump(tester, c, onSend: () {}, onRecord: () {});
+    final box = tester.getSize(find.byType(IconButton));
+    expect(box.width, greaterThanOrEqualTo(48));
+    expect(box.height, greaterThanOrEqualTo(48));
+  });
+
   group('ما يقع بالكبس', () {
     testWidgets('السهمُ يُرسل ولا يُسجّل', (tester) async {
       var sent = 0, rec = 0;
@@ -155,6 +165,27 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byType(ChatSendButton));
       expect(sent, 2);
+    });
+
+    /// **وحدُّ المهلة داخلٌ فيما تُجيزه**: الشرطُ `<` لا `<=`، فالكبسةُ
+    /// على رأس الستّمئة تمرّ. ولولا اختبارُ الحدّ لَمرّ انقلابُه صامتاً
+    testWidgets('وعلى رأس المهلة يمرّ', (tester) async {
+      var rec = 0;
+      final c = TextEditingController(text: 'سلام');
+      await pump(tester, c, onSend: () => c.clear(), onRecord: () => rec++);
+
+      await tester.tap(find.byType(ChatSendButton));
+      await tester.pumpAndSettle();
+
+      // دونها بجزءٍ واحدٍ يُمنَع
+      clock = clock.add(const Duration(milliseconds: 599));
+      await tester.tap(find.byType(ChatSendButton));
+      expect(rec, 0);
+
+      // وعليها بالتمام يمرّ
+      clock = clock.add(const Duration(milliseconds: 1));
+      await tester.tap(find.byType(ChatSendButton));
+      expect(rec, 1);
     });
 
     /// ولا يمنع الميكروفونَ من لم يُرسِل شيئاً قطّ

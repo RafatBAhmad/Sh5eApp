@@ -21,7 +21,7 @@ class ChatSendButton extends StatefulWidget {
     required this.onSend,
     required this.onRecord,
     this.guard = const Duration(milliseconds: 600),
-    this.size = 46,
+    this.size = 48,
     this.now,
   });
 
@@ -54,8 +54,10 @@ class _ChatSendButtonState extends State<ChatSendButton> {
 
   void _tap(bool writing) {
     if (writing) {
-      _sentAt = _now();
+      // **والختمُ بعد الإرسال لا قبلَه**: لو ألقى `onSend` لَبقي الحارسُ
+      // مضروباً على إرسالٍ لم يقع، فمُنع صاحبُه من التسجيل بلا سبب
       widget.onSend();
+      _sentAt = _now();
       return;
     }
     final sent = _sentAt;

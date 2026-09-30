@@ -3022,7 +3022,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
   }
 
   /// أرضُ الكبسولة — واحدةٌ للكتابة وللتسجيل وللمنع، فلا تفترق ألوانُها
-  /// إن تبدّل أحدُها
+  /// إن تبدّل أحدُها.
+  ///
+  /// **ولا تُؤخَذ من `cardColor`**: هو في الليل `darkSurface` (‎#1E1E1E)
+  /// وأرضُ الشاشة ‎#121212 — فرقٌ لا يكاد يُرى. و`darkSurfaceHigh`
+  /// (‎#262626) يُفرِد الكبسولةَ عمّا تحتها، وهو ما تصنعه `GlassCard` في
+  /// `ui_kit.dart` للعلّة نفسِها.
   BoxDecoration _capsule() {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return BoxDecoration(
@@ -3132,20 +3137,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     );
   }
 
-  /// أيقونةٌ داخل الكبسولة — بلا حشوة `IconButton` الواسعة (٤٨ نقطة)
-  /// التي تُطيل الكبسولةَ وتُباعد بين الأيقونة والنصّ
+  /// أيقونةٌ داخل الكبسولة.
+  ///
+  /// **وكنتُ ضيّقتُ مَكبِسَها** إلى اثنتين وأربعين نقطةً لتقصُر
+  /// الكبسولة، فنبّه المراجعُ أنّه دون الثماني والأربعين التي توصي بها
+  /// مادّة التصميم — وهاتان الأيقونتان من أكثر ما يُكبَس في الشاشة.
+  /// فرُدَّ المَكبِسُ إلى ثمانٍ وأربعين، وطالت الكبسولةُ بذلك قليلاً —
+  /// وهو طولُ كبسولة واتساب نفسِها.
   Widget _pillIcon(IconData icon, String tip, VoidCallback onTap) {
     return IconButton(
       tooltip: tip,
       icon: Icon(icon, size: 22),
       color: Theme.of(context).hintColor,
-      visualDensity: VisualDensity.compact,
-      padding: const EdgeInsets.all(10),
-      constraints: const BoxConstraints(),
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       onPressed: onTap,
     );
   }
-
 }
 
 /// نقطةٌ حمراء تنبض — تقول إنّ الميكروفون يعمل الآن.
