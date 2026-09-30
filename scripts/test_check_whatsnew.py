@@ -78,6 +78,18 @@ class Guard(unittest.TestCase):
         self.write('whatsnew-en', 'a' * 501)
         self.assertEqual(check.main(self.pattern), 1)
 
+    def test_empty_text_is_a_failure_not_a_pass(self):
+        """**وخالٍ لا يمرّ**: صفرٌ دون الحدّ فيَعبُر الحارسَ، وتُرفَع
+        النسخةُ بلا «ما الجديد» — وهو أوّلُ ما يقرؤه صاحبُ النسخة
+        القديمة. وهو عينُ علّةِ الملفِّ الغائب في صورةٍ أخرى."""
+        self.write('whatsnew-ar', '')
+        self.assertEqual(check.main(self.pattern), 1)
+
+    def test_whitespace_only_is_a_failure_too(self):
+        """ولا يُنجيه بياضٌ: أسطرٌ فارغةٌ ليست خبراً."""
+        self.write('whatsnew-ar', '\n \n\t\n')
+        self.assertEqual(check.main(self.pattern), 1)
+
     def test_missing_file_is_a_failure_not_a_pass(self):
         """**وخلوُّ المجلَّد لا يُقرأ نجاحاً**: نصٌّ سقط اسمُه أو نُقل
         يمرّ صامتاً، فتُرفَع النسخةُ بلا «ما الجديد»."""

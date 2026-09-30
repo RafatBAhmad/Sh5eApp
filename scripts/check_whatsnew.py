@@ -94,6 +94,13 @@ def main(pattern: str = PATTERN, limit: int = LIMIT) -> int:
             print(f'::error file={shown(path)}::«ما الجديد» {n} محرفاً، '
                   f'وحدُّ Google Play {limit}')
             bad = 1
+        elif not read_text(path).strip():
+            # **وخالٍ لا يمرّ**: صفرٌ دون الحدّ، فيَعبُر الحارسَ وتُرفَع
+            # النسخةُ بلا «ما الجديد» — وهو أوّلُ ما يقرؤه صاحبُ النسخة
+            # القديمة. وهو عينُ علّةِ الملفِّ الغائب في صورةٍ أخرى
+            print(f'::error file={shown(path)}::«ما الجديد» خالٍ — '
+                  f'تُرفَع النسخةُ بلا خبرٍ لصاحبها')
+            bad = 1
     return bad
 
 
