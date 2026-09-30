@@ -45,7 +45,16 @@ class _PressScreenState extends State<PressScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(press.myPress!['name'] ?? 'مطبعتي'),
+          // **والوسومُ تُقرأ على الأخضر الداكن.** كانت تأخذ ألوانَها من
+          // السِّمة، فيخرج غيرُ المختار رمادياً باهتاً على داكنٍ —
+          // لا يكاد يُرى، ولا يبلغ أدنى ما يُشترَط من التباين.
           bottom: const TabBar(
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            indicatorColor: Colors.white,
+            indicatorWeight: 3,
+            labelStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            unselectedLabelStyle: TextStyle(fontSize: 15),
             tabs: [
               Tab(text: 'المطبعة'),
               Tab(text: 'الدور'),
@@ -187,11 +196,16 @@ class _PressInfoTab extends StatelessWidget {
                 const Text('رمز ربط الدور',
                     style: TextStyle(fontWeight: FontWeight.bold)),
                 const SizedBox(height: 4),
+                // وانتهاءُ الصلاحية حالٌ تستدعي عملاً، لا تلميحٌ رمادي
                 Text(
                   valid
                       ? 'أعطِ هذا الرمز لمدير الدار ليربط داره بمطبعتك (صالح 24 ساعة)'
                       : 'انتهت صلاحية الرمز — ولّد رمزاً جديداً',
-                  style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: valid ? FontWeight.normal : FontWeight.bold,
+                    color: valid ? Colors.grey[700] : AppTheme.errorColor,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Row(
@@ -203,7 +217,11 @@ class _PressInfoTab extends StatelessWidget {
                           fontSize: 26,
                           fontWeight: FontWeight.bold,
                           letterSpacing: 3,
-                          color: valid ? AppTheme.primaryColor : Colors.grey,
+                          // والرمزُ المنتهي يُقرأ ولا يُطمَس: الرماديُّ
+                          // الفاتح على الأبيض لا يبلغ أدنى التباين
+                          color: valid
+                              ? AppTheme.primaryColor
+                              : Colors.grey.shade700,
                         ),
                       ),
                     ),
@@ -508,8 +526,9 @@ class _StatCard extends StatelessWidget {
               Text(value,
                   style: const TextStyle(
                       fontSize: 22, fontWeight: FontWeight.bold)),
+              // grey[600] على البطاقة الفاتحة دون أدنى التباين المطلوب
               Text(label,
-                  style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                  style: TextStyle(fontSize: 12, color: Colors.grey[800])),
             ],
           ),
         ),

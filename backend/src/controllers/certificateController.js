@@ -6,6 +6,59 @@ const PrintOrder = require('../models/PrintOrder');
 const { notify } = require('../utils/notify');
 const logger = require('../utils/logger');
 
+/**
+ * يُلحِق بكلِّ شهادةٍ آخرَ طلبِ طباعةٍ لها — أو `null` إن لم تُرسَل قطّ.
+ *
+ * واستعلامٌ واحدٌ لجميع شهادات الصفحة، لا استعلامٌ لكلِّ شهادة.
+ *
+ * @param {Array} certificates وثائقُ `lean`
+ */
+const attachPrintOrders = async (certificates) => {
+  if (!certificates.length) return certificates;
+  const ids = certificates.map((c) => c._id);
+  try {
+    // الأحدثُ أوّلاً، فأوّلُ ما يقع في الخريطة هو آخرُ طلب. و`_id` فاصلٌ
+    // ثانٍ: دفعةٌ تُرسَل بكبسةٍ واحدة تتساوى تواريخُها إلى المللي ثانية
+    const orders = await PrintOrder.find({ certificate: { $in: ids } })
+      .select('certificate status createdAt')
+      .sort({ createdAt: -1, _id: -1 })
+      .lean();
+
+    const latest = new Map();
+    for (const o of orders) {
+      const key = String(o.certificate);
+      if (!latest.has(key)) latest.set(key, o);
+    }
+
+    return certificates.map((c) => {
+      const o = latest.get(String(c._id));
+      return {
+        ...c,
+        printOrder: o ? { status: o.status, createdAt: o.createdAt } : null
+      };
+    });
+  } catch (error) {
+    /**
+     * **وخبرٌ زائدٌ لا يُسقِط الكشفَ كلَّه — ولا يُكذَب عنه.**
+     *
+     * الشهاداتُ هي المطلوب، وخبرُ المطبعة زيادةٌ عليها. فلو تعثّر
+     * استعلامُها لَرُدَّ الطلبُ كلُّه بخمسمئة، **فلا يرى الشيخُ
+     * شهاداتِه أصلاً** — عقوبةٌ أشدُّ من العلّة.
+     *
+     * **وردُّها بـ`printOrder: null` صامتاً يُعيد العلّةَ عينَها**:
+     * التطبيقُ يقرأ الخلوَّ «لم تُرسَل قطّ»، وهو المعنى الذي قام هذا
+     * العملُ ليرفعه. فيُقال «لا يُعلَم» صريحاً، ويُفرَّق بين خلوٍّ
+     * يَعلم وخلوٍّ لا يَعلم.
+     */
+    logger.error('Error in attachPrintOrders:', { error: error.message });
+    return certificates.map((c) => ({
+      ...c,
+      printOrder: null,
+      printOrderUnknown: true
+    }));
+  }
+};
+
 // Map certificate status to the recitation's certificateStatus enum
 const RECITATION_STATUS_MAP = {
   requested: 'requested',
@@ -50,10 +103,21 @@ exports.getCertificates = async (req, res) => {
         .lean()
     ]);
 
+    // خبرُ المطبعة يُلحَق بكلِّ شهادة — وعلّتُه مشروحةٌ عند
+    // `attachPrintOrders` أعلاه، فلا تُعاد ههنا.
+    //
+    // **ولا يُعطاه إلّا من يُدبّره**: هو شأنُ إدارة الدار، هي التي
+    // تُرسل وتتابع. والشاشةُ لا تعرضه للطالب ولا لوليّه (`canManage`)،
+    // فلو رُدَّ إليهما لَوُسِّع ما يُعطى بلا موجِب.
+    const manages = ['super_admin', 'admin'].includes(req.user.role);
+    const withOrders = manages
+      ? await attachPrintOrders(certificates)
+      : certificates;
+
     res.status(200).json({
       success: true,
       count: certificates.length,
-      data: certificates,
+      data: withOrders,
       pagination: {
         page: pageNumber,
         limit: limitNumber,
@@ -256,3 +320,9 @@ exports.backfillShields = async (req, res) => {
     res.status(500).json({ success: false, message: 'حدث خطأ في الاستدراك' });
   }
 };
+
+/**
+ * يُفتَح للاختبار وحدَه: إلحاقُ خبر المطبعة حسابٌ خالصٌ على قائمةٍ
+ * مقروءة، وسَوقُه عبر الطلب كلِّه يقتضي قاعدةَ بيانات.
+ */
+exports.__attachPrintOrders = attachPrintOrders;

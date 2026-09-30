@@ -26,7 +26,10 @@ class _CertificatesTabState extends State<CertificatesTab> {
 
   static const _filters = [
     (null, 'الكل'),
-    ('requested', 'بانتظار الطباعة'),
+    // ولا يُقال «بانتظار الطباعة»: هي حالةُ كلِّ شهادةٍ تُصدَر، ويعود
+    // إليها الطلبُ الملغى — فلا تدلّ على إرسالٍ وقع. ولا «لم تُطبع
+    // بعد»: تَشمل ما هو تحت المكبس. و«صدرت» تصف ولا تدّعي
+    ('requested', 'صدرت ولم تُطبع'),
     ('in_printing', 'قيد الطباعة'),
     ('printed', 'مطبوعة'),
     ('delivered', 'مسلّمة'),
@@ -42,6 +45,9 @@ class _CertificatesTabState extends State<CertificatesTab> {
 
   Future<void> _sendToPress(Certificate certificate) async {
     final press = context.read<PressProvider>();
+    // والمزوّدان يُلتقطان قبل الفجوة غير المتزامنة، فلا يُسأل `context`
+    // بعدها البتّة — أوضحُ من حارسٍ يُقرأ فيُختلَف فيه
+    final certificates = context.read<CertificateProvider>();
     final ok = await press.sendCertificate(certificate.id);
     if (!mounted) return;
     showAppSnackBar(
@@ -49,6 +55,17 @@ class _CertificatesTabState extends State<CertificatesTab> {
       ok ? 'تم إرسال الشهادة للمطبعة' : (press.error ?? 'تعذّر الإرسال'),
       isError: !ok,
     );
+    // ويُعاد الجلبُ ليظهر خبرُ المطبعة على البطاقة في حينه — ولولاه
+    // بقيت كمن لم تُرسَل حتى يُغلَق التبويبُ ويُفتَح.
+    //
+    // **ويُمرَّر المُرشِّحُ القائم**: `fetchCertificates()` بلا وسيطٍ
+    // تكتب `_statusFilter = null`، فينقلب التبويبُ إلى «الكل» تحت يد
+    // الشيخ بعد إرسالةٍ واحدة — وهو لم يطلب ذلك
+    //
+    // **ويُعاد عند الإخفاق أيضاً** — بل هو موضعُ الحاجة: أشيعُ أسبابه
+    // «يوجد طلب طباعة قائم لهذه الشهادة»، أي أنّ ما بين يدَي الشيخ
+    // قديمٌ لا يعلم به. فلو لم يُعَد بقيت البطاقةُ على كذبها
+    await certificates.fetchCertificates(status: _statusFilter);
   }
 
   /// إصدار ما فات من دروعٍ وشهادات: من أتمّ سرد كتلةٍ قبل إضافة الدرع،
@@ -146,15 +163,36 @@ class _CertificatesTabState extends State<CertificatesTab> {
             ),
             if (canManage) ...[
               const Divider(),
+              // **وما هو عند المطبعة لا يُرسَل ثانيةً.** وكان الزرُّ
+              // يُعرَض على حاله فيردُّ الخادمُ «يوجد طلب قائم» — خبرٌ
+              // يُقال بعد الضغط، وحقُّه أن يُقال قبله
+              // **ولا تُعتَّم**: `enabled: false` تُبهت العنوانَ والوصف
+              // معاً، والوصفُ هو خبرُ المطبعة — أي الذي قام هذا العملُ
+              // لأجله. و`onTap: null` تكفي: لا تُستجيب، ولا تَطمِس
               ListTile(
-                leading: const Icon(Icons.local_shipping_outlined,
-                    color: AppTheme.primaryColor),
-                title: const Text('إرسال للمطبعة'),
-                subtitle: const Text('لطباعة الشهادة لدى المطبعة المرتبطة'),
-                onTap: () async {
-                  Navigator.pop(sheetContext);
-                  await _sendToPress(certificate);
-                },
+                leading: Icon(
+                  // **ولا يُوضَع لها علامةُ تمام**: `atPress` تعني
+                  // «بانتظار أن تبدأ» أو «تُطبع الآن» — لا «فرغت منها».
+                  // وصحُّ الإتمام على شيءٍ لم يتمّ هو صنفُ اللبس الذي
+                  // قام هذا العملُ لرفعه
+                  certificate.atPress
+                      ? Icons.hourglass_empty
+                      : Icons.local_shipping_outlined,
+                  color: certificate.atPress
+                      ? Colors.grey.shade700
+                      : AppTheme.primaryColor,
+                ),
+                title: Text(
+                    certificate.atPress ? 'عند المطبعة' : 'إرسال للمطبعة'),
+                subtitle: Text(
+                  certificate.pressNote ?? 'لطباعة الشهادة لدى المطبعة المرتبطة',
+                ),
+                onTap: certificate.atPress
+                    ? null
+                    : () async {
+                        Navigator.pop(sheetContext);
+                        await _sendToPress(certificate);
+                      },
               ),
               ..._nextStatuses(certificate.status).map(
                 (next) => ListTile(
@@ -238,6 +276,26 @@ class _CertificatesTabState extends State<CertificatesTab> {
       if (mounted) {
         showAppSnackBar(context, 'تعذر مشاركة الشهادة', isError: true);
       }
+    }
+  }
+
+  /// لونُ خبر المطبعة — والملغى تحذيرٌ لا خبرٌ عاديّ، فقد ظنّها صاحبُها
+  /// ماضيةً وقد رُدَّت
+  Color _pressColor(Certificate c) {
+    // والمتعذّرُ حالُ خللٍ لا خبرٌ عاديّ — فيُلوَّن بلونه
+    if (c.printOrderUnknown) return AppTheme.errorColor;
+    switch (c.printOrderStatus) {
+      case 'pending':
+        return Colors.orange.shade800;
+      case 'printing':
+        return Colors.blue.shade800;
+      case 'completed':
+        return Colors.green.shade800;
+      case 'cancelled':
+        // لونُ السِّمة لا لونٌ مكتوبٌ ههنا وحدَه
+        return AppTheme.errorColor;
+      default:
+        return Colors.grey.shade700;
     }
   }
 
@@ -372,6 +430,29 @@ class _CertificatesTabState extends State<CertificatesTab> {
                                 style: TextStyle(
                                     fontSize: 11,
                                     color: Colors.grey[500])),
+                            // **خبرُ المطبعة يُقال على البطاقة.** ولولاه
+                            // لم يفرّق صاحبُ الدار بين شهادةٍ أرسلها
+                            // وأخرى لم يُرسلها: وسمُهما واحد
+                            if (certificate.pressNote != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.local_shipping_outlined,
+                                        size: 12,
+                                        color: _pressColor(certificate)),
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                      child: Text(
+                                        certificate.pressNote!,
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            color: _pressColor(certificate)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                           ],
                         ),
                         trailing: Chip(

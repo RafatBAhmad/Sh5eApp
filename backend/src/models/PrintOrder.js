@@ -51,6 +51,16 @@ printOrderSchema.index({ press: 1, createdAt: -1, _id: -1 });
 printOrderSchema.index({ press: 1, status: 1, createdAt: -1, _id: -1 });
 printOrderSchema.index({ institute: 1 });
 
+/**
+ * **وكشفُ شهادات الدار يسأل عن الطلبات بالشهادة.**
+ *
+ * `find({ certificate: { $in } })` لصفحة الشهادات كلِّها — ليُعرَف أيُّها
+ * أُرسل إلى المطبعة وأيُّها لم يُرسَل. وما من فهرسٍ يبدأ بالشهادة، فكان
+ * يمسح المجموعةَ كلَّها. و`createdAt` و`_id` بعده يخدمان الترتيبَ الذي
+ * يُنتقى به **آخرُ** طلبٍ لكلِّ شهادة.
+ */
+printOrderSchema.index({ certificate: 1, createdAt: -1, _id: -1 });
+
 const PrintOrder = mongoose.model('PrintOrder', printOrderSchema);
 
 module.exports = PrintOrder;
