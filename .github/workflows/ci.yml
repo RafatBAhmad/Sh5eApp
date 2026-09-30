@@ -102,3 +102,17 @@ jobs:
           name: app-debug-apk
           path: mobile/build/app/outputs/flutter-apk/app-debug.apk
           retention-days: 7
+
+  # نصُّ «ما الجديد» يُرفَع مع النسخة إلى Google Play، وحدُّه خمسمئةُ
+  # محرفٍ لكلّ لغة يرفض ما زاد عليها. وكان الحدُّ يُعَدّ باليد: جاء نصُّ
+  # 1.11.0 خمسمئةً إلّا خمسة.
+  #
+  # ويُفحَص ههنا لا عند الوسم وحدَه: من زاد سطراً في نصّ المتجر يعلم
+  # في طلبه، لا بعد أن يدفع وسمَ الإصدار ويسقط بناؤه.
+  whatsnew:
+    name: نصّ المتجر
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check-whatsnew.py
