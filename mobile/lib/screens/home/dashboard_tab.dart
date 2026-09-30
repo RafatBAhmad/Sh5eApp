@@ -996,10 +996,11 @@ class _DashboardTabState extends State<DashboardTab> {
                 ),
                 Expanded(
                   child: StatCard(
-                    // يعدُّ `requested`، وهي حالةُ كلِّ شهادةٍ تُصدَر —
-                    // لا تدلّ على إرسالٍ إلى المطبعة وقع، ولا على
-                    // أنّها لم تُطبع (فـ`in_printing` كذلك)
-                    title: 'شهادات صادرة',
+                    // **ويعدُّ `requested` و`in_printing` معاً** — أي ما
+                    // لم يُطبع بعدُ على الحقيقة. فلا يُقال «صادرة»
+                    // (تُقرأ مجموعَ ما صدر) ولا «بانتظار الطباعة»
+                    // (تدّعي إرسالاً إلى المطبعة قد لا يكون وقع)
+                    title: 'شهادات لم تُطبع بعد',
                     value: '${stats['pendingCertificates'] ?? 0}',
                     icon: Icons.print_outlined,
                     color: Colors.purple,
