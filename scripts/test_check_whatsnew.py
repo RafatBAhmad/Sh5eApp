@@ -114,6 +114,17 @@ class Guard(unittest.TestCase):
             f.write('ذكرٌ ملءَ الشاشة'.encode('utf-16'))
         self.assertEqual(check.main(self.pattern), 1)
 
+    def test_a_directory_matching_the_glob_is_told_not_thrown(self):
+        """**ومجلَّدٌ يوافق النمطَ يُقال ولا يُلقى.**
+
+        `whatsnew-old/` — مجلَّدٌ يُنحّى فيه نصٌّ قديم — يوافق النمطَ،
+        وقراءتُه تُلقي `IsADirectoryError`. وهي عينُ علّةِ الترميز
+        الفاسد: حارسٌ يسقط بأثرٍ لا يُقرأ.
+        """
+        os.mkdir(os.path.join(self.dir, 'whatsnew-old'))
+        self.write('whatsnew-ar', 'أ' * 10)
+        self.assertEqual(check.main(self.pattern), 1)
+
     def test_trailing_newline_is_counted(self):
         """**والسطرُ الأخيرُ معدودٌ عمداً** — وهذه حالُ `whatsnew-ar`
         نفسِه، ينتهي بسطرٍ جديد.
