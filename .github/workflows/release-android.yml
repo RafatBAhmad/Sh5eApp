@@ -67,6 +67,28 @@ jobs:
             exit 1
           fi
 
+      # ----- «ما الجديد»: خمسمئةُ محرفٍ لكلّ لغة، يرفض Play ما زاد -----
+      # وحدُّ المحارف لا البايتات: العربيةُ محرفان في UTF-8، فـ`wc -c`
+      # يُنذر بالخطأ عند النصف، و`wc -m` يصدق إن كانت لغةُ المُشغِّل
+      # UTF-8 ويكذب إن لم تكن. فيُعَدّ بـPython ولا يُترَك للبيئة.
+      #
+      # ويُفحَص ههنا قبل البناء: بناءُ AAB يأخذ دقائق، ثمّ يُرَدّ النصُّ
+      # عند الرفع فيضيع ما مضى — وقد لا يُعرَف أنّ العلّةَ فيه.
+      - name: Validate whatsnew length
+        working-directory: .
+        run: |
+          python3 - <<'PY'
+          import glob, sys
+          bad = 0
+          for path in sorted(glob.glob('distribution/whatsnew/whatsnew-*')):
+              n = len(open(path, encoding='utf-8').read())
+              print(f'{path}: {n} محرفاً')
+              if n > 500:
+                  print(f'::error file={path}::«ما الجديد» {n} محرفاً، وحدُّ Google Play خمسمئة')
+                  bad = 1
+          sys.exit(bad)
+          PY
+
       # ----- تحقق مبكر من وجود الأسرار المطلوبة (رسالة واضحة بدل خطأ Gradle غامض) -----
       - name: Verify required secrets
         env:
