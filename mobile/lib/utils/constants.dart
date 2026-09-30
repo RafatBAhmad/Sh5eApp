@@ -45,7 +45,10 @@ class AppConstants {
   //
   // وخبرُ الإرسال يُقرأ من `printOrder` على البطاقة، لا من هذا الوسم.
   static const Map<String, String> certificateStatusNames = {
-    'requested': 'لم تُطبع بعد',
+    // **و«لم تُطبع بعد» تَشمل ما هو تحت المكبس**: `in_printing` لم
+    // تُطبع بعدُ أيضاً. و«صدرت» تصف الحالَ ولا تدّعي شيئاً: الشهادةُ
+    // أُصدرت، وما بعدها يُقرأ من خبر المطبعة على البطاقة
+    'requested': 'صدرت',
     'in_printing': 'قيد الطباعة',
     'printed': 'تمت الطباعة',
     'delivered': 'تم التسليم',

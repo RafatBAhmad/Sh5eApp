@@ -27,8 +27,9 @@ class _CertificatesTabState extends State<CertificatesTab> {
   static const _filters = [
     (null, 'الكل'),
     // ولا يُقال «بانتظار الطباعة»: هي حالةُ كلِّ شهادةٍ تُصدَر، ويعود
-    // إليها الطلبُ الملغى — فلا تدلّ على إرسالٍ وقع
-    ('requested', 'لم تُطبع بعد'),
+    // إليها الطلبُ الملغى — فلا تدلّ على إرسالٍ وقع. ولا «لم تُطبع
+    // بعد»: تَشمل ما هو تحت المكبس. و«صدرت» تصف ولا تدّعي
+    ('requested', 'صدرت'),
     ('in_printing', 'قيد الطباعة'),
     ('printed', 'مطبوعة'),
     ('delivered', 'مسلّمة'),
@@ -60,7 +61,11 @@ class _CertificatesTabState extends State<CertificatesTab> {
     // **ويُمرَّر المُرشِّحُ القائم**: `fetchCertificates()` بلا وسيطٍ
     // تكتب `_statusFilter = null`، فينقلب التبويبُ إلى «الكل» تحت يد
     // الشيخ بعد إرسالةٍ واحدة — وهو لم يطلب ذلك
-    if (ok) await certificates.fetchCertificates(status: _statusFilter);
+    //
+    // **ويُعاد عند الإخفاق أيضاً** — بل هو موضعُ الحاجة: أشيعُ أسبابه
+    // «يوجد طلب طباعة قائم لهذه الشهادة»، أي أنّ ما بين يدَي الشيخ
+    // قديمٌ لا يعلم به. فلو لم يُعَد بقيت البطاقةُ على كذبها
+    await certificates.fetchCertificates(status: _statusFilter);
   }
 
   /// إصدار ما فات من دروعٍ وشهادات: من أتمّ سرد كتلةٍ قبل إضافة الدرع،
@@ -276,8 +281,10 @@ class _CertificatesTabState extends State<CertificatesTab> {
 
   /// لونُ خبر المطبعة — والملغى تحذيرٌ لا خبرٌ عاديّ، فقد ظنّها صاحبُها
   /// ماضيةً وقد رُدَّت
-  Color _pressColor(String? orderStatus) {
-    switch (orderStatus) {
+  Color _pressColor(Certificate c) {
+    // والمتعذّرُ حالُ خللٍ لا خبرٌ عاديّ — فيُلوَّن بلونه
+    if (c.printOrderUnknown) return AppTheme.errorColor;
+    switch (c.printOrderStatus) {
       case 'pending':
         return Colors.orange.shade800;
       case 'printing':
@@ -433,16 +440,14 @@ class _CertificatesTabState extends State<CertificatesTab> {
                                   children: [
                                     Icon(Icons.local_shipping_outlined,
                                         size: 12,
-                                        color: _pressColor(
-                                            certificate.printOrderStatus)),
+                                        color: _pressColor(certificate)),
                                     const SizedBox(width: 4),
                                     Expanded(
                                       child: Text(
                                         certificate.pressNote!,
                                         style: TextStyle(
                                             fontSize: 11,
-                                            color: _pressColor(certificate
-                                                .printOrderStatus)),
+                                            color: _pressColor(certificate)),
                                       ),
                                     ),
                                   ],

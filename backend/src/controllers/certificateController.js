@@ -122,7 +122,18 @@ exports.getCertificates = async (req, res) => {
      * فيُردّ مع كلِّ شهادةٍ **آخرُ طلبِ طباعةٍ لها** إن كان، فتُقرأ
      * حالُها على وجهها.
      */
-    const withOrders = await attachPrintOrders(certificates);
+    /**
+     * **ولا يُعطاه إلّا من يُدبّره.**
+     *
+     * خبرُ المطبعة شأنُ إدارةِ الدار: هي التي تُرسل وتتابع. والطالبُ
+     * ووليُّه يريان شهاداتِهم وحالَها، ولا حاجةَ لهما بأنّ طلبَ
+     * الطباعة معلَّقٌ أو مُلغى — والشاشةُ لا تعرضه لهما أصلاً
+     * (`canManage`). فلو رُدَّ إليهم لَوُسِّع ما يُعطى بلا موجِب.
+     */
+    const manages = ['super_admin', 'admin'].includes(req.user.role);
+    const withOrders = manages
+      ? await attachPrintOrders(certificates)
+      : certificates;
 
     res.status(200).json({
       success: true,

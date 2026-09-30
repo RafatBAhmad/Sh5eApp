@@ -143,6 +143,34 @@ describe('خبرُ المطبعة يُلحَق بالشهادة', () => {
     expect(known.printOrderUnknown).toBeUndefined();
   });
 
+  /**
+   * **وحارسٌ على موضع النداء نفسِه.**
+   *
+   * كلُّ ما سبق يفحص المُساعِدَ مفرَداً، فلو نُزع نداؤه من `getCertificates`
+   * لَمرّت الفحوصُ كلُّها خضراء **وعادت العلّةُ كما كانت**. ولا يبلغه
+   * فحصٌ خالص: المُعالِجُ طلبٌ يمرّ بقاعدة البيانات. فيُحرَس بنيةً.
+   *
+   * ومعه القيدُ الذي يقصره على من يُدبّر: الطالبُ ووليُّه لا يُعطَيان
+   * خبرَ المطبعة، والشاشةُ لا تعرضه لهما أصلاً.
+   */
+  test('**ونداؤه قائمٌ في المُعالِج، مقصورٌ على من يُدبّر**', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const src = fs.readFileSync(
+      path.join(__dirname, '../src/controllers/certificateController.js'),
+      'utf8'
+    );
+    const at = src.indexOf('exports.getCertificates');
+    expect(at).toBeGreaterThan(-1);
+    const end = src.indexOf('\nexports.', at + 1);
+    const body = src.slice(at, end === -1 ? src.length : end);
+
+    expect(body).toMatch(/attachPrintOrders\(/);
+    // ولا يُردّ إلّا لمن يُدبّر
+    expect(body).toMatch(/super_admin[\s\S]{0,40}admin/);
+    expect(body).toMatch(/\?\s*await attachPrintOrders|attachPrintOrders[\s\S]{0,40}:\s*certificates/);
+  });
+
   test('وحقولُ الشهادة تبقى كما هي', async () => {
     orders([]);
     const [c] = await attach([{ _id: 'a', status: 'printed', studentName: 'زيد' }]);
