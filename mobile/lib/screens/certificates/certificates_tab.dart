@@ -281,7 +281,8 @@ class _CertificatesTabState extends State<CertificatesTab> {
       case 'completed':
         return Colors.green.shade800;
       case 'cancelled':
-        return Colors.red.shade700;
+        // لونُ السِّمة لا لونٌ مكتوبٌ ههنا وحدَه
+        return AppTheme.errorColor;
       default:
         return Colors.grey.shade700;
     }

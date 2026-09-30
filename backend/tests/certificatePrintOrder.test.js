@@ -124,6 +124,25 @@ describe('خبرُ المطبعة يُلحَق بالشهادة', () => {
     expect(list[0].status).toBe('requested');
   });
 
+  /**
+   * **ولا يُكذَب عن الخبر المتعذّر.**
+   *
+   * `printOrder: null` صامتاً يُقرأ في التطبيق «لم تُرسَل قطّ» — وهو
+   * المعنى الذي قام هذا العملُ ليرفعه. فلو رُدَّ عند التعثّر لَعادت
+   * العلّةُ عينُها من باب الخطأ. فيُفرَّق بين خلوٍّ يَعلم وخلوٍّ لا
+   * يَعلم.
+   */
+  test('**ويُميَّز خلوٌّ لا يَعلم من خلوٍّ يَعلم**', async () => {
+    PrintOrder.find.mockImplementation(() => { throw new Error('انقطع'); });
+    const [failed] = await attach([cert('a')]);
+    expect(failed.printOrderUnknown).toBe(true);
+
+    orders([]);
+    const [known] = await attach([cert('a')]);
+    expect(known.printOrder).toBeNull();
+    expect(known.printOrderUnknown).toBeUndefined();
+  });
+
   test('وحقولُ الشهادة تبقى كما هي', async () => {
     orders([]);
     const [c] = await attach([{ _id: 'a', status: 'printed', studentName: 'زيد' }]);

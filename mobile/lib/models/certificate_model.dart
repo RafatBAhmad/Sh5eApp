@@ -32,6 +32,13 @@ class Certificate {
   /// تُقرأ لفظاً واحداً — ولا يدري صاحبُ الدار أرسل أم لم يُرسِل.
   final String? printOrderStatus;
 
+  /// **أتعذّر على الخادم أن يعلم؟** — فرقٌ بين خلوٍّ يَعلم وخلوٍّ لا يَعلم.
+  ///
+  /// فخلوُّ `printOrderStatus` يُقرأ «لم تُرسَل قطّ»، وهو المعنى الذي
+  /// قام هذا العملُ ليرفعه. فلو تعثّر استعلامُ الطلبات ورُدَّ الخلوُّ
+  /// صامتاً **لَعادت العلّةُ من باب الخطأ**.
+  final bool printOrderUnknown;
+
   Certificate({
     required this.id,
     required this.certificateNumber,
@@ -50,6 +57,7 @@ class Certificate {
     this.awardFrom,
     this.awardTo,
     this.printOrderStatus,
+    this.printOrderUnknown = false,
   });
 
   /// **ولا يُقسَر النوعُ قسراً.**
@@ -108,6 +116,7 @@ class Certificate {
           ? (json['awardRange']['to'] as num?)?.toInt()
           : null,
       printOrderStatus: _orderStatusOf(json['printOrder']),
+      printOrderUnknown: json['printOrderUnknown'] == true,
     );
   }
 
@@ -120,6 +129,8 @@ class Certificate {
   /// و`null` لشهادةٍ لم تُرسَل قطّ: فلا يُكتَب لها شيء، وغيابُ الخبر
   /// هو الخبر.
   String? get pressNote {
+    // ولا يُقال «لم تُرسَل» لما لا يُعلَم: الصمتُ ههنا دعوى
+    if (printOrderUnknown) return 'تعذّر جلب خبر المطبعة — أعِد التحديث';
     switch (printOrderStatus) {
       case 'pending':
         return 'أُرسلت للمطبعة — بانتظار أن تبدأ';

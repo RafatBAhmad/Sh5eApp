@@ -96,6 +96,26 @@ void main() {
       }
     });
 
+    /// **ولا يُقال «لم تُرسَل» لما لا يُعلَم.**
+    ///
+    /// فخلوُّ الخبر يُقرأ «لم تُرسَل قطّ» — وهو المعنى الذي قام هذا
+    /// العملُ ليرفعه. فلو تعثّر استعلامُ الطلبات وسكتَ التطبيقُ
+    /// لَعادت العلّةُ من باب الخطأ: الصمتُ ههنا دعوى.
+    test('**وخبرٌ متعذّرٌ يُقال ولا يُسكَت عنه**', () {
+      final c = Certificate.fromJson(
+          <String, dynamic>{...json(null), 'printOrderUnknown': true});
+      expect(c.printOrderUnknown, isTrue);
+      expect(c.pressNote, contains('تعذّر'));
+      // ولا يُدّعى أنّها عند المطبعة، فالخادمُ يحرس التكرار
+      expect(c.atPress, isFalse);
+    });
+
+    test('وغيابُ الوسم لا يُعَدّ تعذُّراً', () {
+      final c = Certificate.fromJson(json(null));
+      expect(c.printOrderUnknown, isFalse);
+      expect(c.pressNote, isNull);
+    });
+
     test('و`printOrder` بلا حقل حالةٍ أصلاً', () {
       final c = Certificate.fromJson(
           <String, dynamic>{...json(null), 'printOrder': <String, dynamic>{}});
