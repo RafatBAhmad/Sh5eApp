@@ -166,8 +166,12 @@ class _CertificatesTabState extends State<CertificatesTab> {
               // لأجله. و`onTap: null` تكفي: لا تُستجيب، ولا تَطمِس
               ListTile(
                 leading: Icon(
+                  // **ولا يُوضَع لها علامةُ تمام**: `atPress` تعني
+                  // «بانتظار أن تبدأ» أو «تُطبع الآن» — لا «فرغت منها».
+                  // وصحُّ الإتمام على شيءٍ لم يتمّ هو صنفُ اللبس الذي
+                  // قام هذا العملُ لرفعه
                   certificate.atPress
-                      ? Icons.check_circle_outline
+                      ? Icons.hourglass_empty
                       : Icons.local_shipping_outlined,
                   color: certificate.atPress
                       ? Colors.grey.shade700
