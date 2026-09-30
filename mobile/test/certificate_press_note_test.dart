@@ -74,6 +74,33 @@ void main() {
         expect(c.pressNote, isNull);
       }
     });
+
+    /// **وحالةٌ جاءت غيرَ نصّ لا تُسقِط الشهادةَ كلَّها.**
+    ///
+    /// `as String?` تُلقي `TypeError` — فتسقط قراءةُ الشهادة بأسرها
+    /// لأجل حقلٍ زائدٍ عليها، وهو أشدُّ من أن يُطرَح الحقلُ وحدَه.
+    test('**وحالةٌ غيرُ نصٍّ تُطرَح ولا تُلقي**', () {
+      for (final Object? bad in [7, true, <String>[], <String, String>{}]) {
+        late Certificate c;
+        expect(
+          () => c = Certificate.fromJson(<String, dynamic>{
+            ...json(null),
+            'printOrder': {'status': bad}
+          }),
+          returnsNormally,
+        );
+        expect(c.printOrderStatus, isNull);
+        expect(c.pressNote, isNull);
+        // والشهادةُ نفسُها تُقرأ سليمةً
+        expect(c.certificateNumber, 'SH-1');
+      }
+    });
+
+    test('و`printOrder` بلا حقل حالةٍ أصلاً', () {
+      final c = Certificate.fromJson(
+          <String, dynamic>{...json(null), 'printOrder': <String, dynamic>{}});
+      expect(c.printOrderStatus, isNull);
+    });
   });
 
   /// وحالةُ صاحب الدار بعينها: إحدى عشرة بوسمٍ واحدٍ تنفكّ إلى حالين

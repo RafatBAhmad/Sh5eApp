@@ -52,6 +52,17 @@ class Certificate {
     this.printOrderStatus,
   });
 
+  /// **ولا يُقسَر النوعُ قسراً.**
+  ///
+  /// `as String?` تُلقي `TypeError` لحالةٍ جاءت رقماً أو غيرَ نصّ،
+  /// **فتسقط قراءةُ الشهادة كلِّها** — ولأجل حقلٍ زائدٍ عليها. فيُفحَص
+  /// النوعُ ويُطرَح ما لم يصحّ.
+  static String? _orderStatusOf(dynamic printOrder) {
+    if (printOrder is! Map) return null;
+    final status = printOrder['status'];
+    return status is String ? status : null;
+  }
+
   factory Certificate.fromJson(Map<String, dynamic> json) {
     final student = json['student'];
     final institute = json['institute'];
@@ -96,9 +107,7 @@ class Certificate {
       awardTo: json['awardRange'] is Map
           ? (json['awardRange']['to'] as num?)?.toInt()
           : null,
-      printOrderStatus: json['printOrder'] is Map
-          ? json['printOrder']['status'] as String?
-          : null,
+      printOrderStatus: _orderStatusOf(json['printOrder']),
     );
   }
 

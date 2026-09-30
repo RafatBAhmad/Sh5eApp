@@ -44,6 +44,9 @@ class _CertificatesTabState extends State<CertificatesTab> {
 
   Future<void> _sendToPress(Certificate certificate) async {
     final press = context.read<PressProvider>();
+    // والمزوّدان يُلتقطان قبل الفجوة غير المتزامنة، فلا يُسأل `context`
+    // بعدها البتّة — أوضحُ من حارسٍ يُقرأ فيُختلَف فيه
+    final certificates = context.read<CertificateProvider>();
     final ok = await press.sendCertificate(certificate.id);
     if (!mounted) return;
     showAppSnackBar(
@@ -57,11 +60,7 @@ class _CertificatesTabState extends State<CertificatesTab> {
     // **ويُمرَّر المُرشِّحُ القائم**: `fetchCertificates()` بلا وسيطٍ
     // تكتب `_statusFilter = null`، فينقلب التبويبُ إلى «الكل» تحت يد
     // الشيخ بعد إرسالةٍ واحدة — وهو لم يطلب ذلك
-    if (ok) {
-      await context
-          .read<CertificateProvider>()
-          .fetchCertificates(status: _statusFilter);
-    }
+    if (ok) await certificates.fetchCertificates(status: _statusFilter);
   }
 
   /// إصدار ما فات من دروعٍ وشهادات: من أتمّ سرد كتلةٍ قبل إضافة الدرع،
@@ -171,7 +170,7 @@ class _CertificatesTabState extends State<CertificatesTab> {
                       ? Icons.check_circle_outline
                       : Icons.local_shipping_outlined,
                   color: certificate.atPress
-                      ? Colors.grey
+                      ? Colors.grey.shade700
                       : AppTheme.primaryColor,
                 ),
                 title: Text(
@@ -284,7 +283,7 @@ class _CertificatesTabState extends State<CertificatesTab> {
       case 'cancelled':
         return Colors.red.shade700;
       default:
-        return Colors.grey;
+        return Colors.grey.shade700;
     }
   }
 
