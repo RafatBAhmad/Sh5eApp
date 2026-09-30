@@ -25,6 +25,13 @@ class Certificate {
   final int? awardFrom;
   final int? awardTo;
 
+  /// **حالُ آخر طلبِ طباعةٍ لهذه الشهادة — أو `null` إن لم تُرسَل قطّ.**
+  ///
+  /// و`status` وحدَها لا تكفي: `requested` هي حالةُ كلِّ شهادةٍ تُصدَر،
+  /// والإرسالُ لا يُغيّرها، وإلغاءُ الطلب يُعيدها إليها. فثلاثُ حالاتٍ
+  /// تُقرأ لفظاً واحداً — ولا يدري صاحبُ الدار أرسل أم لم يُرسِل.
+  final String? printOrderStatus;
+
   Certificate({
     required this.id,
     required this.certificateNumber,
@@ -42,6 +49,7 @@ class Certificate {
     this.awardParts,
     this.awardFrom,
     this.awardTo,
+    this.printOrderStatus,
   });
 
   factory Certificate.fromJson(Map<String, dynamic> json) {
@@ -88,7 +96,33 @@ class Certificate {
       awardTo: json['awardRange'] is Map
           ? (json['awardRange']['to'] as num?)?.toInt()
           : null,
+      printOrderStatus: json['printOrder'] is Map
+          ? json['printOrder']['status'] as String?
+          : null,
     );
+  }
+
+  /// أعند المطبعة طلبٌ قائمٌ لهذه الشهادة؟ — فلا تُرسَل ثانيةً
+  bool get atPress =>
+      printOrderStatus == 'pending' || printOrderStatus == 'printing';
+
+  /// **خبرُ الإرسال — يُقال صريحاً لا يُترك للظنّ.**
+  ///
+  /// و`null` لشهادةٍ لم تُرسَل قطّ: فلا يُكتَب لها شيء، وغيابُ الخبر
+  /// هو الخبر.
+  String? get pressNote {
+    switch (printOrderStatus) {
+      case 'pending':
+        return 'أُرسلت للمطبعة — بانتظار أن تبدأ';
+      case 'printing':
+        return 'المطبعة تطبعها الآن';
+      case 'completed':
+        return 'أتمّت المطبعة طباعتها';
+      case 'cancelled':
+        return 'أُلغى طلبُ طباعتها — أَعِد إرسالها إن شئت';
+      default:
+        return null;
+    }
   }
 
   String get statusArabic => AppConstants.certificateStatusName(status);

@@ -1,0 +1,96 @@
+const { __attachPrintOrders: attach } =
+  require('../src/controllers/certificateController');
+
+/**
+ * **أُرسلت هذه الشهادةُ إلى المطبعة أم لا؟**
+ *
+ * سؤالٌ لم يكن له جواب. و`requested` حالةُ كلِّ شهادةٍ تُصدَر
+ * (`default`)، والإرسالُ إلى المطبعة لا يُغيّرها، وإلغاءُ الطلب
+ * **يُعيدها إليها** (`cancelled: 'requested'`). فثلاثُ حالاتٍ
+ * مختلفاتٍ تُقرأ وسماً واحداً:
+ *
+ * - شهادةٌ صدرت ولم تُرسَل قطّ،
+ * - وشهادةٌ أُرسلت وهي عند المطبعة تنتظر،
+ * - وشهادةٌ أُرسلت فأُلغي طلبُها.
+ *
+ * **فشكا صاحبُ الدار أنّ المطبعة لا يصلها شيء**: عنده إحدى عشرة
+ * «بانتظار الطباعة» وعند المطبعة طلبٌ واحد — ولم يضع شيءٌ، إنّما عشرٌ
+ * منها لم تُرسَل ولا في الشاشة ما يفرّق.
+ */
+
+jest.mock('../src/models/PrintOrder', () => ({ find: jest.fn() }));
+const PrintOrder = require('../src/models/PrintOrder');
+
+/** الطلباتُ كما يردّها المحرّك: مرتَّبةً الأحدثُ أوّلاً */
+const orders = (rows) => {
+  PrintOrder.find.mockReturnValue({
+    select: () => ({ sort: () => ({ lean: async () => rows }) })
+  });
+};
+
+const cert = (id) => ({ _id: id, status: 'requested' });
+
+beforeEach(() => jest.clearAllMocks());
+
+describe('خبرُ المطبعة يُلحَق بالشهادة', () => {
+  test('**فشهادةٌ لم تُرسَل قطّ تُردّ بلا طلب**', async () => {
+    orders([]);
+    const [c] = await attach([cert('a')]);
+    expect(c.printOrder).toBeNull();
+  });
+
+  test('والمرسَلةُ تُردّ بحال طلبها', async () => {
+    orders([{ certificate: 'a', status: 'pending', createdAt: new Date() }]);
+    const [c] = await attach([cert('a')]);
+    expect(c.printOrder.status).toBe('pending');
+  });
+
+  /**
+   * **وهي حالةُ صاحب الدار بعينها**: إحدى عشرة بوسمٍ واحد، واحدةٌ
+   * منها عند المطبعة وعشرٌ لم تُرسَل.
+   */
+  test('**والوسمُ الواحدُ ينفكّ إلى حالين**', async () => {
+    orders([{ certificate: 'c1', status: 'pending', createdAt: new Date() }]);
+    const list = await attach(
+      Array.from({ length: 11 }, (_, i) => cert(`c${i + 1}`))
+    );
+    const sent = list.filter((c) => c.printOrder);
+    expect(sent).toHaveLength(1);
+    expect(list.filter((c) => !c.printOrder)).toHaveLength(10);
+    // والوسمُ نفسُه في الجميع — فلولا الطلبُ لَاستوت
+    expect(new Set(list.map((c) => c.status))).toEqual(new Set(['requested']));
+  });
+
+  /**
+   * **والملغى يُقال ولا يُطوى.** فالطلبُ الملغى يُعيد الشهادةَ إلى
+   * `requested`، فتختلط بمن لم تُرسَل — وصاحبُها يظنّها ماضيةً.
+   */
+  test('**وطلبٌ أُلغي يُردّ ملغىً لا فارغاً**', async () => {
+    orders([{ certificate: 'a', status: 'cancelled', createdAt: new Date() }]);
+    const [c] = await attach([cert('a')]);
+    expect(c.printOrder.status).toBe('cancelled');
+    expect(c.printOrder).not.toBeNull();
+  });
+
+  /** ويُؤخذ آخرُ الطلبات لا أوّلُها: شهادةٌ أُلغيت ثمّ أُعيد إرسالُها */
+  test('ويُؤخذ آخرُ طلبٍ لا أوّلُه', async () => {
+    orders([
+      { certificate: 'a', status: 'pending', createdAt: new Date('2026-02-01') },
+      { certificate: 'a', status: 'cancelled', createdAt: new Date('2026-01-01') }
+    ]);
+    const [c] = await attach([cert('a')]);
+    expect(c.printOrder.status).toBe('pending');
+  });
+
+  test('ولا يُسأل المحرّكُ عن قائمةٍ فارغة', async () => {
+    expect(await attach([])).toEqual([]);
+    expect(PrintOrder.find).not.toHaveBeenCalled();
+  });
+
+  test('وحقولُ الشهادة تبقى كما هي', async () => {
+    orders([]);
+    const [c] = await attach([{ _id: 'a', status: 'printed', studentName: 'زيد' }]);
+    expect(c.status).toBe('printed');
+    expect(c.studentName).toBe('زيد');
+  });
+});

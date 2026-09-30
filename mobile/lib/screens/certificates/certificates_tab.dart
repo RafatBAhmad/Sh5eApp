@@ -26,7 +26,9 @@ class _CertificatesTabState extends State<CertificatesTab> {
 
   static const _filters = [
     (null, 'الكل'),
-    ('requested', 'بانتظار الطباعة'),
+    // ولا يُقال «بانتظار الطباعة»: هي حالةُ كلِّ شهادةٍ تُصدَر، ويعود
+    // إليها الطلبُ الملغى — فلا تدلّ على إرسالٍ وقع
+    ('requested', 'لم تُطبع بعد'),
     ('in_printing', 'قيد الطباعة'),
     ('printed', 'مطبوعة'),
     ('delivered', 'مسلّمة'),
@@ -49,6 +51,9 @@ class _CertificatesTabState extends State<CertificatesTab> {
       ok ? 'تم إرسال الشهادة للمطبعة' : (press.error ?? 'تعذّر الإرسال'),
       isError: !ok,
     );
+    // ويُعاد الجلبُ ليظهر خبرُ المطبعة على البطاقة في حينه — ولولاه
+    // بقيت كمن لم تُرسَل حتى يُغلَق التبويبُ ويُفتَح
+    if (ok) await context.read<CertificateProvider>().fetchCertificates();
   }
 
   /// إصدار ما فات من دروعٍ وشهادات: من أتمّ سرد كتلةٍ قبل إضافة الدرع،
@@ -146,15 +151,30 @@ class _CertificatesTabState extends State<CertificatesTab> {
             ),
             if (canManage) ...[
               const Divider(),
+              // **وما هو عند المطبعة لا يُرسَل ثانيةً.** وكان الزرُّ
+              // يُعرَض على حاله فيردُّ الخادمُ «يوجد طلب قائم» — خبرٌ
+              // يُقال بعد الضغط، وحقُّه أن يُقال قبله
               ListTile(
-                leading: const Icon(Icons.local_shipping_outlined,
-                    color: AppTheme.primaryColor),
-                title: const Text('إرسال للمطبعة'),
-                subtitle: const Text('لطباعة الشهادة لدى المطبعة المرتبطة'),
-                onTap: () async {
-                  Navigator.pop(sheetContext);
-                  await _sendToPress(certificate);
-                },
+                enabled: !certificate.atPress,
+                leading: Icon(
+                  certificate.atPress
+                      ? Icons.check_circle_outline
+                      : Icons.local_shipping_outlined,
+                  color: certificate.atPress
+                      ? Colors.grey
+                      : AppTheme.primaryColor,
+                ),
+                title: Text(
+                    certificate.atPress ? 'عند المطبعة' : 'إرسال للمطبعة'),
+                subtitle: Text(
+                  certificate.pressNote ?? 'لطباعة الشهادة لدى المطبعة المرتبطة',
+                ),
+                onTap: certificate.atPress
+                    ? null
+                    : () async {
+                        Navigator.pop(sheetContext);
+                        await _sendToPress(certificate);
+                      },
               ),
               ..._nextStatuses(certificate.status).map(
                 (next) => ListTile(
@@ -238,6 +258,23 @@ class _CertificatesTabState extends State<CertificatesTab> {
       if (mounted) {
         showAppSnackBar(context, 'تعذر مشاركة الشهادة', isError: true);
       }
+    }
+  }
+
+  /// لونُ خبر المطبعة — والملغى تحذيرٌ لا خبرٌ عاديّ، فقد ظنّها صاحبُها
+  /// ماضيةً وقد رُدَّت
+  Color _pressColor(String? orderStatus) {
+    switch (orderStatus) {
+      case 'pending':
+        return Colors.orange.shade800;
+      case 'printing':
+        return Colors.blue.shade800;
+      case 'completed':
+        return Colors.green.shade800;
+      case 'cancelled':
+        return Colors.red.shade700;
+      default:
+        return Colors.grey;
     }
   }
 
@@ -372,6 +409,31 @@ class _CertificatesTabState extends State<CertificatesTab> {
                                 style: TextStyle(
                                     fontSize: 11,
                                     color: Colors.grey[500])),
+                            // **خبرُ المطبعة يُقال على البطاقة.** ولولاه
+                            // لم يفرّق صاحبُ الدار بين شهادةٍ أرسلها
+                            // وأخرى لم يُرسلها: وسمُهما واحد
+                            if (certificate.pressNote != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.local_shipping_outlined,
+                                        size: 12,
+                                        color: _pressColor(
+                                            certificate.printOrderStatus)),
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                      child: Text(
+                                        certificate.pressNote!,
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            color: _pressColor(certificate
+                                                .printOrderStatus)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                           ],
                         ),
                         trailing: Chip(

@@ -6,6 +6,38 @@ const PrintOrder = require('../models/PrintOrder');
 const { notify } = require('../utils/notify');
 const logger = require('../utils/logger');
 
+/**
+ * يُلحِق بكلِّ شهادةٍ آخرَ طلبِ طباعةٍ لها — أو `null` إن لم تُرسَل قطّ.
+ *
+ * واستعلامٌ واحدٌ لجميع شهادات الصفحة، لا استعلامٌ لكلِّ شهادة.
+ *
+ * @param {Array} certificates وثائقُ `lean`
+ */
+const attachPrintOrders = async (certificates) => {
+  if (!certificates.length) return certificates;
+  const ids = certificates.map((c) => c._id);
+  // الأحدثُ أوّلاً، فأوّلُ ما يقع في الخريطة هو آخرُ طلب. و`_id` فاصلٌ
+  // ثانٍ: دفعةٌ تُرسَل بكبسةٍ واحدة تتساوى تواريخُها إلى المللي ثانية
+  const orders = await PrintOrder.find({ certificate: { $in: ids } })
+    .select('certificate status createdAt')
+    .sort({ createdAt: -1, _id: -1 })
+    .lean();
+
+  const latest = new Map();
+  for (const o of orders) {
+    const key = String(o.certificate);
+    if (!latest.has(key)) latest.set(key, o);
+  }
+
+  return certificates.map((c) => {
+    const o = latest.get(String(c._id));
+    return {
+      ...c,
+      printOrder: o ? { status: o.status, createdAt: o.createdAt } : null
+    };
+  });
+};
+
 // Map certificate status to the recitation's certificateStatus enum
 const RECITATION_STATUS_MAP = {
   requested: 'requested',
@@ -50,10 +82,31 @@ exports.getCertificates = async (req, res) => {
         .lean()
     ]);
 
+    /**
+     * **أُرسلت هذه الشهادةُ إلى المطبعة أم لا؟ — سؤالٌ لم يكن له جواب.**
+     *
+     * `requested` هي حالةُ كلِّ شهادةٍ تُصدَر (`default`)، واسمُها في
+     * الشاشة «بانتظار الطباعة». والإرسالُ إلى المطبعة **لا يُغيّرها**،
+     * وإلغاءُ الطلب **يُعيدها إليها** (`cancelled: 'requested'`). فثلاثُ
+     * حالاتٍ مختلفاتٍ تُقرأ لفظاً واحداً:
+     *
+     * - شهادةٌ صدرت ولم تُرسَل قطّ،
+     * - وشهادةٌ أُرسلت وهي عند المطبعة تنتظر،
+     * - وشهادةٌ أُرسلت فأُلغي طلبُها.
+     *
+     * **فشكا صاحبُ الدار أنّ المطبعة لا يصلها شيء**: عنده إحدى عشرة
+     * «بانتظار الطباعة» وعند المطبعة طلبٌ واحد. ولم يضع شيءٌ — إنّما
+     * عشرٌ منها لم تُرسَل، ولا في الشاشة ما يفرّق.
+     *
+     * فيُردّ مع كلِّ شهادةٍ **آخرُ طلبِ طباعةٍ لها** إن كان، فتُقرأ
+     * حالُها على وجهها.
+     */
+    const withOrders = await attachPrintOrders(certificates);
+
     res.status(200).json({
       success: true,
       count: certificates.length,
-      data: certificates,
+      data: withOrders,
       pagination: {
         page: pageNumber,
         limit: limitNumber,
@@ -256,3 +309,9 @@ exports.backfillShields = async (req, res) => {
     res.status(500).json({ success: false, message: 'حدث خطأ في الاستدراك' });
   }
 };
+
+/**
+ * يُفتَح للاختبار وحدَه: إلحاقُ خبر المطبعة حسابٌ خالصٌ على قائمةٍ
+ * مقروءة، وسَوقُه عبر الطلب كلِّه يقتضي قاعدةَ بيانات.
+ */
+exports.__attachPrintOrders = attachPrintOrders;
