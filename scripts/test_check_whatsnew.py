@@ -16,7 +16,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-check = __import__('check-whatsnew')
+import check_whatsnew as check  # noqa: E402
 
 
 class StoreLength(unittest.TestCase):
@@ -81,6 +81,41 @@ class Guard(unittest.TestCase):
         """**وخلوُّ المجلَّد لا يُقرأ نجاحاً**: نصٌّ سقط اسمُه أو نُقل
         يمرّ صامتاً، فتُرفَع النسخةُ بلا «ما الجديد»."""
         self.assertEqual(check.main(self.pattern), 1)
+
+    def test_trailing_newline_is_counted(self):
+        """**والسطرُ الأخيرُ معدودٌ عمداً** — وهذه حالُ `whatsnew-ar`
+        نفسِه، ينتهي بسطرٍ جديد.
+
+        فنصٌّ من خمسمئةِ محرفٍ يليه سطرٌ جديدٌ يُرَدّ، ولو طُرح
+        السطرُ لَمرّ. والزيادةُ في جانب الاحتياط: المتجرُ أَولى أن يجد
+        النصَّ أقصرَ ممّا قدَّرنا لا أطول.
+        """
+        self.write('whatsnew-ar', 'أ' * 500 + '\n')
+        self.assertEqual(check.main(self.pattern), 1)
+
+
+class Rooted(unittest.TestCase):
+    """**ومواضعُه من جذر المستودع لا من موضع النداء.**
+
+    كان النمطُ نسبيّاً، فمن نادى الحارسَ من غير الجذر رآه يقول «لا نصَّ
+    متجر» — وهو موجود. فيُشتقُّ الجذرُ من `__file__`.
+    """
+
+    def test_finds_the_real_text_from_another_directory(self):
+        here = os.getcwd()
+        os.chdir(tempfile.gettempdir())
+        self.addCleanup(os.chdir, here)
+        self.assertEqual(check.main(), 0)
+
+    def test_error_path_is_relative_to_the_root(self):
+        """ويُطبَع المسارُ من الجذر لا مطلقاً — به يُعلّق GitHub على
+        الملفّ نفسِه."""
+        real = os.path.join(check.ROOT, 'distribution', 'whatsnew',
+                            'whatsnew-ar')
+        self.assertEqual(check.shown(real),
+                         'distribution/whatsnew/whatsnew-ar')
+        # وما كان خارج الجذر يُطبَع كما هو
+        self.assertEqual(check.shown('/tmp/whatsnew-ar'), '/tmp/whatsnew-ar')
 
 
 if __name__ == '__main__':

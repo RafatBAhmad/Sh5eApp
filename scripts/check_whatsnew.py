@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
 """فحصُ طول نصّ «ما الجديد» — خمسمئةُ محرفٍ لكلّ لغة يرفض Google Play ما زاد.
 
-    python3 scripts/check-whatsnew.py
+    python3 scripts/check_whatsnew.py
 
 **ولِمَ في ملفٍّ لا في سير العمل؟** لأنّه يُنادى من موضعين: من فحص
 المستودع عند كلّ طلب، ومن خطّ الإصدار قبل بناء الـ AAB. ولو كُتب
 فيهما لَافترقا عند أوّل تعديلٍ ولا يُدرى أيُّهما الحَكَم.
+
+**واسمُه بشَرطةٍ سفليّة لا وُسطى** — على خلاف جيرانه في `scripts/` —
+لأنّه يُستورَد في اختباره، والشرطةُ الوسطى تمنع الاستيراد المعتاد.
+
+**ومواضعُه من جذر المستودع لا من موضع النداء**: يُشتقُّ الجذرُ من
+`__file__`، فيعمل من أيّ مجلَّدٍ نُودي فيه ولا يتعلّق بـ
+`working-directory` في سير العمل.
 
 **وأندرويدُ وحدَه**: «ما الجديد» في آبل يُكتب في App Store Connect
 باليد، و`release-ios.yml` يرفع الحزمةَ إلى TestFlight ولا يمسّ هذا
@@ -33,10 +40,12 @@
 """
 
 import glob
+import os
 import sys
 
 LIMIT = 500
-PATTERN = 'distribution/whatsnew/whatsnew-*'
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PATTERN = os.path.join(ROOT, 'distribution', 'whatsnew', 'whatsnew-*')
 
 
 def store_length(text: str) -> int:
@@ -49,18 +58,25 @@ def read_text(path: str) -> str:
         return f.read()
 
 
+def shown(path: str) -> str:
+    """المسارُ من جذر المستودع — به يُعلِّق GitHub على الملفّ نفسِه."""
+    if path.startswith(ROOT + os.sep):
+        return os.path.relpath(path, ROOT).replace(os.sep, '/')
+    return path
+
+
 def main(pattern: str = PATTERN, limit: int = LIMIT) -> int:
     paths = sorted(glob.glob(pattern))
     if not paths:
-        print(f'::error::لا نصَّ متجرٍ في {pattern}')
+        print(f'::error::لا نصَّ متجرٍ في {shown(pattern)}')
         return 1
 
     bad = 0
     for path in paths:
         n = store_length(read_text(path))
-        print(f'{path}: {n} محرفاً من {limit}')
+        print(f'{shown(path)}: {n} محرفاً من {limit}')
         if n > limit:
-            print(f'::error file={path}::«ما الجديد» {n} محرفاً، '
+            print(f'::error file={shown(path)}::«ما الجديد» {n} محرفاً، '
                   f'وحدُّ Google Play {limit}')
             bad = 1
     return bad

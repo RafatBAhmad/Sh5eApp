@@ -75,7 +75,7 @@ jobs:
       # قبل الوسم لا عنده. وهو ملفٌّ واحدٌ يُنادى من الموضعين.
       - name: Validate whatsnew length
         working-directory: .
-        run: python3 scripts/check-whatsnew.py
+        run: python3 scripts/check_whatsnew.py
 
       # ----- تحقق مبكر من وجود الأسرار المطلوبة (رسالة واضحة بدل خطأ Gradle غامض) -----
       - name: Verify required secrets
