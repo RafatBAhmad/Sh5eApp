@@ -22,9 +22,16 @@ jest.mock('../src/models/PrintOrder', () => ({ find: jest.fn() }));
 const PrintOrder = require('../src/models/PrintOrder');
 
 /** الطلباتُ كما يردّها المحرّك: مرتَّبةً الأحدثُ أوّلاً */
+let lastSort;
 const orders = (rows) => {
+  lastSort = null;
   PrintOrder.find.mockReturnValue({
-    select: () => ({ sort: () => ({ lean: async () => rows }) })
+    select: () => ({
+      sort: (s) => {
+        lastSort = s;
+        return { lean: async () => rows };
+      }
+    })
   });
 };
 
@@ -85,6 +92,36 @@ describe('خبرُ المطبعة يُلحَق بالشهادة', () => {
   test('ولا يُسأل المحرّكُ عن قائمةٍ فارغة', async () => {
     expect(await attach([])).toEqual([]);
     expect(PrintOrder.find).not.toHaveBeenCalled();
+  });
+
+  /**
+   * **ويُسأل المحرّكُ سؤالاً واحداً لا سؤالاً لكلِّ شهادة.**
+   *
+   * والترتيبُ جزءٌ من الجواب لا زينة: عليه يقوم «آخرُ طلب»، و`_id`
+   * فاصلُه الثاني إذ تتساوى تواريخُ الدفعة الواحدة إلى المللي ثانية.
+   */
+  test('**استعلامٌ واحدٌ لجميع الشهادات، بترتيبٍ يحسم الآخِر**', async () => {
+    orders([]);
+    await attach([cert('a'), cert('b'), cert('c')]);
+    expect(PrintOrder.find).toHaveBeenCalledTimes(1);
+    expect(PrintOrder.find).toHaveBeenCalledWith({
+      certificate: { $in: ['a', 'b', 'c'] }
+    });
+    expect(lastSort).toEqual({ createdAt: -1, _id: -1 });
+  });
+
+  /**
+   * **وخبرٌ زائدٌ لا يُسقِط الكشفَ كلَّه.**
+   *
+   * الشهاداتُ هي المطلوب، وخبرُ المطبعة زيادةٌ عليها — فلو تعثّر
+   * استعلامُها لَرُدَّ الطلبُ بخمسمئة فلا يرى الشيخُ شهاداتِه أصلاً.
+   */
+  test('**وتعثُّرُ الاستعلام يُردّ الشهاداتِ بلا خبرٍ لا فارغاً**', async () => {
+    PrintOrder.find.mockImplementation(() => { throw new Error('انقطع'); });
+    const list = await attach([cert('a'), cert('b')]);
+    expect(list).toHaveLength(2);
+    expect(list[0].printOrder).toBeNull();
+    expect(list[0].status).toBe('requested');
   });
 
   test('وحقولُ الشهادة تبقى كما هي', async () => {

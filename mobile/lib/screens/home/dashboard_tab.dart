@@ -996,7 +996,9 @@ class _DashboardTabState extends State<DashboardTab> {
                 ),
                 Expanded(
                   child: StatCard(
-                    title: 'شهادات بانتظار الطباعة',
+                    // يعدُّ `requested`، وهي حالةُ كلِّ شهادةٍ تُصدَر —
+                    // لا تدلّ على إرسالٍ إلى المطبعة وقع
+                    title: 'شهادات لم تُطبع بعد',
                     value: '${stats['pendingCertificates'] ?? 0}',
                     icon: Icons.print_outlined,
                     color: Colors.purple,

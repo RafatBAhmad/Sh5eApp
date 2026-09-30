@@ -52,8 +52,16 @@ class _CertificatesTabState extends State<CertificatesTab> {
       isError: !ok,
     );
     // ويُعاد الجلبُ ليظهر خبرُ المطبعة على البطاقة في حينه — ولولاه
-    // بقيت كمن لم تُرسَل حتى يُغلَق التبويبُ ويُفتَح
-    if (ok) await context.read<CertificateProvider>().fetchCertificates();
+    // بقيت كمن لم تُرسَل حتى يُغلَق التبويبُ ويُفتَح.
+    //
+    // **ويُمرَّر المُرشِّحُ القائم**: `fetchCertificates()` بلا وسيطٍ
+    // تكتب `_statusFilter = null`، فينقلب التبويبُ إلى «الكل» تحت يد
+    // الشيخ بعد إرسالةٍ واحدة — وهو لم يطلب ذلك
+    if (ok) {
+      await context
+          .read<CertificateProvider>()
+          .fetchCertificates(status: _statusFilter);
+    }
   }
 
   /// إصدار ما فات من دروعٍ وشهادات: من أتمّ سرد كتلةٍ قبل إضافة الدرع،
@@ -154,8 +162,10 @@ class _CertificatesTabState extends State<CertificatesTab> {
               // **وما هو عند المطبعة لا يُرسَل ثانيةً.** وكان الزرُّ
               // يُعرَض على حاله فيردُّ الخادمُ «يوجد طلب قائم» — خبرٌ
               // يُقال بعد الضغط، وحقُّه أن يُقال قبله
+              // **ولا تُعتَّم**: `enabled: false` تُبهت العنوانَ والوصف
+              // معاً، والوصفُ هو خبرُ المطبعة — أي الذي قام هذا العملُ
+              // لأجله. و`onTap: null` تكفي: لا تُستجيب، ولا تَطمِس
               ListTile(
-                enabled: !certificate.atPress,
                 leading: Icon(
                   certificate.atPress
                       ? Icons.check_circle_outline

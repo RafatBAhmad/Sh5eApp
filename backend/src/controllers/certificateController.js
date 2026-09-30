@@ -16,26 +16,39 @@ const logger = require('../utils/logger');
 const attachPrintOrders = async (certificates) => {
   if (!certificates.length) return certificates;
   const ids = certificates.map((c) => c._id);
-  // الأحدثُ أوّلاً، فأوّلُ ما يقع في الخريطة هو آخرُ طلب. و`_id` فاصلٌ
-  // ثانٍ: دفعةٌ تُرسَل بكبسةٍ واحدة تتساوى تواريخُها إلى المللي ثانية
-  const orders = await PrintOrder.find({ certificate: { $in: ids } })
-    .select('certificate status createdAt')
-    .sort({ createdAt: -1, _id: -1 })
-    .lean();
+  try {
+    // الأحدثُ أوّلاً، فأوّلُ ما يقع في الخريطة هو آخرُ طلب. و`_id` فاصلٌ
+    // ثانٍ: دفعةٌ تُرسَل بكبسةٍ واحدة تتساوى تواريخُها إلى المللي ثانية
+    const orders = await PrintOrder.find({ certificate: { $in: ids } })
+      .select('certificate status createdAt')
+      .sort({ createdAt: -1, _id: -1 })
+      .lean();
 
-  const latest = new Map();
-  for (const o of orders) {
-    const key = String(o.certificate);
-    if (!latest.has(key)) latest.set(key, o);
+    const latest = new Map();
+    for (const o of orders) {
+      const key = String(o.certificate);
+      if (!latest.has(key)) latest.set(key, o);
+    }
+
+    return certificates.map((c) => {
+      const o = latest.get(String(c._id));
+      return {
+        ...c,
+        printOrder: o ? { status: o.status, createdAt: o.createdAt } : null
+      };
+    });
+  } catch (error) {
+    /**
+     * **وخبرٌ زائدٌ لا يُسقِط الكشفَ كلَّه.**
+     *
+     * الشهاداتُ هي المطلوب، وخبرُ المطبعة زيادةٌ عليها. فلو تعثّر
+     * استعلامُها لَرُدَّ الطلبُ كلُّه بخمسمئة، **فلا يرى الشيخُ
+     * شهاداتِه أصلاً** — عقوبةٌ أشدُّ من العلّة. فتُردّ بلا خبرٍ
+     * ويُسجَّل التعثّر.
+     */
+    logger.error('Error in attachPrintOrders:', { error: error.message });
+    return certificates.map((c) => ({ ...c, printOrder: null }));
   }
-
-  return certificates.map((c) => {
-    const o = latest.get(String(c._id));
-    return {
-      ...c,
-      printOrder: o ? { status: o.status, createdAt: o.createdAt } : null
-    };
-  });
 };
 
 // Map certificate status to the recitation's certificateStatus enum
