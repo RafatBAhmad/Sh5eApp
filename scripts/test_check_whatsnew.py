@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""اختبارُ حارسِ «ما الجديد».
+
+    python3 -m unittest discover -s scripts -p 'test_*.py'
+
+والحارسُ ثلاثةُ أشياءَ يسهل أن تُصحَّح إلى خطأ — العدُّ بالبايتات،
+وطيُّ `CRLF`، وعدُّ الوجه الباسم نقطةً واحدة — ولا يُسقط واحدٌ منها
+شيئاً: يمرّ النصُّ ثمّ يردّه المتجرُ بعد أن يُبنى ويُرفَع.
+"""
+
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+check = __import__('check-whatsnew')
+
+
+class StoreLength(unittest.TestCase):
+    def test_arabic_counts_as_characters_not_bytes(self):
+        """**العربيةُ محرفان في UTF-8** — ولو عُدّت بالبايتات لَأُنذر
+        بالخطأ عند نصف الحدّ."""
+        text = 'ألف' * 100  # ثلاثُمئة محرف، ستُّمئة بايت
+        self.assertEqual(check.store_length(text), 300)
+        self.assertEqual(len(text.encode('utf-8')), 600)
+
+    def test_astral_char_counts_two(self):
+        """**والوجهُ الباسم وحدتان عند المتجر** — نقطةٌ واحدةٌ عند
+        `len`، وجافا تعدّ بوحدات UTF-16."""
+        self.assertEqual(len('😀'), 1)
+        self.assertEqual(check.store_length('😀'), 2)
+
+    def test_crlf_is_not_folded(self):
+        """**ونهاياتُ ويندوز لا تُطوى**: `\\r\\n` محرفان لا واحد."""
+        self.assertEqual(check.store_length('أ\r\nب\r\n'), 6)
+
+
+class Guard(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.pattern = os.path.join(self.dir, 'whatsnew-*')
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def write(self, name: str, text: str) -> None:
+        path = os.path.join(self.dir, name)
+        with open(path, 'w', encoding='utf-8', newline='') as f:
+            f.write(text)
+
+    def test_at_the_limit_passes(self):
+        """وعلى رأس الحدّ يمرّ — والشرطُ `>` لا `>=`."""
+        self.write('whatsnew-ar', 'أ' * 500)
+        self.assertEqual(check.main(self.pattern), 0)
+
+    def test_one_over_the_limit_fails(self):
+        self.write('whatsnew-ar', 'أ' * 501)
+        self.assertEqual(check.main(self.pattern), 1)
+
+    def test_crlf_file_over_the_limit_fails(self):
+        """**وهذه هي التي تمرّ لو طُويت `CRLF`.**
+
+        مئتا سطرٍ بنهايات ويندوز: ستُّمئةِ محرفٍ على الحقيقة فتُرَدّ،
+        وأربعُمئةٍ لو طُوي `\\r\\n` إلى `\\n` فتمرّ. فالعددُ مقصودٌ
+        بين الحدَّين — ولو زِيد لَسقط الملفُّ على الحالين وشهد
+        الاختبارُ لنفسه.
+        """
+        self.write('whatsnew-ar', 'أ\r\n' * 200)
+        self.assertEqual(check.store_length('أ\r\n' * 200), 600)
+        self.assertEqual(check.store_length('أ\n' * 200), 400)
+        self.assertEqual(check.main(self.pattern), 1)
+
+    def test_every_locale_is_weighed(self):
+        """والحدُّ لكلِّ لغةٍ على حدة — فلا يُنجي العربيَّ قِصَرُ غيره."""
+        self.write('whatsnew-ar', 'أ' * 10)
+        self.write('whatsnew-en', 'a' * 501)
+        self.assertEqual(check.main(self.pattern), 1)
+
+    def test_missing_file_is_a_failure_not_a_pass(self):
+        """**وخلوُّ المجلَّد لا يُقرأ نجاحاً**: نصٌّ سقط اسمُه أو نُقل
+        يمرّ صامتاً، فتُرفَع النسخةُ بلا «ما الجديد»."""
+        self.assertEqual(check.main(self.pattern), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

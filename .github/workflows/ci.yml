@@ -115,4 +115,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: python3 scripts/check-whatsnew.py
+      # والحارسُ يُجرَّب قبل أن يَحرس: عدُّه ثلاثةُ أشياءَ يسهل أن
+      # تُصحَّح إلى خطأ (البايتات، وطيُّ `CRLF`، ونقاطُ الترميز)، ولا
+      # يُسقط واحدٌ منها شيئاً — يمرّ النصُّ ثمّ يردّه المتجر
+      - name: فحص الحارس
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: قياس نصّ المتجر
+        run: python3 scripts/check-whatsnew.py
