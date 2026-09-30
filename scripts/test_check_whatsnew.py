@@ -8,6 +8,7 @@
 شيئاً: يمرّ النصُّ ثمّ يردّه المتجرُ بعد أن يُبنى ويُرفَع.
 """
 
+import glob
 import os
 import shutil
 import sys
@@ -102,10 +103,19 @@ class Rooted(unittest.TestCase):
     """
 
     def test_finds_the_real_text_from_another_directory(self):
+        """**ويُبحَث عن وجودِه لا عن طوله.**
+
+        ولو نُودي `main()` ههنا لَتعلّق اختبارُ الحارس بنصّ المتجر: من
+        زاد في النصّ سطراً رأى **اختبارَ الحارس** ساقطاً، فظنَّ العلّةَ
+        في الحارس وهي في النصّ. والنصُّ يُقاس في الخطوة التي تلي هذه من
+        سير العمل، فلا يُقاس مرّتين.
+        """
         here = os.getcwd()
         os.chdir(tempfile.gettempdir())
         self.addCleanup(os.chdir, here)
-        self.assertEqual(check.main(), 0)
+        self.assertTrue(os.path.isabs(check.PATTERN))
+        self.assertTrue(glob.glob(check.PATTERN),
+                        'لم يجد نصَّ المتجر من مجلَّدٍ آخر')
 
     def test_error_path_is_relative_to_the_root(self):
         """ويُطبَع المسارُ من الجذر لا مطلقاً — به يُعلّق GitHub على
