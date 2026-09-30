@@ -110,6 +110,28 @@ void main() {
       expect(c.atPress, isFalse);
     });
 
+    /// **والملغى خبرٌ عن حاضرها لا عن ماضيها.**
+    ///
+    /// فطلبٌ أُلغي ثمّ مضت الشهادةُ في طريقها — نُقلت يداً إلى
+    /// «مطبوعة» أو «مسلَّمة» — لا يُقال لصاحبها «أَعِد إرسالها» وهي
+    /// مطبوعةٌ في يده.
+    test('**وملغىً تجاوزته الشهادةُ لا يُدعى إلى إعادته**', () {
+      for (final moved in ['printed', 'delivered', 'in_printing']) {
+        final c = Certificate.fromJson(<String, dynamic>{
+          ...json('cancelled'),
+          'status': moved,
+        });
+        expect(c.printOrderStatus, 'cancelled');
+        expect(c.pressNote, isNull, reason: moved);
+      }
+    });
+
+    test('ومن وقف حيث رُدّ يُدعى', () {
+      final c = Certificate.fromJson(json('cancelled'));
+      expect(c.status, 'requested');
+      expect(c.pressNote, contains('أَعِد إرسالها'));
+    });
+
     test('وغيابُ الوسم لا يُعَدّ تعذُّراً', () {
       final c = Certificate.fromJson(json(null));
       expect(c.printOrderUnknown, isFalse);
