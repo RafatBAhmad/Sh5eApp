@@ -1,3 +1,5 @@
+const StudyPlan = require('../src/models/StudyPlan');
+const { DAY_KEYS } = require('../src/utils/meetingDates');
 const {
   __pickPlanFields: pickPlanFields,
   __applyDerivedMeetings: applyDerivedMeetings,
@@ -91,6 +93,33 @@ describe('أيامُ الخطة', () => {
       const out = pickPlanFields({ term: { totalMeetings: 9 } });
       expect(out.term.days).toBeUndefined();
       expect(out.term.totalMeetings).toBe(9);
+    });
+  });
+
+  /**
+   * **وإحصاءُ النموذج هو `DAY_KEYS` بعينه.**
+   *
+   * فبها تُنقّى الأيامُ في المناول وتُحسَب التواريخ، وبالإحصاء يُقبَل
+   * الحفظُ. ولو افترقا يوماً لَوقع أحدُ أمرين: يومٌ يُنقّى ثمّ يرفضه
+   * الحفظُ — وهو خطأٌ لا بيانَ له — أو يومٌ يُحفَظ ولا يعرفه الحسابُ
+   * فلا يُؤرَّخ له لقاءٌ أبداً.
+   */
+  describe('إحصاءُ النموذج', () => {
+    const enumOf = () => StudyPlan.schema.path('term.days').caster.options.enum;
+
+    test('**فلا يفترقان يوماً**', () => {
+      expect(enumOf()).toEqual(DAY_KEYS);
+    });
+
+    test('وكلُّ يومٍ تُنقّيه التنقيةُ يَقبله الحفظ', () => {
+      const clean = pickPlanFields({ term: { days: [...DAY_KEYS] } }).term.days;
+      expect(clean).toEqual(DAY_KEYS);
+      const doc = new StudyPlan({
+        institute: '000000000000000000000001',
+        title: 'خطة',
+        term: { days: clean }
+      });
+      expect(doc.validateSync()?.errors?.['term.days.0']).toBeUndefined();
     });
   });
 

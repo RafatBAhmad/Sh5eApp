@@ -8,7 +8,7 @@ const mongoose = require('mongoose');
  * وكلُّها تقرؤه من مصدره. ولو كُتب الرقمُ في كلٍّ منها ثمّ رُفع في
  * أحدها لَاشتُقّ عددٌ يرفضه الحفظُ بعد ذلك، وهو خطأُ حفظٍ لا بيانَ له.
  */
-const { MAX_MEETINGS } = require('../utils/meetingDates');
+const { MAX_MEETINGS, DAY_KEYS } = require('../utils/meetingDates');
 
 /**
  * إعدادات مسارٍ واحد (حفظ أو مراجعة) يُولَّد منه جدول اللقاءات.
@@ -249,10 +249,11 @@ const studyPlanSchema = new mongoose.Schema({
      */
     days: [{
       type: String,
-      enum: [
-        'sunday', 'monday', 'tuesday', 'wednesday',
-        'thursday', 'friday', 'saturday'
-      ]
+      // **ومن `DAY_KEYS` تُؤخَذ** لا من قائمةٍ ثانيةٍ ههنا: هي التي
+      // تُنقّى بها الأيامُ في المناول وتُحسَب بها التواريخُ. ولو
+      // افترقتا يوماً لَنُقّي يومٌ ثمّ رفضه الحفظُ، أو حُفظ يومٌ لا
+      // يعرفه الحساب فلا يُؤرَّخ له لقاء
+      enum: DAY_KEYS
     }],
     goalNote: { type: String, trim: true, default: '', maxlength: 500 },
     memorizeParts: { type: Number, default: null, min: 0 },
