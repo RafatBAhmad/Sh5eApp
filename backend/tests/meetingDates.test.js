@@ -1,4 +1,6 @@
-const { meetingDates, dayName } = require('../src/utils/meetingDates');
+const {
+  meetingDates, meetingsFitting, dayName
+} = require('../src/utils/meetingDates');
 
 const ymd = (d) => d.toISOString().slice(0, 10);
 
@@ -80,6 +82,73 @@ describe('تواريخ اللقاءات', () => {
       count: 2
     });
     expect(out.map(ymd)).toEqual(['2026-07-03', '2026-07-10']);
+  });
+
+  /**
+   * **ونهايةُ الفصل حدٌّ كالعدد.**
+   *
+   * شكا صاحبُ الدار أنّ خططاً تسبق طلابَها وأخرى تتأخّر. وأحدُ أسبابه
+   * أنّ العددَ كان الحدَّ وحدَه: يُورَّث من خطة الحلقة، ثمّ تُفرَش به
+   * التواريخُ حتى ينفد — سبقت نهايةَ الفصل أم تجاوزتها.
+   */
+  describe('حدُّ نهاية الفصل', () => {
+    // فصلُ صاحب الدار بعينه: من ١/١٠ إلى ١/١١، ثلاثاءُ وخميس
+    const term = {
+      startDate: '2026-10-01',
+      endDate: '2026-11-01',
+      days: ['tuesday', 'thursday']
+    };
+
+    it('**فلا يُجاوِز اللقاءُ نهايةَ الفصل ولو نقص العدد**', () => {
+      const out = meetingDates({ ...term, count: 20 });
+      // تسعةٌ يسعها الفصل، والعشرون لا تسعه
+      expect(out).toHaveLength(9);
+      expect(ymd(out[0])).toBe('2026-10-01'); // خميس — وهو يومُ البدء
+      expect(ymd(out[8])).toBe('2026-10-29');
+      expect(out.every((d) => d <= new Date(term.endDate))).toBe(true);
+    });
+
+    it('ويومُ النهاية نفسُه لقاءٌ إن كان من أيامها', () => {
+      // ٢٠٢٦/١٠/٢٩ خميس — ولو جُعل نهايةً لَكان آخرَ اللقاءات
+      const out = meetingDates({
+        ...term, endDate: '2026-10-29', count: 20
+      });
+      expect(ymd(out[out.length - 1])).toBe('2026-10-29');
+    });
+
+    it('**وبلا عددٍ يُعطي ما يسعه الفصلُ** — فالتواريخُ تحكم العدد', () => {
+      expect(meetingDates(term)).toHaveLength(9);
+      expect(meetingsFitting(term)).toBe(9);
+    });
+
+    it('والعددُ الأقلُّ هو الحدُّ إن كان دون ما يسعه', () => {
+      expect(meetingDates({ ...term, count: 4 })).toHaveLength(4);
+    });
+
+    it('ونهايةٌ قبل البدء لا لقاءَ فيها', () => {
+      expect(meetingDates({
+        ...term, endDate: '2026-09-01', count: 20
+      })).toEqual([]);
+    });
+
+    /**
+     * ونهايةٌ غيرُ مقروءةٍ كلا نهاية: لا تُسقط الحسابَ ولا تُحَدُّ به.
+     * فجدولٌ بلا تواريخَ أهونُ من جدولٍ بتواريخَ مخترَعة — ولكنّ
+     * إسقاطَه كلَّه لأجل حقلٍ معطوبٍ أشدّ
+     */
+    it('ونهايةٌ معطوبةٌ لا تُسقط الحساب ولا تَحُدّه', () => {
+      const out = meetingDates({
+        ...term, endDate: 'ليس تاريخاً', count: 3
+      });
+      expect(out.map(ymd)).toEqual(['2026-10-01', '2026-10-06', '2026-10-08']);
+    });
+
+    it('وبلا عددٍ ولا نهايةٍ لا يُخمَّن حدّ', () => {
+      expect(meetingDates({ startDate: term.startDate, days: term.days }))
+        .toEqual([]);
+      expect(meetingsFitting({ startDate: term.startDate, days: term.days }))
+        .toBe(0);
+    });
   });
 
   it('واسمُ اليوم عربيّ', () => {

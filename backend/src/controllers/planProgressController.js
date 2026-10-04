@@ -1110,13 +1110,28 @@ exports.getMeetings = async (req, res) => {
 
     const plan = docs[0]?.plan || null;
     const startDate = docs[0]?.startDate || plan?.startDate || null;
+    const endDate = docs[0]?.endDate || plan?.endDate || null;
+    /**
+     * **وأيامُ الخطة أَولى من أيام الحلقة** — وفارغةً تُقرأ أيامُ
+     * الحلقة.
+     *
+     * فحلقةٌ دوامُها السبت قد يكون لأحد طلابها خطّةٌ فردية ثلاثاءَ
+     * وخميساً. وكانت الأيامُ للحلقة وحدَها، فتُؤرَّخ بطاقاتُه بالسبوت
+     * وهو لا يحضر فيها.
+     *
+     * **والخلوُّ يعني «أيامَ حلقتي»**: فالخططُ القائمةُ كلُّها بلا
+     * أيام.
+     */
+    const planDays = Array.isArray(plan?.term?.days) ? plan.term.days : [];
+    const days = planDays.length ? planDays : (group?.schedule || []);
     // ويُطلَب من التواريخ ما يبلغ **أعلى رقم**، لا عددَ اللقاءات: هما
     // سواءٌ ما دامت الأرقامُ متّصلةً من واحد، فإن انخرمت يوماً قصُرت
     // المصفوفةُ عن آخرها فبقي بلا تاريخ
     const lastIndex = meetings.reduce((n, m) => Math.max(n, m.index || 0), 0);
     const dates = meetingDates({
       startDate,
-      days: group?.schedule || [],
+      endDate,
+      days,
       count: lastIndex
     });
     // **ويُطابَق التاريخُ برقم اللقاء لا بموضعه في المصفوفة.** وهما
@@ -1127,6 +1142,18 @@ exports.getMeetings = async (req, res) => {
       const at = dates[m.index - 1] || null;
       m.plannedDate = at ? at.toISOString() : null;
       m.plannedDay = at ? dayName(at) : '';
+      /**
+       * **ولقاءٌ بلا تاريخٍ يُقال سببُه.**
+       *
+       * فخلوُّ التاريخ وجهان: جدولٌ لا تُحسَب تواريخُه أصلاً (لا أيامَ
+       * ولا بدء)، ولقاءٌ زائدٌ على ما يسعه الفصل. والثاني هو الذي شكا
+       * منه صاحبُ الدار: عددٌ يُورَّث من خطة الحلقة لا تسعه مدّةُ
+       * الفصل، فتبقى لقاءاتٌ بلا موضعٍ من التقويم.
+       *
+       * ولولا هذا الوسمُ لَاستوى البابان في العرض: فراغٌ لا يُدرى
+       * أعطبٌ هو أم زيادةٌ على الفصل.
+       */
+      m.beyondTerm = !at && dates.length > 0 && m.index > dates.length;
     });
 
     res.status(200).json({

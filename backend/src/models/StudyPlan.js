@@ -223,6 +223,25 @@ const studyPlanSchema = new mongoose.Schema({
   term: {
     totalMeetings: { type: Number, default: null, min: 1, max: 500 },
     meetingsPerWeek: { type: Number, default: null, min: 1, max: 7 },
+    /**
+     * **أيامُ لقاءات هذه الخطة** — وفارغةً تُقرأ أيامُ الحلقة.
+     *
+     * وكانت الأيامُ للحلقة وحدَها، والخطةُ لا تملك إلّا عدداً. فشكا
+     * صاحبُ الدار: حلقةٌ دوامُها السبت، وطالبٌ له خطّةٌ فردية يريدها
+     * ثلاثاءَ وخميساً — فلا سبيلَ إلى كتابتها، وبطاقاتُ لقاءاته
+     * تُؤرَّخ بالسبوت وهو لا يحضر فيها.
+     *
+     * **وفارغةً تعني «أيامَ حلقتي» لا «لا أيامَ لي»**: فالخططُ
+     * القائمةُ كلُّها بلا أيام، ولو قُرئت خلوّاً لَذهبت تواريخُها
+     * جميعاً.
+     */
+    days: [{
+      type: String,
+      enum: [
+        'sunday', 'monday', 'tuesday', 'wednesday',
+        'thursday', 'friday', 'saturday'
+      ]
+    }],
     goalNote: { type: String, trim: true, default: '', maxlength: 500 },
     memorizeParts: { type: Number, default: null, min: 0 },
     reviewParts: { type: Number, default: null, min: 0 }

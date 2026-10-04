@@ -33,44 +33,92 @@ const DAY_NAMES = [
   'السبت'
 ];
 
-/**
- * تواريخُ اللقاءات بالترتيب.
- *
- * @param {Object} args
- * @param {Date|string} args.startDate بدءُ الفصل
- * @param {Array} args.days أيامُ الحلقة — نصوصٌ إنجليزية أو `{ day }`
- * @param {number} args.count كم لقاءً يُطلَب
- * @returns {Date[]} بطول `count` أو أقصر إن تعذّر الحساب
- */
-function meetingDates({ startDate, days = [], count = 0 } = {}) {
-  const want = Math.max(0, Math.trunc(Number(count) || 0));
-  if (want === 0) return [];
+/** يومٌ واحدٌ بالأجزاء من الثانية */
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-  // تُقبل `['saturday']` كما تُقبل `[{ day: 'saturday' }]` — جدولُ الحلقة
-  // يحمل الساعاتِ مع اليوم، ومن يستدعيها قد يُمرّر الأيامَ مجرّدة
-  const wanted = [...new Set(
+/** أوّلُ اليوم بتوقيت UTC — فالمقارنةُ بالأيام لا بالساعات */
+const utcDay = (value) => {
+  const d = value ? new Date(value) : null;
+  if (!d || Number.isNaN(d.getTime())) return null;
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+};
+
+/**
+ * أرقامُ أيام الأسبوع من أسمائها.
+ *
+ * وتُقبل `['saturday']` كما تُقبل `[{ day: 'saturday' }]` — جدولُ الحلقة
+ * يحمل الساعاتِ مع اليوم، وأيامُ الخطة أسماءٌ مجرّدة.
+ */
+function dayIndexes(days = []) {
+  return [...new Set(
     (Array.isArray(days) ? days : [])
       .map((d) => DAY_INDEX[String(d && d.day ? d.day : d).toLowerCase()])
       .filter((i) => Number.isInteger(i))
   )];
+}
+
+/**
+ * تواريخُ اللقاءات بالترتيب.
+ *
+ * **ولها حدّان: عددٌ ونهايةُ فصل** — ويقف عند أقربهما.
+ *
+ * وكان العددُ وحدَه هو الحدّ، فإن وُرّث عددٌ لا يسعه الفصلُ امتدّت
+ * التواريخُ بعد نهايته بلا أن يقول أحدٌ شيئاً: فصلٌ من ١/١٠ إلى ١/١١
+ * أيامُه ثلاثاءُ وخميس يسع تسعةَ لقاءات، فإن طُلب عشرون خرج أحدَ عشرَ
+ * لقاءً عن الفصل، آخرُها بعد نهايته بشهرٍ وأسبوع — تواريخُ تُقرأ ولا
+ * تصدق.
+ *
+ * **وبلا عددٍ تُعطي ما يسعه الفصل**، وبه يُشتقّ عددُ اللقاءات من
+ * الأيام والمدى بدل أن يُكتَب بيدٍ قد تُخطئ.
+ *
+ * @param {Object} args
+ * @param {Date|string} args.startDate بدءُ الفصل
+ * @param {Date|string} [args.endDate] نهايتُه — لا يُتجاوَز، وهي معدودة
+ * @param {Array} args.days أيامُ اللقاءات — نصوصٌ إنجليزية أو `{ day }`
+ * @param {number} [args.count] كم لقاءً يُطلَب — وبلا نهايةٍ فهو لازم
+ * @returns {Date[]} بطول `count` أو أقصر إن بلغ النهايةَ أو تعذّر الحساب
+ */
+function meetingDates({ startDate, endDate, days = [], count = 0 } = {}) {
+  const want = Math.max(0, Math.trunc(Number(count) || 0));
+
+  const wanted = dayIndexes(days);
   if (wanted.length === 0) return [];
 
-  const start = startDate ? new Date(startDate) : null;
-  if (!start || Number.isNaN(start.getTime())) return [];
+  const cursor = utcDay(startDate);
+  if (!cursor) return [];
 
-  const cursor = new Date(Date.UTC(
-    start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()
-  ));
+  // ونهايةٌ غيرُ مقروءةٍ كلا نهاية — فلا تُحسَب حدّاً ولا تُسقط الحساب
+  const stop = endDate ? utcDay(endDate) : null;
+
+  // **ولا عددَ ولا نهاية: لا شيءَ يحدّ الدوران.** فلا يُخمَّن له حدّ
+  if (want === 0 && !stop) return [];
+
+  // حدُّ الدوران بالأيام: أسوأُ الحالات يومٌ واحدٌ في الأسبوع، فسبعةُ
+  // أضعافِ العدد وأسبوعٌ زيادة. والنهايةُ أيامُها معدودة. وأيُّهما
+  // أقصرُ يكفي، فلا يدور بلا نهاية
+  const byCount = want > 0 ? want * 7 + 7 : Infinity;
+  const byEnd = stop
+    ? Math.floor((stop.getTime() - cursor.getTime()) / DAY_MS) + 1
+    : Infinity;
+  const steps = Math.min(byCount, byEnd);
 
   const out = [];
-  // حدُّ الدوران: أسوأُ الحالات يومٌ واحدٌ في الأسبوع، فسبعةُ أضعافِ
-  // العدد وأسبوعٌ زيادة تكفي ولا تدور بلا نهاية
-  const limit = want * 7 + 7;
-  for (let step = 0; step < limit && out.length < want; step += 1) {
+  for (let step = 0; step < steps; step += 1) {
+    if (want > 0 && out.length >= want) break;
     if (wanted.includes(cursor.getUTCDay())) out.push(new Date(cursor));
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
   return out;
+}
+
+/**
+ * **كم لقاءً يسع الفصلُ** على أيامه — صفرٌ لما لا يُحسَب.
+ *
+ * وبه يُقترَح العددُ على صاحب الخطة، ويُنبَّه إن كتب ما لا يسعه.
+ */
+function meetingsFitting({ startDate, endDate, days = [] } = {}) {
+  if (!endDate) return 0;
+  return meetingDates({ startDate, endDate, days }).length;
 }
 
 /** اسمُ يوم التاريخ بالعربية — و`''` لما ليس تاريخاً */
@@ -80,4 +128,11 @@ function dayName(date) {
   return DAY_NAMES[d.getUTCDay()] || '';
 }
 
-module.exports = { meetingDates, dayName, DAY_NAMES, DAY_INDEX };
+module.exports = {
+  meetingDates,
+  meetingsFitting,
+  dayIndexes,
+  dayName,
+  DAY_NAMES,
+  DAY_INDEX
+};

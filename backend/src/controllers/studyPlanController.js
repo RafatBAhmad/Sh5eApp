@@ -7,6 +7,14 @@ const PlanProgress = require('../models/PlanProgress');
 const logger = require('../utils/logger');
 const { canViewStudent } = require('../utils/studentScope');
 const { meetingsPerWeek } = require('../utils/planDistribution');
+const {
+  dayIndexes, meetingsFitting, DAY_INDEX
+} = require('../utils/meetingDates');
+
+// أسماءُ الأيام على ترتيب `DAY_INDEX` — بها تُكتب أيامُ الخطة كما
+// يقبلها المخطَّط، ومن مصدرٍ واحدٍ لا من قائمةٍ ثانيةٍ تفترق يوماً
+const DAY_KEYS = Object.keys(DAY_INDEX)
+  .sort((a, b) => DAY_INDEX[a] - DAY_INDEX[b]);
 const { LAST_PAGE, UNIT_MAX } = require('../utils/planSchedule');
 const { halfSteps } = require('../utils/pageLines');
 const {
@@ -74,6 +82,14 @@ const pickPlanFields = (body) => {
     }
     if (t.meetingsPerWeek !== undefined) {
       term.meetingsPerWeek = n(t.meetingsPerWeek, 1, 7);
+    }
+    // **وأيامُ اللقاءات تُنقّى بأسمائها**: ما ليس يوماً يُطرَح ولا
+    // يُرَدّ الطلبُ كلُّه، والمكرَّرُ يُوحَّد — فيومٌ مرّتين في الأسبوع
+    // لا معنى له، والترتيبُ ترتيبُ الأسبوع لا ترتيبُ الكتابة
+    if (t.days !== undefined) {
+      term.days = dayIndexes(t.days)
+        .sort((a, b) => a - b)
+        .map((i) => DAY_KEYS[i]);
     }
     if (t.goalNote !== undefined) {
       term.goalNote = String(t.goalNote || '').trim().slice(0, 500);
@@ -156,6 +172,43 @@ const pickPlanFields = (body) => {
  * عنوانٍ أو تعطيلُ خطة) يمحو رقماً وضعه الشيخ بيده: `plan.term` في
  * وثيقة mongoose لا تكون فارغةً أبداً، فالحارس الأول وحده لا يكفي.
  */
+/**
+ * **عددُ اللقاءات يُشتقّ من الأيام والمدى — ما لم يكتبه صاحبُ الخطة.**
+ *
+ * وكان يُورَّث من خطة الحلقة عدداً مجرّداً لا يعرف مدّةَ الفصل ولا
+ * أيامَه، فيقع أحدُ أمرين: جدولٌ يتجاوز نهايةَ الفصل بأسابيع، أو جدولٌ
+ * ينتهي قبلها فيبقى الطالبُ بلا مقرَّر. وكلاهما يُقرأ «خطةً سبقت
+ * صاحبَها أو تأخّرت عنه».
+ *
+ * **والاشتقاقُ اقتراحٌ لا إلزام**: من كتب عدداً بيده بقي عددُه —
+ * فقد يريد أن يُتمّ الفصلَ قبل آخره، أو يُبقي لقاءاتٍ احتياطاً.
+ * والتنبيهُ على ما لا يسعه الفصلُ شأنُ الشاشة لا المنع.
+ *
+ * ولا يُعاد الاشتقاقُ في تعديلٍ لا يمسّ ما يُبنى عليه — كما في
+ * `applyWeeklyCount`، وللعلّة نفسِها: `plan.term` لا تكون فارغةً في
+ * وثيقة mongoose، فالحارسُ الأوّل وحدَه لا يكفي.
+ */
+function applyDerivedMeetings(fields, body = {}, { always = false } = {}) {
+  if (!fields.term) return;
+  const asked = body.term && body.term.totalMeetings;
+  if (asked != null && asked !== '') return;
+
+  const touched = (body.term && (
+    body.term.days !== undefined || body.term.totalMeetings !== undefined
+  )) || body.startDate !== undefined || body.endDate !== undefined;
+  if (!always && !touched) return;
+
+  // **وما لا يُحسَب لا يُكتَب**: بلا أيامٍ أو بلا مدىً تردُّ
+  // `meetingsFitting` صفراً — والخططُ القائمةُ كلُّها بلا أيام، فلو
+  // كُتب الصفرُ لَذهبت أعدادُها تحت أصحابها
+  const fits = meetingsFitting({
+    startDate: fields.startDate,
+    endDate: fields.endDate,
+    days: Array.isArray(fields.term.days) ? fields.term.days : []
+  });
+  if (fits > 0) fields.term.totalMeetings = Math.min(fits, 500);
+}
+
 function applyWeeklyCount(fields, body = {}, { always = false } = {}) {
   if (!fields.term) return;
   if (body.term && body.term.meetingsPerWeek != null &&
@@ -598,6 +651,7 @@ exports.createPlan = async (req, res) => {
       });
     }
 
+    applyDerivedMeetings(fields, req.body, { always: true });
     applyWeeklyCount(fields, req.body, { always: true });
 
     const markDenied = primaryDenialReason(req, fields, fields.period);
@@ -734,6 +788,7 @@ exports.updatePlan = async (req, res) => {
         message: 'تاريخ النهاية يجب أن يكون بعد البداية'
       });
     }
+    applyDerivedMeetings(plan, req.body);
     applyWeeklyCount(plan, req.body);
     await plan.save();
     // وتُرفَع المزاحِمةُ بعد الحفظ لا قبله: لو تعثّر الحفظُ لَرُفعت
@@ -1147,3 +1202,13 @@ exports.listSurahs = async (req, res) => {
     res.status(500).json({ success: false, message: 'تعذّر جلب السور' });
   }
 };
+
+/**
+ * **بابان للاختبار** — تنقيةُ حقول الخطة واشتقاقُ عدد لقاءاتها.
+ *
+ * وهما دالّتان خالصتان لا تمسّان قاعدةً ولا طلباً، وفيهما ما لا يُدرَك
+ * بالنظر: يومٌ مكرَّرٌ يُوحَّد، وعددٌ يُشتقّ من المدى ولا يدهس ما كتبه
+ * صاحبُ الخطة بيده. ومعالجُ الطلب لا يُختبَر إلّا بقاعدةٍ قائمة.
+ */
+exports.__pickPlanFields = pickPlanFields;
+exports.__applyDerivedMeetings = applyDerivedMeetings;
