@@ -45,6 +45,15 @@ const DAY_NAMES = [
   'السبت'
 ];
 
+/**
+ * **أقصى ما يُحفَظ من لقاءات الفصل** — وهو حدُّ `term.totalMeetings` في
+ * النموذج، وحدُّ ما تُنتِجه `meetingDates` حين لا يُطلَب عددٌ بعينه.
+ *
+ * ومن مصدرٍ واحد: لو كُتب في النموذج ورُفع ههنا لَخرج حسابٌ يرفضه
+ * الحفظُ، ولو كُتب ههنا ورُفع هناك لَقُصر الجوابُ عمّا يُحفَظ.
+ */
+const MAX_MEETINGS = 500;
+
 /** يومٌ واحدٌ بالأجزاء من الثانية */
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -105,18 +114,32 @@ function meetingDates({ startDate, endDate, days = [], count = 0 } = {}) {
   // **ولا عددَ ولا نهاية: لا شيءَ يحدّ الدوران.** فلا يُخمَّن له حدّ
   if (want === 0 && !stop) return [];
 
+  /**
+   * **وأقصى اللقاءات حدٌّ على الدوران أيضاً، لا على الحفظ وحدَه.**
+   *
+   * فبلا عددٍ كان الحدُّ أيامَ المدّة وحدَها — ومدّةُ الفصل تُكتب بيدٍ.
+   * فنهايةٌ في سنة ٩٩٩٩ — سهوُ إصبعٍ في حقل تاريخ — تُدوِّر الحلقةَ
+   * ملايينَ المرّات وتبني مصفوفةً بحجمها، **في كلّ حفظٍ لخطة**: وهي
+   * تُنادى من `meetingsFitting` في كلّ إنشاءٍ وتعديل.
+   *
+   * ولا يُرَدّ الطلبُ ههنا: هذا حسابٌ، وردُّ ما لا يُعقَل شأنُ من يسأل.
+   * وإنّما يُقصَر الجوابُ على ما يُحفَظ أصلاً — فما زاد على `MAX_MEETINGS`
+   * لا موضعَ له في خطةٍ على كلّ حال.
+   */
+  const limit = Math.min(want > 0 ? want : MAX_MEETINGS, MAX_MEETINGS);
+
   // حدُّ الدوران بالأيام: أسوأُ الحالات يومٌ واحدٌ في الأسبوع، فسبعةُ
-  // أضعافِ العدد وأسبوعٌ زيادة. والنهايةُ أيامُها معدودة. وأيُّهما
+  // أضعافِ الحدّ وأسبوعٌ زيادة. والنهايةُ أيامُها معدودة. وأيُّهما
   // أقصرُ يكفي، فلا يدور بلا نهاية
-  const byCount = want > 0 ? want * 7 + 7 : Infinity;
+  const byLimit = limit * 7 + 7;
   const byEnd = stop
     ? Math.floor((stop.getTime() - cursor.getTime()) / DAY_MS) + 1
     : Infinity;
-  const steps = Math.min(byCount, byEnd);
+  const steps = Math.min(byLimit, byEnd);
 
   const out = [];
   for (let step = 0; step < steps; step += 1) {
-    if (want > 0 && out.length >= want) break;
+    if (out.length >= limit) break;
     if (wanted.includes(cursor.getUTCDay())) out.push(new Date(cursor));
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
@@ -127,6 +150,10 @@ function meetingDates({ startDate, endDate, days = [], count = 0 } = {}) {
  * **كم لقاءً يسع الفصلُ** على أيامه — صفرٌ لما لا يُحسَب.
  *
  * وبه يُقترَح العددُ على صاحب الخطة، ويُنبَّه إن كتب ما لا يسعه.
+ *
+ * **وأقصاه `MAX_MEETINGS`** ولو وسع الفصلُ أكثرَ: ما لا يُحفَظ لا
+ * يُقترَح. ولا يكون ذلك في فصلٍ معقول — خمسُمئةِ لقاءٍ على يومين
+ * تسعُ سنين — وإنّما في نهايةٍ كُتبت سهواً.
  */
 function meetingsFitting({ startDate, endDate, days = [] } = {}) {
   if (!endDate) return 0;
@@ -147,5 +174,6 @@ module.exports = {
   dayName,
   DAY_NAMES,
   DAY_KEYS,
-  DAY_INDEX
+  DAY_INDEX,
+  MAX_MEETINGS
 };

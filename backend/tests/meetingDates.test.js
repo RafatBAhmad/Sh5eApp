@@ -1,5 +1,5 @@
 const {
-  meetingDates, meetingsFitting, dayName
+  meetingDates, meetingsFitting, dayName, MAX_MEETINGS
 } = require('../src/utils/meetingDates');
 
 const ymd = (d) => d.toISOString().slice(0, 10);
@@ -148,6 +148,43 @@ describe('تواريخ اللقاءات', () => {
         .toEqual([]);
       expect(meetingsFitting({ startDate: term.startDate, days: term.days }))
         .toBe(0);
+    });
+
+    /**
+     * **ونهايةٌ لا تُعقَل لا تُدوِّر الحلقةَ بقدرها.**
+     *
+     * فمدّةُ الفصل تُكتب بيدٍ، وسهوُ إصبعٍ في حقل تاريخ يكتب سنةَ
+     * ٩٩٩٩. وكان الحدُّ بلا عددٍ أيامَ المدّة وحدَها — ملايينَ تكرارٍ
+     * ومصفوفةً بحجمها، **في كلّ حفظٍ لخطة**: فـ`meetingsFitting`
+     * تُنادى في كلّ إنشاءٍ وتعديل.
+     *
+     * فيُقصَر الجوابُ على ما يُحفَظ أصلاً (`MAX_MEETINGS`) — وما زاد
+     * لا موضعَ له في خطةٍ على كلّ حال.
+     */
+    it('**ونهايةٌ لا تُعقَل تُقصَر على ما يُحفَظ**', () => {
+      const began = Date.now();
+      const out = meetingDates({
+        startDate: '2026-10-01',
+        endDate: '9999-12-31',
+        days: ['tuesday', 'thursday']
+      });
+      expect(out).toHaveLength(MAX_MEETINGS);
+      expect(meetingsFitting({
+        startDate: '2026-10-01',
+        endDate: '9999-12-31',
+        days: ['tuesday', 'thursday']
+      })).toBe(MAX_MEETINGS);
+      // والزمنُ شاهدٌ: الحسابُ الأوّلُ كان دقائقَ لا أجزاءَ ثانية
+      expect(Date.now() - began).toBeLessThan(2000);
+    });
+
+    it('وعددٌ يتجاوز أقصى ما يُحفَظ يُقصَر عليه', () => {
+      const out = meetingDates({
+        startDate: '2026-10-01',
+        days: ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday'],
+        count: MAX_MEETINGS + 100
+      });
+      expect(out).toHaveLength(MAX_MEETINGS);
     });
   });
 
