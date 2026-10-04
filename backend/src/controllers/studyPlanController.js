@@ -7,14 +7,10 @@ const PlanProgress = require('../models/PlanProgress');
 const logger = require('../utils/logger');
 const { canViewStudent } = require('../utils/studentScope');
 const { meetingsPerWeek } = require('../utils/planDistribution');
+// وأسماءُ الأيام مرتَّبةً من مصدرها لا من قائمةٍ ثانيةٍ تفترق يوماً
 const {
-  dayIndexes, meetingsFitting, DAY_INDEX
+  dayIndexes, meetingsFitting, DAY_KEYS
 } = require('../utils/meetingDates');
-
-// أسماءُ الأيام على ترتيب `DAY_INDEX` — بها تُكتب أيامُ الخطة كما
-// يقبلها المخطَّط، ومن مصدرٍ واحدٍ لا من قائمةٍ ثانيةٍ تفترق يوماً
-const DAY_KEYS = Object.keys(DAY_INDEX)
-  .sort((a, b) => DAY_INDEX[a] - DAY_INDEX[b]);
 const { LAST_PAGE, UNIT_MAX } = require('../utils/planSchedule');
 const { halfSteps } = require('../utils/pageLines');
 const {
@@ -78,15 +74,21 @@ const pickPlanFields = (body) => {
     };
     const term = {};
     if (t.totalMeetings !== undefined) {
-      term.totalMeetings = n(t.totalMeetings, 1, 500);
+      term.totalMeetings =
+        n(t.totalMeetings, 1, StudyPlan.MAX_TOTAL_MEETINGS);
     }
     if (t.meetingsPerWeek !== undefined) {
       term.meetingsPerWeek = n(t.meetingsPerWeek, 1, 7);
     }
     // **وأيامُ اللقاءات تُنقّى بأسمائها**: ما ليس يوماً يُطرَح ولا
     // يُرَدّ الطلبُ كلُّه، والمكرَّرُ يُوحَّد — فيومٌ مرّتين في الأسبوع
-    // لا معنى له، والترتيبُ ترتيبُ الأسبوع لا ترتيبُ الكتابة
-    if (t.days !== undefined) {
+    // لا معنى له، والترتيبُ ترتيبُ الأسبوع لا ترتيبُ الكتابة.
+    //
+    // **وما ليس قائمةً فليس إرسالاً.** فـ`days: 'tuesday'` نصٌّ لا
+    // قائمة، ولو نُقّي لَردّ فارغاً — وفارغٌ معناه «أيامُ حلقتي»، فيُمحى
+    // تخصيصُ الخطة بطلبٍ معطوبٍ بلا بيان. أمّا `[]` فمحوٌ مقصود: زرُّ
+    // «أيام الحلقة» هو الذي يُرسلها
+    if (Array.isArray(t.days)) {
       term.days = dayIndexes(t.days)
         .sort((a, b) => a - b)
         .map((i) => DAY_KEYS[i]);

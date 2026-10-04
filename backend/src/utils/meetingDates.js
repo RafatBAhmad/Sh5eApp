@@ -12,15 +12,27 @@
  * الدوام أو تاريخِ البدء، فيبقى في الجدول تاريخٌ لا يوافق حلقتَه.
  */
 
-const DAY_INDEX = {
-  sunday: 0,
-  monday: 1,
-  tuesday: 2,
-  wednesday: 3,
-  thursday: 4,
-  friday: 5,
-  saturday: 6
-};
+/**
+ * مفاتيحُ الأيام على ترتيب `getUTCDay` — الأحدُ أوّلها.
+ *
+ * **وهي الأصلُ و`DAY_INDEX` مشتقٌّ منها**، لا العكس: من كتب الترتيبَ
+ * باستخراج مفاتيح `DAY_INDEX` وترتيبها بقيمها أصاب اليومَ وأخطأ الغدَ —
+ * فلو زيد لليوم اسمٌ ثانٍ (`sun` مع `sunday`) لَدخل في الترتيب اسمان
+ * ليومٍ واحد، فتُكتَب أيامُ الخطة مثنّاةً بلا بيان.
+ */
+const DAY_KEYS = [
+  'sunday',
+  'monday',
+  'tuesday',
+  'wednesday',
+  'thursday',
+  'friday',
+  'saturday'
+];
+
+const DAY_INDEX = DAY_KEYS.reduce(
+  (out, key, at) => Object.assign(out, { [key]: at }), {}
+);
 
 /** أسماءُ الأيام بالعربية على ترتيب `getUTCDay` */
 const DAY_NAMES = [
@@ -134,5 +146,6 @@ module.exports = {
   dayIndexes,
   dayName,
   DAY_NAMES,
+  DAY_KEYS,
   DAY_INDEX
 };

@@ -113,12 +113,57 @@ async function instituteToday(instituteId) {
  * @param {string} today تاريخُ اليوم بتقويم الدار (`YYYY-MM-DD`)
  */
 function todayMeetingIndex({ startDate, endDate, days, count, today } = {}) {
-  // اختصارٌ لا حارس: بلا تاريخِ يومٍ لا يُطابِقه شيءٌ على كلّ حال،
-  // وإنّما يُجنَّب حسابُ تواريخِ فصلٍ كاملٍ في طلبٍ يتكرّر مع كلّ تسميع
+  // حارسٌ على ما لا يقع: `instituteToday` ترجع إلى منطقةٍ افتراضيةٍ ولا
+  // تردُّ فارغاً، فلا يُنادى هذا إلّا من الفحص. وبلا تاريخِ يومٍ لا
+  // يُطابِقه شيءٌ على كلّ حال
   if (!today) return null;
   const dates = meetingDates({ startDate, endDate, days, count });
   const at = dates.findIndex((d) => d.toISOString().slice(0, 10) === today);
   return at < 0 ? null : at + 1;
+}
+
+/**
+ * **حدودُ الفصل وأيامُه لجدولٍ بعينه** — من الجدول، وإلّا من خطّته.
+ *
+ * ويُجمَع في موضعٍ واحد لأنّ `getMeetings` و`getNextItems` كانتا
+ * تبنيانها بعينها كلٌّ على حدة، فمن بدّل القاعدةَ في إحداهما افترقتا:
+ * شاشةٌ تُؤرِّخ اللقاءات وشاشةٌ تُملي مادّةَ اليوم، فتقول إحداهما
+ * «اللقاء ٦» وتقول الأخرى مادّةَ الثالث.
+ */
+const termOf = (doc, group) => ({
+  startDate: doc?.startDate || doc?.plan?.startDate || null,
+  endDate: doc?.endDate || doc?.plan?.endDate || null,
+  days: meetingDaysOf(doc?.plan, group)
+});
+
+/**
+ * **اللقاءُ الذي يُعمَل عليه اليومَ من بين المعلَّقات.**
+ *
+ * أوّلُه لقاءُ اليوم نفسُه إن كان معلَّقاً — وهو المقصود.
+ *
+ * **وإن كان لقاءُ اليوم قد سُجّل فالذي يليه، لا أقدمُ معلَّق.** وهذا
+ * بابٌ ثانٍ للدرج نفسِه: شيخٌ سجّل تسميعَ اليوم ثمّ عاد إلى الشاشة
+ * فيجد أمامه مادّةَ لقاءٍ مضى ولم يُستدرَك — فيُقرأ أنّ خطةَ طالبه
+ * متأخّرةٌ عنه وقد سُجِّل يومُه في موضعه. ولا يُرى ذلك خطأً: مادّةٌ
+ * صحيحةٌ لِلقاءٍ ليس لقاءَ اليوم.
+ *
+ * **ويومٌ ليس من أيام الجدول يرجع إلى أقدم معلَّق** — وهو الصواب في
+ * جلسة الاستدراك: من جمع لطالبه ما فاته في غير يومه فأوّلُ ما فاته هو
+ * المقصود. وكذلك ما بعد آخر الفصل: لا لقاءَ بعد اليوم، فالباقي ما فات.
+ *
+ * @param {Array<{index:number,status:string}>} items لقاءاتُ الجدول
+ * @param {number|null} at رقمُ لقاء اليوم — و`null` لمن ليس يومُه
+ */
+function workingItem(items = [], at = null) {
+  const open = (i) => !!i && i.status === 'pending';
+  const todays = at ? items.find((i) => i.index === at) : null;
+  if (open(todays)) return todays;
+  // وسُجّل لقاءُ اليوم: فالذي يليه لا الذي قبله
+  if (todays) {
+    const after = items.find((i) => open(i) && i.index > at);
+    if (after) return after;
+  }
+  return items.find(open) || null;
 }
 
 /**
@@ -1166,8 +1211,8 @@ exports.getMeetings = async (req, res) => {
     // **وحلقةُ الجدول الذي تُقرأ منه الخطةُ وحدودُها** (`docs[0]`) لا
     // حلقةُ أوّلِ جدولٍ لها حلقة: لو افترقا لَقُرئت أيامُ حلقةٍ مع
     // حدودِ خطةِ غيرها. ويُلتمَس البديلُ إن لم تكن لأوّلها حلقة
-    const group = groups.get(String(docs[0]?.group)) ||
-      groups.get(String(docs.find((d) => d.group)?.group)) || null;
+    const groupId = docs[0]?.group || docs.find((d) => d.group)?.group || null;
+    const group = groupId ? groups.get(String(groupId)) || null : null;
     const today = await instituteToday(req.user.institute);
 
     const byIndex = new Map();
@@ -1202,9 +1247,7 @@ exports.getMeetings = async (req, res) => {
     }
 
     const plan = docs[0]?.plan || null;
-    const startDate = docs[0]?.startDate || plan?.startDate || null;
-    const endDate = docs[0]?.endDate || plan?.endDate || null;
-    const days = meetingDaysOf(plan, group);
+    const { startDate, endDate, days } = termOf(docs[0], group);
     // ويُطلَب من التواريخ ما يبلغ **أعلى رقم**، لا عددَ اللقاءات: هما
     // سواءٌ ما دامت الأرقامُ متّصلةً من واحد، فإن انخرمت يوماً قصُرت
     // المصفوفةُ عن آخرها فبقي بلا تاريخ
@@ -1244,15 +1287,14 @@ exports.getMeetings = async (req, res) => {
      * الشيخُ «اللقاء ٣» وهو يُسجّل السابع. وهي الإشارةُ نفسُها التي
      * تُملي مادّةَ اليوم في شاشة التسميع، فلا تفترقان.
      *
-     * ويومٌ ليس من أيام الجدول يرجع إلى أوّل معلَّق — وهو الصواب في
-     * جلسة الاستدراك.
+     * ويومٌ ليس من أيام الجدول يرجع إلى أقدم معلَّق — وهو الصواب في
+     * جلسة الاستدراك. ومن سُجّل لقاءُ يومه فالإشارةُ على الذي يليه لا
+     * على أقدم ما فاته: انظر `workingItem`.
      */
     const todayIndex = todayMeetingIndex({
       startDate, endDate, days, count: lastIndex, today
     });
-    const next = meetings.find(
-      (m) => m.index === todayIndex && m.status === 'pending'
-    ) || meetings.find((m) => m.status === 'pending');
+    const next = workingItem(meetings, todayIndex);
     if (next) next.isNext = true;
 
     res.status(200).json({
@@ -1317,19 +1359,16 @@ exports.getNextItems = async (req, res) => {
          * له، فكان تسميعُه يُكتَب في أوّلها — فتبقى خطّتُه متأخّرةً
          * عنه بقدر ما فاته أبداً، وهو يُسمّع صفحةً بكلّ لقاء.
          *
-         * ويومٌ ليس من أيام الجدول يرجع إلى أوّل معلَّق: وهو الصواب في
-         * جلسة الاستدراك.
+         * ويومٌ ليس من أيام الجدول يرجع إلى أقدم معلَّق: وهو الصواب في
+         * جلسة الاستدراك. ومن سُجّل لقاءُ يومه فالذي يليه لا أقدمُ
+         * ما فاته: انظر `workingItem`.
          */
         const at = todayMeetingIndex({
-          startDate: d.startDate || d.plan?.startDate || null,
-          endDate: d.endDate || d.plan?.endDate || null,
-          days: meetingDaysOf(d.plan, groups.get(String(d.group))),
+          ...termOf(d, groups.get(String(d.group))),
           count: d.items.reduce((n, i) => Math.max(n, i.index || 0), 0),
           today
         });
-        const item = (at && d.items.find(
-          (i) => i.index === at && i.status === 'pending'
-        )) || d.nextItem();
+        const item = workingItem(d.items, at);
         if (!item) return null;
         // ومعه لقاءُ المرّة القادمة: «واجب الحلقة القادمة يُعبَّأ تلقائياً»
         // — يُقرأ منه ما يُملى على الطالب قبل أن ينصرف
@@ -1813,3 +1852,5 @@ exports._rebalance = rebalance;
 exports.__todayMeetingIndex = todayMeetingIndex;
 exports.__meetingDaysOf = meetingDaysOf;
 exports.__groupsOf = groupsOf;
+exports.__workingItem = workingItem;
+exports.__termOf = termOf;
