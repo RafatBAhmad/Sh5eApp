@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const {
   meetingDates, meetingsFitting, dayName, dayKeysOf, MAX_MEETINGS
 } = require('../src/utils/meetingDates');
@@ -218,6 +220,26 @@ describe('تواريخ اللقاءات', () => {
     it('وبلا جدولٍ لا شيء', () => {
       expect(dayKeysOf([])).toEqual([]);
       expect(dayKeysOf()).toEqual([]);
+    });
+  });
+
+  /**
+   * **ولا تستدعي الأداتان نموذجاً** — وهو شرطٌ لا وصيّة.
+   *
+   * فالنماذجُ تقرأ منهما: `Institute` منطقتَها الافتراضية،
+   * و`StudyPlan` أقصى لقاءاته ومفاتيحَ أيامه. فلو قرأت إحداهما من
+   * نموذجٍ لَدار الاستدعاءُ على نفسه — **ودورانُ الاستدعاء في
+   * CommonJS لا يرمي خطأً**: يُسلّم كائناً نصفَ مبنيٍّ، فيُقرأ
+   * `undefined` موضعَ رقمٍ أو قائمةٍ بلا بيان. فيُحرَس بفحصٍ لا
+   * بتعليق.
+   */
+  describe('المصدرُ لا يقرأ من قارئه', () => {
+    const srcOf = (f) => fs.readFileSync(
+      path.join(__dirname, '..', 'src', 'utils', f), 'utf8'
+    );
+
+    it.each(['meetingDates.js', 'zonedTime.js'])('**فـ%s بلا نموذج**', (f) => {
+      expect(srcOf(f).match(/require\(['"][^'"]*models[^'"]*['"]\)/g)).toBeNull();
     });
   });
 });
