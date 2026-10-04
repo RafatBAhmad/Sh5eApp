@@ -98,7 +98,14 @@ const callGetMeetings = async () => {
   return body;
 };
 
-const ymd = (iso) => (iso ? String(iso).slice(0, 10) : null);
+// ويُقبل التاريخُ نصّاً كما يُقبل كائناً: `plannedDate` تُرسَل نصّاً
+// و`term.startDate` كائنَ تاريخ، فلا يُقرأ أحدُهما بقارئ الآخر
+const ymd = (v) => {
+  if (!v) return null;
+  return v instanceof Date
+    ? v.toISOString().slice(0, 10)
+    : String(v).slice(0, 10);
+};
 
 describe('بطاقاتُ اللقاءات', () => {
   beforeEach(() => jest.clearAllMocks());
@@ -214,6 +221,10 @@ describe('بطاقاتُ اللقاءات', () => {
     // والعنوانُ والمساراتُ لها وحدَها
     expect(body.data.term.title).toBe('خطة');
     expect(body.data.tracks).toHaveLength(1);
+    // **وحدودُ الفصل حدودُها**: من المصدر الذي حُسبت به التواريخُ،
+    // لا من قراءةٍ ثانيةٍ تفترق — فنهايةُ الأقدم ١/١٢ لا ١/١١
+    expect(ymd(body.data.term.startDate)).toBe('2026-10-01');
+    expect(ymd(body.data.term.endDate)).toBe('2026-11-01');
   });
 
   /**

@@ -1338,6 +1338,16 @@ exports.getMeetings = async (req, res) => {
        * ولولا هذا الوسمُ لَاستوى البابان في العرض: فراغٌ لا يُدرى
        * أعطبٌ هو أم زيادةٌ على الفصل.
        */
+      /**
+       * **وقطعُ التواريخ وجهان، وأحدُهما لا يبلغ ههنا.**
+       *
+       * فـ`dates` تُقصَر بنهاية الفصل، وتُقصَر كذلك بـ`MAX_MEETINGS`.
+       * ولو بلغ الثاني لَقيل «بعد نهاية الفصل» لِلقاءٍ هو بعد **حدّ
+       * الحفظ** لا بعد الفصل. **ولا يبلغ**: حدُّ التواريخ هو حدُّ
+       * `term.totalMeetings` في النموذج نفسُه (كلاهما `MAX_MEETINGS`
+       * من مصدرٍ واحد)، فلا تُولَّد لقاءاتٌ تزيد عليه فتُقطَع به.
+       * فمن رفع أحدهما دون الآخر يوماً فليُفرِّق الوسمَين.
+       */
       m.beyondTerm = !at && dates.length > 0 && m.index > dates.length;
     });
 
@@ -1376,10 +1386,12 @@ exports.getMeetings = async (req, res) => {
           config: d.config || {},
           pace: d.pace()
         })),
+        // وحدودُه من `termOf` كما حُسبت التواريخُ بها — ولا تُعاد
+        // قراءتُها ههنا: موضعان يقرآن حقلَين بعينهما يفترقان يوماً
         term: {
           title: plan?.title || '',
           startDate,
-          endDate: mine[0]?.endDate || plan?.endDate || null,
+          endDate,
           totalMeetings: plan?.term?.totalMeetings ?? null
         }
       }
