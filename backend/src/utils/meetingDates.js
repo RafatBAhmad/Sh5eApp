@@ -79,6 +79,21 @@ function dayIndexes(days = []) {
 }
 
 /**
+ * **أيامُ جدولِ حلقةٍ مجرّدةً من ساعاته** — ومرتَّبةً على الأسبوع.
+ *
+ * فجدولُ الحلقة `[{ day, time }]`، وأيامُ الخطة أسماءٌ مجرّدة. وكان
+ * التجريدُ يُكتَب في موضعين (`inheritedDays` و`getStudentPlan`) بترشيحٍ
+ * مكرَّر، فيُجمَع ههنا: ومن زاد ثالثاً أخذه من مصدره.
+ *
+ * **ويُنقّى بـ`dayIndexes`** فلا يخرج منه إلّا يومٌ يعرفه الحساب
+ * ويَقبله الحفظ — فجدولٌ فيه `{ day: 7 }` أو `{ time }` بلا يومٍ
+ * لا يُخرج شيئاً.
+ */
+function dayKeysOf(schedule = []) {
+  return dayIndexes(schedule).sort((a, b) => a - b).map((i) => DAY_KEYS[i]);
+}
+
+/**
  * تواريخُ اللقاءات بالترتيب.
  *
  * **ولها حدّان: عددٌ ونهايةُ فصل** — ويقف عند أقربهما.
@@ -169,6 +184,7 @@ function dayName(date) {
 
 module.exports = {
   meetingDates,
+  dayKeysOf,
   meetingsFitting,
   dayIndexes,
   dayName,

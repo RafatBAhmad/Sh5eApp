@@ -9,7 +9,7 @@ const { canViewStudent } = require('../utils/studentScope');
 const { meetingsPerWeek } = require('../utils/planDistribution');
 // وأسماءُ الأيام مرتَّبةً من مصدرها لا من قائمةٍ ثانيةٍ تفترق يوماً
 const {
-  dayIndexes, meetingsFitting, DAY_KEYS, MAX_MEETINGS
+  dayIndexes, meetingsFitting, dayKeysOf, DAY_KEYS, MAX_MEETINGS
 } = require('../utils/meetingDates');
 const { LAST_PAGE, UNIT_MAX } = require('../utils/planSchedule');
 const { halfSteps } = require('../utils/pageLines');
@@ -242,9 +242,7 @@ async function inheritedDays(fields) {
   if (own.length > 0 || !fields?.group) return [];
   try {
     const group = await Group.findById(fields.group).select('schedule').lean();
-    return (group?.schedule || [])
-      .map((s) => s && s.day)
-      .filter((d) => typeof d === 'string');
+    return dayKeysOf(group?.schedule || []);
   } catch (error) {
     // وتعذُّرُ قراءتها يُبقي العددَ على ما كان: لا يُكتَب صفرٌ
     logger.error('Error reading group schedule:', { error: error.message });
@@ -1244,9 +1242,7 @@ exports.getStudentPlan = async (req, res) => {
           id: String(g._id),
           name: g.name,
           // أيامُ دوامها مجرّدةً من الساعات — بها تُملأ أيامُ الخطة
-          days: (g.schedule || [])
-            .map((s) => s && s.day)
-            .filter((d) => typeof d === 'string')
+          days: dayKeysOf(g.schedule || [])
         })),
         juzMemorized,
         threshold,

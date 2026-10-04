@@ -1,5 +1,5 @@
 const {
-  meetingDates, meetingsFitting, dayName, MAX_MEETINGS
+  meetingDates, meetingsFitting, dayName, dayKeysOf, MAX_MEETINGS
 } = require('../src/utils/meetingDates');
 
 const ymd = (d) => d.toISOString().slice(0, 10);
@@ -194,5 +194,30 @@ describe('تواريخ اللقاءات', () => {
     expect(dayName('2026-07-07')).toBe('الثلاثاء');
     expect(dayName(null)).toBe('');
     expect(dayName('ليس تاريخاً')).toBe('');
+  });
+
+  /**
+   * **وأيامُ جدولِ الحلقة مجرّدةً** — وكان التجريدُ يُكتَب في موضعين
+   * بترشيحٍ مكرَّر، فمن أصلح أحدَهما بقي الآخرُ على عطبه.
+   */
+  describe('تجريدُ أيام الجدول', () => {
+    it('**فيُجرَّد اليومُ من ساعته ويُرتَّب على الأسبوع**', () => {
+      expect(dayKeysOf([
+        { day: 'thursday', time: '18:00' },
+        { day: 'tuesday', time: '18:00' }
+      ])).toEqual(['tuesday', 'thursday']);
+    });
+
+    it('وما ليس يوماً يُطرَح، والمكرَّرُ يُوحَّد', () => {
+      expect(dayKeysOf([
+        { time: '18:00' }, { day: 7 }, null, { day: 'Tues' },
+        { day: 'friday' }, 'friday'
+      ])).toEqual(['friday']);
+    });
+
+    it('وبلا جدولٍ لا شيء', () => {
+      expect(dayKeysOf([])).toEqual([]);
+      expect(dayKeysOf()).toEqual([]);
+    });
   });
 });
