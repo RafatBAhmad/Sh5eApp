@@ -1,6 +1,15 @@
 const mongoose = require('mongoose');
 
 /**
+ * **أقصى ما يُحفَظ من لقاءات الفصل.**
+ *
+ * ويُقيَّد به ما يُشتقّ من الأيام والمدى في `studyPlanController`، فلو
+ * كُتب الرقمُ في الموضعين ثمّ رُفع في أحدهما لَاشتُقّ عددٌ يرفضه
+ * النموذجُ بعد ذلك — وهو خطأُ حفظٍ لا بيانَ له.
+ */
+const MAX_TOTAL_MEETINGS = 500;
+
+/**
  * إعدادات مسارٍ واحد (حفظ أو مراجعة) يُولَّد منه جدول اللقاءات.
  *
  * مساران مستقلّان لأن الدار تسير فيهما معاً بمادّتين مختلفتين: يحفظ
@@ -221,7 +230,9 @@ const studyPlanSchema = new mongoose.Schema({
    * الأسبوع، ومنه يختار أيامه وأوقاته.
    */
   term: {
-    totalMeetings: { type: Number, default: null, min: 1, max: 500 },
+    totalMeetings: {
+      type: Number, default: null, min: 1, max: MAX_TOTAL_MEETINGS
+    },
     meetingsPerWeek: { type: Number, default: null, min: 1, max: 7 },
     /**
      * **أيامُ لقاءات هذه الخطة** — وفارغةً تُقرأ أيامُ الحلقة.
@@ -286,3 +297,4 @@ studyPlanSchema.index({ institute: 1, scope: 1, semesterKind: 1, isActive: 1 });
 studyPlanSchema.index({ institute: 1, group: 1, isActive: 1 });
 
 module.exports = mongoose.model('StudyPlan', studyPlanSchema);
+module.exports.MAX_TOTAL_MEETINGS = MAX_TOTAL_MEETINGS;

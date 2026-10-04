@@ -14,6 +14,25 @@ const { pageAyahs } = require('../utils/ayahs');
 const { surahsOf: labelOf } = require('../utils/planLabel');
 const { zonedNow } = require('../utils/zonedTime');
 
+const { halfSteps } = require('../utils/pageLines');
+const { meetingDates, dayName } = require('../utils/meetingDates');
+const {
+  generateSchedule,
+  pageSequence,
+  cycleSequence,
+  cycleVessel,
+  memorizedSpan,
+  partOfPage,
+  partFirstPage,
+  partLastPage,
+  toPageRange,
+  paceFor,
+  UNIT_MAX
+} = require('../utils/planSchedule');
+
+/** منطقةُ الدار حين لا تُكتَب في إعداداتها — وهي افتراضُ النموذج نفسِه */
+const DEFAULT_TZ = 'Asia/Riyadh';
+
 /**
  * **أيامُ لقاءات الخطة — وأيامُ الحلقة إن لم تكن لها أيام.**
  *
@@ -28,6 +47,50 @@ const meetingDaysOf = (plan, group) => {
   const own = Array.isArray(plan?.term?.days) ? plan.term.days : [];
   return own.length ? own : (group?.schedule || []);
 };
+
+/**
+ * **جداولُ حلقاتِ هذه الجداول، كلُّ حلقةٍ بمعرّفها.**
+ *
+ * **ولا تُؤخَذ حلقةٌ واحدةٌ للجميع**: الطالبُ يكون في حلقتين، فلو
+ * قُرئت أيامُ أوّلِ حلقةٍ لكلّ جداوله لَحُسب لقاءُ اليوم في الثانية
+ * على تقويم الأولى — وهو درجُ الخطة بعينه، عائداً من بابٍ آخر. ولا
+ * يُخطئ خطأً يُرى: رقمُ لقاءٍ صحيحُ الصورة في غير موضعه.
+ *
+ * @returns {Promise<Map<string, object>>} خالية إن لم تكن لها حلقات
+ */
+async function groupsOf(docs = []) {
+  const ids = [...new Set(docs.map((d) => d.group).filter(Boolean).map(String))];
+  if (ids.length === 0) return new Map();
+  const groups = await Group.find({ _id: { $in: ids } })
+    .select('schedule').lean();
+  return new Map(groups.map((g) => [String(g._id), g]));
+}
+
+/**
+ * تاريخُ اليوم بتقويم الدار (`YYYY-MM-DD`).
+ *
+ * **ولا يُقرأ من ساعة الخادم**: الخوادمُ المستضافةُ تعمل على UTC،
+ * والدارُ في `Asia/Hebron` أو `Asia/Riyadh`. ولقاءُ المساء يقع في
+ * اليوم التالي بتوقيت الخادم في بعض المناطق، فيُنسَب تسميعُ الثلاثاء
+ * إلى الأربعاء — ويُكتب في لقاءٍ ليس لقاءَه.
+ *
+ * **وتعذُّرُ قراءةِ المنطقة يرجع إلى الافتراض لا إلى `null`.** فالرجوعُ
+ * إلى `null` يُعيد «أوّلَ معلَّق» — وهو الدرجُ الدائم الذي يُصلحه هذا
+ * كلُّه. والافتراضُ عينُ ما يُعمَل به حين لا تُكتَب المنطقةُ في
+ * إعدادات الدار، فغايةُ خطئه يومٌ على حدٍّ لا تأخُّرٌ أبديّ.
+ */
+async function instituteToday(instituteId) {
+  let tz = DEFAULT_TZ;
+  try {
+    const inst = await Institute.findById(instituteId)
+      .select('settings.timezone').lean();
+    tz = inst?.settings?.timezone || DEFAULT_TZ;
+  } catch (error) {
+    logger.error('Error reading institute timezone:', { error: error.message });
+  }
+  // و`zonedNow` تتدبّر المنطقةَ التي لا يعرفها النظام بنفسها
+  return zonedNow(new Date(), tz).ymd;
+}
 
 /**
  * **رقمُ لقاء اليوم** — و`null` لما ليس يومَ لقاءٍ في هذا الجدول.
@@ -49,26 +112,6 @@ const meetingDaysOf = (plan, group) => {
  *
  * @param {string} today تاريخُ اليوم بتقويم الدار (`YYYY-MM-DD`)
  */
-/**
- * تاريخُ اليوم بتقويم الدار (`YYYY-MM-DD`).
- *
- * **ولا يُقرأ من ساعة الخادم**: الخوادمُ المستضافةُ تعمل على UTC،
- * والدارُ في `Asia/Hebron` أو `Asia/Riyadh`. ولقاءُ المساء يقع في
- * اليوم التالي بتوقيت الخادم في بعض المناطق، فيُنسَب تسميعُ الثلاثاء
- * إلى الأربعاء — ويُكتب في لقاءٍ ليس لقاءَه.
- */
-async function instituteToday(instituteId) {
-  try {
-    const inst = await Institute.findById(instituteId)
-      .select('settings.timezone').lean();
-    return zonedNow(new Date(), inst?.settings?.timezone || 'Asia/Riyadh').ymd;
-  } catch (error) {
-    // وتعذُّرُ قراءة المنطقة لا يُسقط الجدول: يرجع إلى ما كان
-    logger.error('Error reading institute timezone:', { error: error.message });
-    return null;
-  }
-}
-
 function todayMeetingIndex({ startDate, endDate, days, count, today } = {}) {
   // اختصارٌ لا حارس: بلا تاريخِ يومٍ لا يُطابِقه شيءٌ على كلّ حال،
   // وإنّما يُجنَّب حسابُ تواريخِ فصلٍ كاملٍ في طلبٍ يتكرّر مع كلّ تسميع
@@ -77,21 +120,6 @@ function todayMeetingIndex({ startDate, endDate, days, count, today } = {}) {
   const at = dates.findIndex((d) => d.toISOString().slice(0, 10) === today);
   return at < 0 ? null : at + 1;
 }
-const { halfSteps } = require('../utils/pageLines');
-const { meetingDates, dayName } = require('../utils/meetingDates');
-const {
-  generateSchedule,
-  pageSequence,
-  cycleSequence,
-  cycleVessel,
-  memorizedSpan,
-  partOfPage,
-  partFirstPage,
-  partLastPage,
-  toPageRange,
-  paceFor,
-  UNIT_MAX
-} = require('../utils/planSchedule');
 
 /**
  * **أوّلُ صفحةٍ وآخرُها لمدىً بوحدته** — صفحةً أو جزءاً أو سورة.
@@ -1134,10 +1162,12 @@ exports.getMeetings = async (req, res) => {
      * ويُحسَب ولا يُخزَّن: لو خُزّن لَتجمّد عند تبديل أيام الدوام أو
      * تاريخِ البدء، فيبقى في الجدول تاريخٌ لا يوافق حلقتَه.
      */
-    const groupId = docs.find((d) => d.group)?.group || null;
-    const group = groupId
-      ? await Group.findById(groupId).select('schedule').lean()
-      : null;
+    const groups = await groupsOf(docs);
+    // **وحلقةُ الجدول الذي تُقرأ منه الخطةُ وحدودُها** (`docs[0]`) لا
+    // حلقةُ أوّلِ جدولٍ لها حلقة: لو افترقا لَقُرئت أيامُ حلقةٍ مع
+    // حدودِ خطةِ غيرها. ويُلتمَس البديلُ إن لم تكن لأوّلها حلقة
+    const group = groups.get(String(docs[0]?.group)) ||
+      groups.get(String(docs.find((d) => d.group)?.group)) || null;
     const today = await instituteToday(req.user.institute);
 
     const byIndex = new Map();
@@ -1273,11 +1303,9 @@ exports.getNextItems = async (req, res) => {
       isActive: true
     }).populate('plan', 'title term startDate endDate');
 
-    // أيامُ الجدول وتاريخُ اليوم — بهما يُعرَف لقاءُ اليوم من غيره
-    const groupId = docs.find((d) => d.group)?.group || null;
-    const group = groupId
-      ? await Group.findById(groupId).select('schedule').lean()
-      : null;
+    // أيامُ الجدول وتاريخُ اليوم — بهما يُعرَف لقاءُ اليوم من غيره.
+    // **ولكلِّ جدولٍ حلقتُه** لا حلقةُ أوّلِه: انظر `groupsOf`
+    const groups = await groupsOf(docs);
     const today = await instituteToday(req.user.institute);
 
     const out = docs
@@ -1295,7 +1323,7 @@ exports.getNextItems = async (req, res) => {
         const at = todayMeetingIndex({
           startDate: d.startDate || d.plan?.startDate || null,
           endDate: d.endDate || d.plan?.endDate || null,
-          days: meetingDaysOf(d.plan, group),
+          days: meetingDaysOf(d.plan, groups.get(String(d.group))),
           count: d.items.reduce((n, i) => Math.max(n, i.index || 0), 0),
           today
         });
@@ -1784,3 +1812,4 @@ exports._rebalance = rebalance;
  */
 exports.__todayMeetingIndex = todayMeetingIndex;
 exports.__meetingDaysOf = meetingDaysOf;
+exports.__groupsOf = groupsOf;
