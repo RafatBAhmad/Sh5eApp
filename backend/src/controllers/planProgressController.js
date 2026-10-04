@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const StudyPlan = require('../models/StudyPlan');
 const PlanProgress = require('../models/PlanProgress');
 const Group = require('../models/Group');
+const Institute = require('../models/Institute');
 const User = require('../models/User');
 const Recitation = require('../models/Recitation');
 const logger = require('../utils/logger');
@@ -11,6 +12,71 @@ const { pageAyahs } = require('../utils/ayahs');
 // وصفُ مقرَّر اللقاء — مشتركٌ مع كشف الحضور في `planLabel`، فلا يقول
 // أحدُهما «الصفحة ٥٤٢ — المجادلة» ويقول الآخرُ «الصفحة ٥٤٢»
 const { surahsOf: labelOf } = require('../utils/planLabel');
+const { zonedNow } = require('../utils/zonedTime');
+
+/**
+ * **أيامُ لقاءات الخطة — وأيامُ الحلقة إن لم تكن لها أيام.**
+ *
+ * فحلقةٌ دوامُها السبت قد يكون لأحد طلابها خطّةٌ فردية ثلاثاءَ
+ * وخميساً. وكانت الأيامُ للحلقة وحدَها، فتُؤرَّخ بطاقاتُه بالسبوت وهو
+ * لا يحضر فيها.
+ *
+ * **والخلوُّ يعني «أيامَ حلقتي» لا «لا أيامَ لي»**: فالخططُ القائمةُ
+ * كلُّها بلا أيام.
+ */
+const meetingDaysOf = (plan, group) => {
+  const own = Array.isArray(plan?.term?.days) ? plan.term.days : [];
+  return own.length ? own : (group?.schedule || []);
+};
+
+/**
+ * **رقمُ لقاء اليوم** — و`null` لما ليس يومَ لقاءٍ في هذا الجدول.
+ *
+ * وكان التسميعُ يُكتَب في **أوّل لقاءٍ معلَّق** أيّاً كان تاريخُه. فمن
+ * انضمّ إلى الدار في منتصف الفصل وجد أمامه لقاءاتٍ مضت تواريخُها ولم
+ * تُعقَد له، فيُسمّع في العشرين من الشهر ويُكتب تسميعُه في اللقاء
+ * المؤرَّخ أوّلَه — **فتبقى خطّتُه متأخّرةً عنه بقدر ما فاته، أبداً**.
+ *
+ * وليست علّةَ المنضمِّ حديثاً وحدَه: كلُّ لقاءٍ غاب عنه ولم يُسجَّل
+ * غيابُه يُزيح كلَّ ما بعده لقاءً إلى الوراء.
+ *
+ * فصار تسميعُ اليوم يُكتَب في **لقاء تاريخه**، وتبقى المواضي معلَّقةً
+ * يستدركها الشيخُ أو يُسجّلها غياباً.
+ *
+ * **ويومٌ ليس من أيام الجدول يرجع إلى أوّل معلَّق** — وهو الصواب في
+ * جلسة الاستدراك: من جمع لطالبه ما فاته في يومٍ غيرِ يومه فأوّلُ ما
+ * فاته هو المقصود.
+ *
+ * @param {string} today تاريخُ اليوم بتقويم الدار (`YYYY-MM-DD`)
+ */
+/**
+ * تاريخُ اليوم بتقويم الدار (`YYYY-MM-DD`).
+ *
+ * **ولا يُقرأ من ساعة الخادم**: الخوادمُ المستضافةُ تعمل على UTC،
+ * والدارُ في `Asia/Hebron` أو `Asia/Riyadh`. ولقاءُ المساء يقع في
+ * اليوم التالي بتوقيت الخادم في بعض المناطق، فيُنسَب تسميعُ الثلاثاء
+ * إلى الأربعاء — ويُكتب في لقاءٍ ليس لقاءَه.
+ */
+async function instituteToday(instituteId) {
+  try {
+    const inst = await Institute.findById(instituteId)
+      .select('settings.timezone').lean();
+    return zonedNow(new Date(), inst?.settings?.timezone || 'Asia/Riyadh').ymd;
+  } catch (error) {
+    // وتعذُّرُ قراءة المنطقة لا يُسقط الجدول: يرجع إلى ما كان
+    logger.error('Error reading institute timezone:', { error: error.message });
+    return null;
+  }
+}
+
+function todayMeetingIndex({ startDate, endDate, days, count, today } = {}) {
+  // اختصارٌ لا حارس: بلا تاريخِ يومٍ لا يُطابِقه شيءٌ على كلّ حال،
+  // وإنّما يُجنَّب حسابُ تواريخِ فصلٍ كاملٍ في طلبٍ يتكرّر مع كلّ تسميع
+  if (!today) return null;
+  const dates = meetingDates({ startDate, endDate, days, count });
+  const at = dates.findIndex((d) => d.toISOString().slice(0, 10) === today);
+  return at < 0 ? null : at + 1;
+}
 const { halfSteps } = require('../utils/pageLines');
 const { meetingDates, dayName } = require('../utils/meetingDates');
 const {
@@ -1072,6 +1138,7 @@ exports.getMeetings = async (req, res) => {
     const group = groupId
       ? await Group.findById(groupId).select('schedule').lean()
       : null;
+    const today = await instituteToday(req.user.institute);
 
     const byIndex = new Map();
     for (const doc of docs) {
@@ -1104,26 +1171,10 @@ exports.getMeetings = async (req, res) => {
         : null;
     }
 
-    // اللقاء القادم: أوّل ما لم يُنفَّذ بعدُ — عليه تُوضع الإشارة
-    const next = meetings.find((m) => m.status === 'pending');
-    if (next) next.isNext = true;
-
     const plan = docs[0]?.plan || null;
     const startDate = docs[0]?.startDate || plan?.startDate || null;
     const endDate = docs[0]?.endDate || plan?.endDate || null;
-    /**
-     * **وأيامُ الخطة أَولى من أيام الحلقة** — وفارغةً تُقرأ أيامُ
-     * الحلقة.
-     *
-     * فحلقةٌ دوامُها السبت قد يكون لأحد طلابها خطّةٌ فردية ثلاثاءَ
-     * وخميساً. وكانت الأيامُ للحلقة وحدَها، فتُؤرَّخ بطاقاتُه بالسبوت
-     * وهو لا يحضر فيها.
-     *
-     * **والخلوُّ يعني «أيامَ حلقتي»**: فالخططُ القائمةُ كلُّها بلا
-     * أيام.
-     */
-    const planDays = Array.isArray(plan?.term?.days) ? plan.term.days : [];
-    const days = planDays.length ? planDays : (group?.schedule || []);
+    const days = meetingDaysOf(plan, group);
     // ويُطلَب من التواريخ ما يبلغ **أعلى رقم**، لا عددَ اللقاءات: هما
     // سواءٌ ما دامت الأرقامُ متّصلةً من واحد، فإن انخرمت يوماً قصُرت
     // المصفوفةُ عن آخرها فبقي بلا تاريخ
@@ -1155,6 +1206,24 @@ exports.getMeetings = async (req, res) => {
        */
       m.beyondTerm = !at && dates.length > 0 && m.index > dates.length;
     });
+
+    /**
+     * **والإشارةُ على لقاء اليوم، لا على أوّل ما لم يُنفَّذ.**
+     *
+     * فمن فاته لقاءٌ ولم يُسجَّل غيابُه بقيت الإشارةُ عليه أبداً، ويقرأ
+     * الشيخُ «اللقاء ٣» وهو يُسجّل السابع. وهي الإشارةُ نفسُها التي
+     * تُملي مادّةَ اليوم في شاشة التسميع، فلا تفترقان.
+     *
+     * ويومٌ ليس من أيام الجدول يرجع إلى أوّل معلَّق — وهو الصواب في
+     * جلسة الاستدراك.
+     */
+    const todayIndex = todayMeetingIndex({
+      startDate, endDate, days, count: lastIndex, today
+    });
+    const next = meetings.find(
+      (m) => m.index === todayIndex && m.status === 'pending'
+    ) || meetings.find((m) => m.status === 'pending');
+    if (next) next.isNext = true;
 
     res.status(200).json({
       success: true,
@@ -1202,11 +1271,37 @@ exports.getNextItems = async (req, res) => {
       institute: req.user.institute,
       student: req.params.studentId,
       isActive: true
-    }).populate('plan', 'title');
+    }).populate('plan', 'title term startDate endDate');
+
+    // أيامُ الجدول وتاريخُ اليوم — بهما يُعرَف لقاءُ اليوم من غيره
+    const groupId = docs.find((d) => d.group)?.group || null;
+    const group = groupId
+      ? await Group.findById(groupId).select('schedule').lean()
+      : null;
+    const today = await instituteToday(req.user.institute);
 
     const out = docs
       .map((d) => {
-        const item = d.nextItem();
+        /**
+         * **مادّةُ اليوم من لقاء تاريخه لا من أوّل معلَّق.**
+         *
+         * فمن انضمّ في منتصف الفصل وجد أمامه لقاءاتٍ مضت ولم تُعقَد
+         * له، فكان تسميعُه يُكتَب في أوّلها — فتبقى خطّتُه متأخّرةً
+         * عنه بقدر ما فاته أبداً، وهو يُسمّع صفحةً بكلّ لقاء.
+         *
+         * ويومٌ ليس من أيام الجدول يرجع إلى أوّل معلَّق: وهو الصواب في
+         * جلسة الاستدراك.
+         */
+        const at = todayMeetingIndex({
+          startDate: d.startDate || d.plan?.startDate || null,
+          endDate: d.endDate || d.plan?.endDate || null,
+          days: meetingDaysOf(d.plan, group),
+          count: d.items.reduce((n, i) => Math.max(n, i.index || 0), 0),
+          today
+        });
+        const item = (at && d.items.find(
+          (i) => i.index === at && i.status === 'pending'
+        )) || d.nextItem();
         if (!item) return null;
         // ومعه لقاءُ المرّة القادمة: «واجب الحلقة القادمة يُعبَّأ تلقائياً»
         // — يُقرأ منه ما يُملى على الطالب قبل أن ينصرف
@@ -1679,3 +1774,13 @@ exports.deleteProgress = async (req, res) => {
 // تُكشَف للاختبار وحده: هي دالّةٌ خالصةٌ على `{ config, items }` وإن كانت
 // تُستدعى بوثيقةٍ من قاعدة البيانات، وعطبُها لا يظهر إلّا عند أوّل تعديل.
 exports._rebalance = rebalance;
+
+/**
+ * **بابٌ للاختبار**: رقمُ لقاء اليوم، وأيامُ الجدول.
+ *
+ * وهما دالّتان خالصتان، وفيهما ما لا يُدرَك بالنظر: يومٌ ليس من أيام
+ * الجدول يرجع إلى أوّل معلَّق، وخطّةٌ بلا أيامٍ تقرأ أيامَ حلقتها.
+ * ومُعالِجُ الطلب لا يُختبَر إلّا بقاعدةٍ قائمة.
+ */
+exports.__todayMeetingIndex = todayMeetingIndex;
+exports.__meetingDaysOf = meetingDaysOf;
