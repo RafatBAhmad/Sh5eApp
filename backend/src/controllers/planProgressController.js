@@ -1254,8 +1254,11 @@ exports.getMeetings = async (req, res) => {
      * خطط الطالب له صفٌّ بحدوده في `getNextItems`، فلا يضيع.
      */
     const planKey = (d) => String(d?.plan?._id ?? d?.plan ?? '');
-    const shown = planKey(docs[0]);
-    const mine = docs.filter((d) => planKey(d) === shown);
+    // **وآخرُ ما أُسند هو المعروض لا أوّلُه.** فالدمجُ كان يكتب
+    // ثانيَ الجداول فوق أوّلها، فآخرُ ما أُسند هو الذي كان يُرى
+    // فعلاً — فقصرُه على أوّلها قلبُ ما يعرفه صاحبُ الدار، لا إصلاح
+    const ref = docs[docs.length - 1];
+    const mine = docs.filter((d) => planKey(d) === planKey(ref));
 
     const groups = await groupsOf(mine);
     /**

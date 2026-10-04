@@ -174,32 +174,41 @@ describe('بطاقاتُ اللقاءات', () => {
    * فكان الدمجُ يعمّ جداولَ الطالب كلَّها، وقد تكون من خطّتين: خطةُ
    * حلقته وخطّةٌ فردية له. فيجتمع مسارانِ متشابهان في بطاقةٍ واحدة
    * **فيكتب ثانيهما فوق أوّلهما**، وتُؤرَّخ لقاءاتُ الثانية بتقويم
-   * الأولى. فصار الدمجُ مقصوراً على خطّةِ أوّلِ الجداول.
+   * الأولى.
+   *
+   * فصار الدمجُ مقصوراً على خطّةٍ واحدة — **وهي آخرُ ما أُسند.**
+   * فالكاتبُ فوق غيره كان هو الأخيرَ، فهو الذي كان يُرى فعلاً؛ وقصرُه
+   * على الأوّل **قلبُ ما يعرفه صاحبُ الدار لا إصلاحٌ له** — وقد كتبتُه
+   * على الأوّل فأسقط فحصاً قائماً في `termPlan` يُسند خطّةً ثانيةً
+   * ويتوقّع أن يراها.
    */
   test('**فمقرَّرُ خطّةٍ لا يُمحى بمقرَّرِ أخرى**', async () => {
-    const OTHER = {
+    const OLDER = {
       startDate: new Date('2026-11-01'),
       endDate: new Date('2026-12-01')
     };
-    const shown = progress({ items: [item(1), item(2)], plan: 'plan-1' });
+    // الأقدمُ إسناداً، ومقرَّرُه ٥٠٠ — ولا يبلغ العرضَ
+    const older = {
+      ...progress({ items: [item(1), item(3)], plan: 'plan-1', group: 'g2' }),
+      ...OLDER,
+      plan: { _id: 'plan-1', title: 'أقدم', term: { days: ['tuesday'] }, ...OLDER }
+    };
+    older.items[0].fromPage = 500;
+    older.items[0].toPage = 500;
+    // والأحدثُ إسناداً، وهو المعروض، ومقرَّرُه ١٠٠
+    const shown = progress({ items: [item(1), item(2)], plan: 'plan-2' });
     shown.items[0].fromPage = 100;
     shown.items[0].toPage = 100;
-    const other = {
-      ...progress({ items: [item(1), item(3)], plan: 'plan-2', group: 'g2' }),
-      ...OTHER,
-      plan: { _id: 'plan-2', title: 'أخرى', term: { days: ['tuesday'] }, ...OTHER }
-    };
-    other.items[0].fromPage = 500;
-    other.items[0].toPage = 500;
 
-    serve({ docs: [shown, other], schedule: ['saturday'] });
+    // ومرتَّبةٌ بالإنشاء، فآخرُها أحدثُها
+    serve({ docs: [older, shown], schedule: ['saturday'] });
     const body = await callGetMeetings();
 
-    // بطاقتان لا ثلاث: لقاءُ الخطة الأخرى (٣) لا يُعرَض ههنا
+    // بطاقتان لا ثلاث: لقاءُ الخطة الأقدم (٣) لا يُعرَض ههنا
     expect(body.data.meetings.map((m) => m.index)).toEqual([1, 2]);
-    // **والصفحةُ صفحةُ الخطة المعروضة لا صفحةُ الأخرى**
+    // **والصفحةُ صفحةُ الخطة المعروضة لا صفحةُ الأقدم**
     expect(body.data.meetings[0].memorize.fromPage).toBe(100);
-    // والتواريخُ على سبوت فصلها
+    // والتواريخُ على سبوت فصلها هي — لا على ثلاثاءات الأقدم
     expect(body.data.meetings.map((m) => ymd(m.plannedDate)))
       .toEqual(['2026-10-03', '2026-10-10']);
     // والعنوانُ والمساراتُ لها وحدَها
