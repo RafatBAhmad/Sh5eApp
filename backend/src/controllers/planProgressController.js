@@ -1202,18 +1202,24 @@ exports.getMeetings = async (req, res) => {
       return res.status(403).json({ success: false, message: 'غير مصرّح' });
     }
 
-    const docs = await PlanProgress.find({
-      institute: req.user.institute,
-      student: req.params.studentId,
-      isActive: true
-    })
-      // **ومرتَّبةً لأنّ أوّلَها هو المعتَبَر.** فالخطةُ وحدودُها
-      // وحلقتُها تُقرأ من `docs[0]`، و`find` بلا ترتيبٍ لا تعِد بشيء:
-      // فلو كان للطالب خطّتان لَتبدّلت الخطةُ المعروضةُ بين طلبٍ
-      // وطلبٍ — فيقرأ الطالبُ فصلاً ثمّ يُحدِّث الشاشةَ فيقرأ غيرَه،
-      // **ولا يُدرى أيُّهما الصواب**
-      .sort({ createdAt: 1, _id: 1 })
-      .populate('plan', 'title period scope term startDate endDate');
+    // **وتاريخُ اليوم يُسأل مع الجداول لا بعدها.** فلا يتوقّف أحدُهما
+    // على الآخر، وكانا يُنتظَران واحداً بعد واحدٍ فيُجمَع زمنُهما على
+    // شاشةٍ يفتحها الطالبُ في كلّ يوم
+    const [docs, today] = await Promise.all([
+      PlanProgress.find({
+        institute: req.user.institute,
+        student: req.params.studentId,
+        isActive: true
+      })
+        // **ومرتَّبةً لأنّ أوّلَها هو المعتَبَر.** فالخطةُ وحدودُها
+        // وحلقتُها تُقرأ من `docs[0]`، و`find` بلا ترتيبٍ لا تعِد
+        // بشيء: فلو كان للطالب خطّتان لَتبدّلت الخطةُ المعروضةُ بين
+        // طلبٍ وطلبٍ — فيقرأ الطالبُ فصلاً ثمّ يُحدِّث الشاشةَ فيقرأ
+        // غيرَه، **ولا يُدرى أيُّهما الصواب**
+        .sort({ createdAt: 1, _id: 1 })
+        .populate('plan', 'title period scope term startDate endDate'),
+      instituteToday(req.user.institute)
+    ]);
 
     /**
      * **ولكلّ لقاءٍ يومُه وتاريخُه.**
@@ -1242,7 +1248,6 @@ exports.getMeetings = async (req, res) => {
     const group = docs[0]?.group
       ? groups.get(String(docs[0].group)) || null
       : null;
-    const today = await instituteToday(req.user.institute);
 
     const byIndex = new Map();
     for (const doc of docs) {
@@ -1368,19 +1373,21 @@ exports.getNextItems = async (req, res) => {
     if (!(await canViewStudent(req, req.params.studentId))) {
       return res.status(403).json({ success: false, message: 'غير مصرّح' });
     }
-    const docs = await PlanProgress.find({
-      institute: req.user.institute,
-      student: req.params.studentId,
-      isActive: true
-    })
-      // ومرتَّبةً ليثبُت ترتيبُ الصفوف في الجواب بين طلبٍ وطلب
-      .sort({ createdAt: 1, _id: 1 })
-      .populate('plan', 'title term startDate endDate');
+    // وتاريخُ اليوم مع الجداول لا بعدها — ولا يتوقّف أحدُهما على الآخر
+    const [docs, today] = await Promise.all([
+      PlanProgress.find({
+        institute: req.user.institute,
+        student: req.params.studentId,
+        isActive: true
+      })
+        // ومرتَّبةً ليثبُت ترتيبُ الصفوف في الجواب بين طلبٍ وطلب
+        .sort({ createdAt: 1, _id: 1 })
+        .populate('plan', 'title term startDate endDate'),
+      instituteToday(req.user.institute)
+    ]);
 
-    // أيامُ الجدول وتاريخُ اليوم — بهما يُعرَف لقاءُ اليوم من غيره.
-    // **ولكلِّ جدولٍ حلقتُه** لا حلقةُ أوّلِه: انظر `groupsOf`
+    // أيامُ الجدول — ولكلِّ جدولٍ حلقتُه لا حلقةُ أوّلِه: `groupsOf`
     const groups = await groupsOf(docs);
-    const today = await instituteToday(req.user.institute);
 
     const out = docs
       .map((d) => {

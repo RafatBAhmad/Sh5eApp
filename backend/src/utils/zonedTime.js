@@ -113,6 +113,9 @@ function zonedDayStart(date = new Date(), timeZone = 'UTC', shiftDays = 0) {
   return new Date(Date.UTC(y, m - 1, d + shiftDays));
 }
 
-module.exports = { zonedNow, zonedDayStart, DAYS,
+module.exports = {
+  zonedNow,
+  zonedDayStart,
+  DAYS,
   DEFAULT_TZ
 };

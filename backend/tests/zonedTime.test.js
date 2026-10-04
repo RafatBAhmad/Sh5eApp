@@ -50,8 +50,18 @@ describe('ساعة الدار', () => {
       .toISOString()).toBe('2026-09-09T00:00:00.000Z');
   });
 
+  /**
+   * ومنطقةٌ لا يعرفها النظامُ تُقرأ UTC ولا تُسقِط الدورة.
+   *
+   * **وعلى هذا يُبنى رجوعُ `instituteToday` إلى المنطقة الافتراضية**
+   * عند تعذُّر قراءة إعدادات الدار: لو رمت هذه لَسقط الطلبُ كلُّه.
+   * ومعها الفراغُ وغلطةُ الهجاء — فـ`Asia/Riyad` تُكتَب ولا تُقرأ.
+   */
   it('ومنطقةٌ لا يعرفها النظام تُقرأ UTC ولا تُسقِط الدورة', () => {
-    expect(zonedNow(MOMENT, 'Nowhere/Nope')).toEqual(zonedNow(MOMENT, 'UTC'));
+    for (const bad of ['Nowhere/Nope', 'Not/AZone', '', 'Asia/Riyad', '???']) {
+      expect(() => zonedNow(MOMENT, bad)).not.toThrow();
+      expect(zonedNow(MOMENT, bad)).toEqual(zonedNow(MOMENT, 'UTC'));
+    }
   });
 
   it('وتُراعى فروقُ الصيف بنفسها', () => {
