@@ -53,9 +53,6 @@ const progress = ({ items, days = [], group = 'g1', track = 'memorize' }) => ({
   items,
   ...TERM,
   plan: { title: 'خطة', term: { days }, ...TERM },
-  nextItem() {
-    return this.items.find((i) => i.status === 'pending') || null;
-  },
   pace() {
     return null;
   }
