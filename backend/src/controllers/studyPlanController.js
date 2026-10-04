@@ -1125,8 +1125,11 @@ exports.getStudentPlan = async (req, res) => {
     const [groupNames, individual, groupPlans, general] = await Promise.all([
       // أسماءُ حلقاته: يُسأل بها صاحبُ الخطة الفردية عن حلقتها. وتمضي
       // مع الثلاثة لا قبلها — لا شيءَ فيها يتوقّف عليه
+      // وجدولُها معها: منه تُملأ أيامُ الخطة الفردية ابتداءً، فلا
+      // يُسأل الشيخُ عن أيامٍ يعرفها البرنامج
       studentGroups.length > 0
-        ? Group.find({ _id: { $in: studentGroups } }).select('name').lean()
+        ? Group.find({ _id: { $in: studentGroups } })
+            .select('name schedule').lean()
         : Promise.resolve([]),
       StudyPlan.find({
         institute: req.user.institute,
@@ -1161,7 +1164,14 @@ exports.getStudentPlan = async (req, res) => {
       success: true,
       data: {
         student: { id: student._id, name: student.name },
-        groups: groupNames.map((g) => ({ id: String(g._id), name: g.name })),
+        groups: groupNames.map((g) => ({
+          id: String(g._id),
+          name: g.name,
+          // أيامُ دوامها مجرّدةً من الساعات — بها تُملأ أيامُ الخطة
+          days: (g.schedule || [])
+            .map((s) => s && s.day)
+            .filter((d) => typeof d === 'string')
+        })),
         juzMemorized,
         threshold,
         semesterKind,

@@ -10,6 +10,8 @@ import '../../providers/auth_provider.dart';
 import '../../providers/member_provider.dart';
 import '../../providers/study_plan_provider.dart';
 import '../../utils/arabic_plural.dart';
+import '../../utils/constants.dart';
+import '../../utils/meeting_days.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -559,6 +561,18 @@ class _PlanFormState extends State<PlanForm> {
   DateTime? _startDate;
   DateTime? _endDate;
 
+  /// **أيامُ لقاءات هذه الخطة** — وفارغةً تُقرأ أيامُ الحلقة.
+  ///
+  /// وكانت الأيامُ للحلقة وحدَها، والخطةُ لا تملك إلّا عدداً مجرّداً.
+  /// فحلقةٌ دوامُها السبت وطالبٌ له خطّةٌ فردية ثلاثاءَ وخميساً: لا
+  /// سبيلَ إلى كتابتها، وبطاقاتُ لقاءاته تُؤرَّخ بالسبوت وهو لا يحضر
+  /// فيها.
+  Set<String> _days = {};
+
+  /// أيامُ الحلقة كما هي في إعداداتها — تُملأ بها الأيامُ ابتداءً،
+  /// ويُقال لصاحب الخطة إنّها منها
+  List<String> _groupDays = const [];
+
   /// **أمفتوحٌ قسمُ جدول اللقاءات؟** — لخطة الحلقة وحدها.
   ///
   /// فأكثرُ ما يُسأل عنه الشيخُ في خطة حلقته: متى الفصل، وكم لقاءً،
@@ -646,6 +660,7 @@ class _PlanFormState extends State<PlanForm> {
     if (_studentGroupId == null && groups.length == 1) {
       _studentGroupId = '${groups.first['id']}';
     }
+    _readGroupDays();
     _isPrimary = plan != null && plan['isPrimary'] == true;
     if (plan != null) {
       _titleC.text = '${plan['title'] ?? ''}';
@@ -664,6 +679,7 @@ class _PlanFormState extends State<PlanForm> {
           ? Map<String, dynamic>.from(plan['term'] as Map)
           : null);
       _meetingsC.text = term.totalMeetings?.toString() ?? '';
+      _days = term.days.toSet();
       _goalC.text = term.goalNote;
       _memPartsC.text = term.memorizeParts?.toString() ?? '';
       _revPartsC.text = term.reviewParts?.toString() ?? '';
@@ -787,12 +803,20 @@ class _PlanFormState extends State<PlanForm> {
   /// عدد لقاءات الفصل كما هو في الحقل الآن
   int? get _totalMeetings => int.tryParse(_meetingsC.text.trim());
 
+  /// **العددُ المعمولُ به: المحسوبُ في الفرديّة، والمكتوبُ في غيرها.**
+  ///
+  /// فالفرديّةُ لا حقلَ فيها يُكتب: حدودُ فصلها من حلقتها وأيامُها
+  /// أمام صاحبها، فعددُها ما تسعه مدّتُها على أيامها. وما يُورَث من
+  /// الأمّ عددٌ مجرّدٌ لا يعرف هذه الأيام — وهو أصلُ العطب.
+  int? get _effectiveMeetings =>
+      _isStudentPlan && _fits > 0 ? _fits : _totalMeetings;
+
   /// نصيبُ الأسبوع الذي يُريه للشيخ فور كتابة العدد الكلي.
   ///
   /// يُحسب في الخادم أيضاً وهو المرجع، ويُحسب هنا ليُرى قبل الحفظ —
   /// وإلا اختار الشيخ أيامَه ثم اكتشف أن العدد لا يسعها.
   int? get _perWeek {
-    final total = _totalMeetings;
+    final total = _effectiveMeetings;
     if (total == null || total < 1) return null;
     if (_startDate == null || _endDate == null) return null;
     final days = _endDate!.difference(_startDate!).inDays + 1;
@@ -832,11 +856,33 @@ class _PlanFormState extends State<PlanForm> {
   }
 
   TermInfo get _term => TermInfo(
-        totalMeetings: _totalMeetings,
+        totalMeetings: _effectiveMeetings,
+        // والترتيبُ ترتيبُ الأسبوع لا ترتيبُ الكبس — والخادمُ يُرتّبها
+        // أيضاً، وإنّما يُرسَل مرتَّباً ليُقرأ في الطلب كما يُعرَض
+        days: kWeekDayKeys.where(_days.contains).toList(),
         goalNote: _goalC.text.trim(),
         memorizeParts: int.tryParse(_memPartsC.text.trim()),
         reviewParts: int.tryParse(_revPartsC.text.trim()),
       );
+
+  /// الأيامُ المعمولُ بها: أيامُ الخطة، وفارغةً أيامُ الحلقة
+  List<String> get _effectiveDays => _days.isNotEmpty
+      ? kWeekDayKeys.where(_days.contains).toList()
+      : _groupDays;
+
+  /// كم لقاءً يسعه الفصلُ على هذه الأيام — صفرٌ لما لا يُحسَب
+  int get _fits => meetingsFitting(
+        start: _startDate,
+        end: _endDate,
+        days: _effectiveDays,
+      );
+
+  /// أوّلُ لقاءٍ وآخرُه — يُعرضان ليرى صاحبُ الخطة جدولَه قبل أن يحفظ
+  List<DateTime> get _bounds {
+    final all = meetingDatesIn(
+        start: _startDate, end: _endDate, days: _effectiveDays);
+    return all.isEmpty ? const [] : [all.first, all.last];
+  }
 
   Future<void> _save() async {
     if (_titleC.text.trim().isEmpty) {
@@ -957,7 +1003,12 @@ class _PlanFormState extends State<PlanForm> {
                   onChanged: (v) {
                     // وحدودُ الفصل تتبع الحلقةَ المختارة: لكلِّ حلقةٍ
                     // فصلُها ولقاءاتُها، فلا تبقى حدودُ الأولى على الثانية
-                    setState(() => _studentGroupId = v);
+                    setState(() {
+                      _studentGroupId = v;
+                      // وأيامُ الحلقة تتبع الحلقةَ المختارة: من بدّلها
+                      // ولم تُقرأ أيامُها بقي يرى أيامَ الأولى
+                      _readGroupDays();
+                    });
                     _syncFromGroup(clearIfMissing: true);
                   },
                 ),
@@ -1108,18 +1159,27 @@ class _PlanFormState extends State<PlanForm> {
                 // عددُ اللقاءات ليس سؤالاً للدار: حلقةٌ تلقى طلابَها ثلاثين
                 // مرّةً في الفصل وأخرى عشرين، وكلُّ شيخٍ أدرى بحلقته. فيُسأل
                 // عنه هناك ويُقسَّم عليه هناك
-                if (!_isInstitutePlan)
+                if (!_isInstitutePlan) ...[
+                  _daysPicker(),
+                  const SizedBox(height: 10),
                   TextField(
                     controller: _meetingsC,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'العدد الإجمالي للقاءات الفصل',
-                      prefixIcon: Icon(Icons.event_repeat),
+                      // **ومحسوبٌ لا مفروض**: يُملأ من الأيام والمدى،
+                      // ويبقى لصاحب الخطة أن يُبدّله
+                      helperText: _fits > 0
+                          ? 'محسوبٌ من الأيام والمدّة — ولك تعديله'
+                          : null,
+                      prefixIcon: const Icon(Icons.event_repeat),
                       isDense: true,
                     ),
                     onChanged: (_) => setState(() {}),
                   ),
+                  _fitNote(),
+                ],
               ],
               if (_perWeek != null) ...[
                 const SizedBox(height: 6),
@@ -1346,19 +1406,35 @@ class _PlanFormState extends State<PlanForm> {
           if (has)
             _frameLine(Icons.calendar_today,
                 'الفصل: ${at(_startDate!)} — ${at(_endDate!)}'),
-          if (meetings != null) ...[
+          // **وعددُ اللقاءات يُشتقّ من أيامه ومدّته، لا يُورَّث مجرّداً.**
+          //
+          // فلو وُرّث عدداً لا تعرف مدّةُ الفصل أيامَه لَوقع أحدُ أمرين:
+          // جدولٌ يتجاوز نهايةَ الفصل بأسابيع، أو ينتهي قبلها فيبقى
+          // الطالبُ بلا مقرَّر. وكلاهما يُقرأ «خطةً سبقت صاحبَها أو
+          // تأخّرت عنه».
+          //
+          // وهو محسوبٌ لا مكتوب: حدودُ الفصل من حلقته، والأيامُ أمامه.
+          if (_fits > 0) ...[
             const SizedBox(height: 4),
-            _frameLine(Icons.event_repeat, 'لقاءات الفصل: $meetings'),
+            _frameLine(Icons.event_repeat, 'لقاءات الفصل: $_fits'),
             const SizedBox(height: 4),
             _frameLine(Icons.calculate_outlined,
                 'وعليها تُقسَم مادّتُه المطلوبة.'),
+          ] else if (meetings != null) ...[
+            const SizedBox(height: 4),
+            _frameLine(Icons.event_repeat, 'لقاءات الفصل: $meetings'),
           ],
           const SizedBox(height: 6),
           Text(
-            'تُغيَّر من خطة الحلقة — هناك موضعُها، وهناك تُغيَّر '
-            'لطلابها جميعاً معاً.',
+            'حدودُ الفصل تُغيَّر من خطة الحلقة — هناك موضعُها، وهناك '
+            'تُغيَّر لطلابها جميعاً معاً.',
             style: TextStyle(fontSize: 11, color: Colors.grey[600]),
           ),
+          const Divider(height: 18),
+          // **وأيامُه وحدَها تُخَصّ به**: قد تكون حلقتُه يومَ السبت
+          // ويُراد لهذا الطالب ثلاثاءُ وخميس
+          _daysPicker(),
+          _fitNote(),
         ],
       ),
     );
@@ -1415,6 +1491,145 @@ class _PlanFormState extends State<PlanForm> {
                   ),
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// **أيامُ الحلقة المختارة** — تُقرأ من قائمة حلقاته.
+  ///
+  /// ولا تُكتَب في الخطة: هي الافتراضُ الذي يُعرَض ما لم يُخصّ صاحبُ
+  /// الخطة طالبَه بأيامٍ غيرِها. وتتبدّل بتبدّل الحلقة المختارة.
+  void _readGroupDays() {
+    final groups = widget.studentGroups ?? const [];
+    final g = groups.firstWhere(
+      (x) => '${x['id']}' == _studentGroupId,
+      orElse: () =>
+          groups.length == 1 ? groups.first : const <String, dynamic>{},
+    );
+    _groupDays = kWeekDayKeys
+        .where(normaliseDays(g['days'] is List ? g['days'] as List : const [])
+            .contains)
+        .toList();
+  }
+
+  /// **اختيارُ أيام اللقاءات** — وفارغةً تُقرأ أيامُ الحلقة.
+  ///
+  /// وكان التطبيقُ يقول لصاحب الخطة: «اختر أيامها وأوقاتها في إعدادات
+  /// الحلقة»، فلا سبيلَ لطالبٍ أن تكون خطّتُه على غير أيام حلقته.
+  Widget _daysPicker() {
+    // **وخلوُّها يعني «أيامَ حلقتي» لا «لا أيامَ لي»** — ويُقال صريحاً،
+    // وإلّا قرأ صاحبُ الخطة شاراتٍ كلَّها مُطفأةً فظنّ جدولَه بلا أيام
+    final inherited = _days.isEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.today_outlined,
+                size: 18, color: Theme.of(context).hintColor),
+            const SizedBox(width: 8),
+            const Text('أيام اللقاءات',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+            const Spacer(),
+            // ومن بدّلها ثمّ أراد أيامَ حلقته يرجع إليها بكبسة
+            if (_days.isNotEmpty && _groupDays.isNotEmpty)
+              TextButton(
+                onPressed: () => setState(() => _days = {}),
+                child: const Text('أيام الحلقة', style: TextStyle(fontSize: 12)),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final key in kWeekDayKeys)
+              FilterChip(
+                label: Text(AppConstants.dayNames[key] ?? key,
+                    style: const TextStyle(fontSize: 12)),
+                selected: _effectiveDays.contains(key),
+                onSelected: (on) => setState(() {
+                  // أوّلُ كبسةٍ تُثبّت أيامَ الحلقة ثمّ تُعدّلها: ولولا
+                  // ذلك لَبدأ الاختيارُ من فراغٍ فذهبت أيامُه كلُّها
+                  if (_days.isEmpty) _days = _groupDays.toSet();
+                  if (on) {
+                    _days.add(key);
+                  } else {
+                    _days.remove(key);
+                  }
+                }),
+              ),
+          ],
+        ),
+        if (inherited)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              _groupDays.isNotEmpty
+                  ? 'هذه أيامُ الحلقة — اكبس يوماً لتُخصّ هذه الخطةَ بأيامها'
+                  : 'تتبع أيامَ الحلقة من إعداداتها — اكبس يوماً لتُخصّها '
+                      'بأيامٍ غيرها',
+              style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// **ما يسعه الفصلُ، ومتى أوّلُ لقاءٍ وآخرُه** — يُرى قبل الحفظ.
+  ///
+  /// فعددُ اللقاءات كان يُورَّث مجرّداً لا يعرف مدّةَ الفصل ولا أيامَه،
+  /// فيقع أحدُ أمرين: جدولٌ يتجاوز نهايةَ الفصل بأسابيع، أو ينتهي قبلها
+  /// فيبقى الطالبُ بلا مقرَّر. وكلاهما يُقرأ «خطةً سبقت صاحبَها أو
+  /// تأخّرت عنه».
+  Widget _fitNote() {
+    final fits = _fits;
+    if (fits == 0) return const SizedBox.shrink();
+    final at = _bounds;
+    final asked = _totalMeetings;
+    // **ولا يُنبَّه على عددٍ لا يُرسَل.** فالفرديّةُ تُرسل المحسوبَ لا
+    // المكتوب، فلو نُبِّه على ما وُرِث من الأمّ لَقيل لصاحبها «زاد ما
+    // كتبتَ» وهو لم يكتب شيئاً، وما وُرِث غيرُ مُرسَل أصلاً
+    final over = !_isStudentPlan && asked != null && asked > fits;
+    String day(DateTime d) => AppConstants.dayNames[weekDayKey(d)] ?? '';
+    String ymd(DateTime d) => '${d.day}/${d.month}';
+    final fitsLabel = arabicCount(
+      fits,
+      one: 'لقاءً واحداً',
+      two: 'لقاءين',
+      few: 'لقاءات',
+      many: 'لقاءً',
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: (over ? Colors.orange : AppTheme.accentColor)
+              .withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (at.length == 2)
+              Text(
+                'يسع الفصلُ $fitsLabel — '
+                'أوّلُها ${day(at.first)} ${ymd(at.first)} '
+                'وآخرُها ${day(at.last)} ${ymd(at.last)}',
+                style: const TextStyle(fontSize: 12),
+              ),
+            if (over) ...[
+              const SizedBox(height: 4),
+              Text(
+                'وكتبتَ $asked — فما زاد لا موضعَ له في التقويم',
+                style: const TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+            ],
           ],
         ),
       ),

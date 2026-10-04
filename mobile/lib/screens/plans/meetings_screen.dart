@@ -135,6 +135,25 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
                 _rangeDialog(meeting, side);
               },
             ),
+            // **«تمّ» بلا علامة.**
+            //
+            // وكان وضعُ العلامة هو البابَ الوحيد إلى إتمام اللقاء —
+            // والخادمُ يُتمّه بها. فمن أراد أن يُثبت أنّ طالبَه سمّع ولا
+            // يريد أن يضع له رقماً لم يجد له باباً، فيضع رقماً لا يعنيه
+            // أو يَدَع اللقاءَ معلَّقاً وليس كذلك.
+            if (side.status != 'done')
+              ListTile(
+                leading: const Icon(Icons.check_circle_outline,
+                    color: AppTheme.primaryColor),
+                title: const Text('تسجيله منجَزاً'),
+                subtitle: const Text('بلا علامة — وتُوضَع بعدُ إن شئت',
+                    style: TextStyle(fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _apply(() => provider.updateItem(
+                      side.progressId, meeting.index, status: 'done'));
+                },
+              ),
             ListTile(
               leading:
                   const Icon(Icons.event_busy_outlined, color: Colors.orange),
@@ -266,6 +285,124 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
     if (mounted) showAppSnackBar(context, 'تم الحفظ');
   }
 
+  /// **اللقاءاتُ التي فاتت ولم تُسجَّل** — معلَّقةٌ ومضى تاريخُها.
+  ///
+  /// وهي حالُ المنضمِّ في منتصف الفصل: يجد أمامه لقاءاتٍ لم تُعقَد له،
+  /// وحالُ من غاب ولم يُسجَّل غيابُه.
+  List<MeetingCard> get _overdue {
+    final all = _report?.meetings ?? const <MeetingCard>[];
+    final today = DateTime.now();
+    return all.where((m) {
+      if (!m.isPending && !m.isPartial) return false;
+      final at = m.plannedDate;
+      if (at == null) return false;
+      // والتاريخُ مبنيٌّ بـUTC، فيُقارَن بيومٍ مثلِه
+      return at.isBefore(DateTime.utc(today.year, today.month, today.day));
+    }).toList();
+  }
+
+  /// **استدراكُ ما فات دفعةً واحدة.**
+  ///
+  /// «سمّع له السبقَ مرّةً واحدةً وجمعهنّ» — وكان ذلك يلزمه كبسةً
+  /// لكلّ لقاءٍ ولكلّ مسار: تسعةُ لقاءاتٍ فاتت في مسارَين ثمانيةَ عشرَ
+  /// حواراً. فيُجمَع في واحد.
+  Future<void> _catchUp() async {
+    final due = _overdue;
+    if (due.isEmpty) return;
+    final controller = TextEditingController();
+    var upTo = due.length;
+
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setInner) => AlertDialog(
+          title: const Text('استدراك ما فات'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'فاتَه ${due.length} لقاءً مضى تاريخُها ولم تُسجَّل — '
+                'من اللقاء ${due.first.index} إلى ${due.last.index}.',
+                style: const TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              // ولا يُلزَم باستدراكها كلِّها: قد يكون سمّع بعضَها
+              // ولا مُنزلِقَ لواحد: `Slider` يشترط أن يكون أدناه دون
+              // أقصاه، ولو استويا لَسقط
+              if (due.length > 1) ...[
+                Text('كم لقاءً تستدرك؟ (من أوّلها)',
+                    style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                Slider(
+                  value: upTo.toDouble(),
+                  min: 1,
+                  max: due.length.toDouble(),
+                  divisions: due.length - 1,
+                  label: '$upTo',
+                  onChanged: (v) => setInner(() => upTo = v.round()),
+                ),
+              ],
+              const SizedBox(height: 4),
+              TextField(
+                controller: controller,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'علامةٌ لها جميعاً (اختياري)',
+                  hintText: 'من ١٠٠ — واتركها فارغةً لتُسجَّل بلا علامة',
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('تسجيلها منجَزة')),
+          ],
+        ),
+      ),
+    );
+    if (go != true || !mounted) return;
+
+    final text = controller.text.trim();
+    final n = num.tryParse(text);
+    if (text.isNotEmpty && (n == null || n < 0 || n > 100)) {
+      showAppSnackBar(context, 'العلامة من صفر إلى مئة', isError: true);
+      return;
+    }
+
+    final provider = context.read<StudyPlanProvider>();
+    var failed = 0;
+    // **ويُستدرَك المساران معاً**: اللقاءُ الواحد حفظٌ ومراجعة، ومن
+    // استدرك أحدَهما بقي الآخرُ معلَّقاً فبقيت الفجوةُ على حالها
+    for (final m in due.take(upTo)) {
+      for (final side in [m.memorize, m.review]) {
+        if (side == null || side.status != 'pending') continue;
+        final ok = await provider.updateItem(
+          side.progressId,
+          m.index,
+          status: 'done',
+          score: n,
+        );
+        if (!ok) failed += 1;
+      }
+    }
+    if (!mounted) return;
+    await _load();
+    if (!mounted) return;
+    showAppSnackBar(
+      context,
+      failed == 0
+          ? 'استُدرِك ما فات'
+          : 'استُدرِك ما أمكن — وتعذّر $failed منها',
+      isError: failed > 0,
+    );
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -289,6 +426,14 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
         title: Text(widget.studentName.isEmpty
             ? 'اللقاءات'
             : 'لقاءات ${widget.studentName}'),
+        actions: [
+          if (_canEdit && _overdue.isNotEmpty)
+            IconButton(
+              tooltip: 'استدراك ما فات',
+              icon: const Icon(Icons.playlist_add_check),
+              onPressed: _catchUp,
+            ),
+        ],
       ),
       body: _body(),
     );
@@ -417,7 +562,12 @@ class _MeetingCardTile extends StatelessWidget {
     final color = _color;
     final when = meeting.whenLabel;
 
+    // **وتُفتَح بكبسةٍ عاديّةٍ كما تُفتَح بمطوّلة.**
+    //
+    // وكانت المطوّلةُ وحدَها، ودليلُها سطرٌ رماديٌّ بحجم ١٠٫٥ أسفلَ
+    // البطاقة. فمن كبس كبسةً عاديّةً لم يقع شيءٌ فظنّ التعديلَ ممتنعاً.
     return GestureDetector(
+      onTap: onEdit,
       onLongPress: onEdit,
       child: Container(
         decoration: BoxDecoration(
@@ -493,7 +643,7 @@ class _MeetingCardTile extends StatelessWidget {
             _side('المراجعة', Icons.replay_outlined, meeting.review),
             if (onEdit != null) ...[
               const SizedBox(height: 6),
-              Text('اضغط مطوّلاً للتعديل',
+              Text('اكبس للتعديل',
                   style: TextStyle(fontSize: 10.5, color: Colors.grey[500])),
             ],
           ],
