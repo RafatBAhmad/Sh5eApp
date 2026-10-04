@@ -62,7 +62,10 @@ const serve = ({
   docs, today, schedule = ['tuesday', 'thursday'], tz = 'Asia/Riyadh'
 }) => {
   zonedNow.mockReturnValue({ ymd: today });
-  PlanProgress.find.mockReturnValue({ populate: () => Promise.resolve(docs) });
+  PlanProgress.find.mockReturnValue({
+    // والسلسلةُ كما في المناول: `sort` ثمّ `populate`
+    sort: () => ({ populate: () => Promise.resolve(docs) })
+  });
   Group.find.mockReturnValue({
     select: () => ({
       lean: () => Promise.resolve([

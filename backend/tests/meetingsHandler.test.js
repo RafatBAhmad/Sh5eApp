@@ -48,13 +48,29 @@ const progress = ({ items, days = [], group = 'g1', track = 'memorize' }) => ({
   }
 });
 
+let sortedBy = null;
+
 const serve = ({ docs, today = '2026-10-08', schedule = ['saturday'] }) => {
   zonedNow.mockReturnValue({ ymd: today });
-  PlanProgress.find.mockReturnValue({ populate: () => Promise.resolve(docs) });
+  PlanProgress.find.mockReturnValue({
+    // والسلسلةُ كما في المناول: `sort` ثمّ `populate`. ويُحفَظ ما
+    // طُلب به الترتيبُ ليُفحَص — فأوّلُ الجداول هو المعتَبَر
+    sort: (by) => {
+      sortedBy = by;
+      return { populate: () => Promise.resolve(docs) };
+    }
+  });
   Group.find.mockReturnValue({
     select: () => ({
       lean: () => Promise.resolve([
-        { _id: 'g1', schedule: schedule.map((day) => ({ day, time: '18:00' })) }
+        { _id: 'g1', schedule: schedule.map((day) => ({ day, time: '18:00' })) },
+        // حلقةٌ ثانيةٌ دوامُها ثلاثاءُ وخميس
+        {
+          _id: 'g2',
+          schedule: [{ day: 'tuesday' }, { day: 'thursday' }].map(
+            (d) => ({ ...d, time: '09:00' })
+          )
+        }
       ])
     })
   });
@@ -119,6 +135,79 @@ describe('بطاقاتُ اللقاءات', () => {
    * **وأيامُ الخطة أَولى من أيام حلقتها** — حلقةٌ دوامُها السبت
    * وطالبٌ له خطّةٌ فردية ثلاثاءَ وخميساً
    */
+  /**
+   * **وطالبٌ في حلقتين: تُقرأ حلقةُ خطّتِه المعروضة لا حلقةُ غيرها.**
+   *
+   * وهذا هو الانحدارُ الذي شُكي منه: جدولان لحلقتين، دوامُ الأولى
+   * السبتُ ودوامُ الثانية ثلاثاءُ وخميس. والخطةُ وحدودُها تُقرأ من
+   * أوّل الجداول — فتُؤرَّخ لقاءاتُها بالسبوت. فلو قُرئت حلقةُ الثاني
+   * لَأُرِّخت بالثلاثاءات والخمائس، وهي أيامُ حلقةٍ أخرى.
+   */
+  test('**وطالبٌ في حلقتين يُؤرَّخ على حلقة خطّته**', async () => {
+    serve({
+      docs: [
+        progress({ items: [1, 2].map((i) => item(i)), group: 'g1' }),
+        progress({
+          items: [1, 2].map((i) => item(i)), group: 'g2', track: 'review'
+        })
+      ],
+      schedule: ['saturday']
+    });
+    const body = await callGetMeetings();
+    // سبوتٌ لا ثلاثاءاتٍ ولا خمائس
+    expect(body.data.meetings.map((m) => ymd(m.plannedDate)))
+      .toEqual(['2026-10-03', '2026-10-10']);
+    // والمساران جميعاً في الجواب، مرتَّبين كما وردا
+    expect(body.data.tracks.map((t) => t.track))
+      .toEqual(['memorize', 'review']);
+  });
+
+  /**
+   * **وأوّلُ الجداول لا يُترَك للمصادفة.**
+   *
+   * فالخطةُ وحدودُها وحلقتُها تُقرأ من `docs[0]`، و`find` بلا ترتيبٍ
+   * لا تعِد بترتيب. فلو كان للطالب خطّتان لَتبدّلت المعروضةُ بين طلبٍ
+   * وطلبٍ — يقرأ الطالبُ فصلاً ثمّ يُحدِّث الشاشةَ فيقرأ غيرَه، ولا
+   * يُدرى أيُّهما الصواب.
+   */
+  test('**ويُطلَب ترتيبٌ ثابتٌ فلا يتبدّل أوّلُها**', async () => {
+    serve({ docs: [progress({ items: [item(1)] })] });
+    await callGetMeetings();
+    expect(sortedBy).toEqual({ createdAt: 1, _id: 1 });
+  });
+
+  /**
+   * **وبدءٌ محفوظٌ بساعةٍ تُخرجه من يومه يُزيح اللقاءَ الأوّل** — وهو
+   * موثَّقٌ لا مُصلَح.
+   *
+   * فـ`utcDay` تُسوّي البدءَ إلى منتصف ليل UTC. فبدءٌ محفوظٌ
+   * `٢٠٢٦-١٠-٠١T٢١:٠٠Z` مقصودُه الثاني من تشرين في دارٍ على UTC+3،
+   * وتقرؤه الأوّلَ. **وذلك شأنُ ما يَكتب التاريخَ لا شأنُ الحساب** —
+   * ومنتقي التاريخ في التطبيق يُرسل منتصفَ الليل.
+   *
+   * **ولا تُسوَّى عند الكتابة**: تبديلُ ما يُكتَب يُزيح تواريخَ خططٍ
+   * محفوظةٍ قائمة، وذلك أخطرُ من الاحتياط الذي يُطلَب له — في بابٍ
+   * غايتُه ألّا تُزاح التواريخ. فيُوثَّق ههنا ليُعلَم، ولا يُفاجأ به
+   * من بدّله يوماً.
+   */
+  test('**وبدءٌ بساعةٍ غيرِ منتصف الليل يُقرأ بيوم UTC**', async () => {
+    const TWENTY_ONE = {
+      startDate: new Date('2026-10-01T21:00:00Z'),
+      endDate: new Date('2026-11-01')
+    };
+    serve({
+      docs: [{
+        ...progress({ items: [item(1)], days: ['thursday'] }),
+        ...TWENTY_ONE,
+        plan: { title: 'خ', term: { days: ['thursday'] }, ...TWENTY_ONE }
+      }],
+      schedule: ['saturday']
+    });
+    const body = await callGetMeetings();
+    // ١/١٠ خميسٌ بتوقيت UTC — فهو اللقاءُ الأوّل ولو كان المقصودُ الثاني
+    expect(ymd(body.data.meetings[0].plannedDate)).toBe('2026-10-01');
+  });
+
   test('**وأيامُ الخطة تغلب أيامَ حلقتها**', async () => {
     serve({
       docs: [progress({

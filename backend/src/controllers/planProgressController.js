@@ -86,7 +86,11 @@ async function instituteToday(instituteId) {
       .select('settings.timezone').lean();
     tz = inst?.settings?.timezone || DEFAULT_TZ;
   } catch (error) {
-    logger.error('Error reading institute timezone:', { error: error.message });
+    // ومعه معرّفُ الدار: الخطأُ بلا صاحبه لا يُتبَّع، والأثرُ أنّ
+    // تلك الدارَ وحدَها تقرأ يومَها بمنطقةٍ ليست منطقتَها
+    logger.error('Error reading institute timezone:', {
+      institute: String(instituteId), error: error.message
+    });
   }
   // و`zonedNow` تتدبّر المنطقةَ التي لا يعرفها النظام بنفسها
   return zonedNow(new Date(), tz).ymd;
@@ -157,17 +161,12 @@ const termOf = (doc, group) => ({
  * ٣. وإلّا — وليس يومَ لقاءٍ أصلاً، أو سُجّل ولا معلَّقَ بعده —
  *    فأقدمُ معلَّق.
  *
- * **وعلّةُ الثانية**: شيخٌ سجّل تسميعَ اليوم ثمّ عاد إلى الشاشة فيجد
- * أمامه مادّةَ لقاءٍ مضى ولم يُستدرَك — فيُقرأ أنّ خطةَ طالبه متأخّرةٌ
- * عنه وقد سُجِّل يومُه في موضعه. ولا يُرى ذلك خطأً: مادّةٌ صحيحةٌ
- * لِلقاءٍ ليس لقاءَ اليوم.
+ * **وعلّةُ الثانية**: من سجّل تسميعَ اليوم ثمّ عاد إلى الشاشة يجد
+ * مادّةَ لقاءٍ مضى ولم يُستدرَك، وقد سُجِّل يومُه في موضعه.
  *
  * **وعلّةُ الثالثة أنّها ليست درجاً**: الدرجُ أن يُترَك ما أمامه
- * ويُرجَع إلى ما وراءه، وههنا لا «أمام» — لا لقاءَ بعد اليوم يُعمَل
- * عليه. وهي وجهان: يومٌ ليس من أيام الجدول — وهو الصواب في جلسة
- * الاستدراك، فمن جمع لطالبه ما فاته في غير يومه فأوّلُ ما فاته هو
- * المقصود — وآخرُ الفصل. ولو رُدّ فارغاً لَاختفى الجدولُ من الشاشة
- * وفيه ما لم يُسمَّع.
+ * ويُرجَع إلى ما وراءه، وههنا لا «أمام». ولو رُدّ فارغاً لَاختفى
+ * الجدولُ من الشاشة وفيه ما لم يُسمَّع.
  *
  * @param {Array<{index:number,status:string}>} items لقاءاتُ الجدول
  * @param {number|null} at رقمُ لقاء اليوم — و`null` لمن ليس يومُه
@@ -1211,7 +1210,14 @@ exports.getMeetings = async (req, res) => {
       institute: req.user.institute,
       student: req.params.studentId,
       isActive: true
-    }).populate('plan', 'title period scope term startDate endDate');
+    })
+      // **ومرتَّبةً لأنّ أوّلَها هو المعتَبَر.** فالخطةُ وحدودُها
+      // وحلقتُها تُقرأ من `docs[0]`، و`find` بلا ترتيبٍ لا تعِد بشيء:
+      // فلو كان للطالب خطّتان لَتبدّلت الخطةُ المعروضةُ بين طلبٍ
+      // وطلبٍ — فيقرأ الطالبُ فصلاً ثمّ يُحدِّث الشاشةَ فيقرأ غيرَه،
+      // **ولا يُدرى أيُّهما الصواب**
+      .sort({ createdAt: 1, _id: 1 })
+      .populate('plan', 'title period scope term startDate endDate');
 
     /**
      * **ولكلّ لقاءٍ يومُه وتاريخُه.**
@@ -1370,7 +1376,10 @@ exports.getNextItems = async (req, res) => {
       institute: req.user.institute,
       student: req.params.studentId,
       isActive: true
-    }).populate('plan', 'title term startDate endDate');
+    })
+      // ومرتَّبةً ليثبُت ترتيبُ الصفوف في الجواب بين طلبٍ وطلب
+      .sort({ createdAt: 1, _id: 1 })
+      .populate('plan', 'title term startDate endDate');
 
     // أيامُ الجدول وتاريخُ اليوم — بهما يُعرَف لقاءُ اليوم من غيره.
     // **ولكلِّ جدولٍ حلقتُه** لا حلقةُ أوّلِه: انظر `groupsOf`
