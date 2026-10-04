@@ -274,8 +274,20 @@ function applyWeeklyCount(fields, body = {}, { always = false } = {}) {
       body.term.meetingsPerWeek !== '') {
     return;
   }
-  const touched = (body.term && body.term.totalMeetings !== undefined) ||
-    body.startDate !== undefined || body.endDate !== undefined;
+  /**
+   * **والأيامُ تمسُّه كما يمسُّه العدد.**
+   *
+   * فالعددُ صار يُشتقّ من الأيام (`applyDerivedMeetings`)، فمن بدّل
+   * أيامَه بُدِّل عددُه — ولم تكن الأيامُ في حوارس هذه، فيُشتقّ العددُ
+   * الجديدُ ويبقى نصيبُ الأسبوع مقسوماً على القديم. **ولا يُرى ذلك
+   * خطأً**: رقمٌ تامُّ الصورة لعددٍ لم يبقَ.
+   *
+   * وكُشف في فحص `updatePlan` نفسِه، وكان فحصُ الدالّتين مُفرَّقاً
+   * يُناديهما بـ`always` فيُخفيه.
+   */
+  const touched = (body.term && (
+    body.term.totalMeetings !== undefined || body.term.days !== undefined
+  )) || body.startDate !== undefined || body.endDate !== undefined;
   if (!always && !touched) return;
 
   const derived = meetingsPerWeek({
