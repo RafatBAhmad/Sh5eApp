@@ -242,4 +242,41 @@ describe('تواريخ اللقاءات', () => {
       expect(srcOf(f).match(/require\(['"][^'"]*models[^'"]*['"]\)/g)).toBeNull();
     });
   });
+  /**
+   * **ولا يُعلَّق شرحٌ على شرح.**
+   *
+   * فكتلةُ `/** *‌/` تُعلِّق نفسَها على أوّلِ تعريفٍ بعدها. فإن تلتها
+   * كتلةٌ أخرى بلا كودٍ بينهما ضاعت الأولى: تُقرأ شرحاً لِما ليس
+   * لها، ويبقى ما وُصفت به بلا وصف.
+   *
+   * **وأعدتُ هذا العطبَ في هذا الطلب خمسَ مرّات** — في
+   * `studyPlanController` و`PlanProgress` و`meetingDates` و`zonedTime`
+   * و`planProgressController` — وأُصلح في كلٍّ منها بتعليقٍ أو نقل.
+   * **فما يُنسى خمساً لا يُحرَس بالعزم**، فيُحرَس بفحص.
+   *
+   * وأربعةُ مواضعَ في `planProgressController` من `main` قبل هذا
+   * الطلب (`1e85c85`, `8ca3927`, `6b658b6`, `21cd9c7`) — فلا تُمسّ
+   * ههنا، ويُمنَع أن تزيد.
+   */
+  describe('شرحٌ لا يُعلَّق على شرح', () => {
+    const stacked = (f) => {
+      const src = fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8');
+      return (src.match(/\*\/[ \t]*\n[ \t]*\/\*\*/g) || []).length;
+    };
+
+    it.each([
+      'utils/meetingDates.js',
+      'utils/zonedTime.js',
+      'controllers/studyPlanController.js',
+      'models/StudyPlan.js',
+      'models/PlanProgress.js',
+      'models/Institute.js'
+    ])('**فـ%s بلا شرحٍ معلَّقٍ على شرح**', (f) => {
+      expect(stacked(f)).toBe(0);
+    });
+
+    it('ولا تزيد مواضعُ `planProgressController` الموروثةُ على أربعة', () => {
+      expect(stacked('controllers/planProgressController.js')).toBeLessThanOrEqual(4);
+    });
+  });
 });
