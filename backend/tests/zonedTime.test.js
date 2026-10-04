@@ -1,3 +1,7 @@
+jest.mock('../src/utils/logger', () => ({
+  warn: jest.fn(), error: jest.fn(), info: jest.fn()
+}));
+const logger = require('../src/utils/logger');
 const { zonedNow, zonedDayStart } = require('../src/utils/zonedTime');
 
 /**
@@ -62,6 +66,26 @@ describe('ساعة الدار', () => {
       expect(() => zonedNow(MOMENT, bad)).not.toThrow();
       expect(zonedNow(MOMENT, bad)).toEqual(zonedNow(MOMENT, 'UTC'));
     }
+  });
+
+  /**
+   * **ومنطقةٌ مجهولةٌ تُقال، ومرّةً واحدة.**
+   *
+   * فالصمتُ عليها هو العطبُ الأوّل عائداً: دارٌ في `Asia/Hebron`
+   * تُكتَب `Asia/Hebrn` فتُقرأ ساعتُها UTC، فيُرسَل تذكيرُها بفرق
+   * التوقيت — وهو عينُ ما كُتب هذا الملفُّ لإصلاحه، ولا يُرى في شيء.
+   *
+   * **ومرّةً لا في كلّ نداء**: `cache` تحفظ الفشلَ، ولو قيل في كلّ
+   * نداءٍ لَغرق السجلُّ فلم يُقرأ.
+   */
+  it('**وتُقال المنطقةُ المجهولةُ مرّةً لا في كلّ نداء**', () => {
+    logger.warn.mockClear();
+    const typo = `Asia/Hebrn_${Date.now()}`;
+    for (let i = 0; i < 5; i += 1) zonedNow(MOMENT, typo);
+    const mine = logger.warn.mock.calls
+      .filter((c) => JSON.stringify(c).includes(typo));
+    expect(mine).toHaveLength(1);
+    expect(JSON.stringify(mine[0])).toContain('UTC');
   });
 
   it('وتُراعى فروقُ الصيف بنفسها', () => {
