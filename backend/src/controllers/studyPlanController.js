@@ -9,7 +9,7 @@ const { canViewStudent } = require('../utils/studentScope');
 const { meetingsPerWeek } = require('../utils/planDistribution');
 // وأسماءُ الأيام مرتَّبةً من مصدرها لا من قائمةٍ ثانيةٍ تفترق يوماً
 const {
-  dayIndexes, meetingsFitting, DAY_KEYS
+  dayIndexes, meetingsFitting, DAY_KEYS, MAX_MEETINGS
 } = require('../utils/meetingDates');
 const { LAST_PAGE, UNIT_MAX } = require('../utils/planSchedule');
 const { halfSteps } = require('../utils/pageLines');
@@ -75,7 +75,7 @@ const pickPlanFields = (body) => {
     const term = {};
     if (t.totalMeetings !== undefined) {
       term.totalMeetings =
-        n(t.totalMeetings, 1, StudyPlan.MAX_TOTAL_MEETINGS);
+        n(t.totalMeetings, 1, MAX_MEETINGS);
     }
     if (t.meetingsPerWeek !== undefined) {
       term.meetingsPerWeek = n(t.meetingsPerWeek, 1, 7);
@@ -189,14 +189,16 @@ const pickPlanFields = (body) => {
  * `applyWeeklyCount`، وللعلّة نفسِها: `plan.term` لا تكون فارغةً في
  * وثيقة mongoose، فالحارسُ الأوّل وحدَه لا يكفي.
  *
- * @param {string[]|function} [opts.fallbackDays] أيامُ الحلقة — يُشتقّ
- *   عليها حين لا تكون للخطة أيامٌ خاصّة، فذلك معنى خلوِّها: «أيامُ
- *   حلقتي». ولولا ذلك لَبقي عددٌ مشتقٌّ من أيامٍ خاصّةٍ مُحيت، فلا هو
- *   أيامُ الخطة ولا أيامُ حلقتها. **وتُمرَّر دالّةً** فلا تُقرأ الحلقةُ
- *   إلّا بعد الحوارس: تعديلُ عنوانٍ لا يُزاد عليه طلبٌ لا يُقرأ
+ * @param {function():Promise<string[]>} [opts.fallbackDays] أيامُ
+ *   الحلقة — يُشتقّ عليها حين لا تكون للخطة أيامٌ خاصّة، فذلك معنى
+ *   خلوِّها: «أيامُ حلقتي». ولولا ذلك لَبقي عددٌ مشتقٌّ من أيامٍ خاصّةٍ
+ *   مُحيت، فلا هو أيامُ الخطة ولا أيامُ حلقتها.
+ *
+ *   **ودالّةً لا قائمة**: فلا تُقرأ الحلقةُ إلّا بعد الحوارس — تعديلُ
+ *   عنوانٍ لا يُزاد عليه طلبٌ إلى قاعدة البيانات لا يُقرأ جوابُه.
  */
 async function applyDerivedMeetings(
-  fields, body = {}, { always = false, fallbackDays = [] } = {}
+  fields, body = {}, { always = false, fallbackDays = null } = {}
 ) {
   if (!fields.term) return;
   const asked = body.term && body.term.totalMeetings;
@@ -208,12 +210,9 @@ async function applyDerivedMeetings(
   if (!always && !touched) return;
 
   const own = Array.isArray(fields.term.days) ? fields.term.days : [];
-  let days = own;
-  if (days.length === 0) {
-    days = (typeof fallbackDays === 'function'
-      ? await fallbackDays()
-      : fallbackDays) || [];
-  }
+  const days = own.length > 0
+    ? own
+    : ((fallbackDays && await fallbackDays()) || []);
   // **وما لا يُحسَب لا يُكتَب**: بلا أيامٍ أو بلا مدىً تردُّ
   // `meetingsFitting` صفراً — والخططُ القائمةُ كلُّها بلا أيام، فلو
   // كُتب الصفرُ لَذهبت أعدادُها تحت أصحابها
@@ -223,7 +222,7 @@ async function applyDerivedMeetings(
     days
   });
   if (fits > 0) {
-    fields.term.totalMeetings = Math.min(fits, StudyPlan.MAX_TOTAL_MEETINGS);
+    fields.term.totalMeetings = Math.min(fits, MAX_MEETINGS);
   }
 }
 

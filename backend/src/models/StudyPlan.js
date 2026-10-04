@@ -4,11 +4,11 @@ const mongoose = require('mongoose');
  * **أقصى ما يُحفَظ من لقاءات الفصل** — ومن موضعٍ واحدٍ لا من رقمين.
  *
  * فهو حدُّ الحفظ ههنا، وحدُّ ما تُنتِجه `meetingDates` من تواريخَ حين
- * لا يُطلَب عددٌ بعينه، وحدُّ ما يُشتقّ في `studyPlanController`. ولو
- * كُتب الرقمُ في كلٍّ منها ثمّ رُفع في أحدها لَاشتُقّ عددٌ يرفضه الحفظُ
- * بعد ذلك — وهو خطأُ حفظٍ لا بيانَ له.
+ * لا يُطلَب عددٌ بعينه، وحدُّ ما يُشتقّ في `studyPlanController` —
+ * وكلُّها تقرؤه من مصدره. ولو كُتب الرقمُ في كلٍّ منها ثمّ رُفع في
+ * أحدها لَاشتُقّ عددٌ يرفضه الحفظُ بعد ذلك، وهو خطأُ حفظٍ لا بيانَ له.
  */
-const { MAX_MEETINGS: MAX_TOTAL_MEETINGS } = require('../utils/meetingDates');
+const { MAX_MEETINGS } = require('../utils/meetingDates');
 
 /**
  * إعدادات مسارٍ واحد (حفظ أو مراجعة) يُولَّد منه جدول اللقاءات.
@@ -232,7 +232,7 @@ const studyPlanSchema = new mongoose.Schema({
    */
   term: {
     totalMeetings: {
-      type: Number, default: null, min: 1, max: MAX_TOTAL_MEETINGS
+      type: Number, default: null, min: 1, max: MAX_MEETINGS
     },
     meetingsPerWeek: { type: Number, default: null, min: 1, max: 7 },
     /**
@@ -298,4 +298,3 @@ studyPlanSchema.index({ institute: 1, scope: 1, semesterKind: 1, isActive: 1 });
 studyPlanSchema.index({ institute: 1, group: 1, isActive: 1 });
 
 module.exports = mongoose.model('StudyPlan', studyPlanSchema);
-module.exports.MAX_TOTAL_MEETINGS = MAX_TOTAL_MEETINGS;

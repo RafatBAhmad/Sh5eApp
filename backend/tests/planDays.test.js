@@ -142,7 +142,7 @@ describe('أيامُ الخطة', () => {
     test('**ومحوُ الأيام يرجع بالعدد إلى أيام الحلقة**', async () => {
       const f = { ...term(), term: { days: [], totalMeetings: 9 } };
       await applyDerivedMeetings(f, { term: { days: [] } }, {
-        fallbackDays: ['tuesday']
+        fallbackDays: () => Promise.resolve(['tuesday'])
       });
       expect(f.term.totalMeetings).toBe(4);
     });

@@ -12,8 +12,7 @@ const { pageAyahs } = require('../utils/ayahs');
 // وصفُ مقرَّر اللقاء — مشتركٌ مع كشف الحضور في `planLabel`، فلا يقول
 // أحدُهما «الصفحة ٥٤٢ — المجادلة» ويقول الآخرُ «الصفحة ٥٤٢»
 const { surahsOf: labelOf } = require('../utils/planLabel');
-const { zonedNow } = require('../utils/zonedTime');
-
+const { zonedNow, DEFAULT_TZ } = require('../utils/zonedTime');
 const { halfSteps } = require('../utils/pageLines');
 const { meetingDates, dayName } = require('../utils/meetingDates');
 const {
@@ -29,9 +28,6 @@ const {
   paceFor,
   UNIT_MAX
 } = require('../utils/planSchedule');
-
-/** منطقةُ الدار حين لا تُكتَب في إعداداتها — وهي افتراضُ النموذج نفسِه */
-const DEFAULT_TZ = 'Asia/Riyadh';
 
 /**
  * **أيامُ لقاءات الخطة — وأيامُ الحلقة إن لم تكن لها أيام.**

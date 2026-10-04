@@ -16,6 +16,17 @@
  * ولا حزمةَ خارجية: `Intl` في Node يحمل جداول المناطق كلَّها.
  */
 
+/**
+ * **منطقةُ الدار حين لا تُكتَب في إعداداتها.**
+ *
+ * وموضعُها ههنا لا في النموذج ولا في المناول: هذا الملفُّ يملك شأنَ
+ * المناطق، ومنه يأخذ النموذجُ افتراضَ حقله والمناولُ ما يرجع إليه عند
+ * التعذُّر. ولو كُتبت في موضعين ثمّ بُدِّل أحدُهما لَقرأت الدارُ يومَها
+ * بمنطقةٍ ونُسبت مواعيدُها إلى أخرى — **ولا يُرى ذلك خطأً**: مواعيدُ
+ * تامّةُ الصورة مُزاحةٌ بفرق التوقيت.
+ */
+const DEFAULT_TZ = 'Asia/Riyadh';
+
 /** الأيامُ بترتيب `Date.getDay` — الأحدُ أوّلها */
 const DAYS = [
   'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'
@@ -102,4 +113,6 @@ function zonedDayStart(date = new Date(), timeZone = 'UTC', shiftDays = 0) {
   return new Date(Date.UTC(y, m - 1, d + shiftDays));
 }
 
-module.exports = { zonedNow, zonedDayStart, DAYS };
+module.exports = { zonedNow, zonedDayStart, DAYS,
+  DEFAULT_TZ
+};
