@@ -1233,7 +1233,31 @@ exports.getMeetings = async (req, res) => {
      * ويُحسَب ولا يُخزَّن: لو خُزّن لَتجمّد عند تبديل أيام الدوام أو
      * تاريخِ البدء، فيبقى في الجدول تاريخٌ لا يوافق حلقتَه.
      */
-    const groups = await groupsOf(docs);
+    /**
+     * **وجداولُ خطّةٍ واحدة: التي يُعرَض فصلُها.**
+     *
+     * فهذه الشاشةُ تعرض فصلاً واحداً تُدمَج فيه مساراتُه بأرقام
+     * لقاءاته، وعنوانُه وحدودُه من أوّل الجداول. وكان الدمجُ يعمّ
+     * **جداولَ الطالب كلَّها**، وقد تكون من خطّتين: خطةُ حلقته وخطّةٌ
+     * فردية له.
+     *
+     * فيجتمع مسارانِ متشابهان من خطّتين في بطاقةٍ واحدة، **فيكتب
+     * ثانيهما فوق أوّلهما**: تُعرَض الصفحةُ ٥٠٠ من الفردية تحت عنوان
+     * «خطةِ الحلقة»، ومقرَّرُ الحلقة يُمحى من العرض. ولا يُرى ذلك
+     * خطأً: بطاقةٌ تامّةٌ تحمل مقرَّرَ خطةٍ وعنوانَ أخرى.
+     *
+     * **ولا تُؤرَّخ لقاءاتُ خطّةٍ بتقويم غيرها**: الحدودُ والأيامُ من
+     * أوّل الجداول، فلقاءاتُ الثانية تُعطى تواريخَ ليست لها.
+     *
+     * فتُقصَر على خطّةٍ واحدة — **والبطاقةُ واحدةٌ فلا تحمل تاريخين،
+     * فحسابُ تاريخٍ لكلّ جدولٍ لا يُصلح هذا بل يُخفيه**. وما بقي من
+     * خطط الطالب له صفٌّ بحدوده في `getNextItems`، فلا يضيع.
+     */
+    const planKey = (d) => String(d?.plan?._id ?? d?.plan ?? '');
+    const shown = planKey(docs[0]);
+    const mine = docs.filter((d) => planKey(d) === shown);
+
+    const groups = await groupsOf(mine);
     /**
      * **وحلقةُ الجدول الذي تُقرأ منه الخطةُ وحدودُها** (`docs[0]`)
      * وحدَها — **ولا يُلتمَس لها بديل**.
@@ -1245,12 +1269,12 @@ exports.getMeetings = async (req, res) => {
      * فتُؤرَّخ لقاءاتُها بأيامٍ ليست أيامَها. والخطةُ الواحدة مسارُها
      * وثانيه يحملان حلقتَها جميعاً، فلا بديلَ يُحتاج إليه.
      */
-    const group = docs[0]?.group
-      ? groups.get(String(docs[0].group)) || null
+    const group = mine[0]?.group
+      ? groups.get(String(mine[0].group)) || null
       : null;
 
     const byIndex = new Map();
-    for (const doc of docs) {
+    for (const doc of mine) {
       const track = doc.track === 'review' ? 'review' : 'memorize';
       for (const item of doc.items) {
         if (!byIndex.has(item.index)) {
@@ -1280,8 +1304,8 @@ exports.getMeetings = async (req, res) => {
         : null;
     }
 
-    const plan = docs[0]?.plan || null;
-    const { startDate, endDate, days } = termOf(docs[0], group);
+    const plan = mine[0]?.plan || null;
+    const { startDate, endDate, days } = termOf(mine[0], group);
     // ويُطلَب من التواريخ ما يبلغ **أعلى رقم**، لا عددَ اللقاءات: هما
     // سواءٌ ما دامت الأرقامُ متّصلةً من واحد، فإن انخرمت يوماً قصُرت
     // المصفوفةُ عن آخرها فبقي بلا تاريخ
@@ -1343,7 +1367,7 @@ exports.getMeetings = async (req, res) => {
           absent: meetings.filter((m) => m.status === 'absent').length,
           pending: meetings.filter((m) => m.status === 'pending').length
         },
-        tracks: docs.map((d) => ({
+        tracks: mine.map((d) => ({
           progressId: d._id,
           track: d.track,
           config: d.config || {},
@@ -1352,7 +1376,7 @@ exports.getMeetings = async (req, res) => {
         term: {
           title: plan?.title || '',
           startDate,
-          endDate: docs[0]?.endDate || plan?.endDate || null,
+          endDate: mine[0]?.endDate || plan?.endDate || null,
           totalMeetings: plan?.term?.totalMeetings ?? null
         }
       }

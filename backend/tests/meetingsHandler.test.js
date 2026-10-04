@@ -33,15 +33,21 @@ const item = (index, status = 'pending') => ({
   pages: 1, heldAt: null, score: null, note: ''
 });
 
-const progress = ({ items, days = [], group = 'g1', track = 'memorize' }) => ({
+const progress = ({
+  items, days = [], group = 'g1', track = 'memorize', plan = 'plan-1'
+}) => ({
   _id: `p-${group}-${track}`,
   group,
   track,
   items,
   config: {},
   ...TERM,
+  // **ولخطّةِ الجدول معرّفٌ**: به يُعرَف جدولُ أيِّ خطةٍ هو، وعليه
+  // يقوم قصرُ الدمج على خطّةٍ واحدة. ولولاه لَاستوت الخططُ في الفحص
+  // فمرّ القصرُ ولم يُفحَص
   plan: {
-    title: 'خطة', period: 'term', scope: 'student', term: { days }, ...TERM
+    _id: plan, title: 'خطة', period: 'term', scope: 'student',
+    term: { days }, ...TERM
   },
   pace() {
     return null;
@@ -163,41 +169,42 @@ describe('بطاقاتُ اللقاءات', () => {
   });
 
   /**
-   * **وفصلٌ واحدٌ لكلّ الصفوف — وهو ما يقع، ويُثبَّت ههنا ليُعلَم.**
+   * **ولا تُدمَج خطّتان في بطاقةٍ واحدة.**
    *
-   * فهذه الشاشةُ تعرض **فصلاً واحداً** تُدمَج فيه مساراتُه بأرقام
-   * لقاءاته، وحدودُه وأيامُه من `docs[0]`. فطالبٌ له خطّتان في حلقتين
-   * تُؤرَّخ لقاءاتُه كلُّها بتقويم الأولى — ولقاءاتُ الثانية معها،
-   * وإن كانت حدودُها وأيامُها غيرَها.
-   *
-   * **وليس ذلك من عطب هذا الطلب**: دمجُ خطّتين في هذه الشاشة حالٌ
-   * قائمةٌ قبله، وإنّما أصلح هذا أن يكون التقويمُ المعمولُ به تقويمَ
-   * الخطة المعروضة لا تقويمَ حلقةٍ تُلتمَس. ومن أراد فصلاً لكلّ خطةٍ
-   * فذلك تبديلٌ في الشاشة لا في الحساب — فيُثبَّت ما يقع اليومَ
-   * بفحصٍ، فإن بُدِّل يوماً سقط هذا فعُلم أنّه بُدِّل بقصد.
+   * فكان الدمجُ يعمّ جداولَ الطالب كلَّها، وقد تكون من خطّتين: خطةُ
+   * حلقته وخطّةٌ فردية له. فيجتمع مسارانِ متشابهان في بطاقةٍ واحدة
+   * **فيكتب ثانيهما فوق أوّلهما**، وتُؤرَّخ لقاءاتُ الثانية بتقويم
+   * الأولى. فصار الدمجُ مقصوراً على خطّةِ أوّلِ الجداول.
    */
-  test('**وفصلٌ واحدٌ لكلّ الصفوف، من أوّل الجداول**', async () => {
+  test('**فمقرَّرُ خطّةٍ لا يُمحى بمقرَّرِ أخرى**', async () => {
     const OTHER = {
       startDate: new Date('2026-11-01'),
       endDate: new Date('2026-12-01')
     };
-    serve({
-      docs: [
-        progress({ items: [1, 2].map((i) => item(i)), group: 'g1' }),
-        // خطّةٌ أخرى، حلقتُها أخرى وحدودُها أخرى
-        {
-          ...progress({ items: [3].map((i) => item(i)), group: 'g2' }),
-          ...OTHER,
-          plan: { title: 'أخرى', term: { days: ['tuesday'] }, ...OTHER }
-        }
-      ],
-      schedule: ['saturday']
-    });
+    const shown = progress({ items: [item(1), item(2)], plan: 'plan-1' });
+    shown.items[0].fromPage = 100;
+    shown.items[0].toPage = 100;
+    const other = {
+      ...progress({ items: [item(1), item(3)], plan: 'plan-2', group: 'g2' }),
+      ...OTHER,
+      plan: { _id: 'plan-2', title: 'أخرى', term: { days: ['tuesday'] }, ...OTHER }
+    };
+    other.items[0].fromPage = 500;
+    other.items[0].toPage = 500;
+
+    serve({ docs: [shown, other], schedule: ['saturday'] });
     const body = await callGetMeetings();
-    // الثلاثةُ كلُّها على سبوت الفصل الأوّل — لا على ثلاثاءات الثاني
+
+    // بطاقتان لا ثلاث: لقاءُ الخطة الأخرى (٣) لا يُعرَض ههنا
+    expect(body.data.meetings.map((m) => m.index)).toEqual([1, 2]);
+    // **والصفحةُ صفحةُ الخطة المعروضة لا صفحةُ الأخرى**
+    expect(body.data.meetings[0].memorize.fromPage).toBe(100);
+    // والتواريخُ على سبوت فصلها
     expect(body.data.meetings.map((m) => ymd(m.plannedDate)))
-      .toEqual(['2026-10-03', '2026-10-10', '2026-10-17']);
+      .toEqual(['2026-10-03', '2026-10-10']);
+    // والعنوانُ والمساراتُ لها وحدَها
     expect(body.data.term.title).toBe('خطة');
+    expect(body.data.tracks).toHaveLength(1);
   });
 
   /**
