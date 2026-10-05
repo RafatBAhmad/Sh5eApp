@@ -7,6 +7,10 @@ const PlanProgress = require('../models/PlanProgress');
 const logger = require('../utils/logger');
 const { canViewStudent } = require('../utils/studentScope');
 const { meetingsPerWeek } = require('../utils/planDistribution');
+// وأسماءُ الأيام مرتَّبةً من مصدرها لا من قائمةٍ ثانيةٍ تفترق يوماً
+const {
+  dayIndexes, meetingsFitting, dayKeysOf, DAY_KEYS, MAX_MEETINGS
+} = require('../utils/meetingDates');
 const { LAST_PAGE, UNIT_MAX } = require('../utils/planSchedule');
 const { halfSteps } = require('../utils/pageLines');
 const {
@@ -70,10 +74,31 @@ const pickPlanFields = (body) => {
     };
     const term = {};
     if (t.totalMeetings !== undefined) {
-      term.totalMeetings = n(t.totalMeetings, 1, 500);
+      term.totalMeetings =
+        n(t.totalMeetings, 1, MAX_MEETINGS);
     }
     if (t.meetingsPerWeek !== undefined) {
       term.meetingsPerWeek = n(t.meetingsPerWeek, 1, 7);
+    }
+    // **وأيامُ اللقاءات تُنقّى بأسمائها**: ما ليس يوماً يُطرَح ولا
+    // يُرَدّ الطلبُ كلُّه، والمكرَّرُ يُوحَّد — فيومٌ مرّتين في الأسبوع
+    // لا معنى له، والترتيبُ ترتيبُ الأسبوع لا ترتيبُ الكتابة.
+    //
+    // **ولا يُقرأ المحوُ إلّا من فراغٍ مقصود.**
+    //
+    // فالمحوُ — `days: []` — معناه «أيامُ حلقتي»، ويُرسله زرُّ «أيام
+    // الحلقة» وحدَه. وله بابان يُشبهانه ولا يُقصَدان: `days: 'tuesday'`
+    // نصٌّ لا قائمة، و`days: ['Tues']` قائمةٌ لا يبقى منها شيءٌ بعد
+    // التنقية. فلو قُرئا محواً لَرجعت خطّةٌ خُصّت بثلاثاءَ وخميسٍ إلى
+    // أيام حلقتها بطلبٍ معطوبٍ **بلا بيان** — ولا يُدرى لِمَ.
+    //
+    // فالمكتوبُ هو الفراغُ المقصود، أو تنقيةٌ بقي منها يومٌ. وما سوى
+    // ذلك لا يُذكَر، فتبقى الأيامُ على ما هي عليه.
+    if (Array.isArray(t.days)) {
+      const clean = dayIndexes(t.days)
+        .sort((a, b) => a - b)
+        .map((i) => DAY_KEYS[i]);
+      if (t.days.length === 0 || clean.length > 0) term.days = clean;
     }
     if (t.goalNote !== undefined) {
       term.goalNote = String(t.goalNote || '').trim().slice(0, 500);
@@ -143,6 +168,89 @@ const pickPlanFields = (body) => {
 };
 
 /**
+ * **عددُ اللقاءات يُشتقّ من الأيام والمدى — ما لم يكتبه صاحبُ الخطة.**
+ *
+ * وكان يُورَّث من خطة الحلقة عدداً مجرّداً لا يعرف مدّةَ الفصل ولا
+ * أيامَه، فيقع أحدُ أمرين: جدولٌ يتجاوز نهايةَ الفصل بأسابيع، أو جدولٌ
+ * ينتهي قبلها فيبقى الطالبُ بلا مقرَّر. وكلاهما يُقرأ «خطةً سبقت
+ * صاحبَها أو تأخّرت عنه».
+ *
+ * **والاشتقاقُ اقتراحٌ في الطلب الذي يحمله**: من كتب عدداً في طلبه
+ * بقي عددُه — فقد يريد أن يُتمّ الفصلَ قبل آخره، أو يُبقي لقاءاتٍ
+ * احتياطاً. والتنبيهُ على ما لا يسعه الفصلُ شأنُ الشاشة لا المنع.
+ *
+ * **ومن بدّل الأيامَ أو حدودَ الفصل أُعيد الاشتقاقُ على عددٍ محفوظٍ
+ * قديم.** وهو المقصود: التواريخُ هي التي تُحدّد العدد، فمن مدّ نهايةَ
+ * فصله شهراً وبقي عددُه القديمُ محفوظاً فقد عاد العطبُ الذي من أجله
+ * كُتب هذا. ومن أراد عدداً بعينه بعد التبديل كتبه في الطلب نفسِه —
+ * وهو ما تفعله الشاشة.
+ *
+ * ولا يُعاد الاشتقاقُ في تعديلٍ لا يمسّ ما يُبنى عليه — كما في
+ * `applyWeeklyCount`، وللعلّة نفسِها: `plan.term` لا تكون فارغةً في
+ * وثيقة mongoose، فالحارسُ الأوّل وحدَه لا يكفي.
+ *
+ * @param {function():Promise<string[]>} [opts.fallbackDays] أيامُ
+ *   الحلقة — يُشتقّ عليها حين لا تكون للخطة أيامٌ خاصّة، فذلك معنى
+ *   خلوِّها: «أيامُ حلقتي». ولولا ذلك لَبقي عددٌ مشتقٌّ من أيامٍ خاصّةٍ
+ *   مُحيت، فلا هو أيامُ الخطة ولا أيامُ حلقتها.
+ *
+ *   **ودالّةً لا قائمة**: فلا تُقرأ الحلقةُ إلّا بعد الحوارس — تعديلُ
+ *   عنوانٍ لا يُزاد عليه طلبٌ إلى قاعدة البيانات لا يُقرأ جوابُه.
+ */
+async function applyDerivedMeetings(
+  fields, body = {}, { always = false, fallbackDays = null } = {}
+) {
+  if (!fields.term) return;
+  const asked = body.term && body.term.totalMeetings;
+  if (asked != null && asked !== '') return;
+
+  const touched = (body.term && (
+    body.term.days !== undefined || body.term.totalMeetings !== undefined
+  )) || body.startDate !== undefined || body.endDate !== undefined;
+  if (!always && !touched) return;
+
+  const own = Array.isArray(fields.term.days) ? fields.term.days : [];
+  const days = own.length > 0
+    ? own
+    : ((fallbackDays && await fallbackDays()) || []);
+  // **وما لا يُحسَب لا يُكتَب**: بلا أيامٍ أو بلا مدىً تردُّ
+  // `meetingsFitting` صفراً — والخططُ القائمةُ كلُّها بلا أيام، فلو
+  // كُتب الصفرُ لَذهبت أعدادُها تحت أصحابها
+  const fits = meetingsFitting({
+    startDate: fields.startDate,
+    endDate: fields.endDate,
+    days
+  });
+  if (fits > 0) {
+    fields.term.totalMeetings = Math.min(fits, MAX_MEETINGS);
+  }
+}
+
+/**
+ * **أيامُ حلقةِ الخطة، لتُشتقّ عليها لقاءاتُها** — وفارغةً لمن لها أيام.
+ *
+ * فخلوُّ `term.days` يعني «أيامَ حلقتي»، فلا بدّ أن يعرفها الاشتقاقُ
+ * كما يعرفها عرضُ البطاقات. ومن محا أيامَه الخاصّةَ — وذلك يُرسَل
+ * `days: []` — بقي عددُه مشتقّاً من أيامٍ لم تبقَ: فلا هو أيامُ خطّته
+ * ولا أيامُ حلقتها.
+ *
+ * **ولا تُستدعى الحلقةُ إلّا عند الحاجة إليها**: الخطةُ التي لها
+ * أيامٌ خاصّةٌ لا تُورِّث شيئاً، فلا يُزاد على كلّ حفظٍ طلبٌ لا يُقرأ.
+ */
+async function inheritedDays(fields) {
+  const own = Array.isArray(fields?.term?.days) ? fields.term.days : [];
+  if (own.length > 0 || !fields?.group) return [];
+  try {
+    const group = await Group.findById(fields.group).select('schedule').lean();
+    return dayKeysOf(group?.schedule || []);
+  } catch (error) {
+    // وتعذُّرُ قراءتها يُبقي العددَ على ما كان: لا يُكتَب صفرٌ
+    logger.error('Error reading group schedule:', { error: error.message });
+    return [];
+  }
+}
+
+/**
  * نصيبُ الأسبوع من لقاءات الفصل.
  *
  * هذا ما طلبته الدار صراحةً: «يعيّن الشيخ عدد اللقاءات الكلي، فينتج
@@ -155,6 +263,8 @@ const pickPlanFields = (body) => {
  * الكلي أو تاريخَي الفصل. وبلا هذا الشرط كان كلُّ تعديلٍ عابر (تغييرُ
  * عنوانٍ أو تعطيلُ خطة) يمحو رقماً وضعه الشيخ بيده: `plan.term` في
  * وثيقة mongoose لا تكون فارغةً أبداً، فالحارس الأول وحده لا يكفي.
+ *
+ * **ويُنادى بعد `applyDerivedMeetings`** فيبني على عددها المشتقّ.
  */
 function applyWeeklyCount(fields, body = {}, { always = false } = {}) {
   if (!fields.term) return;
@@ -162,8 +272,20 @@ function applyWeeklyCount(fields, body = {}, { always = false } = {}) {
       body.term.meetingsPerWeek !== '') {
     return;
   }
-  const touched = (body.term && body.term.totalMeetings !== undefined) ||
-    body.startDate !== undefined || body.endDate !== undefined;
+  /**
+   * **والأيامُ تمسُّه كما يمسُّه العدد.**
+   *
+   * فالعددُ صار يُشتقّ من الأيام (`applyDerivedMeetings`)، فمن بدّل
+   * أيامَه بُدِّل عددُه — ولم تكن الأيامُ في حوارس هذه، فيُشتقّ العددُ
+   * الجديدُ ويبقى نصيبُ الأسبوع مقسوماً على القديم. **ولا يُرى ذلك
+   * خطأً**: رقمٌ تامُّ الصورة لعددٍ لم يبقَ.
+   *
+   * وكُشف في فحص `updatePlan` نفسِه، وكان فحصُ الدالّتين مُفرَّقاً
+   * يُناديهما بـ`always` فيُخفيه.
+   */
+  const touched = (body.term && (
+    body.term.totalMeetings !== undefined || body.term.days !== undefined
+  )) || body.startDate !== undefined || body.endDate !== undefined;
   if (!always && !touched) return;
 
   const derived = meetingsPerWeek({
@@ -598,6 +720,10 @@ exports.createPlan = async (req, res) => {
       });
     }
 
+    await applyDerivedMeetings(fields, req.body, {
+      always: true,
+      fallbackDays: () => inheritedDays(fields)
+    });
     applyWeeklyCount(fields, req.body, { always: true });
 
     const markDenied = primaryDenialReason(req, fields, fields.period);
@@ -734,6 +860,9 @@ exports.updatePlan = async (req, res) => {
         message: 'تاريخ النهاية يجب أن يكون بعد البداية'
       });
     }
+    await applyDerivedMeetings(plan, req.body, {
+      fallbackDays: () => inheritedDays(plan)
+    });
     applyWeeklyCount(plan, req.body);
     await plan.save();
     // وتُرفَع المزاحِمةُ بعد الحفظ لا قبله: لو تعثّر الحفظُ لَرُفعت
@@ -1070,8 +1199,11 @@ exports.getStudentPlan = async (req, res) => {
     const [groupNames, individual, groupPlans, general] = await Promise.all([
       // أسماءُ حلقاته: يُسأل بها صاحبُ الخطة الفردية عن حلقتها. وتمضي
       // مع الثلاثة لا قبلها — لا شيءَ فيها يتوقّف عليه
+      // وجدولُها معها: منه تُملأ أيامُ الخطة الفردية ابتداءً، فلا
+      // يُسأل الشيخُ عن أيامٍ يعرفها البرنامج
       studentGroups.length > 0
-        ? Group.find({ _id: { $in: studentGroups } }).select('name').lean()
+        ? Group.find({ _id: { $in: studentGroups } })
+            .select('name schedule').lean()
         : Promise.resolve([]),
       StudyPlan.find({
         institute: req.user.institute,
@@ -1106,7 +1238,12 @@ exports.getStudentPlan = async (req, res) => {
       success: true,
       data: {
         student: { id: student._id, name: student.name },
-        groups: groupNames.map((g) => ({ id: String(g._id), name: g.name })),
+        groups: groupNames.map((g) => ({
+          id: String(g._id),
+          name: g.name,
+          // أيامُ دوامها مجرّدةً من الساعات — بها تُملأ أيامُ الخطة
+          days: dayKeysOf(g.schedule || [])
+        })),
         juzMemorized,
         threshold,
         semesterKind,
@@ -1147,3 +1284,15 @@ exports.listSurahs = async (req, res) => {
     res.status(500).json({ success: false, message: 'تعذّر جلب السور' });
   }
 };
+
+/**
+ * **بابان للاختبار** — تنقيةُ حقول الخطة واشتقاقُ عدد لقاءاتها.
+ *
+ * وهما دالّتان خالصتان لا تمسّان قاعدةً ولا طلباً، وفيهما ما لا يُدرَك
+ * بالنظر: يومٌ مكرَّرٌ يُوحَّد، وعددٌ يُشتقّ من المدى ولا يدهس ما كتبه
+ * صاحبُ الخطة بيده. ومعالجُ الطلب لا يُختبَر إلّا بقاعدةٍ قائمة.
+ */
+exports.__pickPlanFields = pickPlanFields;
+exports.__applyDerivedMeetings = applyDerivedMeetings;
+exports.__applyWeeklyCount = applyWeeklyCount;
+exports.__inheritedDays = inheritedDays;

@@ -4,7 +4,7 @@ const SessionCancellation = require('../models/SessionCancellation');
 const User = require('../models/User');
 const logger = require('../utils/logger');
 const { notify } = require('../utils/notify');
-const { zonedNow, zonedDayStart } = require('../utils/zonedTime');
+const { zonedNow, zonedDayStart, DEFAULT_TZ } = require('../utils/zonedTime');
 
 /**
  * تذكير طلاب الحلقة قبل موعدها.
@@ -30,7 +30,7 @@ async function instituteZones() {
     .lean();
   const out = new Map();
   for (const i of list) {
-    out.set(i._id.toString(), i.settings?.timezone || 'Asia/Riyadh');
+    out.set(i._id.toString(), i.settings?.timezone || DEFAULT_TZ);
   }
   return out;
 }
@@ -87,7 +87,7 @@ async function runReminderCycle(now = new Date(), leads = [60, 30, 10], windowMi
    */
   const zones = await instituteZones();
   const zoneOf = (institute) =>
-    zones.get(String(institute)) || 'Asia/Riyadh';
+    zones.get(String(institute)) || DEFAULT_TZ;
 
   // الحلقاتُ كلُّها تُقرأ مرّةً، ثم يُنظَر في كلٍّ بيوم دارها هي
   const groups = await Group.find({ isActive: { $ne: false } })
@@ -264,7 +264,7 @@ async function runDayBeforeCycle(now = new Date(), sendHour = 8) {
    */
   const zones = await instituteZones();
   const zoneOf = (institute) =>
-    zones.get(String(institute)) || 'Asia/Riyadh';
+    zones.get(String(institute)) || DEFAULT_TZ;
 
   // يومان يُقرآن ثم يُنخَل كلٌّ بمنطقة داره: غدُ دارٍ قد يكون بعد غدِ
   // أخرى بساعة، ولا يُعرَف ذلك إلا بعد معرفة الدار

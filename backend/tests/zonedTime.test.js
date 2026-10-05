@@ -1,3 +1,7 @@
+jest.mock('../src/utils/logger', () => ({
+  warn: jest.fn(), error: jest.fn(), info: jest.fn()
+}));
+const logger = require('../src/utils/logger');
 const { zonedNow, zonedDayStart } = require('../src/utils/zonedTime');
 
 /**
@@ -50,8 +54,38 @@ describe('ساعة الدار', () => {
       .toISOString()).toBe('2026-09-09T00:00:00.000Z');
   });
 
+  /**
+   * ومنطقةٌ لا يعرفها النظامُ تُقرأ UTC ولا تُسقِط الدورة.
+   *
+   * **وعلى هذا يُبنى رجوعُ `instituteToday` إلى المنطقة الافتراضية**
+   * عند تعذُّر قراءة إعدادات الدار: لو رمت هذه لَسقط الطلبُ كلُّه.
+   * ومعها الفراغُ وغلطةُ الهجاء — فـ`Asia/Riyad` تُكتَب ولا تُقرأ.
+   */
   it('ومنطقةٌ لا يعرفها النظام تُقرأ UTC ولا تُسقِط الدورة', () => {
-    expect(zonedNow(MOMENT, 'Nowhere/Nope')).toEqual(zonedNow(MOMENT, 'UTC'));
+    for (const bad of ['Nowhere/Nope', 'Not/AZone', '', 'Asia/Riyad', '???']) {
+      expect(() => zonedNow(MOMENT, bad)).not.toThrow();
+      expect(zonedNow(MOMENT, bad)).toEqual(zonedNow(MOMENT, 'UTC'));
+    }
+  });
+
+  /**
+   * **ومنطقةٌ مجهولةٌ تُقال، ومرّةً واحدة.**
+   *
+   * فالصمتُ عليها هو العطبُ الأوّل عائداً: دارٌ في `Asia/Hebron`
+   * تُكتَب `Asia/Hebrn` فتُقرأ ساعتُها UTC، فيُرسَل تذكيرُها بفرق
+   * التوقيت — وهو عينُ ما كُتب هذا الملفُّ لإصلاحه، ولا يُرى في شيء.
+   *
+   * **ومرّةً لا في كلّ نداء**: `cache` تحفظ الفشلَ، ولو قيل في كلّ
+   * نداءٍ لَغرق السجلُّ فلم يُقرأ.
+   */
+  it('**وتُقال المنطقةُ المجهولةُ مرّةً لا في كلّ نداء**', () => {
+    logger.warn.mockClear();
+    const typo = `Asia/Hebrn_${Date.now()}`;
+    for (let i = 0; i < 5; i += 1) zonedNow(MOMENT, typo);
+    const mine = logger.warn.mock.calls
+      .filter((c) => JSON.stringify(c).includes(typo));
+    expect(mine).toHaveLength(1);
+    expect(JSON.stringify(mine[0])).toContain('UTC');
   });
 
   it('وتُراعى فروقُ الصيف بنفسها', () => {

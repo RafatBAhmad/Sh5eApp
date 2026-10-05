@@ -4,7 +4,7 @@ const Institute = require('../models/Institute');
 const Attendance = require('../models/Attendance');
 const SessionCancellation = require('../models/SessionCancellation');
 const logger = require('../utils/logger');
-const { zonedDayStart } = require('../utils/zonedTime');
+const { zonedDayStart, DEFAULT_TZ } = require('../utils/zonedTime');
 const { notify } = require('../utils/notify');
 const {
   syncCircleRoomAsync,
@@ -621,7 +621,7 @@ exports.cancelSession = async (req, res) => {
      */
     const inst = await Institute.findById(req.user.institute)
       .select('settings.timezone').lean();
-    const zone = inst?.settings?.timezone || 'Asia/Riyadh';
+    const zone = inst?.settings?.timezone || DEFAULT_TZ;
     if (postponedDate && postponedDate < zonedDayStart(new Date(), zone)) {
       return res.status(400).json({
         success: false,

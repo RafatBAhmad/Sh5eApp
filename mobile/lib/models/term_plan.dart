@@ -23,6 +23,15 @@ class TermInfo {
   /// نصيبُ الأسبوع منها — يشتقّه الخادم من المدّة والعدد
   final int? meetingsPerWeek;
 
+  /// **أيامُ لقاءات هذه الخطة** — وفارغةً تُقرأ أيامُ الحلقة.
+  ///
+  /// وكانت الأيامُ للحلقة وحدَها، فحلقةٌ دوامُها السبت لا يمكن أن
+  /// يكون لطالبها خطّةٌ فردية ثلاثاءَ وخميساً: تُؤرَّخ بطاقاتُ لقاءاته
+  /// بالسبوت وهو لا يحضر فيها.
+  ///
+  /// **وخلوُّها يعني «أيامَ حلقتي» لا «لا أيامَ لي»**.
+  final List<String> days;
+
   /// هدفٌ لا يُقاس بعدد: «تخريج دفعة جديدة من الحفظة»
   final String goalNote;
 
@@ -33,6 +42,7 @@ class TermInfo {
   const TermInfo({
     this.totalMeetings,
     this.meetingsPerWeek,
+    this.days = const [],
     this.goalNote = '',
     this.memorizeParts,
     this.reviewParts,
@@ -43,6 +53,10 @@ class TermInfo {
     return TermInfo(
       totalMeetings: _int(m['totalMeetings']),
       meetingsPerWeek: _int(m['meetingsPerWeek']),
+      days: m['days'] is List
+          ? List<String>.from(
+              (m['days'] as List).map((d) => '$d').where((d) => d.isNotEmpty))
+          : const [],
       goalNote: '${m['goalNote'] ?? ''}',
       memorizeParts: _int(m['memorizeParts']),
       reviewParts: _int(m['reviewParts']),
@@ -52,6 +66,7 @@ class TermInfo {
   Map<String, dynamic> toJson() => {
         'totalMeetings': totalMeetings,
         'meetingsPerWeek': meetingsPerWeek,
+        'days': days,
         'goalNote': goalNote,
         'memorizeParts': memorizeParts,
         'reviewParts': reviewParts,
@@ -59,6 +74,7 @@ class TermInfo {
 
   bool get isEmpty =>
       totalMeetings == null &&
+      days.isEmpty &&
       goalNote.isEmpty &&
       memorizeParts == null &&
       reviewParts == null;
@@ -205,6 +221,14 @@ class MeetingCard {
   final DateTime? plannedDate;
   final String plannedDay;
 
+  /// **لقاءٌ زائدٌ على ما يسعه الفصل** — لا موضعَ له في التقويم.
+  ///
+  /// فخلوُّ التاريخ وجهان: جدولٌ لا تُحسَب تواريخُه أصلاً (لا أيامَ
+  /// ولا بدء)، ولقاءٌ عددُه يتجاوز ما تسعه مدّةُ الفصل على أيامه.
+  /// ولولا هذا الوسمُ لَاستوى البابان في العرض: فراغٌ لا يُدرى
+  /// أعطبٌ هو أم زيادةٌ على الفصل.
+  final bool beyondTerm;
+
   const MeetingCard({
     required this.index,
     this.status = 'pending',
@@ -214,6 +238,7 @@ class MeetingCard {
     this.review,
     this.plannedDate,
     this.plannedDay = '',
+    this.beyondTerm = false,
   });
 
   factory MeetingCard.fromJson(Map<String, dynamic> j) => MeetingCard(
@@ -234,6 +259,7 @@ class MeetingCard {
             ? null
             : DateTime.tryParse('${j['plannedDate']}'),
         plannedDay: '${j['plannedDay'] ?? ''}',
+        beyondTerm: j['beyondTerm'] == true,
       );
 
   bool get isDone => status == 'done';
@@ -260,7 +286,7 @@ class MeetingCard {
   String get whenLabel {
     final held = heldAt;
     final at = held ?? plannedDate;
-    if (at == null) return '';
+    if (at == null) return beyondTerm ? 'بعد نهاية الفصل' : '';
     final d = held != null ? at.toLocal() : at.toUtc();
     final ymd = '${d.year}/${d.month.toString().padLeft(2, '0')}/'
         '${d.day.toString().padLeft(2, '0')}';

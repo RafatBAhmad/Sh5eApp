@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { DEFAULT_TZ } = require('../utils/zonedTime');
 
 const instituteSchema = new mongoose.Schema({
   name: {
@@ -40,7 +41,9 @@ const instituteSchema = new mongoose.Schema({
     },
     timezone: {
       type: String,
-      default: 'Asia/Riyadh'
+      // ومن `zonedTime` يُؤخَذ الافتراضُ لا من نصٍّ ههنا: هو الذي
+      // يملك شأنَ المناطق، وإليه يرجع المناولُ عند تعذُّر القراءة
+      default: DEFAULT_TZ
     }
   },
   // إعدادات الفصل الدراسي — قيم افتراضية قابلة للتعديل من مدير/مشرف الدار.
