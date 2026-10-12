@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../models/term_plan.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/study_plan_provider.dart';
+import '../../utils/arabic_plural.dart';
 import '../../utils/theme.dart';
 import '../../widgets/common.dart';
 
@@ -135,6 +136,24 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
                 _rangeDialog(meeting, side);
               },
             ),
+            /// **«سمّع أقلَّ من مقرَّره».**
+            ///
+            /// وكان الشيخُ لا يجد لها باباً: حقلا المدى صحيحان لا كسرَ
+            /// فيهما، فمن قُرِّرت لطالبه صفحةٌ فحفظ نصفَها إمّا أن
+            /// يُتمَّه على صفحةٍ كاملة — **فيضيع النقصُ وتسبق الخطةُ
+            /// صاحبَها** — أو يَدَع اللقاءَ معلَّقاً وليس كذلك.
+            if (side.pages > 0.5)
+              ListTile(
+                leading: const Icon(Icons.hourglass_bottom_outlined,
+                    color: AppTheme.secondaryColor),
+                title: const Text('سمّع أقلَّ من مقرَّره'),
+                subtitle: const Text('يُرحَّل الباقي إلى اللقاء الذي يليه',
+                    style: TextStyle(fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _partialDialog(meeting, side);
+                },
+              ),
             // **«تمّ» بلا علامة.**
             //
             // وكان وضعُ العلامة هو البابَ الوحيد إلى إتمام اللقاء —
@@ -218,42 +237,185 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
         score: n, clearScore: text.isEmpty));
   }
 
+  /// **تسجيلُ ما حفظه الطالبُ فعلاً — وقد يكون أقلَّ من مقرَّره.**
+  ///
+  /// والمكيالُ النصف: هو ما يراه الشيخُ والطالبُ في المصحف — سبعةُ
+  /// أسطرٍ ثمّ ستّة — وهو المكيالُ القائمُ في الخطط المقسومة أنصافاً،
+  /// فلا يُستحدَث مكيالٌ جديد.
+  ///
+  /// والباقي يُرحَّل: اللقاءُ الذي يليه يبدأ من حيث وقف، **فلا يُعيد
+  /// الطالبُ ما حفظ** ولا يضيع النقص.
+  Future<void> _partialDialog(MeetingCard meeting, MeetingSide side) async {
+    final assigned = side.pages;
+    // أنصافُ مقرَّره: من نصفٍ إلى ما قُرِّر له كلِّه
+    final steps = <num>[];
+    for (var h = 1; h <= (assigned * 2).round(); h += 1) {
+      steps.add(h / 2);
+    }
+    if (steps.isEmpty) return;
+    num done = steps.first;
+    final scoreC = TextEditingController();
+
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setInner) => AlertDialog(
+          title: Text('ما حفظه في اللقاء ${meeting.index}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('المقرَّر: ${side.rangeLabel} — ${side.pagesLabel}',
+                  style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final s in steps)
+                    ChoiceChip(
+                      label: Text(pageCount(s),
+                          style: const TextStyle(fontSize: 12)),
+                      selected: done == s,
+                      onSelected: (_) => setInner(() => done = s),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: scoreC,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'العلامة (اختياري)',
+                  hintText: 'من ١٠٠',
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                done >= assigned
+                    ? 'سمّع مقرَّرَه كاملاً'
+                    : 'ويُرحَّل ${pageCount(assigned - done)} إلى ما بعده',
+                style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('حفظ')),
+          ],
+        ),
+      ),
+    );
+    if (go != true || !mounted) return;
+
+    final text = scoreC.text.trim();
+    final n = num.tryParse(text);
+    if (text.isNotEmpty && (n == null || n < 0 || n > 100)) {
+      showAppSnackBar(context, 'العلامة من صفر إلى مئة', isError: true);
+      return;
+    }
+    final provider = context.read<StudyPlanProvider>();
+    await _apply(() => provider.updateItem(side.progressId, meeting.index,
+        donePages: done, score: n));
+  }
+
+  /// اختيارُ نصفِ الصفحة — أعلاها أو أسفلها، كما يراه في المصحف
+  Widget _halfPick(String label, int value, ValueChanged<int> onPick) => Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 86,
+              child: Text(label, style: const TextStyle(fontSize: 12)),
+            ),
+            for (final v in [0, 1])
+              Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: ChoiceChip(
+                  label: Text(v == 0 ? 'الأعلى' : 'الأسفل',
+                      style: const TextStyle(fontSize: 12)),
+                  selected: value == v,
+                  onSelected: (_) => onPick(v),
+                ),
+              ),
+          ],
+        ),
+      );
+
   Future<void> _rangeDialog(MeetingCard meeting, MeetingSide side) async {
     final from = TextEditingController(
         text: '${side.newFromPage ?? side.fromPage}');
     final to =
         TextEditingController(text: '${side.newToPage ?? side.toPage}');
+    /// **ومواضعُ الأنصاف تُكتَب مع المدى.**
+    ///
+    /// فمقرَّرٌ يبدأ من أسفل صفحةٍ أو ينتهي عند أعلاها أمرٌ قائمٌ في
+    /// الجداول المقسومة أنصافاً، وكان التحريرُ يمحوها ويُعيد الصفحةَ
+    /// كاملةً — فيُرفَع المقرَّرُ على صاحبه بنصفٍ لم يُرِده الشيخ.
+    ///
+    /// و«الصفحة كاملةً» تمحوهما جميعاً، فيرجع المقرَّرُ صفحاتٍ تامّة.
+    bool halves = side.fromHalf != null && side.toHalf != null;
+    int fh = side.fromHalf ?? 0;
+    int th = side.toHalf ?? 1;
+
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('مدى اللقاء ${meeting.index}'),
-        content: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: from,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'من صفحة'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setInner) => AlertDialog(
+          title: Text('مدى اللقاء ${meeting.index}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: from,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'من صفحة'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: to,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'إلى صفحة'),
+                    ),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: TextField(
-                controller: to,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'إلى صفحة'),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: halves,
+                onChanged: (v) => setInner(() => halves = v),
+                title: const Text('تحديد أنصاف الصفحات',
+                    style: TextStyle(fontSize: 13)),
               ),
-            ),
+              if (halves) ...[
+                _halfPick('يبدأ من', fh, (v) => setInner(() => fh = v)),
+                _halfPick('ينتهي عند', th, (v) => setInner(() => th = v)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('حفظ')),
           ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء')),
-          ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('حفظ')),
-        ],
       ),
     );
     if (ok != true || !mounted) return;
@@ -264,9 +426,18 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
           isError: true);
       return;
     }
+    // ونصفٌ ينتهي قبل أن يبدأ لا مدىً له
+    if (halves && (a * 2 + fh) > (b * 2 + th)) {
+      showAppSnackBar(context, 'النهاية قبل البداية — راجِع الأنصاف',
+          isError: true);
+      return;
+    }
     final provider = context.read<StudyPlanProvider>();
     await _apply(() => provider.updateItem(side.progressId, meeting.index,
-        fromPage: a, toPage: b));
+        fromPage: a, toPage: b,
+        fromHalf: halves ? fh : null,
+        toHalf: halves ? th : null,
+        clearHalves: !halves));
   }
 
   /// يُنفَّذ التعديلُ ثم يُعاد تحميلُ البطاقات: إعادةُ التوزيع قد تُزحزح
