@@ -253,6 +253,35 @@ const unitKindOf = (splitBy, meetings, pages) => {
 const splitByOf = (v) => (['ayah', 'half'].includes(v) ? v : 'page');
 
 /**
+ * **رقمُ النصف في المصحف** — الصفحةُ ونصفُها في عددٍ واحد.
+ *
+ * وبه يُحسَب موضعُ وقوف الطالب: من بدأ أعلى الصفحة ٥ وحفظ نصفاً وقف
+ * عند `٥×٢+٠`، ومن حفظ صفحةً وقف عند `٥×٢+١` — وهو أسفلُها. فالحسابُ
+ * بالأنصاف يستوي فيه الكاملُ والنصفُ، ولا يُسأل عن أيّهما.
+ */
+const halfOrd = (page, half) => Number(page) * 2 + (Number(half) === 1 ? 1 : 0);
+const pageOfOrd = (ord) => Math.floor(ord / 2);
+const halfOfOrd = (ord) => ord % 2;
+
+/**
+ * **ونصفُ الصفحة مكيالٌ لِما نُفِّذ، لا لِما قُسِّم وحدَه.**
+ *
+ * فالمكيالُ كان يُشتقّ من الكمية وعددِ اللقاءات (`unitKindOf`): لا
+ * يصير نصفاً إلّا إن فاضت اللقاءاتُ عن الصفحات. وذلك حكمٌ في **القسمة**
+ * ابتداءً، وليس فيه جوابٌ لِمن سمّع نصفَ صفحةٍ من صفحةٍ قُرِّرت له.
+ *
+ * ولا يُحتسَب نصفٌ في جدولٍ مكيالُه الصفحة: التغطيةُ تُقاس بوحداتٍ
+ * صحيحةٍ من التسلسل، فنصفُ صفحةٍ يُقرأ **صفراً** — فيُعاد على الطالب
+ * ما حفظه كأنّه لم يحفظه.
+ *
+ * فمن سجّل له نصفٌ **صار مكيالُ جدوله النصف**، ويبقى: وذلك وسمٌ على
+ * الإعداد (`halfStep`) لا اشتقاقٌ يُعاد — إذ `regenerate` تُعيد اشتقاق
+ * المكيال بعد كلّ تعديل، فلولا الوسمُ لَعاد الجدولُ صفحاتٍ في أوّل
+ * تعديلٍ بعده **فذهب نصفُ الطالب تحت يده**.
+ */
+const hasHalfStep = (cfg) => (cfg || {}).halfStep === true;
+
+/**
  * إعادةُ توزيع ما بقي على ما بقي — بعد كل تغيّرٍ في حال لقاء.
  *
  * هذا هو ما طلبته الدار: من غاب في لقاء، أو سمّع أقلّ ممّا قُرّر عليه،
@@ -1550,11 +1579,67 @@ exports.updateItem = async (req, res) => {
        *   بالأنصاف — لا نصفَ في صفحاتٍ كاملة، فيُمحى الوسمُ ويبقى
        *              المكيالُ أنصافاً (صفحةٌ = نصفان) كي تستقيم القسمة.
        *   بالصفحات — عددُ صفحاته.
+       *
+       * **ونصفُ الصفحة يُكتَب في المدى كما يُكتَب في المنفَّذ.**
+       *
+       * فمقرَّرٌ يبدأ من أسفل صفحةٍ أو ينتهي عند أعلاها أمرٌ قائمٌ في
+       * الجداول المقسومة أنصافاً، وكان تحريرُ المدى **يمحو الأنصاف**
+       * ويُعيد الصفحةَ كاملة — فيُرفَع المقرَّرُ على صاحبه بنصفٍ لم
+       * يُرِده الشيخ.
+       *
+       * و`null` محوٌ مقصود: يرجع المقرَّرُ صفحاتٍ كاملة.
        */
+      const halfOf = (v, dflt) => {
+        if (v === undefined) return dflt;
+        if (v === null || v === '') return null;
+        const n = Number(v);
+        return n === 1 ? 1 : (n === 0 ? 0 : undefined);
+      };
+      const fh = halfOf(b.fromHalf, item.fromHalf ?? null);
+      const th = halfOf(b.toHalf, item.toHalf ?? null);
+      if (fh === undefined || th === undefined) {
+        return res.status(400).json({
+          success: false,
+          message: 'موضعُ النصف أعلى الصفحة (٠) أو أسفلها (١)'
+        });
+      }
+      // ولا نصفَ لطرفٍ دون طرف: المدى يُوصَف بطرفيه معاً
+      const bothHalves = fh != null && th != null;
+      if (bothHalves && halfOrd(to, th) < halfOrd(from, fh)) {
+        return res.status(400).json({
+          success: false,
+          message: 'المدى غير صحيح — البدايةُ بعد النهاية'
+        });
+      }
+
       const pageCount = to - from + 1;
       const wasAyah = item.fromAyah != null || item.toAyah != null;
       const wasHalf = item.fromHalf != null || item.toHalf != null;
-      if (wasAyah) {
+      if (bothHalves) {
+        // والمكيالُ أنصافٌ صريحة — فلا يُشتقّ من عدد الصفحات
+        const halves = halfOrd(to, th) - halfOrd(from, fh) + 1;
+        item.fromHalf = fh;
+        item.toHalf = th;
+        item.pages = halves / 2;
+        item.units = halves;
+        item.fromAyah = null;
+        item.toAyah = null;
+        item.newFromAyah = null;
+        item.newToAyah = null;
+        if (item.type === 'new') {
+          item.newFromPage = from;
+          item.newToPage = to;
+          item.newFromHalf = fh;
+          item.newToHalf = th;
+        }
+        if (halves % 2 !== 0) {
+          const cfg = progress.config || {};
+          if (!hasHalfStep(cfg) || cfg.unitKind !== 'half') {
+            progress.config = { ...cfg, halfStep: true, unitKind: 'half' };
+            progress.markModified('config');
+          }
+        }
+      } else if (wasAyah) {
         const head = pageAyahs(from);
         const tail = pageAyahs(to);
         if (head && tail) {
@@ -1609,6 +1694,75 @@ exports.updateItem = async (req, res) => {
         if (item.status === 'pending') {
           item.status = 'done';
           item.doneAt = new Date();
+        }
+      }
+    }
+
+    /**
+     * **ما حفظه الطالبُ فعلاً — وقد يكون أقلَّ من مقرَّره.**
+     *
+     * شكا شيخٌ أنّ طالبَه قُرِّرت له صفحةٌ فحفظ نصفَها، فلم يجد باباً
+     * يقوله: الحقلان «من صفحة» و«إلى صفحة» صحيحان لا كسرَ فيهما، فإمّا
+     * أن يُتمَّه على صفحةٍ كاملةٍ — **فيضيع النقصُ وتسبق الخطةُ
+     * صاحبَها** — أو يَدَعه معلَّقاً.
+     *
+     * وهذا بابُه: يُكتَب ما نُفِّذ أنصافاً، فيُحسَب موضعُ الوقوف من
+     * **بداية مقرَّره** لا من أوّل الصفحة، ويُقصَر المدى عليه. ثمّ
+     * تتولّى إعادةُ التوزيع ترحيلَ الباقي إلى ما بعده.
+     *
+     * **ولا يُقبَل أكثرُ من المقرَّر**: من سمّع زيادةً فبابُه تحريرُ
+     * المدى — وهو قائم. وهذا الحقلُ لِما نُفِّذ **من** مقرَّره.
+     *
+     * وصفرٌ مقبول: حضر ولم يُسمِّع شيئاً، فتعود مادّتُه كلُّها.
+     */
+    if (b.donePages !== undefined) {
+      const assigned = Number(item.pages) || 0;
+      const d = Number(b.donePages);
+      if (!Number.isFinite(d) || d < 0 || Math.round(d * 2) !== d * 2) {
+        return res.status(400).json({
+          success: false,
+          message: 'المنفَّذ يُكتب صفحاتٍ أو أنصافاً — ٠٫٥ أو ١ أو ١٫٥'
+        });
+      }
+      if (assigned > 0 && d > assigned) {
+        return res.status(400).json({
+          success: false,
+          message: `المنفَّذ أكثرُ من المقرَّر (${assigned}) — حرِّر المدى إن سمّع زيادة`
+        });
+      }
+
+      const startPage = item.newFromPage || item.fromPage;
+      const startHalf = item.newFromHalf ?? item.fromHalf ?? 0;
+      const halves = Math.round(d * 2);
+      item.pages = d;
+      if (halves > 0) {
+        const end = halfOrd(startPage, startHalf) + halves - 1;
+        item.fromPage = startPage;
+        item.fromHalf = startHalf;
+        item.toPage = pageOfOrd(end);
+        item.toHalf = halfOfOrd(end);
+        item.part = partOfPage(item.toPage);
+        if (item.type === 'new') {
+          item.newFromPage = startPage;
+          item.newFromHalf = startHalf;
+          item.newToPage = item.toPage;
+          item.newToHalf = item.toHalf;
+        }
+      }
+      item.units = halves;
+      item.edited = true;
+      if (item.status === 'pending') {
+        item.status = 'done';
+        item.doneAt = new Date();
+      }
+
+      // **ونصفٌ يُسجَّل يُصيِّر مكيالَ الجدول نصفاً — ويبقى.** انظر
+      // `hasHalfStep`: بلا ذلك يُقرأ النصفُ صفراً فيُعاد على الطالب
+      if (halves % 2 !== 0) {
+        const cfg = progress.config || {};
+        if (!hasHalfStep(cfg) || cfg.unitKind !== 'half') {
+          progress.config = { ...cfg, halfStep: true, unitKind: 'half' };
+          progress.markModified('config');
         }
       }
     }
@@ -1785,8 +1939,18 @@ exports.regenerate = async (req, res) => {
        * ويُقلَب في الوجهين: يصير أنصافاً أو آياتٍ إن فاضت، ويعود صفحاتٍ
        * إن كفت — فتفتيتُ الصفحة حيث لا حاجةَ إليه يُثقل البطاقة بلا
        * فائدة.
+       *
+       * **إلّا جدولاً سُجّل فيه نصف** — فمكيالُه النصفُ ولا يعود صفحة.
+       *
+       * فالاشتقاقُ أعلاه حكمٌ في القسمة ابتداءً («أتفيض اللقاءاتُ عن
+       * الصفحات؟»)، ولا يعلم أنّ طالباً وقف في منتصف صفحة. فلو أُعيد
+       * المكيالُ صفحةً لَقُرئ نصفُه صفراً — **فأُعيدت عليه صفحةٌ حفظ
+       * نصفَها**، ولا يُرى ذلك خطأً: مقرَّرٌ تامُّ الصورة يبدأ قبل
+       * موضعه بنصف.
        */
-      const kind = unitKindOf(cfg.splitBy, cfg.meetings, cfg.pages);
+      const kind = hasHalfStep(cfg)
+        ? 'half'
+        : unitKindOf(cfg.splitBy, cfg.meetings, cfg.pages);
       if (kind === 'page') delete cfg.unitKind;
       else cfg.unitKind = kind;
 

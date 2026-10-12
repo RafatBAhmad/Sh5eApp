@@ -571,6 +571,17 @@ class StudyPlanProvider with ChangeNotifier {
     int index, {
     int? fromPage,
     int? toPage,
+    /// موضعُ النصف في طرفَي المدى — ٠ أعلى الصفحة و١ أسفلها
+    int? fromHalf,
+    int? toHalf,
+    /// يُرجِع المقرَّرَ صفحاتٍ كاملةً — ويُرسَل صريحاً لا بالإسقاط
+    bool clearHalves = false,
+    /// **ما حفظه الطالبُ فعلاً** — صفحاتٍ أو أنصافاً (٠٫٥).
+    ///
+    /// وهو غيرُ المدى: المدى ما قُرِّر، وهذا ما نُفِّذ منه. فمن قُرِّرت
+    /// له صفحةٌ فحفظ نصفَها يُكتَب ٠٫٥، ويُرحَّل النصفُ الباقي إلى
+    /// اللقاء الذي يليه — فيبدأ من أسفل الصفحة لا من أعلاها.
+    num? donePages,
     String? status,
     num? score,
     bool clearScore = false,
@@ -583,6 +594,15 @@ class StudyPlanProvider with ChangeNotifier {
           {
             if (fromPage != null) 'fromPage': fromPage,
             if (toPage != null) 'toPage': toPage,
+            // والمحوُ يُرسل صريحاً كما تُرسل العلامة: حذفُ المفتاح يعني
+            // «لا تمسّها»، فلو أُسقِط لَبقي المقرَّرُ نصفاً لا يُمحى
+            if (clearHalves) ...{'fromHalf': null, 'toHalf': null}
+            else ...{
+              if (fromHalf != null) 'fromHalf': fromHalf,
+              if (toHalf != null) 'toHalf': toHalf,
+            },
+            // وصفرٌ قيمةٌ لا فراغ: حضر ولم يُسمِّع شيئاً
+            if (donePages != null) 'donePages': donePages,
             if (status != null) 'status': status,
             // المحو يُرسل صراحةً: حذفُ المفتاح يعني «لا تمسّها»
             if (clearScore) 'score': null else if (score != null) 'score': score,
