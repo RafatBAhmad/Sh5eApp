@@ -10,6 +10,12 @@ on:
     #   - "src/**/*.js"
     #   - "src/**/*.jsx"
 
+# والمراجعةُ المتجاوَزةُ تُلغى كما يُلغى الفحص: مراجعةُ إيداعٍ نسخه
+# الذي بعده لا تُقرأ — انظر العلّة في `ci.yml`
+concurrency:
+  group: claude-review-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   claude-review:
     # Optional: Filter by PR author

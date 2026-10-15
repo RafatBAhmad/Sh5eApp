@@ -6,6 +6,23 @@ on:
   pull_request:
     branches: [main]
 
+# **والشوطُ المتجاوَزُ يُلغى، ولا يُترَك يحترق إلى آخره.**
+#
+# فكلُّ دفعةٍ إلى فرعِ طلبٍ تبدأ شوطاً جديداً، وكان السابقُ يمضي إلى
+# آخره — فيُنفَق أربعٌ وعشرون دقيقةً محسوبةً على نتيجةٍ **لا ينظر إليها
+# أحد**: قد سبقها ما نسخها.
+#
+# وقِيست في أيلول: ١٠٦ من ٢٢٤ شوطاً (٤٧٪) تجاوزَها دفعٌ لاحقٌ على الفرع
+# نفسِه ≈ ٢٥٤٤ دقيقةً ضاعت. وهي في `build-apk` و`build-aab`
+# و`release-*` من قبلُ — وسقطت من ههنا ومن `claude-code-review`، وهما
+# اللذان يُشغَّلان في كلّ دفعة.
+#
+# **و`main` لا تُلغى**: مجموعةُ الإلغاء بالمرجع، فدفعتان إلى `main`
+# فرعُهما واحد — ولا يُترَك إيداعٌ مدموجٌ بلا فحصٍ لأنّ الذي بعده نسخه.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   backend:
     name: Backend (Node.js)
@@ -21,6 +38,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          # و`package-lock.json` مُهمَلٌ في `backend/.gitignore` فليس في
+          # المستودع: لو فُتِّشت الذاكرةُ به لَما تحلّل مسارٌ أصلاً —
+          # «Some specified paths were not resolved» — ولَسقطت الوظيفة.
+          # ولذلك `npm install` لا `npm ci`: الثاني يقتضي قيداً لا وجودَ له.
           cache-dependency-path: backend/package.json
 
       - name: Install dependencies
@@ -39,9 +60,58 @@ jobs:
           path: backend/coverage/lcov-report
           retention-days: 7
 
+  # **وأيُّ الشِّقَّين مُسَّ؟** — فلا يُبنى التطبيقُ لتعديلٍ في الخادم.
+  #
+  # وقِيس في أيلول: أكثرُ إيداعات الطلبات خادمٌ محضٌ، ووظيفةُ التطبيق
+  # تُشغَّل لها كاملةً. وهي وظيفةٌ خفيفةٌ تردّ الجوابَ في ثوانٍ، فثمنُها
+  # دقيقةٌ واحدةٌ تُجنّب خمساً أو خمسَ عشرة.
+  changes:
+    name: ما الذي مُسّ
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    outputs:
+      mobile: ${{ steps.filter.outputs.mobile }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # يُقارَن بأصلِ الفرع، فيُحتاج تاريخُه لا رأسُه وحدَه
+          fetch-depth: 0
+      - id: filter
+        env:
+          BASE: ${{ github.event_name == 'pull_request'
+            && github.event.pull_request.base.sha || '' }}
+        run: |
+          set -euo pipefail
+          # **والدفعُ إلى main يُبنى أبداً**: لا أصلَ يُقارَن به، ولا
+          # يُترَك إيداعٌ مدموجٌ بلا بناءٍ لأنّ ملفّاته لم تُقرأ
+          if [ -z "$BASE" ]; then
+            echo "mobile=true" >> "$GITHUB_OUTPUT"
+            echo "دفعٌ إلى main — يُبنى التطبيقُ على كلّ حال"
+            exit 0
+          fi
+          files=$(git diff --name-only "$BASE"...HEAD)
+          echo "$files"
+          # وقالبُ الفحص نفسُه يمسّ الشِّقَّين، فتبديلُه يُشغّل الاثنين
+          if printf '%s\n' "$files" \
+             | grep -qE '^(mobile/|\.github/workflows/ci\.yml$)'; then
+            echo "mobile=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "mobile=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # **والوظيفةُ تبقى تُبلِّغ وإن لم يكن لها عمل.**
+  #
+  # فلو تُخطِّيت بـ`if` على الوظيفة لَما أبلغت حالاً أصلاً — ولو كانت
+  # فحصاً مطلوباً في حماية الفرع لَبقي الطلبُ محجوزاً أبداً ينتظر حالاً
+  # لا يأتي. فتُتخطّى **خطواتُها** وتبقى هي: تُبلِّغ خضرةً في ثوانٍ.
   flutter:
     name: Flutter (Android)
     runs-on: ubuntu-latest
+    needs: changes
+    env:
+      MOBILE: ${{ needs.changes.outputs.mobile }}
     defaults:
       run:
         working-directory: mobile
@@ -57,6 +127,7 @@ jobs:
       #
       # وكلٌّ بـ`|| true`: مسارٌ غاب في صورةٍ جديدة للمُشغِّل لا يُسقط بناءً.
       - name: تفريغ مساحة القرص
+        if: env.MOBILE == 'true'
         working-directory: .
         run: |
           echo "قبل:" && df -h / | tail -1
@@ -70,22 +141,27 @@ jobs:
           echo "بعد:" && df -h / | tail -1
 
       - uses: actions/setup-java@v4
+        if: env.MOBILE == 'true'
         with:
           distribution: temurin
           java-version: 17
 
       - uses: subosito/flutter-action@v2
+        if: env.MOBILE == 'true'
         with:
           channel: stable
           cache: true
 
       - name: Install dependencies
+        if: env.MOBILE == 'true'
         run: flutter pub get
 
       - name: Analyze code
+        if: env.MOBILE == 'true'
         run: flutter analyze --no-fatal-infos
 
       - name: Run tests
+        if: env.MOBILE == 'true'
         run: |
           if [ -d test ] && [ -n "$(ls -A test 2>/dev/null)" ]; then
             flutter test
@@ -93,10 +169,21 @@ jobs:
             echo "No tests yet — skipping"
           fi
 
+      # **والبناءُ عند الدمج لا عند كلّ إيداع.**
+      #
+      # فهو عشرُ دقائقَ من أربعَ عشرة — والتحليلُ والفحوصُ اللذان
+      # يكشفان العطبَ أقلُّ من دقيقة. وملفُّه لا يُنزَّل في طلبٍ عاديّ،
+      # ولمن أراده قالبان عند الطلب (`Build APK` و`Build AAB`).
+      #
+      # **وإشارةُ «أيُبنى فعلاً؟» لا تسقط**: تبقى على كلّ دفعٍ إلى
+      # `main` — أي على كلّ دمج. فعطبٌ يكسر البناءَ ولا يكسر التحليلَ
+      # يُرى ساعةَ الدمج، لا ساعةَ الإصدار.
       - name: Build debug APK
+        if: env.MOBILE == 'true' && github.event_name == 'push'
         run: flutter build apk --debug
 
       - name: Upload APK artifact
+        if: env.MOBILE == 'true' && github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
