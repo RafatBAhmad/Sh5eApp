@@ -2,12 +2,14 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const User = require('../models/User');
 const OTP = require('../models/OTP');
+const OtpRequest = require('../models/OtpRequest');
 const RefreshToken = require('../models/RefreshToken');
 const TrustedDevice = require('../models/TrustedDevice');
 const Press = require('../models/Press');
 const Institute = require('../models/Institute');
 const { deleteAccount: deleteAccountData } = require('../services/accountDeletion');
 const { sendSMS } = require('../utils/sms');
+const { throttleState, limitsFromEnv } = require('../utils/otpThrottle');
 const { isPlatformAdmin } = require('../utils/platformAdmin');
 const { validateArabicFullName } = require('../utils/arabicName');
 const { syncGeneralRoomAsync } = require('../services/chatRooms');
@@ -344,6 +346,61 @@ exports.requestOTP = async (req, res) => {
       }
     }
 
+    // النيّةُ نصٌّ من العميل، فتُقصّ قبل أن تُكتَب في السجلّ
+    const loggedIntent = String(intent || '').slice(0, 32);
+    const ip = req.ip || '';
+
+    // **وسقفٌ على الرقمِ لا على العنوان وحدَه.** فحدُّ `otpLimiter`
+    // على الـIP، والرقمُ نفسُه كان بلا سقف: عشرةُ عناوينَ تُرسل خمسين
+    // رسالةً إلى شخصٍ واحد — إزعاجاً له وفاتورةً على الدار.
+    const limits = limitsFromEnv();
+    const now = Date.now();
+    const windowStart = new Date(now - limits.windowMs);
+
+    const [lastSent, sentInWindow] = await Promise.all([
+      OtpRequest.findOne({ phoneNumber, sent: true }).sort({ createdAt: -1 }),
+      OtpRequest.countDocuments({
+        phoneNumber,
+        sent: true,
+        createdAt: { $gte: windowStart }
+      })
+    ]);
+
+    const verdict = throttleState({
+      now,
+      lastSentAt: lastSent ? new Date(lastSent.createdAt).getTime() : null,
+      sentInWindow,
+      ...limits
+    });
+
+    if (!verdict.allowed) {
+      // **والمردودُ يُكتَب كالمقبول**: محاولةٌ مكبوحةٌ هي أوّلُ ما
+      // يُنظَر فيه عند شكوى «رمزٌ لم أطلبه»
+      await OtpRequest.create({
+        phoneNumber,
+        ip,
+        intent: loggedIntent,
+        sent: false,
+        blockedReason: verdict.reason
+      });
+      logger.warn('OTP request throttled', {
+        phoneNumber,
+        ip,
+        intent: loggedIntent,
+        reason: verdict.reason
+      });
+      res.set('Retry-After', String(verdict.retryAfterSeconds));
+      return res.status(429).json({
+        success: false,
+        code: 'OTP_THROTTLED',
+        message:
+          verdict.reason === 'cooldown'
+            ? 'أُرسل رمزٌ قبل قليل — انتظر دقيقةً ثم أعد المحاولة'
+            : 'تجاوزتَ عدد الرموز المسموح بها لهذا الرقم، حاول بعد ساعة',
+        retryAfterSeconds: verdict.retryAfterSeconds
+      });
+    }
+
     const otp = generateOTP();
 
     // Delete any existing OTPs for this phone number
@@ -353,14 +410,28 @@ exports.requestOTP = async (req, res) => {
     await OTP.createForPhone(phoneNumber, otp);
 
     // Send SMS
+    let sent = false;
     if (process.env.NODE_ENV === 'production') {
       await sendSMS(phoneNumber, `رمز التحقق لتطبيق شيخي: ${otp}`);
+      // **ولا يُعَدّ إلّا ما مضى**: لو رمت البوّابةُ خطأً لم تُرسَل
+      // رسالةٌ ولم تُحسَب فاتورةٌ، فلا يُقيَّد صاحبُ الرقم بها
+      sent = true;
     } else {
       // For local development only — the plain OTP is never logged in production
       console.log(`[DEV ONLY] OTP for ${phoneNumber}: ${otp}`);
     }
 
-    logger.info(`OTP requested for ${phoneNumber}`);
+    await OtpRequest.create({
+      phoneNumber,
+      ip,
+      intent: loggedIntent,
+      sent,
+      blockedReason: null
+    });
+
+    // **والعنوانُ والنيّةُ في السطر**: كان «OTP requested for <الرقم>»
+    // وحدَه، فلمّا سُئل «من طلبه؟» لم يكن في السجلّ جواب
+    logger.info('OTP requested', { phoneNumber, ip, intent: loggedIntent, sent });
 
     res.status(200).json({
       success: true,
