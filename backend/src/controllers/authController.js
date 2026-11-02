@@ -9,6 +9,11 @@ const Institute = require('../models/Institute');
 const { deleteAccount: deleteAccountData } = require('../services/accountDeletion');
 const { sendSMS } = require('../utils/sms');
 const { isPlatformAdmin } = require('../utils/platformAdmin');
+const {
+  joinRejection,
+  JOIN_MESSAGES,
+  JOIN_STATUS
+} = require('../utils/instituteJoinGate');
 const { validateArabicFullName } = require('../utils/arabicName');
 const { syncGeneralRoomAsync } = require('../services/chatRooms');
 const logger = require('../utils/logger');
@@ -434,8 +439,15 @@ exports.login = async (req, res) => {
 // كل مستخدم جديد يُسجَّل بدور student، وتُعيَّن الأدوار الأخرى من إدارة الدار.
 /**
  * يحلّ رمز دعوة الدار إن أُرسل.
- * @returns {Promise<null|false|Object>} null بلا رمز، false إن كان غير صالح،
- *          وإلا وثيقة الدار.
+ *
+ * **وكان يفحص الصلاحيةَ وحدَها**: لا إغلاقَ التسجيل ولا موافقةَ
+ * الإدارة. فمن أغلق التسجيلَ في داره منع القديمَ (`joinInstitute`
+ * يفحصه) ولم يمنع الجديد — يُنشئ حساباً بالرمز نفسِه فيدخل.
+ * **والإغلاقُ الذي يُتجاوَز أسوأُ من عدمه**: صاحبُ الدار يحسب بابَه
+ * مغلقاً وهو مفتوح. فصار الشرطُ من `instituteJoinGate` كالمسار الآخر.
+ *
+ * @returns {Promise<null|{rejection: string}|Object>} null بلا رمز،
+ *          و`{rejection}` إن مُنع، وإلا وثيقة الدار.
  */
 const resolveInviteCode = async (code) => {
   if (!code) return null;
@@ -443,8 +455,8 @@ const resolveInviteCode = async (code) => {
     inviteCode: String(code).toUpperCase().trim(),
     isActive: true
   });
-  if (!institute || !institute.isInviteCodeValid()) return false;
-  return institute;
+  const rejection = joinRejection(institute);
+  return rejection ? { rejection } : institute;
 };
 
 exports.verifyOTP = async (req, res) => {
@@ -509,10 +521,13 @@ exports.verifyOTP = async (req, res) => {
     // واحدة، فردُّ الطلب لأجل دعوةٍ خاطئة بعد تعليمه مستهلَكاً كان يحرق
     // رمزاً سليماً ويُلزم صاحبه بطلب رمزٍ جديد بلا ذنب.
     const invited = await resolveInviteCode(instituteInviteCode);
-    if (invited === false) {
-      return res.status(400).json({
+    if (invited && invited.rejection) {
+      // ويُقال سببُه بعينه: «مغلق» غيرُ «منتهٍ» غيرُ «غير صحيح»، ومن
+      // رُدّ بسببٍ واحدٍ لثلاثةٍ لا يدري أيَطلب رمزاً أم يكلّم الدار
+      return res.status(JOIN_STATUS[invited.rejection]).json({
         success: false,
-        message: 'رمز الدعوة غير صحيح أو منتهي الصلاحية'
+        code: `INVITE_${invited.rejection.toUpperCase()}`,
+        message: JOIN_MESSAGES[invited.rejection]
       });
     }
 

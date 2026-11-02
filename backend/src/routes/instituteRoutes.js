@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { body } = require('express-validator');
+const rateLimit = require('express-rate-limit');
 const validate = require('../middlewares/validate');
 const {
   createInstitute,
@@ -22,7 +23,28 @@ const { getMySubscription } = require('../controllers/subscriptionController');
 const { protect, authorize, requireInstitute } = require('../middlewares/auth');
 
 // Public route: preview an institute before joining
-router.get('/invite/:code', getInstituteByInviteCode);
+//
+// **وهو البابُ الوحيدُ الذي يُجيب عن رمزٍ بلا توثيق**: يقول لمن سأل
+// أصحيحٌ هو أم لا، ويُعطيه اسمَ الدار. فمن أراد أن يتحسّس رمزاً
+// فمن ههنا — ولا حدَّ عليه إلّا الحدُّ العامّ (٣٠٠ كلَّ ربع ساعة)،
+// وهو موضوعٌ لحركةِ تطبيقٍ لا لتحسُّسٍ متتابع.
+//
+// والفحصُ قبل الانضمام حاجةٌ حقيقية — يرى اسمَ الدار قبل أن يدخلها —
+// فلا يُغلق البابُ، ولكن يُضيَّق على قدر الحاجة: اثنتا عشرة محاولةً
+// في ربع ساعة تكفي من يُصحّح طبعةَ إصبع، ولا تكفي من يَمسح.
+const invitePreviewLimiter = rateLimit({
+  windowMs: parseInt(process.env.INVITE_PREVIEW_WINDOW_MS, 10) || 15 * 60 * 1000,
+  max: parseInt(process.env.INVITE_PREVIEW_MAX, 10) || 12,
+  message: {
+    success: false,
+    message: 'تم تجاوز عدد المحاولات المسموحة، يرجى المحاولة لاحقاً'
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'test'
+});
+
+router.get('/invite/:code', invitePreviewLimiter, getInstituteByInviteCode);
 
 // Protected routes
 router.use(protect);

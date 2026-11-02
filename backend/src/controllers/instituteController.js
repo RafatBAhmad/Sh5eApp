@@ -5,6 +5,11 @@ const logger = require('../utils/logger');
 const { syncGeneralRoomAsync } = require('../services/chatRooms');
 const { notify } = require('../utils/notify');
 const { findPlatformAdminIds } = require('../utils/platformAdmin');
+const {
+  joinRejection,
+  JOIN_MESSAGES,
+  JOIN_STATUS
+} = require('../utils/instituteJoinGate');
 
 // Generate unique invite code
 const generateInviteCode = () => {
@@ -171,24 +176,13 @@ exports.joinInstitute = async (req, res) => {
       isActive: true
     });
 
-    if (!institute) {
-      return res.status(404).json({
+    // **والشرطُ من موضعٍ واحد** — انظر العلّة في `instituteJoinGate`:
+    // كان مكتوباً ههنا وفي `resolveInviteCode`، فافترقا وسقط الإغلاق
+    const rejection = joinRejection(institute);
+    if (rejection) {
+      return res.status(JOIN_STATUS[rejection]).json({
         success: false,
-        message: 'رمز الدعوة غير صحيح'
-      });
-    }
-
-    if (!institute.isInviteCodeValid()) {
-      return res.status(400).json({
-        success: false,
-        message: 'انتهت صلاحية رمز الدعوة — اطلب من إدارة الدار رمزاً جديداً'
-      });
-    }
-
-    if (!institute.settings.allowStudentRegistration) {
-      return res.status(403).json({
-        success: false,
-        message: 'التسجيل في هذه الدار مغلق حالياً'
+        message: JOIN_MESSAGES[rejection]
       });
     }
 
@@ -317,13 +311,25 @@ exports.getMyInstitute = async (req, res) => {
       });
     }
 
-    res.status(200).json({
-      success: true,
-      data: {
-        ...institute.toObject(),
-        inviteCodeValid: institute.isInviteCodeValid()
-      }
-    });
+    // **ورمزُ الدعوة لمن يملك أن يدعوَ وحدَه.**
+    //
+    // كان `toObject()` يُفرَد كلُّه، فيصل `inviteCode` إلى كلّ عضوٍ —
+    // وفيهم الطالب. والتطبيقُ يُخفيه في الشاشة (`profile_tab` يشترط
+    // `manages`) **وذلك إخفاءٌ في الواجهة لا منعٌ في الخادم**: الرمزُ
+    // في جسم الردّ يراه من نظر فيه، فينشره من شاء على من شاء.
+    //
+    // وشرطُ الرؤية هو شرطُ التوليد نفسُه (`regenerate-invite`
+    // لـ`super_admin` و`admin`) — فلا يُرى ما لا يُملَك تبديلُه.
+    const manages = ['super_admin', 'admin'].includes(req.user.role);
+    const data = institute.toObject();
+    if (manages) {
+      data.inviteCodeValid = institute.isInviteCodeValid();
+    } else {
+      delete data.inviteCode;
+      delete data.inviteCodeExpiresAt;
+    }
+
+    res.status(200).json({ success: true, data });
   } catch (error) {
     logger.error('Error in getMyInstitute:', { error: error.message });
     res.status(500).json({
