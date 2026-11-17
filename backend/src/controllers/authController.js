@@ -11,6 +11,10 @@ const { deleteAccount: deleteAccountData } = require('../services/accountDeletio
 const { sendSMS } = require('../utils/sms');
 const { throttleState, limitsFromEnv } = require('../utils/otpThrottle');
 const { isPlatformAdmin } = require('../utils/platformAdmin');
+const {
+  joinRejection,
+  JOIN_MESSAGES
+} = require('../utils/instituteJoinGate');
 const { validateArabicFullName } = require('../utils/arabicName');
 const { syncGeneralRoomAsync } = require('../services/chatRooms');
 const logger = require('../utils/logger');
@@ -505,8 +509,15 @@ exports.login = async (req, res) => {
 // كل مستخدم جديد يُسجَّل بدور student، وتُعيَّن الأدوار الأخرى من إدارة الدار.
 /**
  * يحلّ رمز دعوة الدار إن أُرسل.
- * @returns {Promise<null|false|Object>} null بلا رمز، false إن كان غير صالح،
- *          وإلا وثيقة الدار.
+ *
+ * **وكان يفحص الصلاحيةَ وحدَها**: لا إغلاقَ التسجيل ولا موافقةَ
+ * الإدارة. فمن أغلق التسجيلَ في داره منع القديمَ (`joinInstitute`
+ * يفحصه) ولم يمنع الجديد — يُنشئ حساباً بالرمز نفسِه فيدخل.
+ * **والإغلاقُ الذي يُتجاوَز أسوأُ من عدمه**: صاحبُ الدار يحسب بابَه
+ * مغلقاً وهو مفتوح. فصار الشرطُ من `instituteJoinGate` كالمسار الآخر.
+ *
+ * @returns {Promise<null|{rejection: string}|Object>} null بلا رمز،
+ *          و`{rejection}` إن مُنع، وإلا وثيقة الدار.
  */
 const resolveInviteCode = async (code) => {
   if (!code) return null;
@@ -514,8 +525,8 @@ const resolveInviteCode = async (code) => {
     inviteCode: String(code).toUpperCase().trim(),
     isActive: true
   });
-  if (!institute || !institute.isInviteCodeValid()) return false;
-  return institute;
+  const rejection = joinRejection(institute);
+  return rejection ? { rejection } : institute;
 };
 
 exports.verifyOTP = async (req, res) => {
@@ -580,10 +591,26 @@ exports.verifyOTP = async (req, res) => {
     // واحدة، فردُّ الطلب لأجل دعوةٍ خاطئة بعد تعليمه مستهلَكاً كان يحرق
     // رمزاً سليماً ويُلزم صاحبه بطلب رمزٍ جديد بلا ذنب.
     const invited = await resolveInviteCode(instituteInviteCode);
-    if (invited === false) {
-      return res.status(400).json({
+    if (invited && invited.rejection) {
+      /**
+       * **والحارسُ يقول السببَ، وهذا المسارُ يختار رمزَ حالته.**
+       *
+       * فـ`JOIN_STATUS` عقدُ `joinInstitute`: ٤٠٤ لرمزٍ لا دارَ له.
+       * وهذا المسارُ كان يردّ ٤٠٠ لكلّ رمزٍ لا يصحّ، فلمّا وُحِّدت
+       * الرموزُ تبدّل عقدُه — **وكشفه `chatDirectory`** (٤٠٤ مكان
+       * ٤٠٠). وتبديلُ عقدٍ قائمٍ بلا داعٍ يكسر عملاءَ لا نراهم.
+       *
+       * فالسببُ مشتركٌ والرمزُ لكلِّ بابٍ كما كان: ما لا يصحّ من
+       * الرمز ٤٠٠، وما يصحّ ويُمنَع ٤٠٣. ويُقال سببُه بعينه، فمن
+       * رُدّ بواحدٍ لأربعةٍ لا يدري أيَطلب رمزاً أم يكلّم الدار.
+       */
+      const status = ['invalid', 'expired'].includes(invited.rejection)
+        ? 400
+        : 403;
+      return res.status(status).json({
         success: false,
-        message: 'رمز الدعوة غير صحيح أو منتهي الصلاحية'
+        code: `INVITE_${invited.rejection.toUpperCase()}`,
+        message: JOIN_MESSAGES[invited.rejection]
       });
     }
 
