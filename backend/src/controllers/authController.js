@@ -11,8 +11,7 @@ const { sendSMS } = require('../utils/sms');
 const { isPlatformAdmin } = require('../utils/platformAdmin');
 const {
   joinRejection,
-  JOIN_MESSAGES,
-  JOIN_STATUS
+  JOIN_MESSAGES
 } = require('../utils/instituteJoinGate');
 const { validateArabicFullName } = require('../utils/arabicName');
 const { syncGeneralRoomAsync } = require('../services/chatRooms');
@@ -522,9 +521,22 @@ exports.verifyOTP = async (req, res) => {
     // رمزاً سليماً ويُلزم صاحبه بطلب رمزٍ جديد بلا ذنب.
     const invited = await resolveInviteCode(instituteInviteCode);
     if (invited && invited.rejection) {
-      // ويُقال سببُه بعينه: «مغلق» غيرُ «منتهٍ» غيرُ «غير صحيح»، ومن
-      // رُدّ بسببٍ واحدٍ لثلاثةٍ لا يدري أيَطلب رمزاً أم يكلّم الدار
-      return res.status(JOIN_STATUS[invited.rejection]).json({
+      /**
+       * **والحارسُ يقول السببَ، وهذا المسارُ يختار رمزَ حالته.**
+       *
+       * فـ`JOIN_STATUS` عقدُ `joinInstitute`: ٤٠٤ لرمزٍ لا دارَ له.
+       * وهذا المسارُ كان يردّ ٤٠٠ لكلّ رمزٍ لا يصحّ، فلمّا وُحِّدت
+       * الرموزُ تبدّل عقدُه — **وكشفه `chatDirectory`** (٤٠٤ مكان
+       * ٤٠٠). وتبديلُ عقدٍ قائمٍ بلا داعٍ يكسر عملاءَ لا نراهم.
+       *
+       * فالسببُ مشتركٌ والرمزُ لكلِّ بابٍ كما كان: ما لا يصحّ من
+       * الرمز ٤٠٠، وما يصحّ ويُمنَع ٤٠٣. ويُقال سببُه بعينه، فمن
+       * رُدّ بواحدٍ لأربعةٍ لا يدري أيَطلب رمزاً أم يكلّم الدار.
+       */
+      const status = ['invalid', 'expired'].includes(invited.rejection)
+        ? 400
+        : 403;
+      return res.status(status).json({
         success: false,
         code: `INVITE_${invited.rejection.toUpperCase()}`,
         message: JOIN_MESSAGES[invited.rejection]

@@ -32,6 +32,13 @@ describe('ما يُقبَل', () => {
     expect(joinRejection(dar({ approvalStatus: '' }))).toBeNull();
   });
 
+  it('**ودارٌ منتظِرةُ الموافقةِ يُنضَمّ إليها** — والمنعُ كان يكسر مساراً', () => {
+    // الدارُ تُنشَأ `pending` بالضرورة، فمن أنشأ داراً ثانيةً لم يستطع
+    // أحدٌ أن ينضمّ إليها. **ولا يُكسَب بالمنع شيء**: `requireInstitute`
+    // يحجبها عن كلّ مسارٍ أصلاً
+    expect(joinRejection(dar({ approvalStatus: 'pending' }))).toBeNull();
+  });
+
   it('**وغيابُ `settings` لا يُقرأ إغلاقاً**', () => {
     // وثيقةٌ ناقصةٌ تُقفل داراً لم تُغلِق — والافتراضُ في النموذج فتحٌ
     expect(joinRejection(dar({ settings: undefined }))).toBeNull();
@@ -77,9 +84,8 @@ describe('ما يُردّ', () => {
     ).toBe('expired');
   });
 
-  it('دارٌ لم تُوافِق عليها الإدارةُ بعد', () => {
-    expect(joinRejection(dar({ approvalStatus: 'pending' }))).toBe('unapproved');
-    expect(joinRejection(dar({ approvalStatus: 'rejected' }))).toBe('unapproved');
+  it('**ودارٌ رُدَّ طلبُها لا تُستأنَف بضمّ أعضاء**', () => {
+    expect(joinRejection(dar({ approvalStatus: 'rejected' }))).toBe('rejected');
   });
 
   it('**وبابُ التسجيل مغلق** — وهي الثغرةُ التي كانت تُتجاوَز', () => {
@@ -105,7 +111,7 @@ describe('ترتيبُ الأسباب', () => {
 
 describe('الرسائلُ والحالات', () => {
   it('لكلِّ سببٍ رسالتُه وحالتُه', () => {
-    for (const reason of ['invalid', 'expired', 'unapproved', 'closed']) {
+    for (const reason of ['invalid', 'expired', 'rejected', 'closed']) {
       expect(typeof JOIN_MESSAGES[reason]).toBe('string');
       expect(JOIN_MESSAGES[reason].length).toBeGreaterThan(0);
       expect(JOIN_STATUS[reason]).toBeGreaterThanOrEqual(400);

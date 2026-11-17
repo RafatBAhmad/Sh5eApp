@@ -19,7 +19,7 @@
  * ما الذي يمنع الانضمامَ إلى هذه الدار؟
  *
  * @param {?object} institute وثيقةُ الدار (أو null إن لم تُوجد)
- * @returns {?string} 'invalid' | 'expired' | 'unapproved' | 'closed'، وnull إن لم يُمنع
+ * @returns {?string} 'invalid' | 'expired' | 'rejected' | 'closed'، وnull إن لم يُمنع
  */
 const joinRejection = (institute) => {
   if (!institute || institute.isActive === false) return 'invalid';
@@ -36,12 +36,24 @@ const joinRejection = (institute) => {
     return 'expired';
   }
 
-  // **والدارُ القديمةُ بلا قيمةٍ مقبولةٌ** — وهو عينُ تساهُل
-  // `requireInstitute`. ولو شُدِّد لَأُقفلت كلُّ دارٍ أُنشئت قبل
-  // بابِ الموافقة على أهلها، وهم لم يُذنبوا.
-  if (institute.approvalStatus && institute.approvalStatus !== 'approved') {
-    return 'unapproved';
-  }
+  /**
+   * **والمرفوضةُ وحدَها تُمنَع، لا المنتظِرة.**
+   *
+   * كنتُ منعتُ `pending` أيضاً، فكسر ذلك مسارَ الدور المتعدّدة:
+   * الدارُ تُنشَأ `pending` بالضرورة، فمن أنشأ داراً ثانيةً لم يستطع
+   * أحدٌ أن ينضمّ إليها حتى تُوافِق الإدارة — وفحصُ `membership`
+   * كشفه (٤٠٣ مكان ٢٠٠).
+   *
+   * **ولا يُكسَب بالمنع شيء**: `requireInstitute` يحجب الدارَ
+   * المنتظِرةَ عن كلّ مسارٍ أصلاً، فالمنضمُّ إليها يدخل باباً
+   * مسدوداً لا بابَ وصولٍ مفتوح. وكنتُ قلتُ ذلك عند التحقّق ثمّ
+   * بنيتُ على خلافه — والفحصُ أصدقُ منّي.
+   *
+   * وتبقى **المرفوضة**: دارٌ رُدَّ طلبُها فلا تُستأنَف بضمّ أعضاء.
+   * **والدارُ القديمةُ بلا قيمةٍ مقبولةٌ** — تساهُلُ `requireInstitute`
+   * نفسُه، وبدونه تُقفل كلُّ دارٍ أُنشئت قبل باب الموافقة على أهلها.
+   */
+  if (institute.approvalStatus === 'rejected') return 'rejected';
 
   // `settings` له افتراضٌ في النموذج، ويُحتاط لوثيقةٍ ناقصة:
   // **والغيابُ لا يُقرأ إغلاقاً** فتُقفل دارٌ لم تُغلِق
@@ -55,7 +67,7 @@ const joinRejection = (institute) => {
 const JOIN_MESSAGES = {
   invalid: 'رمز الدعوة غير صحيح',
   expired: 'انتهت صلاحية رمز الدعوة — اطلب من إدارة الدار رمزاً جديداً',
-  unapproved: 'هذه الدار بانتظار موافقة إدارة التطبيق — لا يمكن الانضمام إليها بعد',
+  rejected: 'رُفض طلبُ هذه الدار من إدارة التطبيق — لا يمكن الانضمام إليها',
   closed: 'التسجيل في هذه الدار مغلق حالياً'
 };
 
@@ -63,7 +75,7 @@ const JOIN_MESSAGES = {
 const JOIN_STATUS = {
   invalid: 404,
   expired: 400,
-  unapproved: 403,
+  rejected: 403,
   closed: 403
 };
 

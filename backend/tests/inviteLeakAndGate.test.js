@@ -110,10 +110,10 @@ describe('بابُ الانضمام يُنادي الحارسَ الواحد', (
     expect(User.findById).not.toHaveBeenCalled();
   });
 
-  it('**ويُردّ إن كانت الدارُ بانتظار الموافقة** — ولم يكن يُفحَص', async () => {
-    const res = await joinWith({ approvalStatus: 'pending' });
+  it('**ويُردّ إن كانت الدارُ مرفوضةً** — ولم يكن يُفحَص', async () => {
+    const res = await joinWith({ approvalStatus: 'rejected' });
     expect(res.status).toHaveBeenCalledWith(403);
-    expect(res.json.mock.calls[0][0].message).toContain('موافقة');
+    expect(res.json.mock.calls[0][0].message).toContain('رُفض');
   });
 
   it('ويُردّ ٤٠٠ لرمزٍ منتهٍ', async () => {
