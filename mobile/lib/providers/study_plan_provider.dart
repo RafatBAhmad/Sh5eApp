@@ -582,6 +582,16 @@ class StudyPlanProvider with ChangeNotifier {
     /// له صفحةٌ فحفظ نصفَها يُكتَب ٠٫٥، ويُرحَّل النصفُ الباقي إلى
     /// اللقاء الذي يليه — فيبدأ من أسفل الصفحة لا من أعلاها.
     num? donePages,
+
+    /// **ما حفظه الطالبُ فعلاً — بالآية.**
+    ///
+    /// وهو أخو `donePages` بمكيالٍ آخر: الصفحةُ فيها عشرُ آياتٍ وقد حفظ
+    /// ثمانياً، والنقصُ آيتان — قد تكونان سطراً وقد تكونان نصفَ صفحةٍ
+    /// أو أكثر، فلا يَصدُق فيهما مكيالُ النصف.
+    ///
+    /// والعددُ من **بداية مقرَّره** لا من أوّل الصفحة، ويُرحَّل الباقي
+    /// إلى اللقاء الذي يليه. وصفرٌ مقبول: حضر ولم يُسمِّع.
+    int? doneAyahs,
     String? status,
     num? score,
     bool clearScore = false,
@@ -603,6 +613,7 @@ class StudyPlanProvider with ChangeNotifier {
             },
             // وصفرٌ قيمةٌ لا فراغ: حضر ولم يُسمِّع شيئاً
             if (donePages != null) 'donePages': donePages,
+            if (doneAyahs != null) 'doneAyahs': doneAyahs,
             if (status != null) 'status': status,
             // المحو يُرسل صراحةً: حذفُ المفتاح يعني «لا تمسّها»
             if (clearScore) 'score': null else if (score != null) 'score': score,

@@ -471,6 +471,11 @@ function redistribute(items, cfg = {}) {
    * ضرباً. واشتقاقُه من طرفَي الصفحتين (`pageAyahs`) ممكن، غير أنّ أثر
    * الفرق محصورٌ في ترجيح أقرب ظهورٍ لصفحةٍ مكرّرة — ولم أبلغ صياغةً
    * يتبدّل فيها الترجيحُ فعلاً، فلا يُغيَّر ما لا يُشهَد له.
+   *
+   * **وقد جُرّب هذا ثانيةً** حين صار المكيالُ يتبدّل في منتصف الجدول،
+   * فظُنَّ أنّ الثغرةَ صارت عطباً — وليست. `startOrd` له استعمالٌ واحدٌ
+   * (`near` في `ordOf`)، وهو الترجيحُ المذكور. **والعطبُ كان في
+   * `coverOf`** وحدَها، فأُصلح هناك.
    */
   const unitsOf = (item) => {
     if (halfMode) {
@@ -524,7 +529,26 @@ function redistribute(items, cfg = {}) {
   // والتغطيةُ تُقرأ بالوحدة نفسِها التي يُقسَم بها: من قُسّم له بالآيات
   // تُقرأ آياتُه، وإلّا تُرجم موضعُه بصفحةٍ لا وجودَ لها في تسلسل الآيات
   const coverOf = (i) => {
-    if (ayahMode) return [i.newFromAyah || i.fromAyah, i.newToAyah || i.toAyah];
+    if (ayahMode) {
+      const a = i.newFromAyah || i.fromAyah;
+      const b = i.newToAyah || i.toAyah;
+      if (a && b) return [a, b];
+      /**
+       * **ولقاءٌ نُفِّذ بالصفحات يُغطّي آياتِ صفحاته.**
+       *
+       * وكان يُردّ `[undefined, undefined]` فيسقط من `doneRanges`
+       * كلَّه — أي **لا يُغطّي شيئاً**. وذلك مُحتمَلٌ ما دام المكيالُ
+       * يُختار مرّةً عند الإنشاء؛ فأمّا وقد صار يتبدّل في منتصف
+       * الجدول (يُسجَّل في لقاءٍ ثماني آياتٍ فيصير المكيالُ آيات)،
+       * فاللقاءاتُ الماضيةُ كلُّها تسقط من التغطية دفعةً واحدة —
+       * **فيُعاد على الطالب ما حفظه من أوّل الفصل**.
+       */
+      const from = i.newFromPage || i.fromPage;
+      const to = i.newToPage || i.toPage;
+      const head = pageAyahs(from);
+      const tail = pageAyahs(to);
+      return [head ? head.first : undefined, tail ? tail.last : undefined];
+    }
     // وبالأنصاف يُبنى المعرّفُ من الصفحة ونصفِها معاً: الصفحةُ وحدها
     // تصف نصفين، فتُرجَّح بينهما ترجيحاً لا معنى له
     if (halfMode) {

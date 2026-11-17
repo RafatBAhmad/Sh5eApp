@@ -1,5 +1,5 @@
 const { surahLabel, ayahLabel } = require('./surahs');
-const { surahAyahOf } = require('./ayahs');
+const { surahAyahOf, pageAyahs, pageOfAyah } = require('./ayahs');
 
 /**
  * وصفُ مقرَّر اللقاء — يُقرأ في بطاقة اللقاء وفي كشف الحضور سواءً.
@@ -69,6 +69,9 @@ const rangeOf = (item) => {
   const to = item.newToPage || item.toPage;
   const empty = !(Number(item.pages) > 0) && !(Number(item.units) > 0);
   if (!from || !to || empty) return '';
+  // ومن كُتب مداه بالآيات يُوصَف بها: «عبس ٩–١٠ ثمّ الصفحة ٥٨٣»
+  const byAyah = ayahRangeLabel(item);
+  if (byAyah) return byAyah;
   // ولا يُوصَف بالأنصاف إلّا من قُسّم بها — وعلامتُه أنّ طرفيه موسومان
   const halved = halfAt(item.newFromHalf, item.fromHalf) !== null
     && halfAt(item.newToHalf, item.toHalf) !== null;
@@ -93,6 +96,68 @@ const surahsOf = (item) => {
 };
 
 /**
+ * **المدى بالآيات، والصفحةُ التامّةُ تُقال صفحةً.**
+ *
+ * فمن حفظ ثماني آياتٍ من عشرٍ يصير مقرَّرُه القادم: الآيتان الباقيتان
+ * **ثمّ** الصفحة التالية. وهو مدىً متّصلٌ واحد — القرآنُ خطٌّ واحد —
+ * فلو وُصف بطرفيه لَقُرئ «عبس ٩ إلى النازعات ١٥»: صادقٌ، **ولا يُفهَم**.
+ * والشيخُ يقولها «آيتان ثمّ الصفحة ٥٨٣».
+ *
+ * فيُقسَم المدى ثلاثةَ أقسام: رأسٌ مكسورٌ (آياتٌ من صفحةٍ لم تكتمل)،
+ * وصفحاتٌ تامّةٌ في الوسط، وذيلٌ مكسور. ويُقال كلٌّ بلفظه، ويُسقَط
+ * ما لا وجودَ له.
+ *
+ * @returns {string} `''` إن لم يكن المدى بالآيات أو لم يصحّ
+ */
+const ayahRangeLabel = (item) => {
+  const from = item && (item.newFromAyah || item.fromAyah);
+  const to = item && (item.newToAyah || item.toAyah);
+  if (!from || !to || to < from) return '';
+
+  const firstPage = pageOfAyah(from);
+  const lastPage = pageOfAyah(to);
+  if (!firstPage || !lastPage) return '';
+
+  const headSpan = pageAyahs(firstPage);
+  const tailSpan = pageAyahs(lastPage);
+  if (!headSpan || !tailSpan) return '';
+
+  // صفحةٌ واحدةٌ تامّةٌ تُقال صفحةً، وناقصةٌ تُقال آياتِها
+  if (firstPage === lastPage) {
+    return from === headSpan.first && to === headSpan.last
+      ? `الصفحة ${firstPage}`
+      : ayahLabel(surahAyahOf(from), surahAyahOf(to));
+  }
+
+  const parts = [];
+  // الرأس: إن لم يبدأ من أوّل صفحته فهو آياتٌ منها
+  let wholeFrom = firstPage;
+  if (from > headSpan.first) {
+    parts.push(ayahLabel(surahAyahOf(from), surahAyahOf(headSpan.last)));
+    wholeFrom = firstPage + 1;
+  }
+  // الذيل: إن لم ينتهِ بآخر صفحته فهو آياتٌ منها
+  let wholeTo = lastPage;
+  let tail = '';
+  if (to < tailSpan.last) {
+    tail = ayahLabel(surahAyahOf(tailSpan.first), surahAyahOf(to));
+    wholeTo = lastPage - 1;
+  }
+  if (wholeTo >= wholeFrom) {
+    const pages = wholeFrom === wholeTo
+      ? `الصفحة ${wholeFrom}`
+      : `الصفحات ${wholeFrom}-${wholeTo}`;
+    // **والصفحةُ التامّةُ تُسمّى بسورتها** كما تُسمّى في سائر البطاقات —
+    // «الصفحة ٥٨٣» وحدها لا يعرف منها الشيخُ ما يُسمّعه حتى يفتح المصحف
+    const named = surahLabel(wholeFrom, wholeTo);
+    parts.push(named ? `${pages} (${named})` : pages);
+  }
+  if (tail) parts.push(tail);
+
+  return parts.filter(Boolean).join(' ثمّ ');
+};
+
+/**
  * الوصفُ بأجزائه في قراءةٍ واحدة: المدى، والسور، والمجموعُ بينهما.
  *
  * ومن أراد الاثنين معاً — كما يفعل كشفُ الحضور — أخذهما من هنا ولم
@@ -102,6 +167,9 @@ const surahsOf = (item) => {
 const labelParts = (item) => {
   const range = rangeOf(item);
   if (!range) return { range: '', surahs: '', label: '' };
+  // **ومدىً وُصف بالآيات يحمل أسماءَ سورِه في نفسه**، فلا يُذيَّل بها
+  // ثانيةً — وإلّا قُرئ «النبأ ١–٨ — النبأ ١–٨»
+  if (ayahRangeLabel(item)) return { range, surahs: '', label: range };
   const surahs = surahsOf(item);
   return { range, surahs, label: surahs ? `${range} — ${surahs}` : range };
 };

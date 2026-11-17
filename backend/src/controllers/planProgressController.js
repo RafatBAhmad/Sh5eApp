@@ -7,7 +7,7 @@ const User = require('../models/User');
 const Recitation = require('../models/Recitation');
 const logger = require('../utils/logger');
 const { canViewStudent } = require('../utils/studentScope');
-const { pageAyahs } = require('../utils/ayahs');
+const { pageAyahs, pageOfAyah } = require('../utils/ayahs');
 
 // وصفُ مقرَّر اللقاء — مشتركٌ مع كشف الحضور في `planLabel`، فلا يقول
 // أحدُهما «الصفحة ٥٤٢ — المجادلة» ويقول الآخرُ «الصفحة ٥٤٢»
@@ -214,7 +214,10 @@ const spanOf = (unit, from, to) => {
 const {
   buildMeetings,
   redistribute,
-  termSpan
+  termSpan,
+  // كسرُ الصفحة الذي تساويه آياتٌ بعينها — فتبقى «بقي كذا صفحة»
+  // صادقةً وإن سُجّل المنفَّذُ بالآيات
+  pagesOfAyahs
 } = require('../utils/planDistribution');
 // موضعُ الطالب في النازل يُقاس بالحساب نفسِه الذي يستعمله مسارُ السرد
 const { consecutiveFromLast } = require('../utils/sardPlan');
@@ -280,6 +283,49 @@ const halfOfOrd = (ord) => ord % 2;
  * تعديلٍ بعده **فذهب نصفُ الطالب تحت يده**.
  */
 const hasHalfStep = (cfg) => (cfg || {}).halfStep === true;
+
+/**
+ * **والآيةُ مكيالٌ لِما نُفِّذ كالنصف — وهي التي يفهمها الطالب.**
+ *
+ * شكا صاحبُ دارٍ أنّ «نصفَ صفحة» لا يُفهَم: الصفحةُ فيها عشرُ آياتٍ
+ * وقد حفظ ثمانياً، فالنقصُ آيتان — **وقد تكونان سطراً وقد تكونان
+ * نصفَ صفحةٍ أو أكثر**، فلا يُوصَف بالنصف ولا يستقيم. وإنّما يُقال:
+ * «حفظ من الآية كذا إلى كذا»، ويُرحَّل الباقي.
+ *
+ * وكتبتُ في `unitKindOf` أنّ الآيةَ «مكيالٌ لا يراه الطالبُ في مصحفه
+ * بحدٍّ ظاهر» — وهو صحيحٌ في **القسمة** ابتداءً، إذ يُفتَّت عليه
+ * المقرَّرُ بلا سببٍ يراه. وليس بصحيحٍ في **التسجيل**: ههنا الشيخُ هو
+ * الذي يقول الرقم، ورقمُ الآية مكتوبٌ في المصحف بين يدي الطالب.
+ *
+ * ووسمٌ ثابتٌ كأخيه `halfStep` وللعلّة نفسِها: `regenerate` تُعيد
+ * اشتقاقَ المكيال بعد كلّ تعديل، فلولا الوسمُ لَعاد الجدولُ صفحاتٍ
+ * فذهب موضعُ وقوف الطالب تحت يد شيخه.
+ */
+const hasAyahStep = (cfg) => (cfg || {}).ayahStep === true;
+
+/**
+ * أوّلُ آيةٍ في مقرَّر هذا اللقاء — أو `null` إن لم تُعرَف يقيناً.
+ *
+ * **ولا تُخمَّن**: مقرَّرٌ يبدأ من نصف صفحةٍ أسفلَ لا تُعرَف أوّلُ آيته،
+ * إذ عندنا حدودُ الصفحات بالآيات ولا حدودَ للأنصاف. فيُردّ `null`
+ * ويُقال لصاحبه بابُه، ولا يُقال له رقمٌ مكذوب.
+ */
+const startAyahOf = (item) => {
+  const written = item.newFromAyah || item.fromAyah;
+  if (written) return written;
+  if ((item.newFromHalf ?? item.fromHalf) === 1) return null;
+  const span = pageAyahs(item.newFromPage || item.fromPage);
+  return span ? span.first : null;
+};
+
+/** آخرُ آيةٍ في مقرَّره — و`null` إن لم تُعرَف، كالتي قبلها */
+const endAyahOf = (item) => {
+  const written = item.newToAyah || item.toAyah;
+  if (written) return written;
+  if ((item.newToHalf ?? item.toHalf) === 0) return null;
+  const span = pageAyahs(item.newToPage || item.toPage);
+  return span ? span.last : null;
+};
 
 /**
  * إعادةُ توزيع ما بقي على ما بقي — بعد كل تغيّرٍ في حال لقاء.
@@ -1193,6 +1239,22 @@ const cardSide = (progress, item) => ({
   fromAyah: item.fromAyah || null,
   toAyah: item.toAyah || null,
   /**
+   * **كم آيةً في مقرَّر هذا اللقاء** — ليُسجَّل المنفَّذُ منها بالآية.
+   *
+   * ويُحسَب ههنا لا في التطبيق: جدولُ حدود الصفحات بالآيات في الخادم،
+   * ولو نُقل إلى العميل لَصار جدولانِ يفترقان — ولو سُئل عنه في طلبٍ
+   * ثانٍ لَانتظر الشيخُ وهو في الدرس.
+   *
+   * و`null` لمقرَّرٍ يبدأ أو ينتهي بنصف صفحة: لا تُعرَف آياتُه يقيناً،
+   * فلا يُعرَض له بابُ الآيات أصلاً بدل أن يُفتَح ثمّ يُردّ.
+   */
+  assignedAyahs: (() => {
+    const a = startAyahOf(item);
+    const b = endAyahOf(item);
+    if (!a || !b || b < a) return null;
+    return b - a + 1;
+  })(),
+  /**
    * **وموضعُ النصف مثلُه** — وهذه بطاقةٌ تُنتقى حقولُها بيد، فما لم
    * يُكتب فيها لا يصل وإن كان في الوثيقة.
    *
@@ -1767,6 +1829,82 @@ exports.updateItem = async (req, res) => {
       }
     }
 
+    /**
+     * **ما حفظه الطالبُ فعلاً — بالآية.**
+     *
+     * الصفحةُ عشرُ آياتٍ وقد حفظ ثمانياً. والنقصُ آيتان: قد تكونان
+     * سطراً وقد تكونان نصفَ صفحةٍ أو أكثر — فلا يَصدُق فيهما مكيالُ
+     * النصف. فيُكتب ما حفظ بطرفيه، ويُرحَّل الباقي كما يُرحَّل الأنصاف.
+     *
+     * **والشيخُ هو الذي يقول الرقم**، فلا اشتقاقَ ولا تقدير: عندنا
+     * حدودُ الصفحات بالآيات، ولا حدودَ للأنصاف — ولو اشتُقّت الآياتُ
+     * من نصفِ صفحةٍ لَخرج رقمٌ مكذوبٌ يُطالَب به الطالب.
+     */
+    if (b.doneAyahs !== undefined) {
+      const n = Number(b.doneAyahs);
+      if (!Number.isInteger(n) || n < 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'المنفَّذ بالآيات يُكتب عدداً صحيحاً — ٠ أو ٣ أو ٨'
+        });
+      }
+
+      const startAyah = startAyahOf(item);
+      const endAyah = endAyahOf(item);
+      if (!startAyah || !endAyah) {
+        return res.status(400).json({
+          success: false,
+          message: 'مقرَّرُ هذا اللقاء يبدأ أو ينتهي بنصف صفحة، '
+            + 'فلا تُعرَف آياتُه — سجّله بالأنصاف أو حرِّر المدى'
+        });
+      }
+
+      const assigned = endAyah - startAyah + 1;
+      if (n > assigned) {
+        return res.status(400).json({
+          success: false,
+          message: `المنفَّذ أكثرُ من المقرَّر (${assigned} آية) — `
+            + 'حرِّر المدى إن سمّع زيادة'
+        });
+      }
+
+      item.pages = n === 0 ? 0 : pagesOfAyahs(startAyah, startAyah + n - 1);
+      item.units = n;
+      if (n > 0) {
+        const stop = startAyah + n - 1;
+        item.fromAyah = startAyah;
+        item.toAyah = stop;
+        item.fromPage = pageOfAyah(startAyah);
+        item.toPage = pageOfAyah(stop);
+        // **والأنصافُ تُمحى صراحةً**: مكيالانِ على مدىً واحدٍ يتنازعان،
+        // و`halfRange` تصف بالأنصاف ما وُسم بها فيُقرأ المدى مرّتين
+        item.fromHalf = null;
+        item.toHalf = null;
+        item.part = partOfPage(item.toPage);
+        if (item.type === 'new') {
+          item.newFromAyah = startAyah;
+          item.newToAyah = stop;
+          item.newFromPage = item.fromPage;
+          item.newToPage = item.toPage;
+          item.newFromHalf = null;
+          item.newToHalf = null;
+        }
+      }
+      item.edited = true;
+      if (item.status === 'pending') {
+        item.status = 'done';
+        item.doneAt = new Date();
+      }
+
+      // **والمكيالُ يصير آياتٍ ويبقى** — انظر `hasAyahStep`: بلا الوسم
+      // يُعيد `regenerate` اشتقاقَه صفحاتٍ فيذهب موضعُ وقوف الطالب
+      const cfg = progress.config || {};
+      if (!hasAyahStep(cfg) || cfg.unitKind !== 'ayah') {
+        progress.config = { ...cfg, ayahStep: true, unitKind: 'ayah' };
+        progress.markModified('config');
+      }
+    }
+
     if (b.note !== undefined) item.note = String(b.note).slice(0, 300);
     if (touchedRange) item.edited = true;
 
@@ -1940,7 +2078,11 @@ exports.regenerate = async (req, res) => {
        * إن كفت — فتفتيتُ الصفحة حيث لا حاجةَ إليه يُثقل البطاقة بلا
        * فائدة.
        *
-       * **إلّا جدولاً سُجّل فيه نصف** — فمكيالُه النصفُ ولا يعود صفحة.
+       * **إلّا جدولاً سُجّل فيه نصفٌ أو آيات** — فمكيالُه ذاك ولا يعود
+       * صفحة. والآيةُ أولى بهذا من النصف: موضعُ الوقوف فيها مكتوبٌ
+       * بطرفيه (`fromAyah`/`toAyah`)، فلو عاد الجدولُ صفحاتٍ لَبقي
+       * الطرفان في لقاءٍ أُعيد وسمُه بصفحاتٍ — خبرانِ متناقضان على
+       * مدىً واحد.
        *
        * فالاشتقاقُ أعلاه حكمٌ في القسمة ابتداءً («أتفيض اللقاءاتُ عن
        * الصفحات؟»)، ولا يعلم أنّ طالباً وقف في منتصف صفحة. فلو أُعيد
@@ -1948,9 +2090,13 @@ exports.regenerate = async (req, res) => {
        * نصفَها**، ولا يُرى ذلك خطأً: مقرَّرٌ تامُّ الصورة يبدأ قبل
        * موضعه بنصف.
        */
-      const kind = hasHalfStep(cfg)
-        ? 'half'
-        : unitKindOf(cfg.splitBy, cfg.meetings, cfg.pages);
+      // والآيةُ تسبق النصفَ في الترجيح: من سُجّل له بالآيات فطرفاه
+      // مكتوبان، ولو وُسم بالأنصاف لَضاع موضعُه بينهما
+      const kind = hasAyahStep(cfg)
+        ? 'ayah'
+        : hasHalfStep(cfg)
+          ? 'half'
+          : unitKindOf(cfg.splitBy, cfg.meetings, cfg.pages);
       if (kind === 'page') delete cfg.unitKind;
       else cfg.unitKind = kind;
 

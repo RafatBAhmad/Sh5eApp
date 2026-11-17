@@ -154,6 +154,28 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
                   _partialDialog(meeting, side);
                 },
               ),
+            /// **«سمّع آياتٍ معدودة».**
+            ///
+            /// قال صاحبُ الدار: «الطالبُ لا يفهم نصفَ صفحة». والصفحةُ
+            /// فيها عشرُ آياتٍ وقد حفظ ثمانياً، فالنقصُ آيتان — **وقد
+            /// تكونان سطراً وقد تكونان نصفَ صفحةٍ أو أكثر**، فلا يَصدُق
+            /// فيهما مكيالُ النصف. ورقمُ الآية مكتوبٌ في مصحفه.
+            ///
+            /// ولا يُفتَح لمقرَّرٍ طرفُه نصفُ صفحة: لا تُعرَف آياتُه
+            /// يقيناً (`assignedAyahs == null`)، فلا يُعرَض بابٌ يُردّ.
+            if ((side.assignedAyahs ?? 0) > 1)
+              ListTile(
+                leading: const Icon(Icons.format_list_numbered_rtl,
+                    color: AppTheme.secondaryColor),
+                title: const Text('سمّع آياتٍ معدودة'),
+                subtitle: Text(
+                    'مقرَّرُه ${ayahCount(side.assignedAyahs!)} — ويُرحَّل الباقي',
+                    style: const TextStyle(fontSize: 12)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _ayahDialog(meeting, side);
+                },
+              ),
             // **«تمّ» بلا علامة.**
             //
             // وكان وضعُ العلامة هو البابَ الوحيد إلى إتمام اللقاء —
@@ -323,6 +345,120 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
     final provider = context.read<StudyPlanProvider>();
     await _apply(() => provider.updateItem(side.progressId, meeting.index,
         donePages: done, score: n));
+  }
+
+  /// **ما حفظه الطالبُ فعلاً — بالآية.**
+  ///
+  /// «الخطةُ صفحةٌ بكلّ لقاء، أتى الطالبُ وعليه صفحةٌ داخلها عشرُ آياتٍ
+  /// وهو حافظٌ ثمانياً فقط — فكيف أسجّلها؟»
+  ///
+  /// فيختار الشيخُ العددَ الذي حفظه من مقرَّره، ويُقال له كم يُرحَّل.
+  /// **والعددُ من بداية مقرَّره لا من أوّل الصفحة** — يحسبه الخادم.
+  Future<void> _ayahDialog(MeetingCard meeting, MeetingSide side) async {
+    final assigned = side.assignedAyahs ?? 0;
+    if (assigned < 1) return;
+    // يبدأ من منتصف مقرَّره: أقربُ ما يُظَنّ، ويُعدَّل بكبسة
+    // ولا `clamp`: نوعُها المُعلَن `num` فلا تُسنَد إلى `int` بلا تحويل،
+    // و`assigned ≥ 2` ههنا (شرطُ فتح الباب) فالقسمةُ في المدى أصلاً
+    int done = (assigned / 2).round();
+    final scoreC = TextEditingController();
+
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setInner) => AlertDialog(
+          title: Text('ما حفظه في اللقاء ${meeting.index}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('المقرَّر: ${side.rangeLabel}',
+                    style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                Text('وفيه ${ayahCount(assigned)}',
+                    style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'أنقص',
+                      icon: const Icon(Icons.remove_circle_outline),
+                      onPressed: done <= 0
+                          ? null
+                          : () => setInner(() => done -= 1),
+                    ),
+                    Expanded(
+                      child: Text(
+                        ayahCount(done),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'زِد',
+                      icon: const Icon(Icons.add_circle_outline),
+                      onPressed: done >= assigned
+                          ? null
+                          : () => setInner(() => done += 1),
+                    ),
+                  ],
+                ),
+                // والمنزلقُ لمن مقرَّرُه كثيرٌ: ثلاثون آيةً لا تُبلَغ كبسةً كبسة
+                if (assigned > 1)
+                  Slider(
+                    value: done.toDouble(),
+                    min: 0,
+                    max: assigned.toDouble(),
+                    divisions: assigned,
+                    label: '$done',
+                    onChanged: (v) => setInner(() => done = v.round()),
+                  ),
+                TextField(
+                  controller: scoreC,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'العلامة (اختياري)',
+                    hintText: 'من ١٠٠',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  done >= assigned
+                      ? 'سمّع مقرَّرَه كاملاً'
+                      : done == 0
+                          ? 'حضر ولم يُسمِّع — تعود مادّتُه كلُّها'
+                          : 'ويُرحَّل ${ayahCount(assigned - done)} '
+                              'إلى اللقاء الذي يليه',
+                  style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('حفظ')),
+          ],
+        ),
+      ),
+    );
+    if (go != true || !mounted) return;
+
+    final text = scoreC.text.trim();
+    final n = num.tryParse(text);
+    if (text.isNotEmpty && (n == null || n < 0 || n > 100)) {
+      showAppSnackBar(context, 'العلامة من صفر إلى مئة', isError: true);
+      return;
+    }
+    final provider = context.read<StudyPlanProvider>();
+    await _apply(() => provider.updateItem(side.progressId, meeting.index,
+        doneAyahs: done, score: n));
   }
 
   /// اختيارُ نصفِ الصفحة — أعلاها أو أسفلها، كما يراه في المصحف
