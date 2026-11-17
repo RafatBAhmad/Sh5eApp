@@ -109,6 +109,13 @@ class MeetingSide {
   final int? fromHalf;
   final int? toHalf;
 
+  /// **كم آيةً في مقرَّر هذا اللقاء** — يحسبها الخادم من حدود الصفحات.
+  ///
+  /// وبها يُسجَّل المنفَّذُ بالآية: الصفحةُ فيها عشرُ آياتٍ وقد حفظ
+  /// ثمانياً. و`null` لمقرَّرٍ طرفُه نصفُ صفحة: لا تُعرَف آياتُه
+  /// يقيناً، فلا يُفتَح له هذا الباب.
+  final int? assignedAyahs;
+
   const MeetingSide({
     required this.progressId,
     required this.type,
@@ -129,6 +136,7 @@ class MeetingSide {
     this.toAyah,
     this.fromHalf,
     this.toHalf,
+    this.assignedAyahs,
   });
 
   factory MeetingSide.fromJson(Map<String, dynamic> j) => MeetingSide(
@@ -153,6 +161,7 @@ class MeetingSide {
         toAyah: _int(j['toAyah']),
         fromHalf: _int(j['newFromHalf'] ?? j['fromHalf']),
         toHalf: _int(j['newToHalf'] ?? j['toHalf']),
+        assignedAyahs: _int(j['assignedAyahs']),
       );
 
   bool get isTest => type == 'test';
