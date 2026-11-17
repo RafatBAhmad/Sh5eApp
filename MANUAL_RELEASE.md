@@ -49,7 +49,7 @@ find ~ -name '*.jks' 2>/dev/null
 
 | الأداة | الشرط | الفحص |
 |---|---|---|
-| Flutter | قناةُ `stable`، وDart `>=3.0.0 <4.0.0` | `flutter --version` |
+| Flutter | **٣٫٤٧٫٨ بعينها** — لا `stable` العائمة (انظر تحت) | `flutter --version` |
 | Java | **١٧** (`sourceCompatibility`/`jvmTarget` مثبَّتان عليها؛ والأحدثُ قد يردّه مكوّنُ أندرويد) | `java -version` |
 | Android SDK | المنصّةُ **٣٦** (`compileSdk = 36`) | `flutter doctor -v` |
 | Python | لحارسِ نصِّ المتجر | `python3 --version` |
@@ -57,6 +57,20 @@ find ~ -name '*.jks' 2>/dev/null
 ```bash
 flutter doctor -v     # ويُصلَح ما يُشكى منه قبل البناء
 ```
+
+> **ولمَ يُثبَّت الإصدار؟** لأنّ `stable` تتقدّم من نفسها فيتبدّل
+> المترجِمُ بلا تبديلٍ في الشيفرة. وقد وقع: بُني ٤٧ بـ3.47.8، ثمّ صارت
+> القناةُ 3.50.0 فسقط بناءُ ٤٨ بـ«Gradle 8.14.3 أدنى من ٩٫٣٫١» — ولم
+> يُمَسّ سطرٌ من المشروع. والقوالبُ مثبَّتةٌ عليها، فليكن جهازُك مثلَها:
+>
+> ```bash
+> flutter --version            # ينبغي: 3.47.8
+> # وإن خالف:
+> cd "$(dirname "$(which flutter)")/.." && git checkout 3.47.8 && flutter --version
+> ```
+>
+> ورفعُ الأرضية (Gradle 9 وAGP 9 وKotlin 2.4) نقلةٌ كبرى تُجرَّب في
+> طلبٍ مستقلٍّ، لا في ليلة إصدار.
 
 وإن نقصت المنصّةُ ٣٦: `sdkmanager "platforms;android-36"` ثمّ
 `flutter doctor --android-licenses`.

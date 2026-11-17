@@ -103,6 +103,19 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # **ويُثبَّت الإصدار، ولا يُترَك عائماً على `stable`.**
+          #
+          # قناةُ `stable` تتقدّم من نفسها، فيتبدّل المترجِمُ بلا تبديلٍ
+          # في الشيفرة. وقد وقع: بُني ٤٧ بـ3.47.8 في ٢٨ تشرين الأوّل،
+          # ثمّ صارت القناةُ 3.50.0 فسقط بناءُ ٤٨:
+          #
+          #   Your project's Gradle version (8.14.3) is lower than
+          #   Flutter's minimum supported version of 9.3.1
+          #
+          # ولم يُمَسّ سطرٌ من المشروع. فالإصدارُ يُكتب ليكون البناءُ
+          # واحداً اليومَ وبعد شهر — وتُرفَع الأرضيةُ عمداً في طلبٍ
+          # مستقلٍّ يُجرَّب وحدَه (Gradle 9 وAGP 9 نقلةٌ كبرى).
+          flutter-version: 3.47.8
           cache: true
 
       - name: Install dependencies
