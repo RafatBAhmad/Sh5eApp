@@ -7,6 +7,11 @@
 - `.github/workflows/release-android.yml` → يبني ويرفع على Google Play
 - `.github/workflows/release-ios.yml` → يبني ويرفع على TestFlight
 
+> **وإن تعذّر Actions** — نفدت الدقائقُ المجّانية، أو بُلغ حدُّ
+> الإنفاق فصار كلُّ شوطٍ `startup_failure` — فالطريقُ اليدويُّ في
+> [`MANUAL_RELEASE.md`](MANUAL_RELEASE.md): تبني على جهازك وترفع من Play
+> Console، بلا دقيقةٍ تُحسَب. وفيه أيضاً كيف يرجع الفحصُ الآليُّ بلا دفع.
+
 ## كيف يُطلق النشر؟
 
 **بوسم إصدار** (الطريقة الموصى بها للتجربة والـ TestFlight):
