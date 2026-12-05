@@ -158,120 +158,18 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   /// ويُقرأ من كشف الطالب (`reports/students/:id/log`) — وهو قائمٌ
   /// يردّ هذه الحقولَ بعينها، ومحروسٌ بصلاحية من يراه: الشيخُ يرى
   /// طلابَ حلقاته.
-  Future<void> _showLog(String studentId, String studentName) async {
+  void _showLog(String studentId, String studentName) {
     if (studentId.isEmpty) return;
-    // الفصلُ الدراسيُّ لا يتجاوز بضعةَ أشهر، وتسعون يوماً تَسَعه
-    final to = DateTime.now();
-    final from = to.subtract(const Duration(days: 90));
-    String iso(DateTime d) => '${d.year.toString().padLeft(4, '0')}-'
-        '${d.month.toString().padLeft(2, '0')}-'
-        '${d.day.toString().padLeft(2, '0')}';
-
-    List<Map<String, dynamic>> days = [];
-    String? error;
-    try {
-      final res = await ApiService().get(
-        '/reports/students/$studentId/log',
-        queryParams: {'from': iso(from), 'to': iso(to)},
-        requiresAuth: true,
-      );
-      if (res['success'] == true) {
-        days = List<Map<String, dynamic>>.from(res['data']?['days'] ?? const []);
-      } else {
-        error = '${res['message'] ?? 'تعذّر جلب السجلّ'}';
-      }
-    } catch (_) {
-      error = 'تعذّر جلب السجلّ';
-    }
-    if (!mounted) return;
-
-    // الأحدثُ أوّلاً: ما قَرُب أولى بالنظر ممّا بَعُد
-    days = days.reversed.toList();
-
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.75,
-        maxChildSize: 0.95,
-        builder: (ctx, scrollCtl) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: ListView(
-            controller: scrollCtl,
-            children: [
-              Text('لقاءات $studentName',
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.bold)),
-              Text('آخرُ تسعين يوماً',
-                  style: TextStyle(fontSize: 12, color: Colors.grey[600])),
-              const SizedBox(height: 12),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 24),
-                  child: Text(error!, textAlign: TextAlign.center),
-                )
-              else if (days.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Text('لا لقاءات مسجَّلةً في هذه المدّة',
-                      textAlign: TextAlign.center),
-                )
-              else
-                // والجدولُ يُمرَّر أفقيّاً وحدَه: ستّةُ أعمدةٍ لا تَسَعها
-                // شاشةُ هاتف، فلا يُزاحَم عرضُ الصفحة كلِّها
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: DataTable(
-                    headingRowHeight: 40,
-                    dataRowMinHeight: 40,
-                    dataRowMaxHeight: 60,
-                    columnSpacing: 18,
-                    columns: const [
-                      DataColumn(label: Text('اللقاء', style: _thStyle)),
-                      DataColumn(label: Text('الحضور', style: _thStyle)),
-                      DataColumn(label: Text('الحفظ', style: _thStyle)),
-                      DataColumn(label: Text('العلامة', style: _thStyle)),
-                      DataColumn(label: Text('المراجعة', style: _thStyle)),
-                      DataColumn(label: Text('العلامة', style: _thStyle)),
-                    ],
-                    rows: days.map((d) {
-                      final memo = (d['memorization'] as Map?) ?? const {};
-                      final rev = (d['review'] as Map?) ?? const {};
-                      return DataRow(cells: [
-                        DataCell(_DayCell(iso: '${d['date'] ?? ''}')),
-                        DataCell(_StatusPill(status: '${d['status'] ?? ''}')),
-                        DataCell(_amountCell('${memo['amount'] ?? ''}')),
-                        DataCell(_gradeCell(memo['grade'])),
-                        DataCell(_amountCell('${rev['amount'] ?? ''}')),
-                        DataCell(_gradeCell(rev['grade'])),
-                      ]);
-                    }).toList(),
-                  ),
-                ),
-              const SizedBox(height: 24),
-            ],
-          ),
-        ),
+      builder: (ctx) => _StudentLogSheet(
+        studentId: studentId,
+        studentName: studentName,
       ),
     );
   }
-
-  /// المقدارُ قد يطول («الصفحات ٥٨٢-٥٨٣ — النبأ، النازعات»)، فيُحصَر
-  /// في عرضٍ يُقرأ ويلتفّ، ولا يُقَصّ فيضيع آخرُه
-  static Widget _amountCell(String text) => ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 150),
-        child: Text(text.trim().isEmpty ? '—' : text,
-            style: const TextStyle(fontSize: 12.5)),
-      );
-
-  /// والعلامةُ تُقرأ رقماً، و«—» لِما لم يُعلَّم — لا صفراً، فالصفرُ علامة
-  static Widget _gradeCell(dynamic grade) => Text(
-        grade == null ? '—' : '$grade',
-        style: const TextStyle(
-            fontSize: 13, fontFeatures: [FontFeature.tabularFigures()]),
-      );
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
@@ -1025,6 +923,188 @@ class _PlanSource extends StatelessWidget {
   }
 }
 
+
+
+/// **ورقةُ سجلّ الطالب — ومدّتُها بيد من يقرأ.**
+///
+/// «اجعلها مرنة يستطيع الشيخ أو المشرف أو المدير إطالتها أو تقصيرها.»
+///
+/// فالفصولُ تختلف: دارٌ فصلُها شهران وأخرى أربعة. وتُحمَّل من نفسها
+/// عند كلّ تبديل، فلا تُغلَق الورقةُ وتُفتَح.
+class _StudentLogSheet extends StatefulWidget {
+  final String studentId;
+  final String studentName;
+  const _StudentLogSheet({required this.studentId, required this.studentName});
+
+  @override
+  State<_StudentLogSheet> createState() => _StudentLogSheetState();
+}
+
+class _StudentLogSheetState extends State<_StudentLogSheet> {
+  /// المُدَد المعروضة — وأوّلُها الافتراض
+  static const _spans = [
+    (30, 'شهر'),
+    (90, '٣ أشهر'),
+    (180, '٦ أشهر'),
+    (365, 'سنة'),
+  ];
+
+  int _days = 90;
+  bool _loading = true;
+  String? _error;
+  List<Map<String, dynamic>> _rows = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  static String _iso(DateTime d) => '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final to = DateTime.now();
+    final from = to.subtract(Duration(days: _days));
+    try {
+      final res = await ApiService().get(
+        '/reports/students/${widget.studentId}/log',
+        queryParams: {'from': _iso(from), 'to': _iso(to)},
+        requiresAuth: true,
+      );
+      if (!mounted) return;
+      if (res['success'] == true) {
+        final days =
+            List<Map<String, dynamic>>.from(res['data']?['days'] ?? const []);
+        setState(() {
+          // الأحدثُ أوّلاً: ما قَرُب أولى بالنظر ممّا بَعُد
+          _rows = days.reversed.toList();
+          _loading = false;
+        });
+      } else {
+        setState(() {
+          _error = '${res['message'] ?? 'تعذّر جلب السجلّ'}';
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'تعذّر جلب السجلّ';
+        _loading = false;
+      });
+    }
+  }
+
+  /// المقدارُ قد يطول («الصفحات ٥٨٢-٥٨٣ — النبأ، النازعات»)، فيُحصَر
+  /// في عرضٍ يُقرأ ويلتفّ، ولا يُقَصّ فيضيع آخرُه
+  Widget _amountCell(String text) => ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 150),
+        child: Text(text.trim().isEmpty ? '—' : text,
+            style: const TextStyle(fontSize: 12.5)),
+      );
+
+  /// والعلامةُ تُقرأ رقماً، و«—» لِما لم يُعلَّم — لا صفراً، فالصفرُ علامة
+  Widget _gradeCell(dynamic grade) => Text(
+        grade == null ? '—' : '$grade',
+        style: const TextStyle(
+            fontSize: 13, fontFeatures: [FontFeature.tabularFigures()]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.75,
+      maxChildSize: 0.95,
+      builder: (ctx, scrollCtl) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: ListView(
+          controller: scrollCtl,
+          children: [
+            Text('لقاءات ${widget.studentName}',
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            // مُدَّةُ العرض — تُبدَّل فتُعاد القراءة
+            Wrap(
+              spacing: 7,
+              children: _spans.map((sp) {
+                final on = _days == sp.$1;
+                return ChoiceChip(
+                  label: Text(sp.$2, style: const TextStyle(fontSize: 12)),
+                  selected: on,
+                  onSelected: _loading
+                      ? null
+                      : (_) {
+                          if (on) return;
+                          setState(() => _days = sp.$1);
+                          _load();
+                        },
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 12),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 36),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 24),
+                child: Text(_error!, textAlign: TextAlign.center),
+              )
+            else if (_rows.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Text('لا لقاءات مسجَّلةً في هذه المدّة',
+                    textAlign: TextAlign.center),
+              )
+            else
+              // والجدولُ يُمرَّر أفقيّاً وحدَه: ستّةُ أعمدةٍ لا تَسَعها
+              // شاشةُ هاتف، فلا يُزاحَم عرضُ الورقة كلِّها
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  headingRowHeight: 40,
+                  dataRowMinHeight: 40,
+                  dataRowMaxHeight: 60,
+                  columnSpacing: 18,
+                  columns: const [
+                    DataColumn(label: Text('اللقاء', style: _thStyle)),
+                    DataColumn(label: Text('الحضور', style: _thStyle)),
+                    DataColumn(label: Text('الحفظ', style: _thStyle)),
+                    DataColumn(label: Text('العلامة', style: _thStyle)),
+                    DataColumn(label: Text('المراجعة', style: _thStyle)),
+                    DataColumn(label: Text('العلامة', style: _thStyle)),
+                  ],
+                  rows: _rows.map((d) {
+                    final memo = (d['memorization'] as Map?) ?? const {};
+                    final rev = (d['review'] as Map?) ?? const {};
+                    return DataRow(cells: [
+                      DataCell(_DayCell(iso: '${d['date'] ?? ''}')),
+                      DataCell(_StatusPill(status: '${d['status'] ?? ''}')),
+                      DataCell(_amountCell('${memo['amount'] ?? ''}')),
+                      DataCell(_gradeCell(memo['grade'])),
+                      DataCell(_amountCell('${rev['amount'] ?? ''}')),
+                      DataCell(_gradeCell(rev['grade'])),
+                    ]);
+                  }).toList(),
+                ),
+              ),
+            const SizedBox(height: 24),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 /// ترويسةُ عمودٍ في جدول السجلّ
 const _thStyle = TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold);
