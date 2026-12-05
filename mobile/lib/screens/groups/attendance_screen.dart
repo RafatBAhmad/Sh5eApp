@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../models/grading_rules.dart';
 import '../../providers/group_provider.dart';
 import '../../services/api_service.dart';
+import '../../utils/constants.dart';
 import '../../utils/arabic_plural.dart';
 import '../../utils/arabic_search.dart';
 import '../../utils/number_input.dart';
@@ -50,9 +51,13 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           .toList();
 
   static const _statuses = [
+    // **و«متأخر» رُفع من الإدخال ولم يُحذف من النظام.**
+    //
+    // لم يكن الشيوخُ يستعملونه — والحاضرُ المتأخّرُ حاضر. وبقي مقروءاً
+    // في كلّ موضع (`'present' || 'late'`) فالسجلّاتُ القديمةُ تُقرأ كما
+    // كُتبت ولا يَفقد أحدٌ حضوراً مضى.
     ('present', 'حاضر', Colors.green),
     ('absent', 'غائب', Colors.red),
-    ('late', 'متأخر', Colors.orange),
     ('excused', 'مستأذن', Colors.blueGrey),
   ];
 
@@ -106,23 +111,36 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   ///
   /// **ولا يُكتب فوق ما كتبه الشيخ**: من عدّل المقدار أو سجّل الجلسة
   /// قبلُ يبقى ما عنده. التعبئة اقتراحٌ لا إملاء.
+  ///
+  /// **وما كتبه الشيخُ في «واجب الحلقة القادمة» يسبق ما تقوله الخطة.**
+  ///
+  /// فهو كتبه بيده في اللقاء الماضي لهذا الطالب بعينه، والخطةُ تقول ما
+  /// يستحقّه الجدولُ عموماً. وكان الواجبُ يُعرَض سطراً رماديّاً تحت
+  /// البطاقة («واجب الحلقة الماضية») **ويُقرأ ولا يُستعمَل**: يفتح
+  /// الشيخُ الكشفَ فيجد حقلَ المقدار فارغاً، فينقله بيده من السطر الذي
+  /// تحته — أو ينساه فيُسجَّل اللقاءُ بلا مقدار.
   void _fillFromPlan(Map<String, dynamic> entry) {
     final plan = entry['plan'];
-    if (plan is! Map) return;
+    final last = entry['dueFromLastSession'];
 
     void fill(String track, String portionKey, String nextKey) {
-      final side = plan[track];
-      if (side is! Map) return;
+      final side = (plan is Map) ? plan[track] : null;
+
+      // أوّلاً ما أُوجب عليه في اللقاء الماضي، فإن لم يكن فما تقوله الخطة
+      final assigned = (last is Map) ? '${last[portionKey] ?? ''}'.trim() : '';
+      final due = (side is Map) ? side['due'] : null;
+      final suggestion = assigned.isNotEmpty
+          ? assigned
+          : (due is Map ? '${due['label'] ?? ''}'.trim() : '');
 
       final portion = entry[portionKey];
-      final due = side['due'];
       if (portion is Map &&
           '${portion['amount'] ?? ''}'.trim().isEmpty &&
-          due is Map) {
-        portion['amount'] = '${due['label'] ?? ''}';
+          suggestion.isNotEmpty) {
+        portion['amount'] = suggestion;
       }
 
-      final next = side['next'];
+      final next = (side is Map) ? side['next'] : null;
       if ('${entry[nextKey] ?? ''}'.trim().isEmpty && next is Map) {
         entry[nextKey] = '${next['label'] ?? ''}';
       }
@@ -131,6 +149,129 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     fill('memorize', 'memorization', 'nextMemorization');
     fill('review', 'review', 'nextReview');
   }
+
+  /// **سجلُّ لقاءاته السابقة — جدولاً.**
+  ///
+  /// «لما أكبس عليه بفرجيني لقاءات الطالب السابقة كجدول في أعمدة:
+  /// تاريخ ويوم اللقاء، الحضور، الحفظ، العلامة، المراجعة، العلامة.»
+  ///
+  /// ويُقرأ من كشف الطالب (`reports/students/:id/log`) — وهو قائمٌ
+  /// يردّ هذه الحقولَ بعينها، ومحروسٌ بصلاحية من يراه: الشيخُ يرى
+  /// طلابَ حلقاته.
+  Future<void> _showLog(String studentId, String studentName) async {
+    if (studentId.isEmpty) return;
+    // الفصلُ الدراسيُّ لا يتجاوز بضعةَ أشهر، وتسعون يوماً تَسَعه
+    final to = DateTime.now();
+    final from = to.subtract(const Duration(days: 90));
+    String iso(DateTime d) => '${d.year.toString().padLeft(4, '0')}-'
+        '${d.month.toString().padLeft(2, '0')}-'
+        '${d.day.toString().padLeft(2, '0')}';
+
+    List<Map<String, dynamic>> days = [];
+    String? error;
+    try {
+      final res = await ApiService().get(
+        '/reports/students/$studentId/log',
+        queryParams: {'from': iso(from), 'to': iso(to)},
+        requiresAuth: true,
+      );
+      if (res['success'] == true) {
+        days = List<Map<String, dynamic>>.from(res['data']?['days'] ?? const []);
+      } else {
+        error = '${res['message'] ?? 'تعذّر جلب السجلّ'}';
+      }
+    } catch (_) {
+      error = 'تعذّر جلب السجلّ';
+    }
+    if (!mounted) return;
+
+    // الأحدثُ أوّلاً: ما قَرُب أولى بالنظر ممّا بَعُد
+    days = days.reversed.toList();
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.75,
+        maxChildSize: 0.95,
+        builder: (ctx, scrollCtl) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: ListView(
+            controller: scrollCtl,
+            children: [
+              Text('لقاءات $studentName',
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold)),
+              Text('آخرُ تسعين يوماً',
+                  style: TextStyle(fontSize: 12, color: Colors.grey[600])),
+              const SizedBox(height: 12),
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: Text(error!, textAlign: TextAlign.center),
+                )
+              else if (days.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 24),
+                  child: Text('لا لقاءات مسجَّلةً في هذه المدّة',
+                      textAlign: TextAlign.center),
+                )
+              else
+                // والجدولُ يُمرَّر أفقيّاً وحدَه: ستّةُ أعمدةٍ لا تَسَعها
+                // شاشةُ هاتف، فلا يُزاحَم عرضُ الصفحة كلِّها
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: DataTable(
+                    headingRowHeight: 40,
+                    dataRowMinHeight: 40,
+                    dataRowMaxHeight: 60,
+                    columnSpacing: 18,
+                    columns: const [
+                      DataColumn(label: Text('اللقاء', style: _thStyle)),
+                      DataColumn(label: Text('الحضور', style: _thStyle)),
+                      DataColumn(label: Text('الحفظ', style: _thStyle)),
+                      DataColumn(label: Text('العلامة', style: _thStyle)),
+                      DataColumn(label: Text('المراجعة', style: _thStyle)),
+                      DataColumn(label: Text('العلامة', style: _thStyle)),
+                    ],
+                    rows: days.map((d) {
+                      final memo = (d['memorization'] as Map?) ?? const {};
+                      final rev = (d['review'] as Map?) ?? const {};
+                      return DataRow(cells: [
+                        DataCell(_DayCell(iso: '${d['date'] ?? ''}')),
+                        DataCell(_StatusPill(status: '${d['status'] ?? ''}')),
+                        DataCell(_amountCell('${memo['amount'] ?? ''}')),
+                        DataCell(_gradeCell(memo['grade'])),
+                        DataCell(_amountCell('${rev['amount'] ?? ''}')),
+                        DataCell(_gradeCell(rev['grade'])),
+                      ]);
+                    }).toList(),
+                  ),
+                ),
+              const SizedBox(height: 24),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// المقدارُ قد يطول («الصفحات ٥٨٢-٥٨٣ — النبأ، النازعات»)، فيُحصَر
+  /// في عرضٍ يُقرأ ويلتفّ، ولا يُقَصّ فيضيع آخرُه
+  static Widget _amountCell(String text) => ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 150),
+        child: Text(text.trim().isEmpty ? '—' : text,
+            style: const TextStyle(fontSize: 12.5)),
+      );
+
+  /// والعلامةُ تُقرأ رقماً، و«—» لِما لم يُعلَّم — لا صفراً، فالصفرُ علامة
+  static Widget _gradeCell(dynamic grade) => Text(
+        grade == null ? '—' : '$grade',
+        style: const TextStyle(
+            fontSize: 13, fontFeatures: [FontFeature.tabularFigures()]),
+      );
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
@@ -358,7 +499,26 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                             });
                                           },
                                         );
-                                      }).toList(),
+                                      }).toList()
+                                        // **«لقاءاته» — فعلٌ لا حالة.**
+                                        //
+                                        // يفتح سجلَّ لقاءاته السابقة
+                                        // جدولاً، ليقرأ الشيخُ ما مضى
+                                        // وهو يُسجّل اليوم: ماذا حفظ
+                                        // وكم كانت علامتُه. وشكلُه
+                                        // مخالفٌ عمداً (أيقونةٌ وإطار)
+                                        // لئلّا يُحسَب حالةَ حضور.
+                                        ..add(ActionChip(
+                                          avatar: const Icon(
+                                              Icons.history, size: 16),
+                                          label: const Text('لقاءاته',
+                                              style:
+                                                  TextStyle(fontSize: 13)),
+                                          onPressed: () => _showLog(
+                                            '${entry['student']['_id']}',
+                                            '${entry['student']['name'] ?? ''}',
+                                          ),
+                                        )),
                                     ),
                                     // ما أنجزه في هذه الجلسة: حفظ ومراجعة
                                     // بمقدارٍ وعلامة، ثم واجب الحلقة القادمة.
@@ -861,6 +1021,78 @@ class _PlanSource extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+/// ترويسةُ عمودٍ في جدول السجلّ
+const _thStyle = TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold);
+
+/// **تاريخُ اللقاء ويومُه** — «الخميس» فوق «٤/١٢».
+///
+/// واليومُ لا يُستغنى عنه بالتاريخ: الشيخُ يعرف حلقتَه بأيامها
+/// («الثلاثاء والخميس») لا بأرقامها، فيُدرك الفجوةَ من اسم اليوم
+/// قبل أن يحسب الفرقَ بين تاريخين.
+class _DayCell extends StatelessWidget {
+  final String iso;
+  const _DayCell({required this.iso});
+
+  static const _keys = [
+    'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final d = DateTime.tryParse(iso)?.toLocal();
+    if (d == null) return const Text('—', style: TextStyle(fontSize: 12.5));
+    // `DateTime.weekday` يبدأ بالاثنين (١) وينتهي بالأحد (٧)
+    final day = AppConstants.dayNames[_keys[d.weekday - 1]] ?? '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(day,
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+        Text('${d.day}/${d.month}',
+            style: TextStyle(
+                fontSize: 11,
+                color: Colors.grey[600],
+                fontFeatures: const [FontFeature.tabularFigures()])),
+      ],
+    );
+  }
+}
+
+/// حالُ الحضور شارةً ملوّنة — تُقرأ بلونها قبل أن تُقرأ بحروفها.
+///
+/// **و«متأخر» يبقى ههنا** وإن رُفع من الإدخال: السجلّاتُ القديمةُ
+/// تحمله، فلو سقط من القراءة لَظهرت خانةٌ فارغةٌ مكانَ حضورٍ وقع.
+class _StatusPill extends StatelessWidget {
+  final String status;
+  const _StatusPill({required this.status});
+
+  static const _colors = {
+    'present': Colors.green,
+    'absent': Colors.red,
+    'late': Colors.orange,
+    'excused': Colors.blueGrey,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final name = AppConstants.attendanceStatusNames[status];
+    if (name == null) return const Text('—', style: TextStyle(fontSize: 12.5));
+    final color = _colors[status] ?? Colors.grey;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.15),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(name,
+          style: TextStyle(
+              fontSize: 12, color: color, fontWeight: FontWeight.w500)),
     );
   }
 }
