@@ -124,6 +124,8 @@ app.use('/api/public/dhikr', require('./routes/dhikrRoutes'));
 app.use('/api/ai', require('./routes/aiRoutes'));
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/institutes', require('./routes/instituteRoutes'));
+// رسوم الطلاب — من دفع ومن تأخّر وكم بقي
+app.use('/api/fees', require('./routes/feeRoutes'));
 app.use('/api/recitations', require('./routes/recitationRoutes'));
 app.use('/api/users', require('./routes/userRoutes'));
 app.use('/api/groups', require('./routes/groupRoutes'));

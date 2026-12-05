@@ -12,7 +12,7 @@ const notificationSchema = new mongoose.Schema({
   },
   type: {
     type: String,
-    enum: ['recitation_scheduled', 'recitation_reminder', 'result_published', 'certificate_ready', 'attendance_alert', 'behavior', 'general'],
+    enum: ['recitation_scheduled', 'recitation_reminder', 'result_published', 'certificate_ready', 'attendance_alert', 'behavior', 'fee_reminder', 'general'],
     required: true
   },
   title: {
