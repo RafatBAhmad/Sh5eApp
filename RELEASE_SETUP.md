@@ -115,15 +115,83 @@ base64 -i sh5e.mobileprovision | tr -d '\n'
 | `APPSTORE_KEY_ID` | Key ID للمفتاح |
 | `APPSTORE_PRIVATE_KEY` | محتوى ملف `.p8` كاملاً |
 
-### توليد مجلد iOS (مرة واحدة، على جهاز Mac)
+### د. ملف فايربيس — **مطلوب، لا اختياريّ**
+
+| السر | القيمة |
+|------|--------|
+| `GOOGLE_SERVICE_INFO_PLIST` | محتوى `GoogleService-Info.plist` كاملاً — **نصّاً كما هو، لا base64** |
+
+تنزّله من [Firebase Console](https://console.firebase.google.com) ← إعدادات المشروع ← تطبيق iOS ذو المعرّف `com.shi5i.app`.
+
+**ولِمَ كان مطلوباً ههنا واختيارياً في أندرويد؟** لأنّ `GoogleService-Info.plist` **مُسجَّلٌ في مشروع Xcode** ضمن مرحلة الموارد (`project.pbxproj`)، ومُستثنىً من المستودع في `mobile/.gitignore`. فغيابُه ليس «بلا إشعارات» بل **سقوطُ البناء**:
+
+```
+error: Build input file cannot be found: 'GoogleService-Info.plist'
+```
+
+وهو خطأٌ يقع في آخر البناء، بعد ربع ساعةٍ على آلة macOS مدفوعة، ولا يدلّ على سرٍّ ناقص. فيُتحقَّق منه في الدقيقة الأولى، ويُتحقَّق كذلك من أنّه plist صالحٌ وأنّ `BUNDLE_ID` فيه `com.shi5i.app` — فملفُّ مشروعٍ آخر يمرّ على البناء ولا يُعرَف فسادُه إلّا على الجهاز.
+
+### مجلد iOS
+
+**مُلتزَمٌ في المستودع منذ الآن** (`mobile/ios`) — فلا حاجةَ إلى توليده. وإنّما يُولَّد مرّةً على Mac بـ:
 
 ```bash
-cd mobile
-flutter create --org com.shi5i --project-name sh5eapp --platforms ios .
-# في Xcode: افتح ios/Runner.xcworkspace واضبط Bundle Identifier = com.shi5i.app
-# فعّل Push Notifications و Background Modes → Remote notifications (للإشعارات)
-git add ios && git commit -m "chore(ios): إضافة منصة iOS" && git push
+cd mobile && flutter create --org com.shi5i --project-name sh5eapp --platforms ios .
 ```
+
+---
+
+## 2️⃣-ب تحضير أسرار iOS **بلا جهاز Mac**
+
+المعروفُ أنّ الشهادةَ تُصدَّر من Keychain Access، وهو على Mac وحدَه. **وليس بلازم**: الذي يفعله Keychain هو توليدُ مفتاحٍ خاصٍّ وطلبِ توقيع (CSR)، و`openssl` يفعله على أيّ نظام. وما بعده صفحاتُ وِبٍّ عند آبل.
+
+### ١) مفتاحٌ خاصٌّ وطلبُ توقيع
+
+```bash
+openssl genrsa -out ios_dist.key 2048
+openssl req -new -key ios_dist.key -out ios_dist.csr \
+  -subj "/emailAddress=بريدك@مثال.com/CN=Sh5e Distribution/C=PS"
+```
+
+**واحتفظ بـ`ios_dist.key`**: بدونه الشهادةُ المُصدَّرةُ ورقٌ لا يُوقِّع، ولا سبيلَ إلى استخراجه من الشهادة.
+
+### ٢) الشهادة من موقع آبل
+
+[developer.apple.com/account/resources/certificates](https://developer.apple.com/account/resources/certificates) ← `+` ← **Apple Distribution** ← ارفع `ios_dist.csr` ← نزّل `distribution.cer`.
+
+### ٣) جمعُهما في `.p12`
+
+```bash
+openssl x509 -in distribution.cer -inform DER -out ios_dist.pem -outform PEM
+openssl pkcs12 -export -legacy -inkey ios_dist.key -in ios_dist.pem \
+  -out ios_dist.p12 -name "Apple Distribution" -passout pass:كلمة-سرّ-تختارها
+base64 -w0 ios_dist.p12 > ios_dist.p12.b64   # على macOS: base64 -i ios_dist.p12 | tr -d '\n'
+```
+
+و`-legacy` مقصودٌ: OpenSSL 3 يُعمّي الملفَّ بخوارزميةٍ قد لا يقبلها `security import` على آلة البناء، فيسقط الاستيرادُ بـ`MAC verification failed` وكلمةُ السرّ صحيحة.
+
+### ٤) معرّف التطبيق وملفُّ التزويد
+
+- **Identifiers** ← `com.shi5i.app` ← **فعّل Push Notifications**.
+- **Profiles** ← `+` ← **App Store Connect** ← اختر المعرّفَ والشهادةَ ← سمِّه ← نزّل `.mobileprovision`.
+
+```bash
+base64 -w0 sh5e.mobileprovision
+```
+
+> **والترتيبُ ملزِم**: ملفُّ التزويد **لقطةٌ** تُؤخَذ يومَ يُولَّد. فإن فعّلتَ الإشعاراتِ بعده لم تدخل فيه، وبقي يُوقِّع ويُبنى ويُنشَر بلا شكوى — ثمّ لا يصل إشعارٌ أبداً. ولهذا يقف سيرُ العمل عند ملفٍّ لا يحمل `aps-environment=production`.
+
+واسمُ الملفِّ الذي سمّيتَه هو `IOS_PROVISIONING_PROFILE_NAME`، و`Team ID` في أعلى يمين صفحة الحساب.
+
+### ٥) مفتاح App Store Connect
+
+[appstoreconnect.apple.com](https://appstoreconnect.apple.com) ← **Users and Access** ← **Integrations** ← **App Store Connect API** ← `+` ← دور **App Manager** ← نزّل `.p8`.
+
+**ويُنزَّل مرّةً واحدةً لا تتكرّر.** ومنه `Key ID` و`Issuer ID`.
+
+### ٦) والتطبيقُ يُنشَأ في App Store Connect أوّلاً
+
+قبل أوّل رفعةٍ إلى TestFlight لا بدّ من وجود التطبيق بالمعرّف `com.shi5i.app` في **My Apps** — وإلّا رُدّت الرفعةُ ولو صحّ كلُّ سرّ.
 
 ---
 
@@ -142,7 +210,8 @@ git add ios && git commit -m "chore(ios): إضافة منصة iOS" && git push
 
 - [ ] كل أسرار Android الأربعة + `PLAY_SERVICE_ACCOUNT_JSON` مضبوطة
 - [ ] تم رفع أول AAB يدوياً على Play Console مرة واحدة
-- [ ] (لـ iOS) مجلد `mobile/ios` مُلتزم + كل أسرار iOS مضبوطة
+- [ ] (لـ iOS) أسرار iOS الثمانية + `GOOGLE_SERVICE_INFO_PLIST` مضبوطة (مجلد `mobile/ios` مُلتزمٌ أصلاً)
+- [ ] (لـ iOS) التطبيق مُنشأٌ في App Store Connect بالمعرّف `com.shi5i.app`
 - [ ] `PROD_API_URL` يشير لخادم Railway العامل
 - [ ] دفع وسم `v1.0.0` أو تشغيل الـ workflow يدوياً
 

@@ -53,9 +53,19 @@ jobs:
           KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
           PRIVATE_KEY: ${{ secrets.APPSTORE_PRIVATE_KEY }}
           PROFILE_NAME: ${{ secrets.IOS_PROVISIONING_PROFILE_NAME }}
+          # **ومِلَفُّ فايربيس مطلوبٌ ههنا لا اختياريّ** — بخلاف أخيه في
+          # أندرويد. فـ`GoogleService-Info.plist` مُسجَّلٌ في مشروع Xcode
+          # ضمن مرحلة الموارد (`project.pbxproj`)، ومُستثنىً من المستودع
+          # في `mobile/.gitignore`. فإن لم يُكتَب سقط البناءُ بـ:
+          #
+          #   error: Build input file cannot be found: 'GoogleService-Info.plist'
+          #
+          # وهو خطأٌ يقع **بعد** ربع ساعةٍ من بناءٍ على آلة macOS مدفوعة،
+          # ولا يدلّ على سرٍّ ناقص. فيُصاح به في الدقيقة الأولى.
+          FIREBASE_PLIST: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
         run: |
           missing=0
-          for name in CERT_P12 CERT_PASSWORD PROFILE TEAM_ID ISSUER KEY_ID PRIVATE_KEY PROFILE_NAME; do
+          for name in CERT_P12 CERT_PASSWORD PROFILE TEAM_ID ISSUER KEY_ID PRIVATE_KEY PROFILE_NAME FIREBASE_PLIST; do
             if [ -z "${!name}" ]; then
               echo "::error::السر المطلوب مفقود ($name) — راجع RELEASE_SETUP.md"
               missing=1
@@ -105,6 +115,33 @@ jobs:
           API_URL: ${{ secrets.PROD_API_URL }}
         if: ${{ env.API_URL != '' }}
         run: echo "API_URL=$API_URL" > .env
+
+      # ملفُّ فايربيس — مُستثنىً من المستودع لأنّه يخصّ المشروعَ لا
+      # الشيفرة، ومُسجَّلٌ في مرحلة موارد Xcode. فيُكتَب قبل البناء.
+      - name: Write GoogleService-Info.plist
+        env:
+          FIREBASE_PLIST: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
+        run: printf '%s' "$FIREBASE_PLIST" > ios/Runner/GoogleService-Info.plist
+
+      # وأنّه XML صحيحٌ يُتحقَّق منه ههنا لا عند Xcode: سرٌّ لُصق ناقصاً
+      # أو بفواصلِ أسطرٍ مبدَّلة يمرّ على `printf` ولا يُعرَف فسادُه إلّا
+      # في آخر البناء — أو لا يُعرَف، فيخرج تطبيقٌ بلا إشعارات.
+      - name: Verify the Firebase plist parses
+        run: |
+          set -euo pipefail
+          PLIST=ios/Runner/GoogleService-Info.plist
+          if ! plutil -lint "$PLIST" >/dev/null 2>&1; then
+            echo "::error::GoogleService-Info.plist ليس plist صالحاً — راجع السرّ GOOGLE_SERVICE_INFO_PLIST"
+            echo "::error::انسخ محتوى الملفّ كما هو من Firebase Console بلا حذفٍ ولا تحويلٍ إلى base64."
+            exit 1
+          fi
+          BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :BUNDLE_ID' "$PLIST" 2>/dev/null || true)
+          if [ "$BUNDLE" != "com.shi5i.app" ]; then
+            echo "::error::BUNDLE_ID في ملفّ فايربيس = '$BUNDLE' والمطلوب com.shi5i.app"
+            echo "::error::هذا ملفُّ تطبيقٍ آخر — نزِّل ملفَّ تطبيق iOS الصحيح من Firebase Console."
+            exit 1
+          fi
+          echo "✅ ملفُّ فايربيس صالحٌ ولـ$BUNDLE"
 
       # ----- استيراد شهادة التوزيع وملف التزويد -----
       - name: Import signing certificate
