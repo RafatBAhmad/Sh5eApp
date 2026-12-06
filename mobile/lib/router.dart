@@ -24,6 +24,7 @@ import 'screens/profile/profiles_screen.dart';
 import 'screens/profile/delete_account_screen.dart';
 import 'screens/profile/blocked_users_screen.dart';
 import 'screens/admin/chat_reports_screen.dart';
+import 'screens/admin/fees_screen.dart';
 import 'screens/reports/student_log_screen.dart';
 import 'screens/reports/student_report_screen.dart';
 import 'screens/reports/statistics_screen.dart';
@@ -285,6 +286,11 @@ GoRouter createRouter(AuthProvider authProvider) {
       GoRoute(
         path: '/blocked',
         builder: (context, state) => const BlockedUsersScreen(),
+      ),
+      // رسوم الطلاب — من دفع ومن تأخّر وكم بقي
+      GoRoute(
+        path: '/fees',
+        builder: (context, state) => const FeesScreen(),
       ),
       GoRoute(
         path: '/chat-reports',

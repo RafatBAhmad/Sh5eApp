@@ -122,6 +122,21 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                 context.push('/plan-schedule/$studentId?name=$encoded');
               },
             ),
+            // **«يفتح التطبيقَ عند اسمه ويكبس زرَّ دفع الرسوم».**
+            //
+            // ويُفتَح شهرُ الرسوم الجاري، فيجد الشيخُ الطالبَ في بابه
+            // (متأخّرٌ أو لم يدفع) وبجانبه زرُّ الدفع. **والقصرُ في
+            // الخادم**: الشيخُ يرى طلابَ حلقاته لا طلابَ غيره.
+            ListTile(
+              leading: const Icon(Icons.payments_outlined,
+                  color: AppTheme.primaryColor),
+              title: const Text('رسومه'),
+              subtitle: const Text('ما عليه هذا الشهر، وتسجيلُ ما قبضتَه'),
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                context.push('/fees');
+              },
+            ),
             const SizedBox(height: 8),
           ],
         ),

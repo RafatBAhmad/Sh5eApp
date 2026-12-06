@@ -47,6 +47,13 @@ class ManageTab extends StatelessWidget {
         onTap: () => context.push('/study-plans'),
       ),
       _ManageItem(
+        icon: Icons.payments_outlined,
+        title: 'رسوم الطلاب',
+        subtitle: 'من دفع ومن تأخّر وكم بقي، وتذكيرُ المتأخّرين',
+        color: Colors.teal,
+        onTap: () => context.push('/fees'),
+      ),
+      _ManageItem(
         icon: Icons.card_membership_outlined,
         title: 'اشتراك الدار',
         subtitle: 'الباقة الحالية والمدة المتبقية والتجديد',

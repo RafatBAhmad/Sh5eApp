@@ -18,6 +18,7 @@ import 'providers/recitation_provider.dart';
 import 'providers/report_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/competition_provider.dart';
+import 'providers/fee_provider.dart';
 import 'providers/study_plan_provider.dart';
 import 'providers/dhikr_provider.dart';
 import 'providers/ai_provider.dart';
@@ -268,6 +269,7 @@ class _Sh5eAppState extends State<Sh5eApp> {
         ChangeNotifierProvider(create: (_) => DhikrAdminProvider()),
         ChangeNotifierProvider(create: (_) => PressProvider()),
         ChangeNotifierProvider(create: (_) => StudyPlanProvider()),
+        ChangeNotifierProvider(create: (_) => FeeProvider()),
         ChangeNotifierProvider(create: (_) => CompetitionProvider()),
         // الأذكار — يُنشأ لكل من فتح التطبيق ولو لم يسجّل دخولاً
         ChangeNotifierProvider(create: (_) => DhikrProvider()),
