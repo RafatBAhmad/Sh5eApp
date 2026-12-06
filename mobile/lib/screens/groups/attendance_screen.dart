@@ -371,7 +371,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                     const SizedBox(height: 8),
                                     Wrap(
                                       spacing: 8,
-                                      children: _statuses.map((s) {
+                                      // **والنوعُ يُثبَّت `Widget`**:
+                                      // بدونه تُستنتَج القائمةُ
+                                      // `List<ChoiceChip>` فلا تقبل
+                                      // زرَّ «لقاءاته» — وهو `ActionChip`
+                                      children: _statuses.map<Widget>((s) {
                                         final selected = status == s.$1;
                                         return ChoiceChip(
                                           label: Text(s.$2),
