@@ -2,7 +2,9 @@ jest.mock('../src/utils/logger', () => ({
   warn: jest.fn(), error: jest.fn(), info: jest.fn()
 }));
 const logger = require('../src/utils/logger');
-const { zonedNow, zonedDayStart } = require('../src/utils/zonedTime');
+const {
+  zonedNow, zonedDayStart, isKnownZone, DEFAULT_TZ
+} = require('../src/utils/zonedTime');
 
 /**
  * ساعةُ الدار لا ساعةُ الخادم.
@@ -94,5 +96,88 @@ describe('ساعة الدار', () => {
     const winter = new Date('2026-01-01T12:00:00Z');
     expect(zonedNow(summer, 'Europe/London').minutes).toBe(13 * 60);
     expect(zonedNow(winter, 'Europe/London').minutes).toBe(12 * 60);
+  });
+});
+
+/**
+ * **عطبُ تشرين: الافتراضُ كان منطقةً لا تُبدّل.**
+ *
+ * شكوى صاحب الدار: «إذا حطّيت حلقة الساعة ٢ ظهراً التنبيه بيجي إنّها
+ * الساعة ١ ظهراً — هذه المشكلة بدأت من لمّا صار توقيت شتوي».
+ *
+ * وأصلُها أنّ `settings.timezone` كان يُقرأ في ستّة مواضع ولا يكتبه
+ * مناولٌ ولا شاشة — فكلُّ دارٍ على الافتراض، وكان `Asia/Riyadh`.
+ * والرياضُ UTC+3 طولَ السنة، والخليلُ يُبدّل. فمن نيسان إلى تشرين
+ * كانت المنطقتان متطابقتين **فلم يظهر شيء**، ولمّا رجعت الساعةُ
+ * افترقتا ساعةً.
+ */
+describe('عطب تشرين — والافتراضُ منطقةٌ تُبدّل', () => {
+  const SUMMER = new Date('2026-07-15T10:00:00Z');
+  const WINTER = new Date('2026-12-07T10:00:00Z');
+
+  it('الرياضُ والخليلُ يتطابقان صيفاً — ولذلك لم يُرَ العطبُ سبعةَ أشهر', () => {
+    expect(zonedNow(SUMMER, 'Asia/Riyadh').minutes)
+      .toBe(zonedNow(SUMMER, 'Asia/Hebron').minutes);
+  });
+
+  it('ويفترقان ساعةً شتاءً — فظهر', () => {
+    expect(
+      zonedNow(WINTER, 'Asia/Riyadh').minutes
+      - zonedNow(WINTER, 'Asia/Hebron').minutes
+    ).toBe(60);
+  });
+
+  it('فتذكيرُ حلقةِ الثانية كان يُرسَل قبلها بساعتين', () => {
+    const start = 14 * 60; // حلقةٌ موعدُها «14:00» بساعة الدار
+    // الدورةُ تُرسل «قبل ساعة» حين يكون الفرقُ ستّين دقيقة.
+    // وبساعة الرياض يقع ذلك حين تكون ساعةُ الخليل الثانيةَ عشرة:
+    const atNoonHebron = new Date('2026-12-07T10:00:00Z');
+    expect(zonedNow(atNoonHebron, 'Asia/Hebron').minutes).toBe(12 * 60);
+    expect(start - zonedNow(atNoonHebron, 'Asia/Riyadh').minutes).toBe(60);
+    // فيُرسَل التذكيرُ وقد بقي للحلقة ساعتان لا ساعة
+    expect(start - zonedNow(atNoonHebron, 'Asia/Hebron').minutes).toBe(120);
+  });
+
+  /**
+   * **وهذا هو الحارس**: لو عاد الافتراضُ منطقةً لا تُبدّل لَسقط ههنا.
+   * فمنطقةٌ ثابتةٌ تصحّ نصفَ السنة وتُخطئ نصفَها بساعة — بلا شكوى من
+   * أحد، إذ المواعيدُ تامّةُ الصورة مُزاحة.
+   */
+  it('والافتراضُ اليوم منطقةٌ تُبدّل بين الصيف والشتاء', () => {
+    const summer = zonedNow(SUMMER, DEFAULT_TZ).minutes;
+    const winter = zonedNow(WINTER, DEFAULT_TZ).minutes;
+    expect(summer - winter).toBe(60);
+  });
+});
+
+describe('المنطقةُ تُفحَص قبل أن تُكتَب', () => {
+  it('تُقبَل أسماءُ IANA وUTC', () => {
+    expect(isKnownZone('Asia/Hebron')).toBe(true);
+    expect(isKnownZone('America/New_York')).toBe(true);
+    expect(isKnownZone('UTC')).toBe(true);
+  });
+
+  it('وتُردّ المنطقةُ المجهولة — حرفٌ ناقصٌ كان يُقرأ UTC صامتاً', () => {
+    expect(isKnownZone('Asia/Hebrn')).toBe(false);
+    expect(isKnownZone('')).toBe(false);
+    expect(isKnownZone(null)).toBe(false);
+    expect(isKnownZone('   ')).toBe(false);
+  });
+
+  /**
+   * **والإزاحةُ الثابتة تُردّ وإن قبلها `Intl`** — وهي تقبلها فعلاً.
+   * وهي الداءُ نفسُه: لا تعرف التوقيتَ الصيفيَّ.
+   */
+  it('وتُردّ الإزاحةُ الثابتة وإن قبلها Intl', () => {
+    let intlAccepts = true;
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: '+03:00' });
+    } catch (_) {
+      intlAccepts = false;
+    }
+    expect(intlAccepts).toBe(true); // فالردُّ ههنا لازمٌ لا زائد
+    expect(isKnownZone('+03:00')).toBe(false);
+    expect(isKnownZone('+0300')).toBe(false);
+    expect(isKnownZone('3')).toBe(false);
   });
 });
