@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:timezone/data/latest_all.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 
 import '../../services/api_service.dart';
 import '../../utils/number_input.dart';
@@ -44,10 +46,68 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
   // القوانين
   List<String> _rules = [];
 
+  /// **منطقةُ الدار** — بها تُحسَب مواعيدُ التذكير ويومُ استحقاق الرسوم
+  /// ويومُ تقدُّم الخطة. وكانت تُترَك على افتراضها فلا يضبطها أحد.
+  String _timezone = 'Asia/Hebron';
+  bool _tzReady = false;
+
+  /// مناطقُ تُعرَض للاختيار — وتُضاف إليها منطقةُ الدار إن كانت خارجها،
+  /// فـ`DropdownButton` يرمي إن لم تكن قيمتُه في عناصره
+  static const _zones = <String, String>{
+    'Asia/Hebron': 'فلسطين — الضفّة',
+    'Asia/Gaza': 'فلسطين — غزّة',
+    'Asia/Amman': 'الأردن',
+    'Asia/Damascus': 'سوريا',
+    'Asia/Beirut': 'لبنان',
+    'Asia/Baghdad': 'العراق',
+    'Asia/Riyadh': 'السعودية',
+    'Asia/Kuwait': 'الكويت',
+    'Asia/Qatar': 'قطر',
+    'Asia/Bahrain': 'البحرين',
+    'Asia/Dubai': 'الإمارات',
+    'Asia/Muscat': 'عُمان',
+    'Asia/Aden': 'اليمن',
+    'Africa/Cairo': 'مصر',
+    'Africa/Khartoum': 'السودان',
+    'Africa/Tripoli': 'ليبيا',
+    'Africa/Tunis': 'تونس',
+    'Africa/Algiers': 'الجزائر',
+    'Africa/Casablanca': 'المغرب',
+    'Africa/Nouakchott': 'موريتانيا',
+    'Europe/Istanbul': 'تركيا',
+    'Europe/London': 'بريطانيا',
+    'Europe/Berlin': 'ألمانيا',
+    'Europe/Paris': 'فرنسا',
+    'America/New_York': 'أمريكا — الشرق',
+    'America/Chicago': 'أمريكا — الوسط',
+    'America/Los_Angeles': 'أمريكا — الغرب',
+    'UTC': 'UTC',
+  };
+
   @override
   void initState() {
     super.initState();
+    // جداولُ المناطق تُقرأ لعرض ساعةِ كلِّ واحدةٍ الآن — وهي الطريقةُ
+    // التي يتثبّت بها المشرف: يختار ما وافق ساعةَ معصمه
+    try {
+      tzdata.initializeTimeZones();
+      _tzReady = true;
+    } catch (_) {
+      _tzReady = false;
+    }
     _load();
+  }
+
+  /// ساعةُ منطقةٍ الآن — وفارغةٌ إن تعذّرت، فلا يسقط شيء
+  String _clockOf(String zone) {
+    if (!_tzReady) return '';
+    try {
+      final now = tz.TZDateTime.now(tz.getLocation(zone));
+      return '${now.hour.toString().padLeft(2, '0')}'
+          ':${now.minute.toString().padLeft(2, '0')}';
+    } catch (_) {
+      return '';
+    }
   }
 
   @override
@@ -109,6 +169,9 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
                 title: t, body: bd, active: banner['active'] == true));
           }
         }
+        final st = d['settings'] ?? {};
+        final tzName = '${st['timezone'] ?? ''}'.trim();
+        if (tzName.isNotEmpty) _timezone = tzName;
         _rules = (d['rules'] as List?)
                 ?.map((r) => (r['text'] ?? '').toString())
                 .where((t) => t.isNotEmpty)
@@ -173,6 +236,23 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
       if (!mounted) return;
       showAppSnackBar(context,
           res['success'] == true ? 'تم حفظ إعدادات الفصل' : (res['message'] ?? 'خطأ'),
+          isError: res['success'] != true);
+    } catch (_) {
+      if (mounted) showAppSnackBar(context, 'تعذّر الحفظ', isError: true);
+    }
+  }
+
+  Future<void> _saveTimezone() async {
+    try {
+      final res = await _api.put('/institutes/me', {
+        'settings': {'timezone': _timezone}
+      }, requiresAuth: true);
+      if (!mounted) return;
+      showAppSnackBar(
+          context,
+          res['success'] == true
+              ? 'حُفظت المنطقة الزمنية'
+              : (res['message'] ?? 'خطأ'),
           isError: res['success'] != true);
     } catch (_) {
       if (mounted) showAppSnackBar(context, 'تعذّر الحفظ', isError: true);
@@ -361,6 +441,7 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                _timezoneCard(),
                 // إعدادات الفصل
                 _sectionCard(
                   icon: Icons.calendar_month_outlined,
@@ -566,6 +647,81 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
                 ),
               ],
             ),
+    );
+  }
+
+  /// **المنطقةُ الزمنية** — وموضعُها أوّلَ الشاشة لأنّ ما تحتها كلَّه
+  /// يُحسَب بها: ساعةُ التذكير، ويومُ استحقاق الرسوم، ويومُ تقدُّم الخطة.
+  Widget _timezoneCard() {
+    // منطقةُ الدار تُضاف إن كانت خارج القائمة — وإلّا رمى `Dropdown`
+    final items = Map<String, String>.from(_zones);
+    items.putIfAbsent(_timezone, () => _timezone);
+    final mine = _clockOf(_timezone);
+
+    return _sectionCard(
+      icon: Icons.schedule_outlined,
+      title: 'المنطقة الزمنية',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              'بها تُحسَب ساعةُ تذكير الحلقات، ويومُ استحقاق الرسوم، '
+              'ويومُ تقدُّم الخطة. فاختر ما وافقت ساعتُه ساعتَك الآن.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            value: _timezone,
+            isExpanded: true,
+            decoration: const InputDecoration(
+                labelText: 'منطقة الدار', isDense: true),
+            items: items.entries.map((e) {
+              final clock = _clockOf(e.key);
+              return DropdownMenuItem<String>(
+                value: e.key,
+                child: Text(
+                  clock.isEmpty ? e.value : '${e.value}  —  $clock',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              );
+            }).toList(),
+            onChanged: (v) {
+              if (v != null) setState(() => _timezone = v);
+            },
+          ),
+          if (mine.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                'الساعةُ في المنطقة المختارة الآن: $mine',
+                style: const TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          const Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              'ولا تكتبها إزاحةً ثابتة: الإزاحةُ لا تعرف التوقيت الصيفيّ، '
+              'فتصحّ نصفَ السنة وتُخطئ نصفَها بساعة.',
+              style: TextStyle(fontSize: 11, color: Colors.grey),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ElevatedButton(
+              onPressed: _saveTimezone,
+              child: const Text('حفظ المنطقة'),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

@@ -10,6 +10,7 @@ const {
   JOIN_MESSAGES,
   JOIN_STATUS
 } = require('../utils/instituteJoinGate');
+const { isKnownZone } = require('../utils/zonedTime');
 
 // Generate unique invite code
 const generateInviteCode = () => {
@@ -388,7 +389,31 @@ exports.updateMyInstitute = async (req, res) => {
     if (name) institute.name = name.trim();
     if (description !== undefined) institute.description = description;
     if (logo !== undefined) institute.logo = logo;
-    if (settings) institute.settings = { ...institute.settings.toObject(), ...settings };
+
+    /**
+     * **والمنطقةُ تُفحَص قبل أن تُكتَب.**
+     *
+     * فمنطقةٌ لا يعرفها النظام تُقرأ UTC صامتةً (انظر `formatterFor`)،
+     * فتنزاح مواعيدُ الدار كلُّها — التذكيراتُ ويومُ استحقاق الرسوم
+     * ويومُ تقدُّم الخطة — بمقدار فرق التوقيت. **ولا يُرى ذلك خطأً**:
+     * مواعيدُ تامّةُ الصورة مُزاحة. فحرفٌ زائدٌ في `Asia/Hebrn` كان
+     * يُقبَل ويُحفَظ ويُفسد الدار، فصار يُردّ في وجه من كتبه.
+     *
+     * وتُردّ معها الإزاحةُ الثابتة (`+03:00`) وإن قبلها `Intl`: هي
+     * الداءُ نفسُه — لا تعرف التوقيتَ الصيفيَّ فتصحّ نصفَ السنة.
+     */
+    let patch = settings;
+    if (patch && patch.timezone !== undefined) {
+      const tz = String(patch.timezone || '').trim();
+      if (!isKnownZone(tz)) {
+        return res.status(400).json({
+          success: false,
+          message: 'المنطقة الزمنية غير معروفة — اكتبها بصيغة IANA مثل Asia/Hebron'
+        });
+      }
+      patch = { ...patch, timezone: tz };
+    }
+    if (patch) institute.settings = { ...institute.settings.toObject(), ...patch };
 
     await institute.save();
 
