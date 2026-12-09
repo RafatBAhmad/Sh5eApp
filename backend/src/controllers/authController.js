@@ -81,8 +81,25 @@ const generateAccessToken = (id) => {
 const generateRefreshToken = async (userId, ipAddress) => {
   const token = crypto.randomBytes(40).toString('hex');
 
+  /**
+   * **ومدّتُه تسعون يوماً لا سبعة.**
+   *
+   * كانت سبعةً، ومعناها أنّ **من لم يفتح التطبيق أسبوعاً خرج من
+   * حسابه** — ولو لم يُخطئ في شيء. والتجديدُ يُدوِّر الرمزَ فيجدّد
+   * مدّتَه، لكنّه لا يجري إلّا عند فتح التطبيق. فوليُّ الأمر الذي
+   * يفتحه مرّةً في الأسبوعين يُطالَب بالدخول في كلّ مرّة، والطالبُ
+   * بعد عطلةٍ كذلك.
+   *
+   * وليس في طولها فتحُ باب: الرمزُ يُدوَّر في كلّ تجديدٍ ويُلغى
+   * سابقُه، ويُلغى عند الخروج، ويُفحَص صاحبُه `isActive` في كلّ مرّة.
+   * فالخطرُ جهازٌ ضائعٌ لم يُخرَج منه — وعلاجُه الخروجُ لا تقصيرُ
+   * المدّة على الناس جميعاً.
+   *
+   * و`JWT_REFRESH_EXPIRE` في البيئة يَسبق هذا الافتراض: فإن كانت
+   * مضبوطةً على `7d` فلا يُغني تبديلُ الافتراض شيئاً.
+   */
   const expiresAt = new Date();
-  const expireDays = parseInt(process.env.JWT_REFRESH_EXPIRE?.replace('d', '')) || 7;
+  const expireDays = parseInt(process.env.JWT_REFRESH_EXPIRE?.replace('d', '')) || 90;
   expiresAt.setDate(expiresAt.getDate() + expireDays);
 
   await RefreshToken.create({
