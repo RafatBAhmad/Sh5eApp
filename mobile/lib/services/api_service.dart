@@ -7,6 +7,20 @@ import 'package:flutter/foundation.dart';
 import 'secure_storage_service.dart';
 import '../utils/exceptions.dart';
 
+/// **أيُنهى الدخولُ لهذا الردّ من مناول التحديث؟**
+///
+/// والقاطعُ وحدَه `401` و`403`: ومعناهما أنّ رمزَ التجديد نفسَه بطل —
+/// انقضت مدّتُه، أو أُلغي، أو عُطِّل الحساب. فحينئذٍ لا يُغني شيءٌ عن
+/// دخولٍ جديد.
+///
+/// **وما سواهما عارضٌ لا يُمحى له حساب.** و`502` و`503` تأتيان من
+/// الخادم وهو يُعاد نشرُه، و`500` من عطبٍ عابر، و`429` من زحام — وليس
+/// في شيءٍ منها أنّ رمزَ التجديد بطل. وكانت كلُّها تُعامَل معاملةَ
+/// البطلان فتُمحى الرموز، **وهو سببُ خروج الطلاب من حساباتهم «كلّ
+/// فترة»**: ليست فترةً، بل أوّلُ عثرةٍ تصادف انتهاءَ رمز الدخول.
+bool isFatalRefreshStatus(int statusCode) =>
+    statusCode == 401 || statusCode == 403;
+
 /// خدمة API للتواصل مع الخادم
 ///
 /// تدعم:
@@ -93,7 +107,22 @@ static String get baseUrl {
     return headers;
   }
 
-  /// تحديث Access Token باستخدام Refresh Token
+  /// تحديث Access Token باستخدام Refresh Token.
+  ///
+  /// **ولا تُمحى الجلسةُ إلّا بردٍّ قاطع.**
+  ///
+  /// كان كلُّ إخفاقٍ ههنا يمحو الرموز: انقطاعُ شبكةٍ لحظةً، أو مهلةٌ
+  /// انتهت، أو `502` من الخادم وهو يُعاد نشرُه، أو جسمٌ لم يُقرأ. وعمرُ
+  /// رمز الدخول خمسَ عشرةَ دقيقة — فالتحديثُ يجري عشراتِ المرّات في
+  /// اليوم، **وكلُّ مرّةٍ كانت فرصةً لإخراج الطالب من حسابه بلا ذنب**.
+  ///
+  /// ولذلك كان الطلابُ يُخرَجون «كلَّ فترة» بلا فترةٍ معلومة: ليست مدّةً
+  /// مضبوطة، بل أوّلُ عثرةِ شبكةٍ تصادف انتهاءَ رمز الدخول. ونشرةٌ
+  /// واحدةٌ على الخادم تُخرج كلَّ من انتهى رمزُه في تلك الدقائق.
+  ///
+  /// **والقاطعُ وحده `401` أو `403` من مناول التحديث**: ومعناه أنّ رمزَ
+  /// التجديد نفسَه بطل — انقضت سبعتُه، أو أُلغي، أو عُطِّل الحساب. فحينئذٍ
+  /// لا بدّ من دخولٍ جديد. وما سواه عارضٌ: تبقى الجلسةُ ويُعاد الطلب.
   Future<String?> _refreshAccessToken() async {
     // إذا كان هناك refresh جاري، انتظر حتى ينتهي
     if (_isRefreshing) {
@@ -115,49 +144,72 @@ static String get baseUrl {
         print('🔄 Refreshing access token...');
       }
 
-      final response = await http
-          .post(
-            Uri.parse('$baseUrl/auth/refresh-token'),
-            headers: {'Content-Type': 'application/json'},
-            body: json.encode({'refreshToken': refreshToken}),
-          )
-          .timeout(const Duration(seconds: 30));
-
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-
-        if (data['success'] == true) {
-          final newAccessToken = data['data']['accessToken'];
-          final newRefreshToken = data['data']['refreshToken'];
-
-          await saveTokens(
-            accessToken: newAccessToken,
-            refreshToken: newRefreshToken,
-          );
-
-          // إكمال جميع الطلبات المنتظرة
-          for (var completer in _refreshQueue) {
-            completer.complete(newAccessToken);
-          }
-          _refreshQueue.clear();
-
-          if (kDebugMode) {
-            print('✅ Access token refreshed successfully');
-          }
-
-          return newAccessToken;
-        }
+      http.Response response;
+      try {
+        response = await http
+            .post(
+              Uri.parse('$baseUrl/auth/refresh-token'),
+              headers: {'Content-Type': 'application/json'},
+              body: json.encode({'refreshToken': refreshToken}),
+            )
+            .timeout(const Duration(seconds: 30));
+      } catch (_) {
+        // لا شبكةَ، أو انقضت المهلة — ولا شأنَ لرمز التجديد بهذا
+        throw NetworkException();
       }
 
-      throw SessionExpiredException();
-    } catch (e) {
-      // فشل الـ refresh - يجب تسجيل الدخول مرة أخرى
-      for (var completer in _refreshQueue) {
-        completer.completeError(SessionExpiredException());
+      // الردُّ القاطع وحدَه يُنهي الجلسة
+      if (isFatalRefreshStatus(response.statusCode)) {
+        throw SessionExpiredException();
+      }
+      // وما سواه من الخادم عارضٌ: ٥٠٢ و٥٠٣ عند النشر، و٤٢٩ عند الزحام
+      if (response.statusCode != 200) {
+        throw ServerException();
+      }
+
+      Map<String, dynamic> data;
+      try {
+        data = json.decode(response.body) as Map<String, dynamic>;
+      } catch (_) {
+        throw DataFormatException();
+      }
+
+      final payload = data['data'];
+      final newAccessToken = payload is Map ? payload['accessToken'] : null;
+      final newRefreshToken = payload is Map ? payload['refreshToken'] : null;
+      if (data['success'] != true
+          || newAccessToken is! String
+          || newRefreshToken is! String) {
+        // ردٌّ بمئتين وجسمٍ لا يُفهم — عطبٌ في الخادم لا بطلانُ رمز
+        throw ServerException();
+      }
+
+      await saveTokens(
+        accessToken: newAccessToken,
+        refreshToken: newRefreshToken,
+      );
+
+      // إكمال جميع الطلبات المنتظرة
+      for (final completer in _refreshQueue) {
+        completer.complete(newAccessToken);
       }
       _refreshQueue.clear();
 
-      await clearTokens();
+      if (kDebugMode) {
+        print('✅ Access token refreshed successfully');
+      }
+
+      return newAccessToken;
+    } catch (e) {
+      final fatal = e is SessionExpiredException;
+      final relayed = e is AppException ? e : ServerException();
+      for (final completer in _refreshQueue) {
+        completer.completeError(fatal ? SessionExpiredException() : relayed);
+      }
+      _refreshQueue.clear();
+
+      // **ولا تُمحى الرموزُ إلّا ههنا**
+      if (fatal) await clearTokens();
       rethrow;
     } finally {
       _isRefreshing = false;
@@ -221,8 +273,14 @@ static String get baseUrl {
           final response = await request();
           return _handleResponse(response);
         } catch (refreshError) {
-          // فشل الـ refresh
-          throw SessionExpiredException();
+          // **والعارضُ يُقال كما هو.**
+          //
+          // كان كلُّ إخفاقٍ يُترجَم «انتهت الجلسة» فيُساق المستخدمُ إلى
+          // شاشة الدخول — ولو كان السببُ انقطاعَ شبكةٍ لحظةً. فصار
+          // القاطعُ وحدَه يُقال قاطعاً، وما سواه يُعرَض خطأَ اتّصالٍ
+          // والجلسةُ باقيةٌ يُعاد الطلبُ عليها.
+          if (refreshError is AppException) rethrow;
+          throw ServerException();
         }
       }
       rethrow;
