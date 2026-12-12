@@ -135,9 +135,30 @@ async function main() {
       subs.forEach((s) => console.log(`      • ${line(s)}`));
     }
 
+    /**
+     * **وأبناؤه هو، إن كان وليّاً.**
+     *
+     * وكان يُسأل عن وليّه وإخوته وحدهم، فمن سُئل عنه وهو **الوليُّ**
+     * وقف الجوابُ عند «لا وليَّ له» ولم يُعرَض أبناؤه — وهو عينُ ما
+     * يُسأل عنه. ووقعت: بعد قلب المالك صار الرقمُ للأب، فسُئل به
+     * فلم يُجَب.
+     */
+    const mine = await User.find({ parentId: who._id })
+      .select('name phoneNumber isActive memberships accountOwner')
+      .lean();
+    if (mine.length) {
+      console.log('');
+      console.log(`▸ أبناؤه المربوطون: ${mine.length} — وهذا ما يراه منهم:`);
+      for (const c of mine) {
+        const v = verdictFor(c, who.institute, nameOf);
+        const kind = c.accountOwner ? 'ملفٌّ فرعيّ' : 'حسابٌ مستقلّ';
+        console.log(`   ${v.ok ? '✓' : '✗'} ${line(c)}  [${kind}]${v.ok ? '' : `  — ${v.why}`}`);
+      }
+    }
+
     // وليُّه، ثمّ إخوتُه كلُّهم بالحكم على كلٍّ
     if (!who.parentId) {
-      console.log('   ولا وليَّ أمرٍ مربوطاً به.');
+      if (!mine.length) console.log('   ولا وليَّ أمرٍ مربوطاً به ولا أبناءَ تحته.');
     } else {
       const parent = await User.findById(who.parentId)
         .select('name phoneNumber isActive institute memberships accountOwner').lean();
