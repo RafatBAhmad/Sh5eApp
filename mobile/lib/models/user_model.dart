@@ -57,6 +57,10 @@ class User {
   final bool isPlatformAdmin;
   final bool ownsPress;
   final bool isSubProfile;
+
+  /// عددُ ملفّات الحساب (المالك ومن تحته) — به يُعرَف أنّ على التطبيق
+  /// أن يسأل «أيُّ ملفٍّ أنت؟» بعد الدخول بدل الوقوع على المالك صامتاً
+  final int profilesCount;
   final bool institutePending;
 
   /// حالُ موافقة الإدارة على الدار النشطة: pending أو approved أو rejected.
@@ -101,6 +105,7 @@ class User {
     this.isPlatformAdmin = false,
     this.ownsPress = false,
     this.isSubProfile = false,
+    this.profilesCount = 1,
     this.institutePending = false,
     this.instituteApprovalStatus = 'approved',
     this.instituteRejectionReason = '',
@@ -173,6 +178,7 @@ class User {
       isPlatformAdmin: json['isPlatformAdmin'] ?? false,
       ownsPress: json['ownsPress'] ?? false,
       isSubProfile: json['isSubProfile'] ?? false,
+      profilesCount: (json['profilesCount'] as num?)?.toInt() ?? 1,
       institutePending: json['institutePending'] ?? false,
       // ردُّ الدخول لا يحمل هذين — يحملهما `/auth/me` وحده، ويُجلَب
       // إثر الدخول مباشرةً. والافتراضُ «مقبولة» كي لا تُحبَس الدور
