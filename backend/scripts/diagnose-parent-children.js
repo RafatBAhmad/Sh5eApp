@@ -29,6 +29,7 @@
  *
  * الاستعمال:
  *
+ *   node scripts/diagnose-parent-children.js --family 568096002   ← من داخل الخادم
  *   node backend/scripts/diagnose-parent-children.js --phone 0599123456
  *   node backend/scripts/diagnose-parent-children.js --name "سائد"
  *   node backend/scripts/diagnose-parent-children.js --child "أحمد"   # من جهة الابن
@@ -89,6 +90,83 @@ async function main() {
   const phone = argOf('phone');
   const name = argOf('name');
   const child = argOf('child');
+  const family = argOf('family');
+
+  /**
+   * **العائلةُ كلُّها من رقمٍ واحد — بلا حرفٍ عربيّ.**
+   *
+   * وكونسول Railway يُمزّق العربيّةَ في النقل (`\330\247…`)، فالبحثُ
+   * بالاسم لا يصحّ فيه. والرقمُ أرقامٌ لاتينيّةٌ تمرّ كما هي.
+   *
+   * ويكفي رقمُ ابنٍ واحد: منه يُعرَف وليُّه، ومن وليّه سائرُ إخوته.
+   */
+  if (family) {
+    const digits = family.replace(/\D/g, '');
+    const who = await User.findOne({ phoneNumber: new RegExp(`${digits}$`) })
+      .select('name phoneNumber isActive institute memberships parentId accountOwner')
+      .lean();
+    if (!who) {
+      console.log(`لا حسابَ برقمٍ ينتهي بـ${digits}.`);
+      await mongoose.disconnect();
+      return;
+    }
+
+    const line = (u, pad = '') => `${pad}${u.name || u._id}  (${u.phoneNumber || 'بلا رقم'})`
+      + `${u.isActive === false ? '  — معطَّل' : ''}`;
+
+    console.log('');
+    console.log(`▸ الحساب المسؤول عنه: ${line(who)}`);
+    console.log(`   دارُه النشطة: ${nameOf(who.institute)}`);
+    console.log(`   عضويّاتُه  : ${(who.memberships || []).map((m) => `${nameOf(m.institute)}:${m.role}`).join('، ') || 'لا عضويةَ له'}`);
+
+    if (who.accountOwner) {
+      const owner = await User.findById(who.accountOwner)
+        .select('name phoneNumber isActive').lean();
+      console.log(`   وهو **ملفٌّ فرعيّ** تحت: ${owner ? line(owner) : who.accountOwner}`);
+    } else {
+      console.log('   وهو حسابٌ مستقلّ (له رقمٌ يدخل به)');
+    }
+
+    // ملفّاتٌ فرعيّةٌ تحته هو
+    const subs = await User.find({ accountOwner: who._id })
+      .select('name phoneNumber isActive').lean();
+    if (subs.length) {
+      console.log(`   وتحت حسابه ${subs.length} ملفّاً فرعيّاً:`);
+      subs.forEach((s) => console.log(`      • ${line(s)}`));
+    }
+
+    // وليُّه، ثمّ إخوتُه كلُّهم بالحكم على كلٍّ
+    if (!who.parentId) {
+      console.log('   ولا وليَّ أمرٍ مربوطاً به.');
+    } else {
+      const parent = await User.findById(who.parentId)
+        .select('name phoneNumber isActive institute memberships accountOwner').lean();
+      console.log('');
+      console.log(`▸ وليُّ أمره: ${parent ? line(parent) : who.parentId}`);
+      if (parent) {
+        console.log(`   دارُه النشطة: ${nameOf(parent.institute)}`);
+        console.log(`   عضويّاتُه  : ${(parent.memberships || []).map((m) => `${nameOf(m.institute)}:${m.role}`).join('، ') || 'لا عضويةَ له'}`);
+        if (parent.accountOwner) {
+          const po = await User.findById(parent.accountOwner).select('name phoneNumber').lean();
+          console.log(`   وهو **ملفٌّ فرعيّ** تحت: ${po ? line(po) : parent.accountOwner}`);
+        } else if (!parent.phoneNumber) {
+          console.log('   ⚠ بلا رقمٍ وبلا مالكِ حساب — **فلا سبيلَ له إلى الدخول أصلاً**');
+        }
+
+        const sibs = await User.find({ parentId: parent._id })
+          .select('name phoneNumber isActive memberships accountOwner').lean();
+        console.log('');
+        console.log(`▸ أبناؤه المربوطون: ${sibs.length} — وهذا ما يراه منهم:`);
+        for (const s of sibs) {
+          const v = verdictFor(s, parent.institute, nameOf);
+          console.log(`   ${v.ok ? '✓' : '✗'} ${line(s)}${v.ok ? '' : `  — ${v.why}`}`);
+        }
+      }
+    }
+    console.log('');
+    await mongoose.disconnect();
+    return;
+  }
 
   /**
    * **ومن جهة الابن أيضاً** — فالابنُ الذي لا يشير `parentId` عنده إلى

@@ -8,6 +8,14 @@ RUN npm install --omit=dev && npm cache clean --force
 
 COPY src ./src
 
+# **وأدواتُ التشغيل تُنسَخ معها.**
+#
+# كانت الصورةُ تحمل `src` وحدَها، فسكربتاتُ الترحيل والتشخيص مكتوبةٌ في
+# المستودع **وغيرُ موجودةٍ في الخادم**. فمن أراد تشغيلَ ترحيلٍ على
+# الإنتاج لم يجد الملفَّ أصلاً — `Cannot find module` — ولا يدلّ نصُّه
+# على أنّ الملفّ لم يُنسَخ يومَ البناء.
+COPY scripts ./scripts
+
 # مستخدم غير جذري للأمان
 RUN addgroup -S app && adduser -S app -G app
 USER app
