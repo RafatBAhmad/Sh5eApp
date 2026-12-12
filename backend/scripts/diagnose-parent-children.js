@@ -19,12 +19,19 @@
  *   ٣) دورُه في تلك الدار ليس `student`.
  *   ٤) حسابُه `isActive: false`.
  *
+ * **وللملفّات الفرعيّة شأنٌ ههنا.** فالتطبيق يسمح بملفٍّ فرعيٍّ تحت
+ * الحساب (`accountOwner`) بلا رقمٍ خاصّ: للابن الذي يشترك مع أبيه أو
+ * أخيه في الجهاز. وهو مستخدمٌ تامٌّ في المستودع — له عضويّتُه ووليُّ
+ * أمره — إلّا أنّه لا يدخل بنفسه. فيُطبَع لكلِّ ابنٍ أهو حسابٌ مستقلٌّ
+ * أم ملفٌّ فرعيٌّ وتحت أيِّ حساب، إذ تلتبس العائلةُ بغير ذلك.
+ *
  * وهذا السكربتُ يقول أيُّها، لكلِّ ابنٍ على حدة. **ولا يكتب شيئاً.**
  *
  * الاستعمال:
  *
  *   node backend/scripts/diagnose-parent-children.js --phone 0599123456
- *   node backend/scripts/diagnose-parent-children.js --name "أبو محمد"
+ *   node backend/scripts/diagnose-parent-children.js --name "سائد"
+ *   node backend/scripts/diagnose-parent-children.js --child "أحمد"   # من جهة الابن
  *   node backend/scripts/diagnose-parent-children.js            # كلُّ وليٍّ له ابنٌ مخفيّ
  */
 
@@ -81,6 +88,32 @@ async function main() {
 
   const phone = argOf('phone');
   const name = argOf('name');
+  const child = argOf('child');
+
+  /**
+   * **ومن جهة الابن أيضاً** — فالابنُ الذي لا يشير `parentId` عنده إلى
+   * أبيه لا يظهر في قائمة أبيه أصلاً، فيُظنّ مفقوداً ولا يُعرَف أين هو.
+   */
+  if (child) {
+    const found = await User.find({ name: new RegExp(child, 'i') })
+      .select('name phoneNumber isActive parentId accountOwner memberships')
+      .lean();
+    if (found.length === 0) console.log('لا عضوَ بهذا الاسم.');
+    for (const c of found) {
+      const [parent, owner] = await Promise.all([
+        c.parentId ? User.findById(c.parentId).select('name phoneNumber').lean() : null,
+        c.accountOwner ? User.findById(c.accountOwner).select('name phoneNumber').lean() : null
+      ]);
+      console.log('');
+      console.log(`▸ ${c.name}  (${c.phoneNumber || 'بلا رقم'})  ${c.isActive ? '' : '— حسابٌ معطَّل'}`);
+      console.log(`   وليُّ أمره : ${parent ? `${parent.name} (${parent.phoneNumber || '—'})` : '— لا وليَّ له'}`);
+      console.log(`   حسابُه    : ${owner ? `ملفٌّ فرعيٌّ تحت ${owner.name} (${owner.phoneNumber || '—'})` : 'مستقلّ'}`);
+      console.log(`   عضويّاتُه : ${(c.memberships || []).map((m) => `${nameOf(m.institute)}:${m.role}`).join('، ') || 'لا عضويةَ له'}`);
+    }
+    console.log('');
+    await mongoose.disconnect();
+    return;
+  }
 
   let parents;
   if (phone || name) {
@@ -108,9 +141,18 @@ async function main() {
 
   for (const p of parents) {
     const children = await User.find({ parentId: p._id })
-      .select('name isActive memberships')
+      .select('name isActive memberships accountOwner phoneNumber')
       .lean();
     if (children.length === 0) continue;
+
+    // أسماءُ مالكي الحسابات التي تحتها ملفّاتٌ فرعيّة — ليُقرأ نسبُ كلّ ملفّ
+    const ownerIds = [...new Set(children
+      .map((c) => c.accountOwner && c.accountOwner.toString())
+      .filter(Boolean))];
+    const owners = ownerIds.length
+      ? await User.find({ _id: { $in: ownerIds } }).select('name').lean()
+      : [];
+    const ownerName = new Map(owners.map((o) => [o._id.toString(), o.name]));
 
     const rows = children.map((c) => ({ c, v: verdictFor(c, p.institute, nameOf) }));
     const hidden = rows.filter((r) => !r.v.ok);
@@ -127,7 +169,10 @@ async function main() {
     }
     console.log(`   أبناؤه المربوطون: ${children.length} — يَظهر منهم ${rows.length - hidden.length}`);
     for (const { c, v } of rows) {
-      console.log(`     ${v.ok ? '✓' : '✗'} ${c.name || c._id}  ${v.ok ? '' : `— ${v.why}`}`);
+      const kind = c.accountOwner
+        ? `ملفٌّ فرعيٌّ تحت حساب ${ownerName.get(c.accountOwner.toString()) || c.accountOwner}`
+        : `حسابٌ مستقلّ (${c.phoneNumber || 'بلا رقم'})`;
+      console.log(`     ${v.ok ? '✓' : '✗'} ${c.name || c._id}  [${kind}]${v.ok ? '' : `  — ${v.why}`}`);
       if (!v.ok) {
         const key = v.why.split('—')[0].trim();
         reasons.set(key, (reasons.get(key) || 0) + 1);
