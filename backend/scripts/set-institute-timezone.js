@@ -84,11 +84,36 @@ async function main() {
     console.log(`  • ${t.name || t._id}  [${t.settings?.timezone || '—'}] ← ${to}`);
   }
 
-  const all = await Institute.countDocuments({});
-  const untouched = all - targets.length;
-  if (untouched > 0) {
+  /**
+   * **وتُسمَّى المتروكاتُ بمناطقها.**
+   *
+   * كان يُقال «وتُترَك ٢ دارًا ضُبطت منطقتُها قصدًا» ولا يُقال **ما
+   * هي**. فمن شغّله ليطمئنّ على مواعيد داره خرج بعددٍ لا يدلّ على
+   * شيء: أعلى `Asia/Hebron` هي أم على منطقةٍ أخرى تُزيح مواعيدَه
+   * ساعةً؟ وهو السؤالُ كلُّه.
+   *
+   * فتُطبَع كلُّ واحدةٍ باسمها ومنطقتها **وساعتها الآن** — فيقابلها
+   * صاحبُ الدار بساعة معصمه ويعرف في لحظة.
+   */
+  const others = await Institute.find({ _id: { $nin: targets.map((t) => t._id) } })
+    .select('name settings.timezone')
+    .lean();
+  if (others.length > 0) {
     console.log('');
-    console.log(`  وتُترَك ${untouched} دارًا ضُبطت منطقتُها قصدًا.`);
+    console.log(`  وتُترَك ${others.length} دارًا منطقتُها مضبوطةٌ من قبل:`);
+    for (const o of others) {
+      const tz = o.settings?.timezone || '—';
+      let clock = 'منطقةٌ لا يعرفها النظام ⚠';
+      if (isKnownZone(tz)) {
+        const z = zonedNow(now, tz);
+        clock = `${String(Math.floor(z.minutes / 60)).padStart(2, '0')}:`
+          + `${String(z.minutes % 60).padStart(2, '0')}  (${z.ymd})`;
+      }
+      console.log(`     • ${o.name || o._id}  ←  ${tz}   الساعةُ فيها الآن ${clock}`);
+    }
+    console.log('');
+    console.log('  فإن خالفت ساعتُها ساعتَك فمنطقتُها خطأ، ويُبدَّلها:');
+    console.log('     node scripts/set-institute-timezone.js --from <القديمة> --to <الصحيحة>');
   }
 
   if (dry) {
