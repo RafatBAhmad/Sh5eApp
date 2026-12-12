@@ -755,6 +755,14 @@ exports.getMe = async (req, res) => {
     // هل يملك المستخدم مطبعة؟ (يظهر له مدخل لوحة المطبعة)
     const ownsPress = !!(await Press.exists({ owner: user._id }));
 
+    // عددُ ملفّات الحساب — المالكُ ومن تحته. ويُعدّ من المالك لا من
+    // الملفّ النشط، إذ لا فروعَ تحت الفرعيّ
+    const ownerId = req.account ? req.account._id : user._id;
+    const profileCount = 1 + await User.countDocuments({
+      accountOwner: ownerId,
+      isActive: true
+    });
+
     // أبناؤه المرتبطون به — ولاية الأمر ليست حكراً على دور «ولي أمر»،
     // فالمشرف أو الشيخ قد يكون ولي أمر ابنه في الدار نفسها
     // محصورون بالدار النشطة — الحساب قد يكون عضواً في أكثر من دار
@@ -809,6 +817,18 @@ exports.getMe = async (req, res) => {
         children: children.map((c) => c.name),
         childrenIds: children.map((c) => c._id),
         isSubProfile: !!user.accountOwner,
+        /**
+         * **كم ملفّاً تحت هذا الحساب؟**
+         *
+         * به يعرف التطبيقُ أنّ عليه أن يسأل «أيُّ ملفٍّ أنت؟» بعد
+         * الدخول بدل أن يقع على المالك صامتاً. وأبٌ أنشأ لابنه حساباً
+         * من هاتفه ثمّ جعل نفسَه ملفّاً فرعيّاً فيه يدخل برقمه فيقع
+         * على ابنه — فيرى طالباً واحداً ويظنّ بقيّة أبنائه ضاعوا.
+         *
+         * ويُعدّ من **مالك الحساب** لا من الملفّ النشط: فالفرعيُّ لا
+         * فروعَ تحته، ولو عُدَّ منه لَرجع واحداً فلم يُسأل أحدٌ أبداً.
+         */
+        profilesCount: profileCount,
         hasPassword: !!user.password,
         memberships: user.memberships.map((m) => ({
           instituteId: m.institute?._id || m.institute,

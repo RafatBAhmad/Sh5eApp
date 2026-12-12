@@ -82,6 +82,8 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
 
   Future<void> _switchTo(String? profileId) async {
     final auth = context.read<AuthProvider>();
+    // اختيارُه يُعلَّم فلا يُسأل في كلّ إقلاع — ويُمحى مع خروجه
+    await auth.markProfileChosen();
     await auth.switchProfile(profileId);
     if (!mounted) return;
     // العودة للرئيسية بالملف الجديد (الـ router يوجّه للإعداد إن لزم)
@@ -110,6 +112,21 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
           child: ListView(
             padding: const EdgeInsets.all(12),
             children: [
+              // سِيق إلى هنا بعد الدخول لأنّ الحساب فيه أكثر من ملفّ —
+              // فيُقال له لِمَ هو هنا، وإلّا ظنّها شاشةً أخطأ بابَها
+              if (auth.needsProfileChoice)
+                Card(
+                  color: AppTheme.primaryColor.withValues(alpha: 0.10),
+                  child: const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text(
+                      'في هذا الحساب أكثر من ملف. اختر ملفك لتدخل به — '
+                      'فلكل ملف اسمه وداره وأبناؤه وبياناته.',
+                      style: TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.all(8),
                 child: Text(
@@ -151,12 +168,26 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                                 onPressed: () => _confirmDelete(p),
                               )
                             : null),
-                    onTap: isActive
+                    // **والنشطُ يُضغَط حين يُسأل.** فالمالكُ هو النشطُ
+                    // بعد الدخول، فلو بقي صفُّه معطَّلاً لَحُبس من أراد
+                    // المتابعةَ به: لا يُقبَل منه اختيارٌ ولا يخرج
+                    onTap: (isActive && !auth.needsProfileChoice)
                         ? null
                         : () => _switchTo(isOwner ? null : p['id']),
                   ),
                 );
               }),
+              // **ومخرجٌ لا يُغلَق.** لو تعذّر جلبُ القائمة — شبكةٌ
+              // ضعيفةٌ أو خادمٌ يُعاد نشرُه — لبقي السائلُ أمام شاشةٍ
+              // فارغةٍ لا يخرج منها، والموجِّهُ يردّه إليها كلّما حاول
+              if (auth.needsProfileChoice)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: OutlinedButton(
+                    onPressed: () => _switchTo(auth.activeProfileId),
+                    child: const Text('المتابعة بالملف الحالي'),
+                  ),
+                ),
               const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: _renameActive,

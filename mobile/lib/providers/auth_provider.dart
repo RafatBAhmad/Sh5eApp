@@ -36,6 +36,7 @@ class AuthProvider with ChangeNotifier {
   // ملفات الحساب (المالك + الفرعية) والملف النشط حالياً
   List<dynamic> _profiles = [];
   String? _activeProfileId;
+  bool _profileChoiceDone = false;
 
   User? get user => _user;
   bool get isLoading => _isLoading;
@@ -56,6 +57,26 @@ class AuthProvider with ChangeNotifier {
   bool get instituteRejected => _user?.instituteApprovalStatus == 'rejected';
   List<dynamic> get profiles => _profiles;
   String? get activeProfileId => _activeProfileId;
+
+  /// **أيُّ ملفٍّ أنت؟**
+  ///
+  /// حسابٌ فيه أكثرُ من ملفٍّ ولم يُسأل صاحبُه بعد الدخول يقع على
+  /// المالك صامتاً. وأبٌ أنشأ لابنه حساباً من هاتفه ثمّ جعل نفسَه
+  /// ملفّاً فرعيّاً فيه يدخل برقمه **فيقع على ابنه**: فيرى طالباً
+  /// واحداً ويظنّ بقيّة أبنائه ضاعوا من التطبيق.
+  ///
+  /// ومن كان على ملفٍّ فرعيٍّ أصلاً فقد اختار، فلا يُسأل.
+  bool get needsProfileChoice =>
+      (_user?.profilesCount ?? 1) > 1
+      && !_profileChoiceDone
+      && _activeProfileId == null;
+
+  /// يُنادى حين يختار صاحبُ الحساب ملفَّه — فلا يُسأل في كلّ إقلاع
+  Future<void> markProfileChosen() async {
+    _profileChoiceDone = true;
+    await _secureStorage.saveProfileChoiceDone();
+    notifyListeners();
+  }
 
   void _setLoading(bool value) {
     _isLoading = value;
@@ -717,6 +738,7 @@ class AuthProvider with ChangeNotifier {
     _error = null;
     _profiles = [];
     _activeProfileId = null;
+    _profileChoiceDone = false;
     notifyListeners();
     return true;
   }
@@ -748,6 +770,7 @@ class AuthProvider with ChangeNotifier {
       _error = null;
       _profiles = [];
       _activeProfileId = null;
+      _profileChoiceDone = false;
       notifyListeners();
     }
   }
@@ -759,6 +782,7 @@ class AuthProvider with ChangeNotifier {
       if (hasAuth) {
         // استعد الملف النشط قبل جلب المستخدم كي تُرسَل الترويسة صحيحة
         _activeProfileId = await _secureStorage.getActiveProfile();
+        _profileChoiceDone = await _secureStorage.isProfileChoiceDone();
 
         // مسار سريع: اعرض آخر بيانات مستخدم مخزَّنة فوراً بدل انتظار
         // الشبكة، ثم حدّثها من الخادم في الخلفية (يختصر ثواني الإقلاع).

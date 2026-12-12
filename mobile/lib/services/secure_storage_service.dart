@@ -34,6 +34,7 @@ class SecureStorageService {
   static const String _refreshTokenKey = 'auth_refresh_token';
   static const String _userIdKey = 'user_id';
   static const String _activeProfileKey = 'active_profile_id';
+  static const String _profileChoiceKey = 'profile_choice_done';
   static const String _cachedUserKey = 'cached_user';
 
   /// **رمزُ الجهاز المأذون** — به يُدخَل بالبصمة بلا كلمة سر.
@@ -83,6 +84,24 @@ class SecureStorageService {
       return await _storage.read(key: _activeProfileKey);
     } catch (_) {
       return null;
+    }
+  }
+
+  /// **أسُئل صاحبُ الحساب أيَّ ملفٍّ هو؟**
+  ///
+  /// علامةٌ تُكتب مرّةً بعد الدخول فلا يُسأل في كلّ إقلاع، وتُمحى مع
+  /// بقيّة بيانات المصادقة عند الخروج فيُسأل من جديد.
+  Future<void> saveProfileChoiceDone() async {
+    try {
+      await _storage.write(key: _profileChoiceKey, value: '1');
+    } catch (_) {}
+  }
+
+  Future<bool> isProfileChoiceDone() async {
+    try {
+      return (await _storage.read(key: _profileChoiceKey)) == '1';
+    } catch (_) {
+      return false;
     }
   }
 
@@ -222,6 +241,7 @@ class SecureStorageService {
         deleteRefreshToken(),
         _storage.delete(key: _userIdKey),
         _storage.delete(key: _activeProfileKey),
+        _storage.delete(key: _profileChoiceKey),
         // مهم: امسح نسخة المستخدم المخزَّنة وإلا عاد الإقلاع السريع
         // ببيانات مستخدم سجّل خروجه
         _storage.delete(key: _cachedUserKey),
