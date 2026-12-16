@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -36,6 +39,9 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
   RecitationCheck? _result;
   bool _checking = false;
 
+  /// مسارُ تلاوةِ الطالب الأخيرة على الجهاز — تبقى حتى التلاوة التالية.
+  String? _recordingPath;
+
   /// المقطعُ المختار من المصحف — و`null` لمن ألصق نصّاً بيده.
   AyahSelection? _selection;
 
@@ -69,6 +75,7 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
       _selection = picked;
       _pasting = false;
       _result = null;
+      _recordingPath = null;
     });
   }
 
@@ -77,7 +84,10 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
       showAppSnackBar(context, 'اختر الآيات أوّلاً', isError: true);
       return;
     }
-    setState(() => _result = null);
+    setState(() {
+      _result = null;
+      _recordingPath = null;
+    });
 
     // جلسةُ المحاولة السابقة تُصرَف قبل أن تُفتح هذه: مواردُها أُطلقت
     // في `_finish`، ولكنّ الكائنَ ومستمعَه يبقيان معلّقين بعدد ما أعاد
@@ -114,6 +124,8 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
     await session.finishInput();
     final heard = session.heard;
     await session.stop();
+    // بعد الإغلاق وحدَه يُقرأ المسار: الملفُّ قبله بلا ترويسةٍ تقول طولَه
+    final recording = session.recordingPath;
 
     if (!mounted) return;
     if (heard.isEmpty) {
@@ -133,6 +145,7 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
     setState(() {
       _checking = false;
       _result = result;
+      _recordingPath = recording;
     });
     if (result == null) {
       showAppSnackBar(context, provider.error ?? 'تعذّرت المقابلة',
@@ -226,7 +239,11 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
             ),
           if (_result != null) ...[
             const SizedBox(height: 22),
-            _ResultCard(result: _result!),
+            _ResultCard(
+              result: _result!,
+              recordingPath: _recordingPath,
+              selection: _selection,
+            ),
           ],
         ],
       ),
@@ -538,7 +555,18 @@ class _LevelBar extends StatelessWidget {
 /// النتيجة: العلامةُ ثم النصُّ ملوّناً كلمةً كلمة.
 class _ResultCard extends StatelessWidget {
   final RecitationCheck result;
-  const _ResultCard({required this.result});
+
+  /// تلاوةُ الطالب على الجهاز — و`null` إن تعذّر حفظُها.
+  final String? recordingPath;
+
+  /// المقطعُ المختار — به وحده تُعرَف آياتُ القارئ للمقارنة.
+  final AyahSelection? selection;
+
+  const _ResultCard({
+    required this.result,
+    this.recordingPath,
+    this.selection,
+  });
 
   static Color _colorFor(String type) => switch (type) {
         'missed' => AppTheme.errorColor,
@@ -583,6 +611,10 @@ class _ResultCard extends StatelessWidget {
             ],
           ),
         ),
+        if (recordingPath != null) ...[
+          const SizedBox(height: 14),
+          _PlaybackRow(path: recordingPath!, selection: selection),
+        ],
         const SizedBox(height: 16),
         _Legend(result: result),
         const SizedBox(height: 14),
@@ -634,6 +666,156 @@ class _ResultCard extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// سماعُ تلاوةِ الطالب، ومقارنتُها بتلاوةِ القارئ.
+///
+/// **والعلامةُ وحدَها لا تُعلّم.** من قيل له «خمسٌ وسبعون» ورأى كلمةً
+/// مشطوبةً لا يعرف كيف نطقها هو ولا كيف تُنطَق. فأن يسمع نفسَه ثم
+/// يسمعَ القارئَ على الموضع نفسِه هو الذي يُري الفرق.
+///
+/// والتلاوةُ على الجهاز وحده: لا تُرفَع ولا تُحفَظ عندنا، وتمحوها
+/// التلاوةُ التالية.
+class _PlaybackRow extends StatefulWidget {
+  final String path;
+  final AyahSelection? selection;
+
+  const _PlaybackRow({required this.path, required this.selection});
+
+  @override
+  State<_PlaybackRow> createState() => _PlaybackRowState();
+}
+
+/// ما يُسمَع الآن.
+enum _Hearing { none, mine, reciter }
+
+class _PlaybackRowState extends State<_PlaybackRow> {
+  final AudioPlayer _mine = AudioPlayer();
+  final QuranAudioService _audio = QuranAudioService.instance;
+  StreamSubscription<void>? _done;
+
+  _Hearing _hearing = _Hearing.none;
+
+  /// رقمُ الطلب: كلُّ ضغطةٍ تُبطل ما قبلها. ومقارنةُ القارئ ثم النفسِ
+  /// انتظارانِ متتاليان، فلولا هذا لَعاد الأوّلُ بعد أن بدأ الثاني
+  /// فشغّل تلاوتَين معاً.
+  int _run = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _done = _mine.onPlayerComplete.listen((_) {
+      if (mounted && _hearing == _Hearing.mine) {
+        setState(() => _hearing = _Hearing.none);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _done?.cancel();
+    _mine.dispose();
+    _audio.stop();
+    super.dispose();
+  }
+
+  Future<void> _stop() async {
+    _run += 1;
+    await _audio.stop();
+    await _mine.stop();
+    if (mounted) setState(() => _hearing = _Hearing.none);
+  }
+
+  Future<void> _playMine() async {
+    final mine = ++_run;
+    await _audio.stop();
+    await _mine.stop();
+    if (!mounted || mine != _run) return;
+    setState(() => _hearing = _Hearing.mine);
+    await _mine.play(DeviceFileSource(widget.path));
+  }
+
+  /// القارئُ أوّلاً ثم تلاوةُ الطالب — بلا ضغطتَين ولا انتظارٍ يُقدَّر.
+  Future<void> _compare() async {
+    final selection = widget.selection;
+    if (selection == null) return;
+    final mine = ++_run;
+    await _mine.stop();
+    if (!mounted || mine != _run) return;
+    setState(() => _hearing = _Hearing.reciter);
+    try {
+      await _audio.playRange(selection.surah, selection.from, selection.to);
+    } catch (_) {
+      if (!mounted || mine != _run) return;
+      setState(() => _hearing = _Hearing.none);
+      showAppSnackBar(context, 'تعذّر صوتُ القارئ', isError: true);
+      return;
+    }
+    if (!mounted || mine != _run) return;
+    setState(() => _hearing = _Hearing.mine);
+    await _mine.play(DeviceFileSource(widget.path));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = _hearing != _Hearing.none;
+    // ولا تُعرَض المقارنةُ لمن ألصق نصّاً بيده: لا آيةَ تُطلَب من القارئ
+    final canCompare = widget.selection != null && _audio.reciter != null;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _hearing == _Hearing.mine ? _stop : _playMine,
+                icon: Icon(
+                  _hearing == _Hearing.mine ? Icons.stop : Icons.person_outline,
+                  size: 18,
+                ),
+                label: Text(
+                  _hearing == _Hearing.mine ? 'قِفْ' : 'اسمع قراءتي',
+                ),
+              ),
+              if (canCompare)
+                OutlinedButton.icon(
+                  onPressed: _hearing == _Hearing.reciter ? _stop : _compare,
+                  icon: Icon(
+                    _hearing == _Hearing.reciter
+                        ? Icons.stop
+                        : Icons.compare_arrows,
+                    size: 18,
+                  ),
+                  label: Text(
+                    _hearing == _Hearing.reciter
+                        ? 'قِفْ — القارئُ يتلو'
+                        : 'قارِنْ بالقارئ',
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            busy && _hearing == _Hearing.reciter
+                ? 'يتلو القارئُ المقطعَ، ثم تُسمَع تلاوتُك بعده'
+                : 'تلاوتُك محفوظةٌ على جهازك وحده، وتمحوها التلاوةُ التالية',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+          ),
+        ],
+      ),
     );
   }
 }
