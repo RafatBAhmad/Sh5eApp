@@ -74,6 +74,14 @@ class RecitationCheck {
 
   int get mistakes => missed.length + extra.length + wrong.length;
 
+  /// الأخطاءُ بترتيب وقوعها في النصّ.
+  ///
+  /// و`missed` و`wrong` و`extra` مفرّقةٌ بأنواعها — وهي نافعةٌ للعدّ،
+  /// لا للتنقّل: الطالبُ يمرّ على أخطائه كما وقعت، الأولى فالثانية، لا
+  /// متروكاتٍ كلَّها ثم مبدَلاتٍ كلَّها.
+  List<RecitationWord> get mistakeWords =>
+      diff.where((w) => !w.isOk).toList();
+
   /// كلمةٌ تُقال لصاحبها — لا رقمٌ يُلقى في وجهه.
   ///
   /// والثناءُ قبل التنبيه: هكذا يُصحّح الشيخُ في الحلقة.

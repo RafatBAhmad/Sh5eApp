@@ -91,4 +91,53 @@ void main() {
     expect(service.license, contains('Tanzil'));
     expect(service.license, contains('Creative Commons Attribution'));
   });
+
+  /// موضعُ كلمةٍ من نصّ المقابلة في المصحف.
+  ///
+  /// **والرسمان لا يتّفقان على عدد الكلمات** — المنادى يُوصَل في
+  /// العثماني («يَٰٓأَيُّهَا») ويُفصَل في الإملائي («يَا أَيُّهَا»).
+  /// فإذا اختلف العددُ لم يُعرَف أيُّ كلمةٍ تقابل الأخرى، ولا تُضاء
+  /// واحدةٌ بالظنّ: إضاءةُ غيرِ المخطوءة تُري الطالبَ زلّةً لم تقع.
+  group('موضع الكلمة في المصحف', () {
+    test('أوّلُ كلمةٍ في أوّل آية', () {
+      final place = service.placeOfWord(1, 1, 7, 0);
+      expect(place?.ayah, 1);
+      expect(place?.wordInAyah, 0);
+    });
+
+    test('الكلمةُ تُنسَب إلى آيتها بالعدّ لا بالتقدير', () {
+      // الفاتحة: ٤ ثم ٤ ثم ٢ ثم ٣ … فالكلمةُ الثامنة أوّلُ الثالثة
+      expect(service.placeOfWord(1, 1, 7, 3)?.ayah, 1);
+      expect(service.placeOfWord(1, 1, 7, 4)?.ayah, 2);
+      expect(service.placeOfWord(1, 1, 7, 8)?.ayah, 3);
+      expect(service.placeOfWord(1, 1, 7, 8)?.wordInAyah, 0);
+      expect(service.placeOfWord(1, 1, 7, 9)?.wordInAyah, 1);
+      expect(service.placeOfWord(1, 1, 7, 10)?.ayah, 4);
+    });
+
+    test('العدُّ من أوّل المقطع لا من أوّل السورة', () {
+      // مقطعٌ يبدأ من الآية الرابعة: كلمتُه الأولى منها
+      expect(service.placeOfWord(1, 4, 7, 0)?.ayah, 4);
+      expect(service.placeOfWord(1, 4, 7, 3)?.ayah, 5);
+    });
+
+    test('ما جاوز المقطعَ أو سبقه لا موضعَ له', () {
+      expect(service.placeOfWord(1, 1, 7, 29), isNull);
+      expect(service.placeOfWord(1, 1, 7, -1), isNull);
+    });
+
+    /// البقرة ٢١: «يَٰٓأَيُّهَا» موصولةٌ في العثماني (١١ كلمة)
+    /// و«يَا أَيُّهَا» مفصولةٌ في الإملائي (١٢ كلمة).
+    test('آيةٌ اختلف فيها الرسمان: تُعرَف الآيةُ ولا يُعرَف الموضع', () {
+      final place = service.placeOfWord(2, 21, 21, 0);
+      expect(place?.ayah, 21);
+      expect(place?.wordInAyah, isNull);
+    });
+
+    test('آيةٌ اتّفق فيها الرسمان: يُعرَف الموضع', () {
+      final place = service.placeOfWord(18, 1, 1, 2);
+      expect(place?.ayah, 1);
+      expect(place?.wordInAyah, 2);
+    });
+  });
 }

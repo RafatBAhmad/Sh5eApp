@@ -11,6 +11,7 @@ import '../../services/quran_audio_service.dart';
 import '../../services/quran_text_service.dart';
 import '../../utils/theme.dart';
 import '../../widgets/ayah_picker.dart';
+import '../../widgets/mistake_sheet.dart';
 import '../../widgets/passage_card.dart';
 import '../../widgets/common.dart';
 
@@ -430,6 +431,27 @@ class _ResultCard extends StatelessWidget {
             ],
           ),
         ),
+        // التنقّلُ بين الأخطاء — ويغيب إن لم يكن خطأ
+        if (result.mistakeWords.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.tonalIcon(
+              onPressed: () => showMistakeSheet(
+                context,
+                mistakes: result.mistakeWords,
+                startAt: 0,
+                selection: selection,
+                recordingPath: recordingPath,
+              ),
+              icon: const Icon(Icons.fact_check_outlined, size: 19),
+              label: Text(
+                'تنقّلْ بين الأخطاء (${result.mistakeWords.length})',
+                style: const TextStyle(fontSize: 15),
+              ),
+            ),
+          ),
+        ],
         if (recordingPath != null) ...[
           const SizedBox(height: 14),
           _PlaybackRow(path: recordingPath!, selection: selection),
@@ -451,40 +473,78 @@ class _ResultCard extends StatelessWidget {
             runSpacing: 10,
             children: [
               for (final word in result.diff)
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      word.display,
-                      style: TextStyle(
-                        fontSize: 19,
-                        height: 1.9,
-                        color: _colorFor(word.type),
-                        fontWeight:
-                            word.isOk ? FontWeight.normal : FontWeight.bold,
-                        decoration: word.type == 'extra'
-                            ? TextDecoration.lineThrough
-                            : (word.isOk ? null : TextDecoration.underline),
-                      ),
-                    ),
-                    // ما قاله في موضع المبدَلة، تحتها مشطوباً: يرى
-                    // الصوابَ وزلّتَه معاً فيعرف أين وقعت
-                    if (word.saidInstead != null)
+                // والكلمةُ المخطوءةُ تُضغَط فتُفتَح ورقتُها: من رأى
+                // لوناً أحمرَ أراد أن يعرف ما فيه، ويدُه على الكلمة
+                // قبل أن تكون على زرٍّ أسفلَ الشاشة
+                _TapWord(
+                  onTap: word.isOk
+                      ? null
+                      : () => showMistakeSheet(
+                            context,
+                            mistakes: result.mistakeWords,
+                            startAt: result.mistakeWords.indexOf(word),
+                            selection: selection,
+                            recordingPath: recordingPath,
+                          ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        word.saidInstead!,
+                        word.display,
                         style: TextStyle(
-                          fontSize: 13,
-                          height: 1.2,
-                          color: Colors.grey[600],
-                          decoration: TextDecoration.lineThrough,
+                          fontSize: 19,
+                          height: 1.9,
+                          color: _colorFor(word.type),
+                          fontWeight:
+                              word.isOk ? FontWeight.normal : FontWeight.bold,
+                          decoration: word.type == 'extra'
+                              ? TextDecoration.lineThrough
+                              : (word.isOk ? null : TextDecoration.underline),
                         ),
                       ),
-                  ],
+                      // ما قاله في موضع المبدَلة، تحتها مشطوباً: يرى
+                      // الصوابَ وزلّتَه معاً فيعرف أين وقعت
+                      if (word.saidInstead != null)
+                        Text(
+                          word.saidInstead!,
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.2,
+                            color: Colors.grey[600],
+                            decoration: TextDecoration.lineThrough,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+/// كلمةٌ تُضغَط إن كان لها ما يُفتَح، وتبقى نصّاً إن لم يكن.
+///
+/// ولا يُلفّ كلُّ شيءٍ في `InkWell`: الكلمةُ الصحيحةُ لا تُفتَح، ومن
+/// ضغطها فلم يحدث شيءٌ ظنّ الشاشةَ عاطلة.
+class _TapWord extends StatelessWidget {
+  final VoidCallback? onTap;
+  final Widget child;
+
+  const _TapWord({required this.onTap, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    if (onTap == null) return child;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: child,
+      ),
     );
   }
 }

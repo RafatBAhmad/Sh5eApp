@@ -172,10 +172,55 @@ class QuranTextService {
       .where((t) => t.isNotEmpty)
       .join(' ');
 
+  /// موضعُ كلمةٍ من نصّ المقابلة: في أيّ آيةٍ هي، وأين منها.
+  ///
+  /// `wordIndex` ترتيبُها في `forMatching` — وهو عينُ الترتيب الذي
+  /// يردّه الخادمُ في `index`، إذ يقسم النصَّ على المسافات كما يُقسَم
+  /// هنا.
+  ///
+  /// **و`wordInAyah` قد يعود `null` وذلك مقصود.** الرسمان لا يتّفقان
+  /// على عدد الكلمات: المنادى يُوصَل في العثماني («يَٰبَنِىٓ») ويُفصَل
+  /// في الإملائي («يَا بَنِي»). وقِيس ذلك على المصحف كلِّه فاختلف
+  /// العددُ في ٣٦٣ آيةً من ٦٢٣٦ (٥٫٨٪). فإذا اختلف لم يُعرَف أيُّ
+  /// كلمةٍ من العثماني تقابل كلمةَ الخطأ — **وإضاءةُ كلمةٍ غير التي
+  /// أخطأ فيها أسوأُ من ألّا يُضاء شيء**، إذ تُريه زلّةً لم تقع.
+  WordPlace? placeOfWord(int surahNumber, int from, int to, int wordIndex) {
+    if (wordIndex < 0) return null;
+    var seen = 0;
+    for (final ayah in _range(surahNumber, from, to)) {
+      final matching = simple(surahNumber, ayah);
+      if (matching == null || matching.isEmpty) continue;
+      final words = _words(matching);
+      if (wordIndex < seen + words) {
+        final shown = _words(uthmani(surahNumber, ayah) ?? '');
+        return WordPlace(
+          ayah: ayah,
+          wordInAyah: shown == words ? wordIndex - seen : null,
+        );
+      }
+      seen += words;
+    }
+    return null;
+  }
+
+  static int _words(String text) =>
+      text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+
   /// نصُّ المقطع بالرسم الإملائي — ما يُرسَل إلى الخادم ليُقابَل.
   String forMatching(int surahNumber, int from, int to) =>
       _range(surahNumber, from, to)
           .map((a) => simple(surahNumber, a) ?? '')
           .where((t) => t.isNotEmpty)
           .join(' ');
+}
+
+/// موضعُ كلمةٍ في المصحف: آيتُها، وترتيبُها فيها إن أمكن.
+class WordPlace {
+  final int ayah;
+
+  /// ترتيبُ الكلمة في الآية بالرسم العثماني، و`null` إن اختلف
+  /// الرسمان في عدد كلماتها (انظر [QuranTextService.placeOfWord]).
+  final int? wordInAyah;
+
+  const WordPlace({required this.ayah, this.wordInAyah});
 }
