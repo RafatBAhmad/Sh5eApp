@@ -11,7 +11,9 @@ const {
   checkRecitation
 } = require('../controllers/aiController');
 const wakeCalls = require('../controllers/wakeCallController');
+const reciteDays = require('../controllers/reciteDayController');
 const WakeCall = require('../models/WakeCall');
+const ReciteDay = require('../models/ReciteDay');
 
 /**
  * مسارات Twilio — **قبل `protect`**.
@@ -118,6 +120,47 @@ router.post(
   ],
   validate,
   checkRecitation
+);
+
+// ===== الهدفُ اليومي وأيامُ المواظبة =====
+
+/**
+ * بلا `requireAiAccess` — وهو الفرقُ كلُّه.
+ *
+ * عدُّ الآيات وحفظُ يومٍ في جدولٍ لا يكلّف تشغيلاً، والمدفوعُ ما
+ * يُستهلَك بالثانية. فمن لا اشتراكَ له يضع هدفَه ويُواظب: يقرأ من
+ * المصحف المرفق مع صوت القارئ، وكلاهما مجّاني.
+ */
+router.get('/recite-days', reciteDays.getSummary);
+
+router.post(
+  '/recite-days',
+  [
+    body('surah').isInt({ min: 1, max: 114 }).withMessage('رقم السورة'),
+    body('from').isInt({ min: 1, max: 286 }).withMessage('أول آية'),
+    body('to').isInt({ min: 1, max: 286 }).withMessage('آخر آية'),
+    // و٢٨٦ سقفٌ لأنها أطولُ سورة — وما جاوزها فليس مدىً في سورة
+    body('source').optional().isIn(ReciteDay.SOURCES)
+      .withMessage('مصدر غير معروف'),
+    body('utcOffsetMinutes').optional().isInt({ min: -840, max: 840 })
+      .withMessage('فارق التوقيت غير صحيح')
+  ],
+  validate,
+  reciteDays.record
+);
+
+router.patch(
+  '/recite-days/goal',
+  [
+    // ثلاثُ مئةٍ سقفٌ لا هدف: أطولُ سورةٍ ٢٨٦ آية، ومن جاوزها في يومٍ
+    // فهو يختم لا يُواظب
+    body('goal').isInt({ min: 1, max: 300 })
+      .withMessage('الهدف من ١ إلى ٣٠٠ آية'),
+    body('utcOffsetMinutes').optional().isInt({ min: -840, max: 840 })
+      .withMessage('فارق التوقيت غير صحيح')
+  ],
+  validate,
+  reciteDays.setGoal
 );
 
 // ===== منبّه الصلاة بالاتصال =====

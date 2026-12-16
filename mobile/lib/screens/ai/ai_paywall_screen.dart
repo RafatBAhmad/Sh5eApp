@@ -7,6 +7,7 @@ import '../../providers/ai_provider.dart';
 import '../../utils/theme.dart';
 import '../../utils/whatsapp.dart';
 import '../../widgets/common.dart';
+import '../../widgets/recite_streak_card.dart';
 
 /// بوّابةُ «شيخي AI»: تُريه ما عنده، وتفتح له ما دُفع ثمنُه.
 ///
@@ -24,7 +25,11 @@ class _AiPaywallScreenState extends State<AiPaywallScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<AiProvider>().fetchStatus();
+      final provider = context.read<AiProvider>();
+      provider.fetchStatus();
+      // والمواظبةُ تُجلَب معها: لا اشتراكَ عليها، فتُعرَض لكل من فتح
+      // البوّابة ولو لم يدفع
+      provider.fetchRecite();
     });
   }
 
@@ -63,6 +68,25 @@ class _AiPaywallScreenState extends State<AiPaywallScreen> {
               children: [
                 _StatusCard(access: provider.access),
                 const SizedBox(height: 16),
+                const ReciteStreakCard(),
+                const SizedBox(height: 12),
+                // **وهذا البابُ مفتوحٌ لكل أحد.** المصحفُ مرفقٌ وصوتُ
+                // القارئ من شبكةٍ عامّة، فلا ثانيةَ تُستهلَك على خادمنا.
+                // ومن لا اشتراكَ له يقرأ ويُواظب — ولولا هذا لَرأى
+                // عدّادَ الآيات صفراً أبداً ولا سبيلَ له إليه.
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => context.push('/ai/read'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.all(14),
+                    ),
+                    icon: const Icon(Icons.menu_book_outlined),
+                    label: const Text('اقرأ مع القارئ — مجّاناً',
+                        style: TextStyle(fontSize: 15)),
+                  ),
+                ),
+                const SizedBox(height: 18),
                 // أبوابُ الجلسات تُعرض لمن دفع فقط: من لا رصيدَ له لو
                 // ضغطها لَفُتحت قناةٌ يردّها الجسرُ بعد لحظة — وذاك
                 // وعدٌ يُخلَف، وأسوأُ من بابٍ مغلق

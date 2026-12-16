@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/ai_access.dart';
 import '../models/recitation_check.dart';
+import '../models/recite_days.dart';
 import '../models/wake_call.dart';
 import '../services/api_service.dart';
 import '../utils/exceptions.dart';
@@ -37,6 +38,96 @@ class AiProvider with ChangeNotifier {
     } finally {
       _loading = false;
       notifyListeners();
+    }
+  }
+
+  // ===== الهدف اليومي وأيام المواظبة =====
+
+  ReciteSummary _recite = const ReciteSummary();
+  bool _reciteLoaded = false;
+
+  ReciteSummary get recite => _recite;
+
+  /// هل وصلت المواظبةُ مرّةً؟ — تُفرَّق بها الشاشةُ بين «لا شيءَ بعد»
+  /// و«لم يصل بعد»، فلا يُعرَض صفرٌ على من انقطع اتصالُه
+  bool get reciteLoaded => _reciteLoaded;
+
+  /// فارقُ توقيت الجهاز بالدقائق — به يقسم الخادمُ الأيام.
+  ///
+  /// ويُرسَل في كل نداء لا يُحفَظ: من سافر تغيّر يومُه، ومن حُفظ فارقُه
+  /// عند التسجيل انقطعت سلسلتُه في أوّل سفرة.
+  int get _offset => DateTime.now().timeZoneOffset.inMinutes;
+
+  Future<void> fetchRecite() async {
+    try {
+      final res = await _api.get(
+        '/ai/recite-days',
+        requiresAuth: true,
+        queryParams: {'utcOffsetMinutes': '$_offset'},
+      );
+      if (res['success'] == true) {
+        _recite = ReciteSummary.fromJson(
+          Map<String, dynamic>.from(res['data'] as Map),
+        );
+        _reciteLoaded = true;
+        notifyListeners();
+      }
+    } catch (_) {
+      // المواظبةُ زينةُ الشاشة لا عمادُها: من تعذّرت عليه لا تُعرَض له
+      // رسالةُ خطأٍ تحجب ما جاء يفعله
+    }
+  }
+
+  /// تسجيلُ مدى آياتٍ تُلي — من تسميعٍ مصحَّح (`check`) أو قراءةٍ مع
+  /// القارئ (`read`). ويعود عددُ ما أُضيف جديداً، و`null` إن تعذّر.
+  Future<int?> markRecited({
+    required int surah,
+    required int from,
+    required int to,
+    required String source,
+  }) async {
+    try {
+      final res = await _api.post(
+        '/ai/recite-days',
+        {
+          'surah': surah,
+          'from': from,
+          'to': to,
+          'source': source,
+          'utcOffsetMinutes': _offset,
+        },
+        requiresAuth: true,
+      );
+      if (res['success'] != true) return null;
+      final data = Map<String, dynamic>.from(res['data'] as Map);
+      _recite = ReciteSummary.fromJson(data);
+      _reciteLoaded = true;
+      notifyListeners();
+      return (data['added'] as num?)?.toInt() ?? 0;
+    } on AppException catch (e) {
+      _error = e.message;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> setDailyGoal(int goal) async {
+    try {
+      final res = await _api.patch(
+        '/ai/recite-days/goal',
+        {'goal': goal, 'utcOffsetMinutes': _offset},
+        requiresAuth: true,
+      );
+      if (res['success'] != true) return false;
+      _recite = ReciteSummary.fromJson(
+        Map<String, dynamic>.from(res['data'] as Map),
+      );
+      _reciteLoaded = true;
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
