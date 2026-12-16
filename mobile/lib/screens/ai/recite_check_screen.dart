@@ -4,10 +4,17 @@ import 'package:provider/provider.dart';
 import '../../models/recitation_check.dart';
 import '../../providers/ai_provider.dart';
 import '../../services/live_session.dart';
+import '../../services/quran_text_service.dart';
 import '../../utils/theme.dart';
+import '../../widgets/ayah_picker.dart';
 import '../../widgets/common.dart';
 
-/// التسميعُ الفوري: تكتب ما ستتلوه، ثم تتلوه، فتُقابَل تلاوتُك بنصّه.
+/// التسميعُ الفوري: تختار ما ستتلوه من المصحف، ثم تتلوه، فتُقابَل
+/// تلاوتُك بنصّه.
+///
+/// **والمصحفُ في التطبيق لا عند المستخدم.** كان يُطالَب بأن يأتي بالنصّ
+/// بنفسه فيلصقه قبل أن يفتح فمه، ومن أراد أن يسمّع الكهف لزمه أن يجده
+/// في مكانٍ آخر أوّلاً. وبابُ اللصق باقٍ لمن يسمّع متناً أو غيرَ قرآن.
 ///
 /// **والحَكَمُ حسابٌ لا نموذج.** الواجهةُ الحيّة تُستعمل هنا لشيءٍ واحد:
 /// تحويلُ الصوت نصّاً. ثم يُقابَل النصُّ بالنصّ في الخادم بمسافة تحريرٍ
@@ -23,9 +30,17 @@ class ReciteCheckScreen extends StatefulWidget {
 
 class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
   final TextEditingController _expected = TextEditingController();
+  final QuranTextService _quran = QuranTextService.instance;
   LiveSession? _session;
   RecitationCheck? _result;
   bool _checking = false;
+
+  /// المقطعُ المختار من المصحف — و`null` لمن ألصق نصّاً بيده.
+  AyahSelection? _selection;
+
+  /// بابُ اللصق: يُفتح بطلبٍ لا بالافتراض. وأكثرُ ما يُسمَّع قرآنٌ،
+  /// والمصحفُ بين يديه الآن — ولكنّ المتونَ تُسمَّع كذلك، فلا يُسدّ.
+  bool _pasting = false;
 
   @override
   void dispose() {
@@ -35,9 +50,30 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
     super.dispose();
   }
 
+  /// النصُّ الذي تُقابَل به التلاوة.
+  ///
+  /// **وهو الرسمُ الإملائيُّ لا العثماني** حين يُختار من المصحف:
+  /// المقابلةُ تُسقط التشكيل، والألفُ الخنجرية تسقط معه — فـ«ٱلصِّرَٰطَ»
+  /// تصير «الصرط» والطالبُ يقول «الصراط»، فيُحسَب عليه خطأٌ لم يقع.
+  String get _expectedText {
+    final selection = _selection;
+    if (selection == null) return _expected.text.trim();
+    return _quran.forMatching(selection.surah, selection.from, selection.to);
+  }
+
+  Future<void> _pickAyahs() async {
+    final picked = await showAyahPicker(context, initial: _selection);
+    if (picked == null || !mounted) return;
+    setState(() {
+      _selection = picked;
+      _pasting = false;
+      _result = null;
+    });
+  }
+
   Future<void> _startListening() async {
-    if (_expected.text.trim().isEmpty) {
-      showAppSnackBar(context, 'اكتب أوّلاً ما ستتلوه', isError: true);
+    if (_expectedText.isEmpty) {
+      showAppSnackBar(context, 'اختر الآيات أوّلاً', isError: true);
       return;
     }
     setState(() => _result = null);
@@ -88,7 +124,7 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
 
     final provider = context.read<AiProvider>();
     final result = await provider.checkRecitation(
-      expected: _expected.text,
+      expected: _expectedText,
       actual: heard,
     );
     if (!mounted) return;
@@ -116,23 +152,54 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           const Text(
-            'اكتب ما ستتلوه — آيةً أو مقطعاً — ثم اقرأه، فتُقابَل تلاوتُك بنصّه كلمةً كلمة.',
+            'اختر ما ستتلوه من المصحف — آيةً أو مقطعاً — ثم اقرأه، '
+            'فتُقابَل تلاوتُك بنصّه كلمةً كلمة.',
             style: TextStyle(fontSize: 13, height: 1.7),
           ),
           const SizedBox(height: 14),
-          TextField(
-            controller: _expected,
-            maxLines: 6,
-            minLines: 3,
-            enabled: !live,
-            textDirection: TextDirection.rtl,
-            decoration: const InputDecoration(
-              hintText: 'ألصِقْ هنا نصّ ما ستسمّعه…',
-              border: OutlineInputBorder(),
-              alignLabelWithHint: true,
+          if (_pasting)
+            TextField(
+              controller: _expected,
+              maxLines: 6,
+              minLines: 3,
+              enabled: !live,
+              textDirection: TextDirection.rtl,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                hintText: 'ألصِقْ هنا نصّ ما ستسمّعه…',
+                border: OutlineInputBorder(),
+                alignLabelWithHint: true,
+              ),
+            )
+          else
+            _PassageCard(
+              selection: _selection,
+              quran: _quran,
+              onPick: live ? null : _pickAyahs,
+            ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: live
+                  ? null
+                  : () => setState(() {
+                        _pasting = !_pasting;
+                        _result = null;
+                        // ولا يُترك اختيارٌ معلّقاً خلف الحقل: من فتح
+                        // اللصق يُقابَل بما لصق، ومن أغلقه يُقابَل بما
+                        // اختار — ولا يُقابَل بما لا يرى
+                        if (_pasting) _selection = null;
+                      }),
+              icon: Icon(_pasting ? Icons.menu_book : Icons.content_paste,
+                  size: 18),
+              label: Text(
+                _pasting ? 'اختر من المصحف' : 'أو ألصِقْ نصّاً (متناً أو غيره)',
+                style: const TextStyle(fontSize: 13),
+              ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           if (session != null) _SessionStrip(session: session),
           const SizedBox(height: 12),
           if (_checking)
@@ -161,6 +228,107 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
             _ResultCard(result: _result!),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// بطاقةُ المقطع المختار: اسمُه ونصُّه بالرسم العثماني.
+///
+/// ويُعرَض النصُّ كاملاً لا اسمُ المقطع وحده: من اختار «الكهف ١–٥» ثم
+/// رأى اسمَها فقط لا يدري أأصاب الموضعَ أم جاوزه، فيبدأ التلاوة على شكّ.
+class _PassageCard extends StatefulWidget {
+  final AyahSelection? selection;
+  final QuranTextService quran;
+  final VoidCallback? onPick;
+
+  const _PassageCard({
+    required this.selection,
+    required this.quran,
+    required this.onPick,
+  });
+
+  @override
+  State<_PassageCard> createState() => _PassageCardState();
+}
+
+class _PassageCardState extends State<_PassageCard> {
+  @override
+  void initState() {
+    super.initState();
+    // الأصلُ يُقرأ هنا لا عند فتح المنتقي: فيُعرَض النصُّ أوّلَ ما
+    // يُختار بلا انتظار، ويُعرَف عطبُ الأصل قبل أن يُفتح المنتقي
+    if (!widget.quran.isLoaded) {
+      widget.quran.load().then((_) {
+        if (mounted) setState(() {});
+      }).catchError((_) {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selection = widget.selection;
+    final surah = selection == null
+        ? null
+        : widget.quran.surah(selection.surah);
+
+    if (selection == null || surah == null) {
+      return OutlinedButton.icon(
+        onPressed: widget.onPick,
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.all(18),
+        ),
+        icon: const Icon(Icons.menu_book),
+        label: const Text('اختر السورة والآيات', style: TextStyle(fontSize: 15)),
+      );
+    }
+
+    final label = selection.from == selection.to
+        ? '${surah.name} — الآية ${selection.from}'
+        : '${surah.name} — الآيات ${selection.from} إلى ${selection.to}';
+
+    return InkWell(
+      onTap: widget.onPick,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppTheme.primaryColor.withValues(alpha: 0.05),
+          borderRadius: BorderRadius.circular(14),
+          border:
+              Border.all(color: AppTheme.primaryColor.withValues(alpha: 0.3)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                ),
+                if (widget.onPick != null)
+                  const Icon(Icons.edit, size: 16, color: Colors.grey),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 220),
+              child: SingleChildScrollView(
+                child: Text(
+                  widget.quran
+                      .display(selection.surah, selection.from, selection.to),
+                  textAlign: TextAlign.center,
+                  textDirection: TextDirection.rtl,
+                  style: const TextStyle(fontSize: 19, height: 2.1),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
