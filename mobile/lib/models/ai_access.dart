@@ -15,6 +15,15 @@ class AiAccess {
   /// رقمُ التواصل للدفع — هو نفسه الذي تُشترى به باقاتُ الدار
   final String contactWhatsapp;
 
+  /// السعرُ كما يكتبه المطوّر في إعدادات المنصة.
+  ///
+  /// **ونصٌّ لا رقم، ويأتي من الخادم لا من التطبيق**: يتغيّر بسعر
+  /// الصرف وبالسوق، ولو كُتب هنا لَلزم إصدارٌ في المتجر لكل تغيير.
+  /// وفراغُه ليس عطباً: تقول البوّابةُ حينئذٍ «تواصلْ لمعرفة السعر».
+  final String monthlyPrice;
+  final String packPrice;
+  final String priceNote;
+
   const AiAccess({
     this.allowed = false,
     this.reason = 'no_access',
@@ -24,6 +33,9 @@ class AiAccess {
     this.expiresAt,
     this.lastUsedAt,
     this.contactWhatsapp = '',
+    this.monthlyPrice = '',
+    this.packPrice = '',
+    this.priceNote = '',
   });
 
   static int _int(dynamic v) {
@@ -43,7 +55,16 @@ class AiAccess {
         expiresAt: _date(j['expiresAt']),
         lastUsedAt: _date(j['lastUsedAt']),
         contactWhatsapp: '${j['contactWhatsapp'] ?? ''}',
+        monthlyPrice: _priceOf(j, 'monthly'),
+        packPrice: _priceOf(j, 'pack'),
+        priceNote: _priceOf(j, 'note'),
       );
+
+  static String _priceOf(Map<String, dynamic> j, String key) {
+    final pricing = j['pricing'];
+    if (pricing is! Map) return '';
+    return '${pricing[key] ?? ''}'.trim();
+  }
 
   int get creditMinutes => creditSeconds ~/ 60;
 
@@ -71,6 +92,9 @@ class AiAccess {
     if (reason == 'expired') return 'انتهت مدّة اشتراكك';
     return 'شيخي AI — ميزةٌ مدفوعة';
   }
+
+  /// أثمّ سعرٌ يُعرَض أصلاً؟
+  bool get hasPrice => monthlyPrice.isNotEmpty || packPrice.isNotEmpty;
 
   String get subtitle {
     if (subscribed) {

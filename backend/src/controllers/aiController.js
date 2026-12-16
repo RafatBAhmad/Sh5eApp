@@ -35,7 +35,14 @@ exports.getStatus = async (req, res) => {
         ...access,
         creditMinutes: Math.floor(access.creditSeconds / 60),
         lastUsedAt: user.ai?.lastUsedAt || null,
-        contactWhatsapp: settings.contactWhatsapp || ''
+        contactWhatsapp: settings.contactWhatsapp || '',
+        // السعرُ يُقرأ من الخادم: يتغيّر بسعر الصرف، ولو كُتب في
+        // التطبيق لَلزم إصدارٌ في المتجر لكل تغيير
+        pricing: {
+          monthly: settings.aiPricing?.monthly || '',
+          pack: settings.aiPricing?.pack || '',
+          note: settings.aiPricing?.note || ''
+        }
       }
     });
   } catch (error) {

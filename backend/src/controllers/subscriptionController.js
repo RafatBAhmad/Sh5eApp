@@ -150,6 +150,15 @@ exports.updateSettings = async (req, res) => {
       settings.contactWhatsapp = String(req.body.contactWhatsapp).trim();
     }
 
+    // سعرُ شيخي AI — نصٌّ يُعرَض كما هو، وحدُّ طوله في النموذج
+    const aiPricing = req.body.aiPricing;
+    if (aiPricing && typeof aiPricing === 'object') {
+      for (const field of ['monthly', 'pack', 'note']) {
+        if (aiPricing[field] === undefined) continue;
+        settings.aiPricing[field] = String(aiPricing[field]).trim();
+      }
+    }
+
     // النسخة المنشورة في المتجرين
     const release = req.body.appRelease;
     let announce = 0;
@@ -556,6 +565,11 @@ exports.getMySubscription = async (req, res) => {
         quotes: quoteForMembers(settings, members),
         minimumCharge: settings.minimumCharge || 0,
         contactWhatsapp: settings.contactWhatsapp,
+        aiPricing: {
+          monthly: settings.aiPricing?.monthly || '',
+          pack: settings.aiPricing?.pack || '',
+          note: settings.aiPricing?.note || ''
+        },
         graceHours: settings.graceHours
       }
     });
