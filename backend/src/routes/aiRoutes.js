@@ -10,6 +10,7 @@ const {
   grant,
   checkRecitation
 } = require('../controllers/aiController');
+const tajweed = require('../controllers/tajweedController');
 const wakeCalls = require('../controllers/wakeCallController');
 const reciteDays = require('../controllers/reciteDayController');
 const WakeCall = require('../models/WakeCall');
@@ -120,6 +121,58 @@ router.post(
   ],
   validate,
   checkRecitation
+);
+
+// ===== تحليلُ التجويد =====
+
+/**
+ * حدُّ التحليل — **أضيقُ من حدّ المقابلة بكثير، والفرقُ أنّ هذا يكلّف
+ * مالاً.**
+ *
+ * فالمقابلةُ حسابٌ في الخادم لا ثمنَ له، وهذا يُرسل تسجيلاً إلى نموذجٍ
+ * يُحاسِب على كل ثانيةِ صوت. فمن ضغط الزرَّ عشرين مرّةً في دقيقةٍ
+ * أنفق من مال صاحب التطبيق لا من رصيدِ نفسه، والاشتراكُ شهريٌّ لا
+ * بالدقيقة. فستٌّ في الدقيقة: تكفي من أعاد التحليلَ بعد تلاوةٍ ثانية،
+ * ولا تكفي حلقةً تُرسل بلا توقّف.
+ */
+const tajweedLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: (() => {
+    const raw = parseInt(process.env.TAJWEED_RATE_LIMIT_MAX, 10);
+    return Number.isFinite(raw) ? Math.max(0, raw) : 6;
+  })(),
+  keyGenerator: (req) => String(req.user?._id || req.ip),
+  message: {
+    success: false,
+    message: 'تمهّلْ — أكثرتَ من طلب التحليل في دقيقة'
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'test'
+});
+
+/**
+ * محلّلٌ أوسعُ لهذا المسار وحده — وهو مستثنىً في `server.js` من العام.
+ *
+ * والتسجيلُ يُرسَل بترميز base64 فيزيد ثلثاً: عشرةُ ميغابايتٍ من
+ * الصوت تصير ثلاثةَ عشرَ ونصفاً في الطلب.
+ */
+router.post(
+  '/tajweed',
+  express.json({ limit: '14mb' }),
+  tajweedLimiter,
+  requireAiAccess,
+  [
+    body('surah').isInt({ min: 1, max: 114 }).withMessage('رقم السورة'),
+    body('from').isInt({ min: 1, max: 286 }).withMessage('أول آية'),
+    body('to').isInt({ min: 1, max: 286 }).withMessage('آخر آية'),
+    body('audio').isString().isLength({ min: 1 })
+      .withMessage('تسجيلُ التلاوة مطلوب'),
+    body('mimeType').optional().isString().isLength({ max: 60 })
+      .withMessage('نوع الملفّ غير مفهوم')
+  ],
+  validate,
+  tajweed.analyze
 );
 
 // ===== الهدفُ اليومي وأيامُ المواظبة =====

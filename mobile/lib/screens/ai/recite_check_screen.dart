@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/recitation_check.dart';
+import '../../models/tajweed.dart';
 import '../../providers/ai_provider.dart';
 import '../../services/live_session.dart';
 import '../../services/quran_audio_service.dart';
@@ -456,6 +459,15 @@ class _ResultCard extends StatelessWidget {
           const SizedBox(height: 14),
           _PlaybackRow(path: recordingPath!, selection: selection),
         ],
+        // تحليلُ المدود — ويغيب إن لم يُحفَظ تسجيلٌ أو لم يُختَر مقطع
+        if (recordingPath != null && selection != null) ...[
+          const SizedBox(height: 14),
+          _TajweedRow(
+            path: recordingPath!,
+            selection: selection!,
+            recordingPath: recordingPath,
+          ),
+        ],
         const SizedBox(height: 16),
         _Legend(result: result),
         const SizedBox(height: 14),
@@ -555,8 +567,8 @@ class _TapWord extends StatelessWidget {
 /// مشطوبةً لا يعرف كيف نطقها هو ولا كيف تُنطَق. فأن يسمع نفسَه ثم
 /// يسمعَ القارئَ على الموضع نفسِه هو الذي يُري الفرق.
 ///
-/// والتلاوةُ على الجهاز وحده: لا تُرفَع ولا تُحفَظ عندنا، وتمحوها
-/// التلاوةُ التالية.
+/// والتلاوةُ على الجهاز: لا تُحفَظ عندنا، وتمحوها التلاوةُ التالية.
+/// ولا تُرفَع إلا إن طلب هو تحليلَ مدوده — وذاك زرٌّ يُضغَط قصداً.
 class _PlaybackRow extends StatefulWidget {
   final String path;
   final AyahSelection? selection;
@@ -731,6 +743,146 @@ class _Legend extends StatelessWidget {
                   style: TextStyle(fontSize: 12, color: Colors.grey[700])),
             ],
           ),
+      ],
+    );
+  }
+}
+
+/// تحليلُ المدود — **البابُ الوحيدُ في هذه الشاشة الذي يُنفِق عند كل
+/// ضغطة.**
+///
+/// والمقابلةُ قبله حسابٌ في الخادم لا ثمنَ له، وهذا يرفع التسجيلَ إلى
+/// نموذجٍ يُحاسِب على ثوانيه. فلا يُشغَّل من تلقائه بعد كل تسميع: يُضغَط
+/// قصداً، ويُقال في الزرّ إنه مدفوع قبل أن يُضغَط لا بعده.
+///
+/// **ولا يُقال «تجويدُك سليم».** المقيسُ المدودُ وحدَها: التوقيتُ يقول
+/// متى بدأت الكلمةُ ومتى انتهت ولا يقول كيف نُطقت — فلا مخارجَ ولا
+/// تفخيمَ ولا غنّة. وهذا مكتوبٌ تحت النتيجة لا في صفحةِ شروط.
+class _TajweedRow extends StatefulWidget {
+  final String path;
+  final AyahSelection selection;
+  final String? recordingPath;
+
+  const _TajweedRow({
+    required this.path,
+    required this.selection,
+    required this.recordingPath,
+  });
+
+  @override
+  State<_TajweedRow> createState() => _TajweedRowState();
+}
+
+class _TajweedRowState extends State<_TajweedRow> {
+  bool _busy = false;
+  TajweedReport? _report;
+
+  Future<void> _analyze() async {
+    setState(() => _busy = true);
+    final ai = context.read<AiProvider>();
+    try {
+      final file = File(widget.path);
+      if (!await file.exists()) {
+        if (mounted) {
+          showAppSnackBar(context, 'لم يُعثَر على تسجيل تلاوتك', isError: true);
+        }
+        return;
+      }
+      // والترميزُ على الملفّ كاملاً: التسجيلُ محدودٌ بعشر دقائق في
+      // المسجّل نفسِه، والخادمُ يردُّ ما جاوز حدَّه برسالةٍ مفهومة
+      final audio = base64Encode(await file.readAsBytes());
+      final report = await ai.analyzeTajweed(
+        surah: widget.selection.surah,
+        from: widget.selection.from,
+        to: widget.selection.to,
+        audioBase64: audio,
+      );
+      if (!mounted) return;
+      if (report == null) {
+        showAppSnackBar(context, ai.error ?? 'تعذّر تحليلُ التجويد',
+            isError: true);
+        return;
+      }
+      setState(() => _report = report);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _openFindings() {
+    final report = _report;
+    if (report == null || report.findings.isEmpty) return;
+    showMistakeSheet(
+      context,
+      mistakes: report.findings.map((f) => f.asWord).toList(),
+      startAt: 0,
+      selection: widget.selection,
+      recordingPath: widget.recordingPath,
+      noun: 'المدّ',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final report = _report;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OutlinedButton.icon(
+          onPressed: _busy ? null : _analyze,
+          icon: _busy
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.graphic_eq, size: 19),
+          label: Text(
+            _busy
+                ? 'يُحلَّل…'
+                : (report == null
+                    ? 'حلِّلْ مدودي (مدفوع)'
+                    : 'أعِدْ التحليل (مدفوع)'),
+            style: const TextStyle(fontSize: 15),
+          ),
+        ),
+        if (report != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.teal.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.teal.withValues(alpha: 0.3)),
+            ),
+            child: Column(
+              children: [
+                Text(
+                  report.verdict,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.bold, height: 1.6),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'المقيسُ هنا المدودُ وحدَها — لا المخارجُ ولا التفخيمُ '
+                  'ولا الغنّة.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                ),
+                if (report.findings.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  FilledButton.tonalIcon(
+                    onPressed: _openFindings,
+                    icon: const Icon(Icons.fact_check_outlined, size: 18),
+                    label: Text('تنقّلْ بين المدود (${report.findings.length})'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }

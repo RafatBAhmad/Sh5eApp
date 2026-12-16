@@ -24,6 +24,7 @@ Future<void> showMistakeSheet(
   required int startAt,
   AyahSelection? selection,
   String? recordingPath,
+  String noun = 'الخطأ',
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -34,6 +35,7 @@ Future<void> showMistakeSheet(
       startAt: startAt,
       selection: selection,
       recordingPath: recordingPath,
+      noun: noun,
     ),
   );
 }
@@ -44,12 +46,19 @@ class MistakeSheet extends StatefulWidget {
   final AyahSelection? selection;
   final String? recordingPath;
 
+  /// ما تُسمّى به هذه المواضعُ في شريط التنقّل.
+  ///
+  /// فالمدُّ المقصَّرُ ليس خطأً في النصّ، ومن قيل له «الخطأ ١ من ٣»
+  /// وهو لم يُخطئ في حرفٍ واحد ظنّ تلاوتَه مغلوطة.
+  final String noun;
+
   const MistakeSheet({
     super.key,
     required this.mistakes,
     required this.startAt,
     this.selection,
     this.recordingPath,
+    this.noun = 'الخطأ',
   });
 
   @override
@@ -135,6 +144,12 @@ class _MistakeSheetState extends State<MistakeSheet> {
             how: 'قلتَ غيرَ المكتوب. اسمعِ الآيةَ من القارئ ثم أعِدْها، '
                 'وقابِلْ ما قلتَه بما يقوله.',
           ),
+        'madd' => (
+            name: 'مدٌّ قُصِّر',
+            tone: Colors.teal,
+            how: 'قصّرتَ هذا المدَّ عن مقداره. اسمعِ الآيةَ من القارئ '
+                'وأعِدْها، وامدُدْ حتى تُتمَّ عدده.',
+          ),
         _ => (
             name: 'كلمةٌ زائدة',
             tone: Colors.blueGrey,
@@ -176,11 +191,11 @@ class _MistakeSheetState extends State<MistakeSheet> {
               IconButton(
                 onPressed: _at > 0 ? () => _go(-1) : null,
                 icon: const Icon(Icons.chevron_right),
-                tooltip: 'الخطأ السابق',
+                tooltip: '${widget.noun} السابق',
               ),
               Expanded(
                 child: Text(
-                  'الخطأ ${_at + 1} من ${widget.mistakes.length}',
+                  '${widget.noun} ${_at + 1} من ${widget.mistakes.length}',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                       fontWeight: FontWeight.bold, fontSize: 14),
@@ -190,7 +205,7 @@ class _MistakeSheetState extends State<MistakeSheet> {
                 onPressed:
                     _at < widget.mistakes.length - 1 ? () => _go(1) : null,
                 icon: const Icon(Icons.chevron_left),
-                tooltip: 'الخطأ التالي',
+                tooltip: '${widget.noun} التالي',
               ),
             ],
           ),
@@ -240,7 +255,8 @@ class _MistakeSheetState extends State<MistakeSheet> {
           const SizedBox(height: 14),
 
           Text(
-            kind.how,
+            // وشرحُ الموضع بعينه يَغلِب شرحَ نوعه: مقدارُ المدّ يختلف
+            _word.note ?? kind.how,
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 13, height: 1.9),
           ),

@@ -163,6 +163,14 @@ function sameWord(a, b) {
  *   score:number, diff:Array
  * }}
  */
+/**
+ * موضعُ الكلمة في المتلوّ — `actualIndex`.
+ *
+ * وهو ما يربط المقابلةَ بالتوقيت: بابُ التجويد يحتاج أن يعرف كم مكثت
+ * الكلمةُ المعيّنة، والتوقيتُ يأتي مرقَّماً بترتيب ما نُطِق لا بترتيب
+ * ما كان ينبغي أن يُتلى. فلولا هذا الرقمُ لَما عُرف أيُّ توقيتٍ لأيّ
+ * كلمةٍ متى تُرك شيءٌ أو زِيد.
+ */
 function matchRecitation(expected, actual) {
   const want = tokenize(expected);
   const got = tokenize(actual);
@@ -219,6 +227,7 @@ function matchRecitation(expected, actual) {
         diff.push({
           type: same ? 'ok' : 'wrong',
           index: i - 1,
+          actualIndex: j - 1,
           expected: want[i - 1].raw,
           actual: got[j - 1].raw
         });
@@ -231,6 +240,7 @@ function matchRecitation(expected, actual) {
       diff.push({
         type: 'missed',
         index: i - 1,
+        actualIndex: null,
         expected: want[i - 1].raw,
         actual: null
       });
@@ -240,6 +250,7 @@ function matchRecitation(expected, actual) {
     diff.push({
       type: 'extra',
       index: i,
+      actualIndex: j - 1,
       expected: null,
       actual: got[j - 1].raw
     });

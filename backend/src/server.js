@@ -88,8 +88,10 @@ app.use(cors(corsOptions));
 // base64 (وهو يزيد الحجم ثلثاً)، فملاحظةٌ صوتية قصيرة تتجاوز الميغابايت
 // وتُردّ قبل أن تبلغ مسارها. له محلّله الخاص بحدٍّ أوسع في مساره.
 const jsonParser = express.json({ limit: '1mb' });
+// وتحليلُ التجويد مثلُها: تسجيلُ التلاوة يُرسَل base64 كذلك
+const WIDE_BODY_PATHS = new Set(['/api/chat/media', '/api/ai/tajweed']);
 app.use((req, res, next) => {
-  if (req.path === '/api/chat/media') return next();
+  if (WIDE_BODY_PATHS.has(req.path)) return next();
   return jsonParser(req, res, next);
 });
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));

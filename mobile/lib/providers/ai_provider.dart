@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/ai_access.dart';
 import '../models/recitation_check.dart';
 import '../models/recite_days.dart';
+import '../models/tajweed.dart';
 import '../models/wake_call.dart';
 import '../services/api_service.dart';
 import '../utils/exceptions.dart';
@@ -80,6 +81,53 @@ class AiProvider with ChangeNotifier {
 
   /// تسجيلُ مدى آياتٍ تُلي — من تسميعٍ مصحَّح (`check`) أو قراءةٍ مع
   /// القارئ (`read`). ويعود عددُ ما أُضيف جديداً، و`null` إن تعذّر.
+  /// تحليلُ مدود تلاوةٍ مُسجَّلة — **وهو مدفوع.**
+  ///
+  /// التسجيلُ يُرفَع بترميز base64 ويُفرَّغ في نموذجٍ يُحاسِب على ثوانيه،
+  /// فالخادمُ يحرسه بحارس الاشتراك. و`402` ترجع كما هي ليُعرَض بابُ
+  /// الاشتراك لا رسالةُ عطل.
+  ///
+  /// والمهلةُ دقيقتان ولا يُعاد الطلب: من أعاده أنفق ثمنَ تحليلين.
+  Future<TajweedReport?> analyzeTajweed({
+    required int surah,
+    required int from,
+    required int to,
+    required String audioBase64,
+    String mimeType = 'audio/wav',
+  }) async {
+    _error = null;
+    try {
+      final res = await _api.post(
+        '/ai/tajweed',
+        {
+          'surah': surah,
+          'from': from,
+          'to': to,
+          'audio': audioBase64,
+          'mimeType': mimeType,
+        },
+        requiresAuth: true,
+        timeout: const Duration(minutes: 2),
+      );
+      if (res['success'] != true) {
+        _error = res['message']?.toString();
+        notifyListeners();
+        return null;
+      }
+      return TajweedReport.fromJson(
+        Map<String, dynamic>.from(res['data'] as Map),
+      );
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return null;
+    } catch (_) {
+      _error = 'تعذّر تحليلُ التجويد';
+      notifyListeners();
+      return null;
+    }
+  }
+
   Future<int?> markRecited({
     required int surah,
     required int from,
