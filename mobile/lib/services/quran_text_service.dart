@@ -108,6 +108,15 @@ class QuranTextService {
     return list[number - 1];
   }
 
+  /// رقمُ الآية في الترقيم المتّصل من الفاتحة (١–٦٢٣٦).
+  ///
+  /// وهو ما تُسمَّى به ملفّاتُ التلاوة على الشبكة التي تُبثّ منها، فلا
+  /// جدولَ تحويلٍ بين ترقيمنا وترقيمها.
+  int? continuousNumber(int surahNumber, int ayah) {
+    final index = _indexOf(surahNumber, ayah);
+    return index == null ? null : index + 1;
+  }
+
   /// موضعُ الآية في الترقيم المتّصل، و`null` لما ليس في المصحف.
   int? _indexOf(int surahNumber, int ayah) {
     final offsets = _offsets;

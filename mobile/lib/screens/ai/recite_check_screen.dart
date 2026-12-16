@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../models/recitation_check.dart';
 import '../../providers/ai_provider.dart';
 import '../../services/live_session.dart';
+import '../../services/quran_audio_service.dart';
 import '../../services/quran_text_service.dart';
 import '../../utils/theme.dart';
 import '../../widgets/ayah_picker.dart';
@@ -253,6 +254,9 @@ class _PassageCard extends StatefulWidget {
 }
 
 class _PassageCardState extends State<_PassageCard> {
+  final QuranAudioService _audio = QuranAudioService.instance;
+  bool _soundBusy = false;
+
   @override
   void initState() {
     super.initState();
@@ -263,6 +267,67 @@ class _PassageCardState extends State<_PassageCard> {
         if (mounted) setState(() {});
       }).catchError((_) {});
     }
+    // وجدولُ القرّاء كذلك: إن تعذّر بقيت الشاشةُ عاملةً بلا أزرار سماع
+    _audio.load().then((_) {
+      if (mounted) setState(() {});
+    }).catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    _audio.stop();
+    super.dispose();
+  }
+
+  Future<void> _toggleSound(AyahSelection selection) async {
+    if (_audio.isPlaying) {
+      await _audio.stop();
+      if (mounted) setState(() => _soundBusy = false);
+      return;
+    }
+    setState(() => _soundBusy = true);
+    try {
+      await _audio.playRange(selection.surah, selection.from, selection.to);
+    } catch (_) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر صوتُ القارئ — جرّب ثانيةً',
+            isError: true);
+      }
+    } finally {
+      if (mounted) setState(() => _soundBusy = false);
+    }
+  }
+
+  Future<void> _pickReciter() async {
+    final chosen = await showModalBottomSheet<Reciter>(
+      context: context,
+      useSafeArea: true,
+      builder: (_) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Text('اختر القارئ',
+                  style:
+                      TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            ),
+            for (final r in _audio.reciters)
+              ListTile(
+                title: Text(r.name),
+                subtitle: r.note.isEmpty ? null : Text(r.note),
+                trailing: r.key == _audio.reciter?.key
+                    ? const Icon(Icons.check, size: 18)
+                    : null,
+                onTap: () => Navigator.of(context).pop(r),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    await _audio.stop();
+    setState(() => _audio.reciter = chosen);
   }
 
   @override
@@ -327,6 +392,36 @@ class _PassageCardState extends State<_PassageCard> {
                 ),
               ),
             ),
+            // أزرارُ السماع تظهر إن جاء جدولُ القرّاء، وتغيب إن تعذّر —
+            // ولا يُعرَض زرٌّ لا يعمل
+            if (_audio.reciter != null) ...[
+              const Divider(height: 22),
+              Row(
+                children: [
+                  TextButton.icon(
+                    onPressed: () => _toggleSound(selection),
+                    icon: Icon(
+                      _audio.isPlaying ? Icons.stop : Icons.headphones,
+                      size: 18,
+                    ),
+                    label: Text(
+                      _audio.isPlaying
+                          ? 'قِف'
+                          : (_soundBusy ? 'يُحمَّل…' : 'اسمع القارئ'),
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: _pickReciter,
+                    child: Text(
+                      _audio.reciter!.name,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
