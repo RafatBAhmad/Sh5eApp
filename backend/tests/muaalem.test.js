@@ -195,4 +195,48 @@ describe('قراءة ردّ الخدمة', () => {
     expect(muaalem.placeOf(null)).toEqual({});
     expect(muaalem.placeOf('غير مفهوم')).toEqual({});
   });
+
+  // ——— ما كشفته تجربةُ الخدمة الحيّة ———
+
+  test('إزاحةُ الحرف تُردُّ إلى كلمتها لا إلى الكلمة الأولى', () => {
+    // ردٌّ حقيقيٌّ من الخدمة لتلاوةٍ حُذف منها جزءٌ عمداً: الأخطاءُ
+    // الأربعةُ كلُّها في «المستقيم» وهي الكلمةُ الثالثة
+    const uthmaniText = 'ٱهْدِنَا ٱلصِّرَٰطَ ٱلْمُسْتَقِيمَ';
+    const ctx = { uthmaniText, ayahFrom: 6, ayahTo: 6, wordOffset: 0 };
+    const shaped = muaalem.shapeError(
+      { uthmani_pos: [23, 25], error_type: 'normal',
+        speech_error_type: 'replace', expected_ph: 'مُ', preditected_ph: 'كِ' },
+      ctx
+    );
+    expect(shaped.wordIndex).toBe(2);
+    expect(shaped.word).toBe('ٱلْمُسْتَقِيمَ');
+    expect(shaped.ayah).toBe(6);
+  });
+
+  test('ما امتدّ على آيتين لا يُخمَّن له موضعٌ تُضاء به كلمة', () => {
+    const shaped = muaalem.shapeError(
+      { uthmani_pos: [6, 8] },
+      { uthmaniText: 'كلمةٌ أخرى هنا', ayahFrom: 5, ayahTo: 6, wordOffset: 0 }
+    );
+    expect(shaped.wordIndex).toBeUndefined();
+    expect(shaped.ayah).toBeUndefined();
+    // والكلمةُ تبقى معروضةً وإن لم يُضَأْ موضعُها
+    expect(shaped.word).toBe('أخرى');
+  });
+
+  test('الموضعُ يُزاح بأوّل كلمةٍ طابقتها الخدمة', () => {
+    const shaped = muaalem.shapeError(
+      { uthmani_pos: [0, 2] },
+      { uthmaniText: 'أولى ثانية', ayahFrom: 3, ayahTo: 3, wordOffset: 4 }
+    );
+    expect(shaped.wordIndex).toBe(4);
+  });
+
+  test('wordAtChar يحرس حدودَه', () => {
+    expect(muaalem.wordAtChar('أ ب ج', 0)).toEqual({ index: 0, word: 'أ' });
+    expect(muaalem.wordAtChar('أ ب ج', 999)).toEqual({ index: 2, word: 'ج' });
+    expect(muaalem.wordAtChar('', 3)).toEqual({ index: 0, word: '' });
+    expect(muaalem.wordAtChar(null, 3)).toBeNull();
+    expect(muaalem.wordAtChar('أ ب', NaN)).toBeNull();
+  });
 });

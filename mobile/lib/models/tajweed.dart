@@ -65,6 +65,10 @@ class TajweedError {
   final String ruleNote;
   final String expected;
   final String said;
+
+  /// الكلمةُ بالرسم العثماني — أنفعُ للطالب من فونيمٍ مجرّد
+  final String word;
+
   final int? ayah;
   final int? wordIndex;
 
@@ -75,6 +79,7 @@ class TajweedError {
     this.ruleNote = '',
     this.expected = '',
     this.said = '',
+    this.word = '',
     this.ayah,
     this.wordIndex,
   });
@@ -86,6 +91,7 @@ class TajweedError {
         ruleNote: '${j['ruleNote'] ?? ''}'.trim(),
         expected: '${j['expected'] ?? ''}'.trim(),
         said: '${j['said'] ?? ''}'.trim(),
+        word: '${j['word'] ?? ''}'.trim(),
         ayah: (j['ayah'] as num?)?.toInt(),
         wordIndex: (j['wordIndex'] as num?)?.toInt(),
       );
@@ -120,7 +126,11 @@ class TajweedError {
   RecitationWord get asWord => RecitationWord(
         type: kind == 'tajweed' ? 'madd' : 'wrong',
         index: wordIndex ?? 0,
-        expected: expected.isNotEmpty ? expected : title,
+        // الكلمةُ أوّلاً، فإن لم تُعرَف فالحرفُ المطلوب، فإن لم يكن
+        // فاسمُ الحكم — ولا يُترَك الطالبُ أمام سطرٍ فارغ
+        expected: word.isNotEmpty
+            ? word
+            : (expected.isNotEmpty ? expected : title),
         actual: said.isNotEmpty ? said : null,
         note: explanation,
       );

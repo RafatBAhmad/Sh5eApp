@@ -103,14 +103,50 @@ const KIND_OF = {
  * والمتروكة. والمقصودُ في العرض ما أخلَّ به: المتروكةُ أوّلاً، ثم
  * المبدَلةُ، ثم المقحَمة — وإلّا عُرض اسمُ حكمٍ أصابه على أنه خطؤه.
  */
-function shapeError(raw) {
+/**
+ * رقمُ الكلمة من إزاحة الحرف.
+ *
+ * **و`uthmani_pos` إزاحتا حرفٍ في النصّ المُطابَق لا رقمُ كلمة** — هكذا
+ * ردّته الخدمةُ حين جُرِّبت بتلاوةٍ حقيقية: `[23, 25]`. فلو مُرِّر كما
+ * هو لصار كلُّ خطأٍ على الكلمة الأولى، فتُضاء للطالب كلمةٌ لم يخطئ
+ * فيها. فتُعَدُّ المسافاتُ قبل الإزاحة ليُعرَف أيُّ كلمةٍ هي.
+ */
+function wordAtChar(text, charIndex) {
+  if (typeof text !== 'string' || !Number.isFinite(charIndex)) return null;
+  const upto = text.slice(0, Math.max(0, charIndex));
+  const words = text.split(/\s+/).filter(Boolean);
+  const index = upto.split(/\s+/).filter(Boolean).length - (
+    /\s$/.test(upto) ? 0 : 1
+  );
+  const at = Math.min(Math.max(index, 0), Math.max(words.length - 1, 0));
+  return { index: at, word: words[at] || '' };
+}
+
+function shapeError(raw, context) {
   const broken = [
     ...(Array.isArray(raw?.missing_tajweed_rules) ? raw.missing_tajweed_rules : []),
     ...(Array.isArray(raw?.replaced_tajweed_rules) ? raw.replaced_tajweed_rules : []),
     ...(Array.isArray(raw?.inserted_tajweed_rules) ? raw.inserted_tajweed_rules : [])
   ];
   const rule = broken[0] || null;
-  const place = placeOf(raw?.uthmani_pos);
+  const pos = raw?.uthmani_pos;
+  const charFrom = Array.isArray(pos) ? Number(pos[0]) : NaN;
+  const spot = Number.isFinite(charFrom)
+    ? wordAtChar(context?.uthmaniText, charFrom)
+    : null;
+
+  // الموضعُ المطلق في الآية لا يُحسَب إلّا إذا كان المُطابَقُ في آيةٍ
+  // واحدة: ما امتدّ على آيتين لا تُعرَف فيه الآيةُ من إزاحة حرف، فلا
+  // يُخمَّن موضعٌ تُضاء به كلمة
+  const oneAyah = Number.isFinite(context?.ayahFrom)
+    && context.ayahFrom === context?.ayahTo;
+  const base = Number.isFinite(context?.wordOffset) ? context.wordOffset : 0;
+  const place = spot
+    ? {
+      ayah: oneAyah ? context.ayahFrom : undefined,
+      wordIndex: oneAyah ? base + spot.index : undefined
+    }
+    : placeOf(pos);
 
   return {
     kind: KIND_OF[String(raw?.error_type || '').trim()] || 'letter',
@@ -120,6 +156,8 @@ function shapeError(raw) {
     // تصحيحُها عندهم يوماً لا يُسقط الحقلَ عندنا
     expected: String(raw?.expected_ph ?? '').trim(),
     said: String(raw?.preditected_ph ?? raw?.predicted_ph ?? '').trim(),
+    // الكلمةُ نفسُها بالرسم العثماني: أنفعُ للطالب من فونيمٍ مجرّد
+    word: spot ? spot.word : '',
     rule: rule ? ruleName(rule) : '',
     ruleNote: rule ? ruleDescription(rule) : '',
     rules: broken.map(ruleName).filter(Boolean)
@@ -179,13 +217,19 @@ async function correctRecitation({ audio, mimeType, fileName = 'recitation.wav' 
   const start = placeOf(body?.start);
   const end = placeOf(body?.end);
   const errors = Array.isArray(body?.errors) ? body.errors : [];
+  const uthmaniText = String(body?.uthmani_text || '');
 
   return {
     surah: start.surah ?? null,
     ayahFrom: start.ayah ?? null,
     ayahTo: end.ayah ?? start.ayah ?? null,
-    uthmaniText: String(body?.uthmani_text || ''),
-    errors: errors.map(shapeError)
+    uthmaniText,
+    errors: errors.map((raw) => shapeError(raw, {
+      uthmaniText,
+      ayahFrom: start.ayah,
+      ayahTo: end.ayah ?? start.ayah,
+      wordOffset: start.wordIndex
+    }))
   };
 }
 
@@ -194,6 +238,7 @@ module.exports = {
   configured,
   shapeError,
   placeOf,
+  wordAtChar,
   ruleName,
   MuaalemUnavailable,
   KIND_OF
