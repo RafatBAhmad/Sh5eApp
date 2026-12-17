@@ -11,6 +11,7 @@ const {
   checkRecitation
 } = require('../controllers/aiController');
 const tajweed = require('../controllers/tajweedController');
+const aiUsage = require('../controllers/aiUsageController');
 const wakeCalls = require('../controllers/wakeCallController');
 const reciteDays = require('../controllers/reciteDayController');
 const WakeCall = require('../models/WakeCall');
@@ -122,6 +123,14 @@ router.post(
   validate,
   checkRecitation
 );
+
+/**
+ * استهلاكُ الذكاء — لمطوّر المنصة وحده.
+ *
+ * ولا يراه العضو: فيه أسماءُ من أسرف وما أنفقه كلُّ واحد، وهذا شأنُ
+ * صاحب الفاتورة لا شأنُ الناس.
+ */
+router.get('/usage', requirePlatformAdmin, aiUsage.getUsage);
 
 // ===== تحليلُ التجويد =====
 

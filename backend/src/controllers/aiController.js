@@ -42,7 +42,17 @@ exports.getStatus = async (req, res) => {
           monthly: settings.aiPricing?.monthly || '',
           pack: settings.aiPricing?.pack || '',
           note: settings.aiPricing?.note || ''
-        }
+        },
+        // والباقاتُ أرقامٌ تُعرَض صفّاً: دقائقُها وثمنُها. وتُرشَّح
+        // المُطفأةُ هنا لا في التطبيق — ما أطفأه صاحبُه لا يُرسَل أصلاً
+        packs: (settings.aiPacks || [])
+          .filter((p) => p.enabled !== false)
+          .map((p) => ({
+            minutes: p.minutes,
+            price: p.price,
+            currency: p.currency || 'USD',
+            label: p.label || ''
+          }))
       }
     });
   } catch (error) {

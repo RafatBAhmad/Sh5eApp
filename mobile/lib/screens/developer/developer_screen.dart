@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../../providers/developer_provider.dart';
 import '../../utils/constants.dart';
 import '../../utils/theme.dart';
+import 'ai_tab.dart';
 import 'dhikr_tab.dart';
 import 'storage_tab.dart';
 import '../../widgets/common.dart';
@@ -32,7 +33,7 @@ class _DeveloperScreenState extends State<DeveloperScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 9,
+      length: 10,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('لوحة المطوّر'),
@@ -45,6 +46,7 @@ class _DeveloperScreenState extends State<DeveloperScreen> {
               Tab(text: 'الطلبات', icon: Icon(Icons.approval_outlined, size: 20)),
               Tab(text: 'الدور والاشتراكات', icon: Icon(Icons.mosque_outlined, size: 20)),
               Tab(text: 'الأسعار', icon: Icon(Icons.price_change_outlined, size: 20)),
+              Tab(text: 'شيخي AI', icon: Icon(Icons.auto_awesome_outlined, size: 20)),
               Tab(text: 'إنشاء حساب', icon: Icon(Icons.person_add_outlined, size: 20)),
               Tab(text: 'الحسابات', icon: Icon(Icons.manage_accounts_outlined, size: 20)),
               Tab(text: 'إشعار عام', icon: Icon(Icons.campaign_outlined, size: 20)),
@@ -59,6 +61,7 @@ class _DeveloperScreenState extends State<DeveloperScreen> {
             _PendingTab(),
             _InstitutesTab(),
             _PricingTab(),
+            AiTab(),
             _CreateAccountTab(),
             _AccountsTab(),
             _BroadcastTab(),

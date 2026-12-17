@@ -382,6 +382,43 @@ class _PriceCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // الباقاتُ أوّلاً: هي ما يُباع، والسطرُ النصّيُّ تحتها شرحٌ له
+          if (access.packs.isNotEmpty) ...[
+            const Text(
+              'باقاتُ الدقائق',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.primaryColor,
+              ),
+            ),
+            const SizedBox(height: 10),
+            ...access.packs.map((pack) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          pack.title,
+                          style: const TextStyle(fontSize: 15),
+                        ),
+                      ),
+                      Text(
+                        pack.priceLabel,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.primaryColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                )),
+            if (access.monthlyPrice.isNotEmpty ||
+                access.priceNote.isNotEmpty)
+              const SizedBox(height: 4),
+          ],
           if (access.monthlyPrice.isNotEmpty)
             Text(
               access.monthlyPrice,

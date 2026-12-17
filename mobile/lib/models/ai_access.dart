@@ -1,3 +1,35 @@
+/// باقةُ دقائقَ معروضة: دقائقُها وثمنُها.
+class AiPack {
+  final int minutes;
+  final double price;
+  final String currency;
+  final String label;
+
+  const AiPack({
+    required this.minutes,
+    required this.price,
+    this.currency = 'USD',
+    this.label = '',
+  });
+
+  factory AiPack.fromJson(Map<String, dynamic> j) => AiPack(
+        minutes: (j['minutes'] as num?)?.toInt() ?? 0,
+        price: (j['price'] as num?)?.toDouble() ?? 0,
+        currency: '${j['currency'] ?? 'USD'}'.trim(),
+        label: '${j['label'] ?? ''}'.trim(),
+      );
+
+  /// اسمُها إن سُمّيت، وإلّا فدقائقُها — ولا تُعرَض باقةٌ بلا عنوان
+  String get title => label.isNotEmpty ? label : '$minutes دقيقة';
+
+  /// «‏$3» و«‏$3.50» — ولا يُعرَض كسرٌ لا معنى له
+  String get priceLabel {
+    final whole = price == price.roundToDouble();
+    final amount = whole ? price.round().toString() : price.toStringAsFixed(2);
+    return currency.toUpperCase() == 'USD' ? '\$$amount' : '$amount $currency';
+  }
+}
+
 /// حالُ المستخدم من «شيخي AI»: أمشتركٌ هو أم صاحبُ رصيد أم لا هذا ولا ذاك.
 class AiAccess {
   final bool allowed;
@@ -24,6 +56,12 @@ class AiAccess {
   final String packPrice;
   final String priceNote;
 
+  /// باقاتُ الدقائق — **أرقامٌ تُعرَض صفّاً، لا سطرُ نصّ.**
+  ///
+  /// وهي ما يُباع فعلاً: لكلٍّ دقائقُها وثمنُها. وتأتي من الخادم
+  /// مُرشَّحةً من المُطفأة، فما لا يُباع لا يصل التطبيقَ أصلاً.
+  final List<AiPack> packs;
+
   const AiAccess({
     this.allowed = false,
     this.reason = 'no_access',
@@ -36,6 +74,7 @@ class AiAccess {
     this.monthlyPrice = '',
     this.packPrice = '',
     this.priceNote = '',
+    this.packs = const [],
   });
 
   static int _int(dynamic v) {
@@ -58,6 +97,9 @@ class AiAccess {
         monthlyPrice: _priceOf(j, 'monthly'),
         packPrice: _priceOf(j, 'pack'),
         priceNote: _priceOf(j, 'note'),
+        packs: (j['packs'] as List? ?? const [])
+            .map((e) => AiPack.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
       );
 
   static String _priceOf(Map<String, dynamic> j, String key) {
@@ -94,7 +136,8 @@ class AiAccess {
   }
 
   /// أثمّ سعرٌ يُعرَض أصلاً؟
-  bool get hasPrice => monthlyPrice.isNotEmpty || packPrice.isNotEmpty;
+  bool get hasPrice =>
+      packs.isNotEmpty || monthlyPrice.isNotEmpty || packPrice.isNotEmpty;
 
   String get subtitle {
     if (subscribed) {

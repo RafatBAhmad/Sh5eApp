@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
+const AiUsage = require('../models/AiUsage');
 const User = require('../models/User');
+const logger = require('../utils/logger');
 
 /**
  * إذنُ «شيخي AI» وخصمُه — في موضعٍ واحد.
@@ -112,7 +114,7 @@ async function checkEntitlement(userId, { graceMs = 0 } = {}) {
  *
  * @returns {Promise<{allowed:boolean, creditSeconds:number, ...}>} الحالُ بعد الخصم
  */
-async function chargeSeconds(userId, seconds, subscribed) {
+async function chargeSeconds(userId, seconds, subscribed, kind = 'talk') {
   const spent = Math.max(0, Math.floor(Number(seconds) || 0));
   const now = new Date();
 
@@ -136,6 +138,22 @@ async function chargeSeconds(userId, seconds, subscribed) {
 
   // حسابٌ حُذف صاحبُه في أثناء جلسته: لا إذنَ لمن لا وجودَ له
   if (!updated) return { allowed: false, reason: 'inactive', creditSeconds: 0 };
+
+  /**
+   * وسجلُّ المحاسبة يُكتَب ولا يُنتظَر ولا يُقطَع به إذن.
+   *
+   * فهو لصاحب التطبيق ليرى فاتورتَه، لا للطالب. ومن جعل فشلَ كتابته
+   * يقطع جلسةً قد قطع على الطالب تلاوتَه لأنّ دفتراً لم يُكتَب.
+   */
+  if (spent > 0) {
+    AiUsage.record(userId, kind === 'recite' ? 'recite' : 'talk', {
+      seconds: spent,
+      calls: 0
+    }).catch((error) => logger.error('AI usage record failed', {
+      error: error.message
+    }));
+  }
+
   return updated.aiAccess();
 }
 

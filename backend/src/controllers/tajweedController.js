@@ -13,6 +13,7 @@
  */
 
 const logger = require('../utils/logger');
+const AiUsage = require('../models/AiUsage');
 const { uthmaniWords } = require('../utils/quranText');
 const { detectMadd } = require('../utils/maddDetect');
 const { measureMadd } = require('../utils/maddTiming');
@@ -30,6 +31,9 @@ const MAX_AYAHS = 20;
 
 /** أقصى ما يُفكُّ ترميزُه: نحوُ خمسِ دقائق من ١٦ ك.هرتز أحاديّ */
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+
+/** ترويسةُ WAV، تُطرَح قبل تقدير طول الصوت */
+const WAV_HEADER_BYTES = 44;
 
 /** ما يُقاس اليومَ من أبواب التجويد — يُصرَّح به ولا يُترك للظنّ */
 const MEASURES = ['madd'];
@@ -82,6 +86,23 @@ exports.analyze = async (req, res) => {
       audio,
       mimeType: String(req.body.mimeType || 'audio/wav')
     });
+
+    /**
+     * ويُسجَّل المُنفَق بعد التفريغ لا قبله: ما رُفض لم يُحاسَب عليه.
+     *
+     * والثواني تُقدَّر من حجم الملفّ (١٦ ك.هرتز، عيّنةٌ في بايتين):
+     * جوجل تُحاسِب على طول الصوت، والمسجّلُ في التطبيق واحدٌ معلومُ
+     * الصيغة. ولو أُخذت من آخر توقيتٍ في الردّ لَنقص ما سكت فيه آخرَ
+     * التلاوة، وهو محسوبٌ في الفاتورة.
+     */
+    const audioSeconds = Math.max(
+      0,
+      Math.round((audio.length - WAV_HEADER_BYTES) / (16000 * 2))
+    );
+    AiUsage.record(req.user._id, 'tajweed', { seconds: audioSeconds })
+      .catch((error) => logger.error('AI usage record failed', {
+        error: error.message
+      }));
 
     if (spoken.length === 0) {
       return res.status(200).json({

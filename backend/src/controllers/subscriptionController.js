@@ -159,6 +159,58 @@ exports.updateSettings = async (req, res) => {
       }
     }
 
+    /**
+     * باقاتُ الدقائق — **تُستبدَل كاملةً ولا تُدمَج.**
+     *
+     * فحذفُ باقةٍ من اللوحة يجب أن يحذفها، ولو دُمجت القائمتان لَبقيت
+     * المحذوفةُ تُعرَض أبداً ولا سبيلَ إلى إزالتها.
+     */
+    if (Array.isArray(req.body.aiPacks)) {
+      if (req.body.aiPacks.length > 12) {
+        return res.status(400).json({
+          success: false,
+          message: 'الباقاتُ اثنتا عشرةَ فأقلّ'
+        });
+      }
+      const packs = [];
+      for (const raw of req.body.aiPacks) {
+        if (!raw || typeof raw !== 'object') continue;
+        const minutes = Number(raw.minutes);
+        const price = Number(raw.price);
+        if (!Number.isFinite(minutes) || minutes < 1 || minutes > 100000
+            || !Number.isFinite(price) || price < 0 || price > 100000) {
+          return res.status(400).json({
+            success: false,
+            message: 'دقائقُ الباقة وثمنُها أرقامٌ ضمن الحدّ'
+          });
+        }
+        packs.push({
+          minutes: Math.round(minutes),
+          price: Math.round(price * 100) / 100,
+          currency: String(raw.currency || 'USD').trim().slice(0, 8) || 'USD',
+          label: String(raw.label || '').trim().slice(0, 60),
+          enabled: raw.enabled !== false
+        });
+      }
+      settings.aiPacks = packs;
+    }
+
+    // ما تكلّفه الدقيقةُ عند المزوّد — تقديرٌ تُترجَم به الثواني إلى مال
+    const aiCost = req.body.aiCostPerMinute;
+    if (aiCost && typeof aiCost === 'object') {
+      for (const field of ['recite', 'talk', 'tajweed']) {
+        if (aiCost[field] === undefined) continue;
+        const v = Number(aiCost[field]);
+        if (!Number.isFinite(v) || v < 0 || v > 10) {
+          return res.status(400).json({
+            success: false,
+            message: 'تكلفةُ الدقيقة رقمٌ بين صفرٍ وعشرة'
+          });
+        }
+        settings.aiCostPerMinute[field] = v;
+      }
+    }
+
     // النسخة المنشورة في المتجرين
     const release = req.body.appRelease;
     let announce = 0;

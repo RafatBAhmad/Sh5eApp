@@ -71,6 +71,50 @@ const platformSettingsSchema = new mongoose.Schema({
     // سطرٌ يُفصّل ما يشمله، مثل «يشمل ٥٠٠ دقيقة تسميع في الشهر»
     note: { type: String, default: '', trim: true, maxlength: 160 }
   },
+  /**
+   * باقاتُ دقائق «شيخي AI» — **ما يُباع فعلاً، لا سطرُ عرضٍ.**
+   *
+   * و`aiPricing` فوقها سطرٌ يُعرَض ويُقرأ، وهذه أرقامٌ تُحسَب: لكلّ
+   * باقةٍ دقائقُها وثمنُها، فيُرى في لوحة المطوّر ما تكلّفه الباقةُ
+   * وما تُربحه، ويُمنَح الرصيدُ بدقائقها.
+   *
+   * **وقائمةٌ لا حقولٌ ثلاثة**: الباقاتُ تُزاد وتُنقَص بالسوق، ومن
+   * ثبّتها في حقولٍ بأسمائها لزمه إصدارٌ في المتجر ليُضيف رابعة.
+   */
+  aiPacks: {
+    type: [{
+      _id: false,
+      minutes: { type: Number, required: true, min: 1, max: 100000 },
+      price: { type: Number, required: true, min: 0, max: 100000 },
+      currency: { type: String, default: 'USD', trim: true, maxlength: 8 },
+      label: { type: String, default: '', trim: true, maxlength: 60 },
+      enabled: { type: Boolean, default: true }
+    }],
+    default: () => ([
+      { minutes: 100, price: 3, currency: 'USD', label: '١٠٠ دقيقة', enabled: true },
+      { minutes: 300, price: 7, currency: 'USD', label: '٣٠٠ دقيقة', enabled: true },
+      { minutes: 500, price: 10, currency: 'USD', label: '٥٠٠ دقيقة', enabled: true },
+      { minutes: 1000, price: 18, currency: 'USD', label: '١٠٠٠ دقيقة', enabled: true }
+    ])
+  },
+  /**
+   * ما تكلّفه الدقيقةُ بالدولار عند مزوّد النموذج — **تقديرٌ يُضبَط لا
+   * يُحسَب.**
+   *
+   * فالأسعارُ تنزل وتُرفَع وتُبدَّل النماذج، ولو كُتبت في الشيفرة لزم
+   * إصدارٌ لكلّ تعديل. وبها تُترجَم ثواني السجلّ إلى مالٍ في اللوحة:
+   * بلا ترجمةٍ يرى صاحبُ التطبيق «٤٠ ألف ثانية» ولا يعرف أعليه دولارٌ
+   * أم مئة.
+   *
+   * والافتراضاتُ من صفحة أسعار جوجل في ١٦ ديسمبر ٢٠٢٦: التسميع
+   * `gemini-transcribe-live-1`، والمحادثةُ `gemini-live-1` عند كلامِ
+   * مساعدٍ أربعين بالمئة، والتحليلُ `gemini-transcribe-1`.
+   */
+  aiCostPerMinute: {
+    recite: { type: Number, default: 0.0064, min: 0, max: 10 },
+    talk: { type: Number, default: 0.0122, min: 0, max: 10 },
+    tajweed: { type: Number, default: 0.0032, min: 0, max: 10 }
+  },
   // متى جرى استدراك دروع السرد الشامل — يُجرى مرّةً واحدة لا في كل إقلاع
   shieldBackfillAt: { type: Date, default: null },
   /**

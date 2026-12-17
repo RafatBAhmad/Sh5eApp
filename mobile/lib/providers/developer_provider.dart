@@ -383,6 +383,26 @@ class DeveloperProvider with ChangeNotifier {
     }
   }
 
+  // ===== استهلاك شيخي AI (الفاتورة لا الرصيد) =====
+  Map<String, dynamic>? _aiUsage;
+  Map<String, dynamic>? get aiUsage => _aiUsage;
+
+  Future<String?> fetchAiUsage() async {
+    try {
+      final res = await _apiService.get('/ai/usage', requiresAuth: true);
+      if (res['success'] == true) {
+        _aiUsage = Map<String, dynamic>.from(res['data'] as Map);
+        notifyListeners();
+        return null;
+      }
+      return res['message']?.toString() ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'تعذّر جلب الاستهلاك';
+    }
+  }
+
   // ===== طلبات إنشاء الدور (موافقة/رفض) =====
   List<dynamic> _pending = [];
   List<dynamic> get pending => _pending;
