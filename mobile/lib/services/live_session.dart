@@ -265,6 +265,7 @@ class LiveSession with ChangeNotifier {
   Future<void> start() async {
     if (_phase != LivePhase.idle && _phase != LivePhase.ended) return;
     _error = null;
+    _heardAnything = false;
     _deniedCode = null;
     _closed = false;
     _heard.clear();
@@ -332,14 +333,29 @@ class LiveSession with ChangeNotifier {
     _socketSub = _channel!.stream.listen(
       _onFrame,
       onError: (_) => _fail('انقطع الاتصال بالمساعد'),
-      onDone: () => stop(),
+      // **وجلسةٌ ماتت قبل أن تحيا ليست جلسةً تمّت.**
+      //
+      // كانت القناةُ إذا أُغلقت قبل أن يصل شيءٌ انتهت الجلسةُ في صمت،
+      // فيرى الطالبُ «تم حفظ التسجيل» وحدَها ويظنّ أنه أخطأ أو أنّ
+      // صوتَه لم يُسمَع. والصمتُ أسوأُ من رسالة عطل.
+      onDone: () {
+        if (!_closed && !_heardAnything) {
+          _fail('انقطعت الجلسةُ قبل أن تبدأ — العطلُ من الخدمة لا منك');
+          return;
+        }
+        stop();
+      },
       cancelOnError: false,
     );
   }
 
   // ===== ما يصل من الجسر =====
 
+  /// أوصل من الجلسة شيءٌ قطُّ؟ به يُفرَّق العطلُ من الانتهاء السويّ
+  bool _heardAnything = false;
+
   void _onFrame(dynamic raw) {
+    _heardAnything = true;
     Map<String, dynamic> msg;
     try {
       final text = raw is String
