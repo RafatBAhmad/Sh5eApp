@@ -51,6 +51,12 @@ describe('تحليل التجويد', () => {
     transcribeWords.mockReset();
   });
 
+  /**
+   * و`regionCode` في كل طلب: **رخصةُ نموذج التجويد تفتح البابَ مجّاناً**
+   * لسكّان الاقتصادات منخفضة ومتوسطة الدخل الدنيا، ولمن لم يُرسل بلدَه
+   * أصلاً. فالاختبارُ يرسل بلداً مرتفعَ الدخل ليُختبَر الحارسُ لا
+   * الاستثناء — والاستثناءُ له اختباراتُه أدناه.
+   */
   const analyze = (body) => request(app)
     .post('/api/ai/tajweed')
     .set('Authorization', `Bearer ${token}`)
@@ -58,6 +64,7 @@ describe('تحليل التجويد', () => {
       surah: 1,
       from: 1,
       to: 7,
+      regionCode: 'SA',
       audio: Buffer.from('fake-wav').toString('base64'),
       ...body
     });
@@ -75,6 +82,62 @@ describe('تحليل التجويد', () => {
     const res = await analyze();
     expect(res.status).toBe(402);
     expect(transcribeWords).not.toHaveBeenCalled();
+  });
+
+  /**
+   * **وهذا شرطُ الرخصة لا كرمُنا.** رخصةُ «معلّم القرآن» تُلزم من أخذ
+   * أجراً أن يفتح المجّانَ **تلقائياً** لسكّان الاقتصادات منخفضة
+   * ومتوسطة الدخل الدنيا — بلا طلبٍ منهم ولا تحقّقٍ من حالهم. وفلسطينُ
+   * منها في تصنيف البنك الدولي.
+   */
+  it('سكّانُ الاقتصادات منخفضة الدخل يُفتَح لهم بلا رصيد', async () => {
+    transcribeWords.mockResolvedValue([]);
+    const res = await analyze({ regionCode: 'PS' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.free).toBe('region');
+  });
+
+  it('ومن لم يُرسل بلدَه يُفتَح له — فالمنعُ مخالفةٌ والكرمُ ليس', async () => {
+    transcribeWords.mockResolvedValue([]);
+    const res = await request(app)
+      .post('/api/ai/tajweed')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        surah: 1,
+        from: 1,
+        to: 7,
+        audio: Buffer.from('fake-wav').toString('base64')
+      });
+    expect(res.status).toBe(200);
+    expect(res.body.data.free).toBe('region');
+  });
+
+  /** والسبيلُ الثاني: **إقرارٌ ذاتيٌّ بلا تحقّقٍ ولا مراجعةِ دعم.** */
+  it('من أقرّ أنه لا يستطيع فُتح له ولو كان بلدُه مرتفعَ الدخل', async () => {
+    transcribeWords.mockResolvedValue([]);
+    const declared = await request(app)
+      .patch('/api/ai/free-access')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ cannotAfford: true });
+    expect(declared.status).toBe(200);
+
+    const res = await analyze();
+    expect(res.status).toBe(200);
+    expect(res.body.data.free).toBe('declared');
+  });
+
+  it('ويُقال له إنّ البابَ مجّانيٌّ قبل أن يُطلَب منه مال', async () => {
+    const res = await request(app)
+      .get('/api/ai/status?regionCode=PS')
+      .set('Authorization', `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.tajweed.free).toBe(true);
+    expect(res.body.data.tajweed.reason).toBe('region');
+
+    const paying = await request(app)
+      .get('/api/ai/status?regionCode=SA')
+      .set('Authorization', `Bearer ${token}`);
+    expect(paying.body.data.tajweed.free).toBe(false);
   });
 
   it('مدٌّ أُعطيَ ستَّ حركاتٍ لا يُنبَّه عليه', async () => {

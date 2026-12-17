@@ -49,12 +49,95 @@ class TajweedFinding {
       );
 }
 
+
+/// خطأٌ كما يردّه نموذج «معلّم القرآن» — فونيماً أو صفةً أو حكماً.
+///
+/// **وهذا غيرُ `TajweedFinding`.** ذاك مدٌّ قُصِّر يُقاس بالزمن، وهذا
+/// حرفٌ أُبدل أو حكمٌ أُخلَّ به، يعرفه نموذجٌ صوتيٌّ لا ساعة.
+class TajweedError {
+  /// `tajweed` حكمٌ، و`letter` حرفٌ، و`tashkeel` حركة
+  final String kind;
+
+  /// `insert` زِيد، و`delete` تُرك، و`replace` أُبدل
+  final String how;
+
+  final String rule;
+  final String ruleNote;
+  final String expected;
+  final String said;
+  final int? ayah;
+  final int? wordIndex;
+
+  const TajweedError({
+    this.kind = 'letter',
+    this.how = '',
+    this.rule = '',
+    this.ruleNote = '',
+    this.expected = '',
+    this.said = '',
+    this.ayah,
+    this.wordIndex,
+  });
+
+  factory TajweedError.fromJson(Map<String, dynamic> j) => TajweedError(
+        kind: '${j['kind'] ?? 'letter'}',
+        how: '${j['how'] ?? ''}',
+        rule: '${j['rule'] ?? ''}'.trim(),
+        ruleNote: '${j['ruleNote'] ?? ''}'.trim(),
+        expected: '${j['expected'] ?? ''}'.trim(),
+        said: '${j['said'] ?? ''}'.trim(),
+        ayah: (j['ayah'] as num?)?.toInt(),
+        wordIndex: (j['wordIndex'] as num?)?.toInt(),
+      );
+
+  /// عنوانُ الخطأ: اسمُ الحكم إن عُرف، وإلّا نوعُه
+  String get title {
+    if (rule.isNotEmpty) return rule;
+    return switch (kind) {
+      'tajweed' => 'حكمُ تجويد',
+      'tashkeel' => 'حركةٌ لم تُصَبْ',
+      _ => 'حرفٌ لم يُصَبْ',
+    };
+  }
+
+  /// ما جرى، بعبارةٍ يفهمها الطالب لا برمزِ الخدمة
+  String get what => switch (how) {
+        'delete' => 'تركتَه',
+        'insert' => 'زِدتَه',
+        'replace' => 'أبدلتَه بغيره',
+        _ => 'لم يُصَبْ',
+      };
+
+  String get explanation {
+    final parts = <String>[what];
+    if (said.isNotEmpty && expected.isNotEmpty) {
+      parts.add('المطلوب «$expected» وقلتَ «$said»');
+    }
+    if (ruleNote.isNotEmpty) parts.add(ruleNote);
+    return '${parts.join('. ')}.';
+  }
+
+  RecitationWord get asWord => RecitationWord(
+        type: kind == 'tajweed' ? 'madd' : 'wrong',
+        index: wordIndex ?? 0,
+        expected: expected.isNotEmpty ? expected : title,
+        actual: said.isNotEmpty ? said : null,
+        note: explanation,
+      );
+}
+
 /// ما رُدَّ من تحليل التجويد.
 ///
 /// **و`measures` يُصرَّح به ولا يُترك للظنّ**: المقيسُ اليومَ المدودُ
 /// وحدَها، لا المخارجُ ولا التفخيمُ ولا الغنّة. فمن قيل له «تجويدُك
 /// سليم» وإنما قِيسَ مدُّه فقد غُشَّ، ويُقال له «مدودُك سليمة».
 class TajweedReport {
+  /// `timing` قياسُ المدود بالزمن، و`muaalem` النموذجُ الصوتيّ
+  final String engine;
+
+  /// سببُ المجّان إن كان: `region` بلدُه، و`declared` إقرارُه
+  final String? free;
+
   final List<String> measures;
   final bool calibrated;
   final int? beat;
@@ -62,16 +145,37 @@ class TajweedReport {
   final int skipped;
   final List<TajweedFinding> findings;
 
+  /// أخطاءُ النموذج الصوتيّ — فارغةٌ في محرّك الزمن
+  final List<TajweedError> errors;
+
+  /// سمّع غيرَ ما اختار: الخدمةُ تجد الموضعَ بنفسها فتكشف ذلك
+  final bool elsewhere;
+
+  final String? note;
+
   const TajweedReport({
+    this.engine = 'timing',
+    this.free,
     this.measures = const [],
     this.calibrated = false,
     this.beat,
     this.judged = 0,
     this.skipped = 0,
     this.findings = const [],
+    this.errors = const [],
+    this.elsewhere = false,
+    this.note,
   });
 
   factory TajweedReport.fromJson(Map<String, dynamic> j) => TajweedReport(
+        engine: '${j['engine'] ?? 'timing'}',
+        free: j['free']?.toString(),
+        elsewhere: j['elsewhere'] == true,
+        note: j['note']?.toString(),
+        errors: (j['errors'] as List? ?? const [])
+            .map((e) =>
+                TajweedError.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
         measures: (j['measures'] as List? ?? const [])
             .map((e) => '$e')
             .toList(),
@@ -85,8 +189,16 @@ class TajweedReport {
             .toList(),
       );
 
+  /// أهذا هو النموذجُ الصوتيّ؟ به يُعرَف ما يُقال للطالب أنه قِيسَ
+  bool get isMuaalem => engine == 'muaalem';
+
   /// كلمةٌ تُقال لصاحبه — ولا تتجاوز ما قِيسَ إلى ما لم يُقَس
   String get verdict {
+    if (elsewhere) return note ?? 'ما تلوتَه ليس المقطعَ الذي اخترتَه';
+    if (isMuaalem) {
+      if (errors.isEmpty) return 'أحسنتَ — لم يُكشَفْ خطأٌ في هذا المقطع';
+      return 'مواضعُ تحتاج مراجعة: ${errors.length}';
+    }
     if (!calibrated) {
       return 'التلاوةُ أقصرُ من أن يُقاس عليها إيقاعُك — سمّعْ مقطعاً أطول';
     }

@@ -62,6 +62,16 @@ class AiAccess {
   /// مُرشَّحةً من المُطفأة، فما لا يُباع لا يصل التطبيقَ أصلاً.
   final List<AiPack> packs;
 
+  /// أمجّانيٌّ تصحيحُ التجويد لهذا العضو؟ — **شرطٌ في رخصة النموذج.**
+  ///
+  /// الرخصةُ تُلزم بفتحه تلقائياً لسكّان الاقتصادات منخفضة ومتوسطة
+  /// الدخل الدنيا، وبإقرارٍ ذاتيٍّ لمن لا يستطيع — **وأن يُرى ذلك قبل
+  /// أن يُطلَب منه مال**، فيُحسَب في الخادم ويُردّ هنا.
+  final bool tajweedFree;
+
+  /// `region` بلدُه، و`declared` إقرارُه
+  final String? tajweedFreeReason;
+
   const AiAccess({
     this.allowed = false,
     this.reason = 'no_access',
@@ -75,6 +85,8 @@ class AiAccess {
     this.packPrice = '',
     this.priceNote = '',
     this.packs = const [],
+    this.tajweedFree = false,
+    this.tajweedFreeReason,
   });
 
   static int _int(dynamic v) {
@@ -100,6 +112,8 @@ class AiAccess {
         packs: (j['packs'] as List? ?? const [])
             .map((e) => AiPack.fromJson(Map<String, dynamic>.from(e as Map)))
             .toList(),
+        tajweedFree: (j['tajweed'] as Map?)?['free'] == true,
+        tajweedFreeReason: (j['tajweed'] as Map?)?['reason']?.toString(),
       );
 
   static String _priceOf(Map<String, dynamic> j, String key) {

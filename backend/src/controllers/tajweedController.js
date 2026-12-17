@@ -25,6 +25,7 @@ const {
   transcribeWords,
   TranscribeUnavailable
 } = require('../services/geminiTranscribe');
+const muaalem = require('../services/muaalemService');
 
 /** ما يُحلَّل في الطلب الواحد — حارسُ كلفةٍ لا حدُّ تلاوة */
 const MAX_AYAHS = 20;
@@ -35,8 +36,27 @@ const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 /** ترويسةُ WAV، تُطرَح قبل تقدير طول الصوت */
 const WAV_HEADER_BYTES = 44;
 
-/** ما يُقاس اليومَ من أبواب التجويد — يُصرَّح به ولا يُترك للظنّ */
-const MEASURES = ['madd'];
+/**
+ * طولُ الصوت بالثواني، مقدَّراً من حجم الملفّ (١٦ ك.هرتز، بايتان
+ * للعيّنة).
+ *
+ * ولا يُؤخَذ من آخر توقيتٍ في الردّ: ما سكت فيه آخرَ التلاوة محسوبٌ في
+ * فاتورة المزوّد وإن لم يُنطَق فيه حرف.
+ */
+const audioSecondsOf = (audio) => Math.max(
+  0,
+  Math.round((audio.length - WAV_HEADER_BYTES) / (16000 * 2))
+);
+
+/**
+ * ما يُقاس من أبواب التجويد — **يُصرَّح به ولا يُترك للظنّ.**
+ *
+ * فمن قيل له «تجويدُك سليم» وإنما قِيسَ مدُّه فقد غُشّ. والقائمةُ تختلف
+ * بمحرّكها: الزمنُ يبلغ المدودَ وحدَها، ونموذجُ «معلّم القرآن» يبلغ
+ * الفونيماتِ والصفاتِ وأحكامَ التجويد.
+ */
+const MEASURES_TIMING = ['madd'];
+const MEASURES_MUAALEM = ['phoneme', 'sifat', 'tajweed'];
 
 // @desc    قياسُ مدود التلاوة المُسجَّلة
 // @route   POST /api/ai/tajweed
@@ -82,6 +102,54 @@ exports.analyze = async (req, res) => {
       return res.status(400).json({ success: false, message: error.message });
     }
 
+    /**
+     * **نموذجُ «معلّم القرآن» أوّلاً إن كان مُشغَّلاً.**
+     *
+     * فهو يبلغ ما لا يبلغه الزمنُ: المخارجَ والصفاتِ وأحكامَ التجويد.
+     * والزمنُ يبقى طريقاً ثانياً لا بديلاً مهجوراً: من لم يُشغّل الخدمةَ
+     * بعدُ — وهي تحتاج خادماً بوحدة رسوميات — رأى مدودَه ولم ترَ شاشتُه
+     * عطباً.
+     */
+    if (muaalem.configured()) {
+      const report = await muaalem.correctRecitation({
+        audio,
+        mimeType: String(req.body.mimeType || 'audio/wav')
+      });
+
+      AiUsage.record(req.user._id, 'tajweed', {
+        seconds: audioSecondsOf(audio)
+      }).catch((error) => logger.error('AI usage record failed', {
+        error: error.message
+      }));
+
+      /**
+       * **وموضعُ التلاوة يُقابَل بما اختاره الطالب.**
+       *
+       * الخدمةُ تجد الموضعَ من المصحف بنفسها ولا يُرسَل إليها النصُّ
+       * المطلوب. فإن ردّت سورةً غير التي اختار فقد سمّع غيرَها — ويُقال
+       * له ذلك، ولا تُعرَض عليه أخطاءٌ في آياتٍ لم يقصدها.
+       */
+      const elsewhere = report.surah !== null && report.surah !== surah;
+
+      return res.status(200).json({
+        success: true,
+        data: {
+          engine: 'muaalem',
+          measures: MEASURES_MUAALEM,
+          free: req.tajweedFree || null,
+          surah: report.surah,
+          ayahFrom: report.ayahFrom,
+          ayahTo: report.ayahTo,
+          uthmaniText: report.uthmaniText,
+          elsewhere,
+          errors: elsewhere ? [] : report.errors,
+          note: elsewhere
+            ? 'ما تلوتَه ليس المقطعَ الذي اخترتَه'
+            : null
+        }
+      });
+    }
+
     const spoken = await transcribeWords({
       audio,
       mimeType: String(req.body.mimeType || 'audio/wav')
@@ -95,11 +163,7 @@ exports.analyze = async (req, res) => {
      * الصيغة. ولو أُخذت من آخر توقيتٍ في الردّ لَنقص ما سكت فيه آخرَ
      * التلاوة، وهو محسوبٌ في الفاتورة.
      */
-    const audioSeconds = Math.max(
-      0,
-      Math.round((audio.length - WAV_HEADER_BYTES) / (16000 * 2))
-    );
-    AiUsage.record(req.user._id, 'tajweed', { seconds: audioSeconds })
+    AiUsage.record(req.user._id, 'tajweed', { seconds: audioSecondsOf(audio) })
       .catch((error) => logger.error('AI usage record failed', {
         error: error.message
       }));
@@ -108,7 +172,9 @@ exports.analyze = async (req, res) => {
       return res.status(200).json({
         success: true,
         data: {
-          measures: MEASURES,
+          engine: 'timing',
+          measures: MEASURES_TIMING,
+          free: req.tajweedFree || null,
           calibrated: false,
           beat: null,
           sample: 0,
@@ -154,7 +220,9 @@ exports.analyze = async (req, res) => {
     res.status(200).json({
       success: true,
       data: {
-        measures: MEASURES,
+        engine: 'timing',
+        measures: MEASURES_TIMING,
+        free: req.tajweedFree || null,
         calibrated: measured.calibrated,
         beat: measured.beat,
         sample: measured.sample,
@@ -168,6 +236,13 @@ exports.analyze = async (req, res) => {
       }
     });
   } catch (error) {
+    if (error instanceof muaalem.MuaalemUnavailable) {
+      return res.status(503).json({
+        success: false,
+        code: 'tajweed_unavailable',
+        message: error.message
+      });
+    }
     if (error instanceof TranscribeUnavailable) {
       return res.status(503).json({
         success: false,
@@ -189,4 +264,5 @@ exports.analyze = async (req, res) => {
 
 exports.MAX_AYAHS = MAX_AYAHS;
 exports.MAX_AUDIO_BYTES = MAX_AUDIO_BYTES;
-exports.MEASURES = MEASURES;
+exports.MEASURES_TIMING = MEASURES_TIMING;
+exports.MEASURES_MUAALEM = MEASURES_MUAALEM;

@@ -5,10 +5,12 @@ const { body, param } = require('express-validator');
 const validate = require('../middlewares/validate');
 const { protect, requirePlatformAdmin } = require('../middlewares/auth');
 const requireAiAccess = require('../middlewares/requireAiAccess');
+const requireTajweedAccess = require('../middlewares/requireTajweedAccess');
 const {
   getStatus,
   grant,
-  checkRecitation
+  checkRecitation,
+  declareCannotAfford
 } = require('../controllers/aiController');
 const tajweed = require('../controllers/tajweedController');
 const aiUsage = require('../controllers/aiUsageController');
@@ -132,6 +134,22 @@ router.post(
  */
 router.get('/usage', requirePlatformAdmin, aiUsage.getUsage);
 
+/**
+ * إقرارُ العضو أنه لا يستطيع الدفع — **بلا تحقّقٍ ولا سؤال.**
+ *
+ * رخصةُ نموذج التجويد تشترط سبيلاً «بسيطاً داخل الواجهة، بلا تحقّقٍ
+ * متطفّلٍ ولا اختبارِ حالٍ ولا حاجةٍ إلى مراجعة الدعم». فمن ضغط فُتح
+ * له، ولا يُسأل عن سببٍ ولا يُراجَع إقرارُه.
+ *
+ * وبلا `requireAiAccess`: من لا رصيدَ له هو المقصودُ بهذا الباب.
+ */
+router.patch(
+  '/free-access',
+  [body('cannotAfford').isBoolean().withMessage('إقرارٌ نعم أو لا')],
+  validate,
+  declareCannotAfford
+);
+
 // ===== تحليلُ التجويد =====
 
 /**
@@ -170,7 +188,7 @@ router.post(
   '/tajweed',
   express.json({ limit: '14mb' }),
   tajweedLimiter,
-  requireAiAccess,
+  requireTajweedAccess,
   [
     body('surah').isInt({ min: 1, max: 114 }).withMessage('رقم السورة'),
     body('from').isInt({ min: 1, max: 286 }).withMessage('أول آية'),
@@ -178,7 +196,10 @@ router.post(
     body('audio').isString().isLength({ min: 1 })
       .withMessage('تسجيلُ التلاوة مطلوب'),
     body('mimeType').optional().isString().isLength({ max: 60 })
-      .withMessage('نوع الملفّ غير مفهوم')
+      .withMessage('نوع الملفّ غير مفهوم'),
+    // رمزُ البلد من الجهاز — به يُعرَف مستحقُّ المجّان بحكم الرخصة
+    body('regionCode').optional().isString().isLength({ max: 2 })
+      .withMessage('رمزُ البلد حرفان')
   ],
   validate,
   tajweed.analyze

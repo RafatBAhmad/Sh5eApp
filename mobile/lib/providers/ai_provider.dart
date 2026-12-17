@@ -1,3 +1,5 @@
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:flutter/material.dart';
 
 import '../models/ai_access.dart';
@@ -26,7 +28,12 @@ class AiProvider with ChangeNotifier {
     _error = null;
     notifyListeners();
     try {
-      final res = await _api.get('/ai/status', requiresAuth: true);
+      final region = _region;
+      final res = await _api.get(
+        '/ai/status',
+        requiresAuth: true,
+        queryParams: region == null ? null : {'regionCode': region},
+      );
       if (res['success'] == true) {
         _access = AiAccess.fromJson(Map<String, dynamic>.from(res['data'] as Map));
       } else {
@@ -58,6 +65,17 @@ class AiProvider with ChangeNotifier {
   /// ويُرسَل في كل نداء لا يُحفَظ: من سافر تغيّر يومُه، ومن حُفظ فارقُه
   /// عند التسجيل انقطعت سلسلتُه في أوّل سفرة.
   int get _offset => DateTime.now().timeZoneOffset.inMinutes;
+
+  /// رمزُ بلد الجهاز — **به يُعرَف مستحقُّ المجّان بحكم رخصة النموذج.**
+  ///
+  /// والرخصةُ تُجيز «الطرقَ المعقولةَ تجارياً» ومنها لغةُ الجهاز، وهي
+  /// أقلُّها تطفّلاً: لا موقعَ ولا إذنَ يُطلَب من المستخدم. ومن لم يكن
+  /// في لغته بلدٌ أُرسل فراغاً، والخادمُ يُعطي المجّان عند الجهل.
+  String? get _region {
+    final code = PlatformDispatcher.instance.locale.countryCode;
+    if (code == null || code.trim().length != 2) return null;
+    return code.trim().toUpperCase();
+  }
 
   Future<void> fetchRecite() async {
     try {
@@ -105,6 +123,7 @@ class AiProvider with ChangeNotifier {
           'to': to,
           'audio': audioBase64,
           'mimeType': mimeType,
+          if (_region != null) 'regionCode': _region,
         },
         requiresAuth: true,
         timeout: const Duration(minutes: 2),
@@ -125,6 +144,30 @@ class AiProvider with ChangeNotifier {
       _error = 'تعذّر تحليلُ التجويد';
       notifyListeners();
       return null;
+    }
+  }
+
+  /// إقرارُ العضو أنه لا يستطيع الدفع — سبيلُ الرخصة المجّاني.
+  ///
+  /// **ولا يُسأل عن سببٍ ولا يُراجَع**: الرخصةُ تشترط سبيلاً بسيطاً بلا
+  /// تحقّقٍ ولا مراجعةِ دعم. ويُعاد جلبُ الحال بعده ليُرى أنّ البابَ
+  /// فُتح.
+  Future<String?> declareCannotAfford(bool cannotAfford) async {
+    try {
+      final res = await _api.patch(
+        '/ai/free-access',
+        {'cannotAfford': cannotAfford},
+        requiresAuth: true,
+      );
+      if (res['success'] != true) {
+        return res['message']?.toString() ?? 'حدث خطأ';
+      }
+      await fetchStatus();
+      return null;
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'تعذّر حفظُ الإقرار';
     }
   }
 

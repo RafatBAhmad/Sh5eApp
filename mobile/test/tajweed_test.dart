@@ -82,4 +82,74 @@ void main() {
     expect(word.note, f.how);
     expect(word.isOk, isFalse);
   });
+
+  // ——— النموذج الصوتيّ «معلّم القرآن» ———
+
+  test('خطأُ النموذج يُقرأ ويُشرَح بعبارةِ الطالب لا برمزِ الخدمة', () {
+    final e = TajweedError.fromJson({
+      'kind': 'tajweed',
+      'how': 'delete',
+      'rule': 'الغنّة',
+      'ruleNote': 'غنّةٌ بمقدار حركتين',
+      'expected': 'نّ',
+      'said': 'ن',
+      'ayah': 2,
+      'wordIndex': 3,
+    });
+    expect(e.title, 'الغنّة');
+    expect(e.what, 'تركتَه');
+    expect(e.explanation, contains('المطلوب «نّ» وقلتَ «ن»'));
+    expect(e.explanation, contains('غنّةٌ بمقدار حركتين'));
+    final w = e.asWord;
+    expect(w.index, 3);
+    expect(w.note, e.explanation);
+  });
+
+  test('بلا اسمِ حكمٍ يُسمّى الخطأُ بنوعه', () {
+    expect(TajweedError.fromJson({'kind': 'letter'}).title, 'حرفٌ لم يُصَبْ');
+    expect(
+        TajweedError.fromJson({'kind': 'tashkeel'}).title, 'حركةٌ لم تُصَبْ');
+    expect(TajweedError.fromJson({'kind': 'tajweed'}).title, 'حكمُ تجويد');
+  });
+
+  test('حكمُ النموذج لا يُقال فيه «تجويدُك سليم» بل ما كُشِف', () {
+    final clean = TajweedReport.fromJson({
+      'engine': 'muaalem',
+      'measures': ['phoneme', 'sifat', 'tajweed'],
+      'errors': <dynamic>[],
+    });
+    expect(clean.isMuaalem, isTrue);
+    expect(clean.verdict, contains('لم يُكشَفْ خطأ'));
+
+    final some = TajweedReport.fromJson({
+      'engine': 'muaalem',
+      'errors': [
+        {'kind': 'letter'},
+        {'kind': 'tajweed'},
+      ],
+    });
+    expect(some.errors.length, 2);
+    expect(some.verdict, contains('2'));
+  });
+
+  test('من سمّع غيرَ ما اختار لا تُعرَض عليه أخطاءُ موضعٍ آخر', () {
+    final r = TajweedReport.fromJson({
+      'engine': 'muaalem',
+      'elsewhere': true,
+      'note': 'ما تلوتَه يقع في موضعٍ آخر من المصحف',
+      'errors': [
+        {'kind': 'letter'},
+      ],
+    });
+    expect(r.elsewhere, isTrue);
+    expect(r.verdict, 'ما تلوتَه يقع في موضعٍ آخر من المصحف');
+  });
+
+  test('المحرّكُ الافتراضيُّ محرّكُ الزمن ولا أخطاءَ صوتيةً فيه', () {
+    final r = TajweedReport.fromJson({'calibrated': true, 'judged': 3});
+    expect(r.engine, 'timing');
+    expect(r.isMuaalem, isFalse);
+    expect(r.errors, isEmpty);
+    expect(r.verdict, contains('مدودُك'));
+  });
 }

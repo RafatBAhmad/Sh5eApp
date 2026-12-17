@@ -16,6 +16,7 @@ import '../../utils/theme.dart';
 import '../../widgets/ayah_picker.dart';
 import '../../widgets/mistake_sheet.dart';
 import '../../widgets/passage_card.dart';
+import '../../widgets/tajweed_notice.dart';
 import '../../widgets/common.dart';
 
 /// التسميعُ الفوري: تختار ما ستتلوه من المصحف، ثم تتلوه، فتُقابَل
@@ -778,6 +779,14 @@ class _TajweedRowState extends State<_TajweedRow> {
   TajweedReport? _report;
 
   Future<void> _analyze() async {
+    // التنبيهُ قبل أوّل استعمال — شرطُ رخصة النموذج، ولا يُتجاوَز
+    if (!await TajweedNotice.acknowledged()) {
+      if (!mounted) return;
+      final agreed = await showTajweedNotice(context);
+      if (!agreed) return;
+    }
+    if (!mounted) return;
+
     setState(() => _busy = true);
     final ai = context.read<AiProvider>();
     try {
@@ -809,17 +818,45 @@ class _TajweedRowState extends State<_TajweedRow> {
     }
   }
 
+  /// ورقةٌ واحدةٌ للمحرّكين — فالطالبُ يتنقّل بين مواضعه كما يتنقّل
+  /// بين كلماته المتروكة، ولا يُفتَح له بابان لشيءٍ واحد
   void _openFindings() {
     final report = _report;
-    if (report == null || report.findings.isEmpty) return;
+    if (report == null) return;
+    final mistakes = report.isMuaalem
+        ? report.errors.map((e) => e.asWord).toList()
+        : report.findings.map((f) => f.asWord).toList();
+    if (mistakes.isEmpty) return;
     showMistakeSheet(
       context,
-      mistakes: report.findings.map((f) => f.asWord).toList(),
+      mistakes: mistakes,
       startAt: 0,
       selection: widget.selection,
       recordingPath: widget.recordingPath,
-      noun: 'المدّ',
+      noun: report.isMuaalem ? 'الموضع' : 'المدّ',
     );
+  }
+
+  /// ما قِيسَ فعلاً، لا ما يُظَنّ أنه قِيس
+  String get _scope {
+    final report = _report;
+    if (report != null && report.isMuaalem) {
+      return 'المقيسُ هنا الحروفُ وصفاتُها وأحكامُ التجويد. '
+          'وهو حكمُ آلةٍ لا حكمُ شيخ — فما أشكل فاعرِضْه على مُقرئ.';
+    }
+    return 'المقيسُ هنا المدودُ وحدَها — لا المخارجُ ولا التفخيمُ '
+        'ولا الغنّة.';
+  }
+
+  /// لا يُكتَب «مدفوع» لمن لا يدفع — سكّانُ الدول التي تشترط رخصةُ
+  /// النموذج مجّانَها، ومن أقرّ أنه لا يقدر
+  String get _priceTag =>
+      context.read<AiProvider>().access.tajweedFree ? '' : ' (مدفوع)';
+
+  int get _count {
+    final report = _report;
+    if (report == null || report.elsewhere) return 0;
+    return report.isMuaalem ? report.errors.length : report.findings.length;
   }
 
   @override
@@ -842,8 +879,8 @@ class _TajweedRowState extends State<_TajweedRow> {
             _busy
                 ? 'يُحلَّل…'
                 : (report == null
-                    ? 'حلِّلْ مدودي (مدفوع)'
-                    : 'أعِدْ التحليل (مدفوع)'),
+                    ? 'حلِّلْ تجويدي$_priceTag'
+                    : 'أعِدْ التحليل$_priceTag'),
             style: const TextStyle(fontSize: 15),
           ),
         ),
@@ -866,17 +903,18 @@ class _TajweedRowState extends State<_TajweedRow> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'المقيسُ هنا المدودُ وحدَها — لا المخارجُ ولا التفخيمُ '
-                  'ولا الغنّة.',
+                  _scope,
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: Colors.grey[700]),
                 ),
-                if (report.findings.isNotEmpty) ...[
+                if (_count > 0) ...[
                   const SizedBox(height: 10),
                   FilledButton.tonalIcon(
                     onPressed: _openFindings,
                     icon: const Icon(Icons.fact_check_outlined, size: 18),
-                    label: Text('تنقّلْ بين المدود (${report.findings.length})'),
+                    label: Text(report.isMuaalem
+                        ? 'تنقّلْ بين المواضع ($_count)'
+                        : 'تنقّلْ بين المدود ($_count)'),
                   ),
                 ],
               ],

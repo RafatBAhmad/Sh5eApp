@@ -121,6 +121,10 @@ class _AiPaywallScreenState extends State<AiPaywallScreen> {
                 const _FeatureList(),
                 const SizedBox(height: 20),
                 if (!provider.access.subscribed) ...[
+                  // **قبل السعر لا بعده**: رخصةُ نموذج التجويد تشترط أن
+                  // يكون السبيلُ المجّانيُّ ظاهراً قبل أن يُطلَب الدفع
+                  const _FreeTajweedPath(),
+                  const SizedBox(height: 12),
                   _PriceCard(access: provider.access),
                   if (provider.access.hasPrice) const SizedBox(height: 12),
                 ],
@@ -448,6 +452,89 @@ class _PriceCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+\n
+/// السبيلُ المجّانيُّ لتصحيح التجويد — **شرطٌ في رخصة النموذج.**
+///
+/// رخصةُ «معلّم القرآن» (QML 1.0 §2.3(b)) تُلزم من أخذ أجراً أن يفتح
+/// سبيلاً مجّانياً واضحاً لما يقدّمه النموذج: تلقائياً لسكّان الاقتصادات
+/// منخفضة ومتوسطة الدخل الدنيا، وبإقرارٍ ذاتيٍّ لمن لا يستطيع في أيّ
+/// بلدٍ كان — **بلا تحقّقٍ ولا اختبارِ حالٍ ولا مراجعةِ دعم**، وظاهراً
+/// **قبل** أن يُطلَب الدفع.
+///
+/// ولذلك هو فوق بطاقة السعر لا تحتها، وزرُّه يفتح البابَ في ضغطةٍ لا
+/// يفتح محادثةً مع أحد.
+class _FreeTajweedPath extends StatefulWidget {
+  const _FreeTajweedPath();
+
+  @override
+  State<_FreeTajweedPath> createState() => _FreeTajweedPathState();
+}
+
+class _FreeTajweedPathState extends State<_FreeTajweedPath> {
+  bool _busy = false;
+
+  Future<void> _declare() async {
+    setState(() => _busy = true);
+    final err = await context.read<AiProvider>().declareCannotAfford(true);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    showAppSnackBar(
+      context,
+      err ?? 'فُتح لك تصحيحُ التجويد — ولا شيءَ عليك',
+      isError: err != null,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final access = context.watch<AiProvider>().access;
+
+    if (access.tajweedFree) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppTheme.successColor.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(12),
+          border:
+              Border.all(color: AppTheme.successColor.withValues(alpha: 0.3)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.volunteer_activism_outlined,
+                size: 20, color: AppTheme.successColor),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                access.tajweedFreeReason == 'declared'
+                    ? 'تصحيحُ التجويد مفتوحٌ لك مجّاناً بإقرارك'
+                    : 'تصحيحُ التجويد مجّانيٌّ في بلدك',
+                style: const TextStyle(fontSize: 13, height: 1.6),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'ومن لا يستطيع الدفعَ فتصحيحُ التجويد مفتوحٌ له — إقرارٌ منه '
+          'يكفي، ولا يُسأل عن سببٍ ولا يُراجَع.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12, height: 1.7, color: Colors.grey[700]),
+        ),
+        const SizedBox(height: 6),
+        TextButton.icon(
+          onPressed: _busy ? null : _declare,
+          icon: const Icon(Icons.volunteer_activism_outlined, size: 18),
+          label: Text(_busy ? 'يُفتَح…' : 'لا أستطيع الدفع — افتحْه لي'),
+        ),
+      ],
     );
   }
 }
