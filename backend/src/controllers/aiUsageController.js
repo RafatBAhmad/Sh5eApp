@@ -10,6 +10,7 @@
 const AiUsage = require('../models/AiUsage');
 const PlatformSettings = require('../models/PlatformSettings');
 const logger = require('../utils/logger');
+const muaalem = require('../services/muaalemService');
 
 /** ما يُعرَض من الشهور — سنةٌ كاملة تكفي للمقارنة */
 const MAX_MONTHS = 12;
@@ -144,3 +145,55 @@ exports.getUsage = async (req, res) => {
 
 exports.KINDS = KINDS;
 exports.MAX_MONTHS = MAX_MONTHS;
+
+/**
+ * أحيّةٌ خدمةُ تصحيح التجويد؟
+ *
+ * **وهذا الفحصُ وُلد من عطلٍ حقيقيّ**: ضُبطت المتغيّراتُ كلُّها
+ * صواباً وبقيت الميزةُ تقول «تعذّر الوصول»، ولم يكن لصاحب المنصّة
+ * سبيلٌ إلى السبب إلّا أن يسمّع ثم يقرأ سجلَّ الخادم. فصار يُفحَص
+ * الوصلُ من اللوحة في ثانية.
+ *
+ * ولا يُنادى هنا مسارُ التصحيح: هو يحتاج صوتاً ويحجز النموذج. بل
+ * تُنادى صفحةُ التوثيق وحدَها، فإن ردّت فالوصلُ قائم.
+ */
+exports.checkTajweedService = async (req, res) => {
+  if (!muaalem.configured()) {
+    return res.json({
+      success: true,
+      data: {
+        configured: false,
+        ok: false,
+        message: 'MUAALEM_URL غير مضبوط — التجويد يرجع إلى قياس المدود'
+      }
+    });
+  }
+
+  const started = Date.now();
+  try {
+    const reply = await muaalem.ping();
+    return res.json({
+      success: true,
+      data: {
+        configured: true,
+        ok: reply.ok,
+        status: reply.status,
+        ms: Date.now() - started,
+        message: reply.ok
+          ? 'الخدمةُ تردّ'
+          : `الخدمةُ ردّت بحالة ${reply.status}`
+      }
+    });
+  } catch (error) {
+    return res.json({
+      success: true,
+      data: {
+        configured: true,
+        ok: false,
+        ms: Date.now() - started,
+        code: muaalem.codeOf(error),
+        message: muaalem.reasonOf(error)
+      }
+    });
+  }
+};

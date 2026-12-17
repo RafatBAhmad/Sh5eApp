@@ -20,6 +20,7 @@
  * منخفضة ومتوسطة الدخل الدنيا، وألّا يكون في التطبيق إعلان.
  */
 
+const dns = require('dns').promises;
 const logger = require('../utils/logger');
 
 const BASE = () => String(process.env.MUAALEM_URL || '').trim().replace(/\/+$/, '');
@@ -165,6 +166,99 @@ function shapeError(raw, context) {
 }
 
 /**
+ * سببُ العطل بعبارةٍ تُفيد.
+ *
+ * **و`error.message` من `fetch` لا يقول شيئاً**: هو «fetch failed»
+ * دائماً، والرمزُ في `error.cause`. فكان سجلُّ الخادم يسجّل عبارةً
+ * لا تدلّ على شيء، ويُقال لصاحبه «تعذّر الوصول» ولا يدري أالعنوانُ
+ * خطأٌ أم الخدمةُ ساقطةٌ أم المهلةُ انتهت.
+ */
+function codeOf(error) {
+  if (error?.name === 'AbortError') return 'ETIMEDOUT';
+  return String(error?.cause?.code || error?.code || '').trim();
+}
+
+function reasonOf(error) {
+  switch (codeOf(error)) {
+    case 'ENOTFOUND':
+      return 'عنوانُ خدمة التجويد لا يُعرَف — راجِعْ MUAALEM_URL';
+    case 'ECONNREFUSED':
+      return 'خدمةُ التجويد لا تستقبل على هذا المنفذ';
+    case 'ETIMEDOUT':
+    case 'UND_ERR_CONNECT_TIMEOUT':
+      return 'خدمةُ تصحيح التجويد لم تردّ في الوقت';
+    default:
+      return 'تعذّر الوصولُ إلى خدمة تصحيح التجويد';
+  }
+}
+
+/**
+ * الطلبُ، وله مخرجٌ إن كان الاسمُ سادسيَّ العنوان وحدَه.
+ *
+ * **وهذا لازمٌ على Railway**: شبكتُها الداخلية بين الخدمات IPv6 في
+ * البيئات الأقدم، و`fetch` في Node قد يردُّ `ENOTFOUND` على اسمٍ لا
+ * سجلَّ له إلّا AAAA. فيُستبان العنوانُ بأنفسنا ويُعاد الطلبُ إليه
+ * حرفيّاً — مرّةً واحدةً لا دورةَ إعادةٍ تُطيل انتظارَ الطالب.
+ */
+async function send(url, form) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS());
+  const options = {
+    method: 'POST',
+    headers: { accept: 'application/json' },
+    body: form,
+    signal: controller.signal
+  };
+  try {
+    return await fetch(url, options);
+  } catch (error) {
+    const code = codeOf(error);
+    logger.error('Muaalem request failed', { url: hostOf(url), code });
+    if (code !== 'ENOTFOUND') throw error;
+
+    const sixth = await asIpv6(url);
+    if (!sixth) throw error;
+    logger.warn('Muaalem retried over IPv6', { host: hostOf(url) });
+    return fetch(sixth, options);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** المضيفُ وحدَه إلى السجلّ: العناوينُ الكاملةُ تُطيل ولا تفيد */
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch (_) {
+    return '';
+  }
+}
+
+async function asIpv6(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch (_) {
+    return null;
+  }
+  // عنوانٌ حرفيٌّ أصلاً: لا شيءَ يُستبان
+  if (parsed.hostname.startsWith('[') || /^[\d.]+$/.test(parsed.hostname)) {
+    return null;
+  }
+  try {
+    const [address] = await dns.resolve6(parsed.hostname);
+    if (!address) return null;
+    parsed.hostname = `[${address}]`;
+    return parsed.toString();
+  } catch (error) {
+    logger.error('Muaalem AAAA lookup failed', {
+      host: parsed.hostname, code: codeOf(error)
+    });
+    return null;
+  }
+}
+
+/**
  * تصحيحُ تلاوةٍ مُسجَّلة.
  *
  * @param {{audio:Buffer, mimeType:string, fileName?:string}} input
@@ -185,21 +279,11 @@ async function correctRecitation({ audio, mimeType, fileName = 'recitation.wav' 
     fileName
   );
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS());
   let res;
   try {
-    res = await fetch(`${BASE()}/correct-recitation`, {
-      method: 'POST',
-      headers: { accept: 'application/json' },
-      body: form,
-      signal: controller.signal
-    });
+    res = await send(`${BASE()}/correct-recitation`, form);
   } catch (error) {
-    logger.error('Muaalem request failed', { error: error.message });
-    throw new MuaalemUnavailable('تعذّر الوصولُ إلى خدمة تصحيح التجويد');
-  } finally {
-    clearTimeout(timer);
+    throw new MuaalemUnavailable(reasonOf(error));
   }
 
   if (!res.ok) {
@@ -233,8 +317,31 @@ async function correctRecitation({ audio, mimeType, fileName = 'recitation.wav' 
   };
 }
 
+/**
+ * نقرةٌ على الخدمة لا تحجز النموذج ولا تحتاج صوتاً.
+ *
+ * والمهلةُ قصيرةٌ هنا: من يفحص الوصلَ ينتظر جواباً لا دقيقتين.
+ */
+async function ping() {
+  if (!configured()) throw new MuaalemUnavailable('العنوان غير مضبوط');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(`${BASE()}/docs`, {
+      method: 'GET',
+      signal: controller.signal
+    });
+    return { ok: res.ok, status: res.status };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 module.exports = {
   correctRecitation,
+  ping,
+  reasonOf,
+  codeOf,
   configured,
   shapeError,
   placeOf,

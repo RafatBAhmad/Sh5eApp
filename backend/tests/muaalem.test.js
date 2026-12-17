@@ -240,3 +240,24 @@ describe('قراءة ردّ الخدمة', () => {
     expect(muaalem.wordAtChar('أ ب', NaN)).toBeNull();
   });
 });
+
+describe('سببُ تعذّر الوصول', () => {
+  // `fetch` في Node يقول «fetch failed» دائماً والرمزُ في `cause`،
+  // فكان السجلُّ لا يدلّ على شيءٍ وصاحبُ المنصّة يخمّن
+  test('الرمزُ يُقرأ من cause لا من الرسالة', () => {
+    expect(muaalem.codeOf({ cause: { code: 'ENOTFOUND' } })).toBe('ENOTFOUND');
+    expect(muaalem.codeOf({ code: 'ECONNREFUSED' })).toBe('ECONNREFUSED');
+    expect(muaalem.codeOf({ name: 'AbortError' })).toBe('ETIMEDOUT');
+    expect(muaalem.codeOf(new Error('fetch failed'))).toBe('');
+  });
+
+  test('ولكلّ رمزٍ عبارةٌ تدلّ على ما يُصلَح', () => {
+    expect(muaalem.reasonOf({ cause: { code: 'ENOTFOUND' } }))
+      .toContain('MUAALEM_URL');
+    expect(muaalem.reasonOf({ cause: { code: 'ECONNREFUSED' } }))
+      .toContain('المنفذ');
+    expect(muaalem.reasonOf({ name: 'AbortError' })).toContain('الوقت');
+    // وما لم يُعرَف يبقى عامّاً ولا يُدّعى فيه علم
+    expect(muaalem.reasonOf(new Error('x'))).toContain('تعذّر الوصول');
+  });
+});
