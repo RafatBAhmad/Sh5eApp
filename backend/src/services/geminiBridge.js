@@ -536,7 +536,7 @@ function attachGeminiBridge(server, options = {}) {
       if (seconds <= 0) return true;
       settledAt += seconds * 1000;
 
-      const after = await chargeSeconds(user._id, seconds, subscribed);
+      const after = await chargeSeconds(user._id, seconds, subscribed, mode);
       // الاشتراكُ قد ينقضي في أثناء الجلسة، فيُعاد النظرُ فيه لا يُؤخذ
       // من لحظة الفتح
       subscribed = after.subscribed === true;

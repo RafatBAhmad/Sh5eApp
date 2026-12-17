@@ -12,6 +12,7 @@ import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'api_service.dart';
+import 'recitation_recording.dart';
 import 'secure_storage_service.dart';
 
 /// وضعُ الجلسة.
@@ -158,6 +159,10 @@ class LiveSession with ChangeNotifier {
   Timer? _ticker;
 
   final BytesBuilder _micBuffer = BytesBuilder(copy: false);
+
+  /// نسخةُ التلاوة على القرص — في التسميع وحده (انظر [_beginSpeaking]).
+  RecitationRecording? _recording;
+  String? _recordingPath;
   final PcmQueue _playQueue = PcmQueue();
   bool _pumpIdle = true;
   bool _audioReady = false;
@@ -183,6 +188,15 @@ class LiveSession with ChangeNotifier {
   /// آخرُ ما قِيس من علوّ الصوت — تُرسَم به الموجة.
   /// و`growable` ليست زينة: `List.filled` ثابتةُ الطول ترمي عند `removeAt`.
   final List<double> _levels = List<double>.filled(48, 0, growable: true);
+
+  /// مسارُ ملفِّ تلاوةِ الطالب بعد انتهائها، أو `null` إن لم تُحفَظ.
+  ///
+  /// ولا يُملأ إلا بعد [finishInput] أو [stop]: الملفُّ قبل إغلاقه بلا
+  /// ترويسةٍ تقول طولَه، فلا يفتحه مشغّل.
+  String? get recordingPath => _recordingPath;
+
+  /// طولُ ما سُجّل من التلاوة.
+  Duration get recordedLength => _recording?.duration ?? Duration.zero;
 
   LivePhase get phase => _phase;
   String? get error => _error;
@@ -466,6 +480,7 @@ class LiveSession with ChangeNotifier {
     } catch (_) {
       // مسجّلٌ لم يبدأ
     }
+    await _sealRecording();
 
     _send({
       'realtimeInput': {'audioStreamEnd': true}
@@ -536,6 +551,17 @@ class LiveSession with ChangeNotifier {
       }
     }
 
+    // ونسخةُ التلاوةِ للتسميع وحده: في المحادثة كلامٌ لا يُسمَّع فلا
+    // يُحفَظ، وحفظُ صوتِ الناس بلا أن ينفعهم ليس من شأننا
+    if (mode == LiveMode.recite) {
+      _recording = await RecitationRecording.open(sampleRate: micRate);
+      if (_closed) {
+        await _recording?.close();
+        _recording = null;
+        return;
+      }
+    }
+
     try {
       final stream = await _recorder!.startStream(
         const RecordConfig(
@@ -561,6 +587,10 @@ class LiveSession with ChangeNotifier {
   void _onMicChunk(Uint8List chunk) {
     if (_closed) return;
     _measure(chunk);
+    // تُكتَب كلُّ قطعةٍ هنا لا بعد العتبة: ما دون العشر الأخيرِ من
+    // الثانية يُرسَل عند الإنهاء ويُحسَب في المقابلة، فلو كُتب بعد
+    // العتبةِ وحدَها لَسمع الطالبُ تلاوتَه مبتورةَ الآخر
+    _recording?.add(chunk);
     _micBuffer.add(chunk);
     if (_micBuffer.length < _micChunkBytes) return;
 
@@ -715,6 +745,7 @@ class LiveSession with ChangeNotifier {
     }
     await _recorder?.dispose();
     _recorder = null;
+    await _sealRecording();
 
     if (_audioReady) {
       pcm.FlutterPcmSound.setFeedCallback(null);
@@ -737,6 +768,15 @@ class LiveSession with ChangeNotifier {
     _channel = null;
 
     _setPhase(LivePhase.ended);
+  }
+
+  /// يُغلَق ملفُّ التلاوةِ وتُكتَب ترويستُه — مرّةً واحدةً ولو نودي
+  /// مرّتين: [finishInput] تسبق [stop] في الشاشة، وقد تُستدعى [stop]
+  /// وحدَها إذا أُلغيت الجلسةُ قبل تمامها.
+  Future<void> _sealRecording() async {
+    final recording = _recording;
+    if (recording == null) return;
+    _recordingPath = await recording.close();
   }
 
   void _setPhase(LivePhase next) {

@@ -1,0 +1,200 @@
+/**
+ * «معلّم القرآن» — تصحيحُ التجويد على الفونيمات لا على الزمن.
+ *
+ * **وهذا غيرُ قياس المدود.** ذاك يقيس أزمنةَ الكلمات فيعرف مدّاً قُصِّر
+ * ولا يعرف ضاداً نُطقت دالاً، وهذا نموذجٌ صوتيٌّ (Wav2Vec2-BERT بـ
+ * multi-level CTC) دُرِّب على القرآن نفسِه، فيُخرج الفونيمات والصفات
+ * (تفخيمٌ وترقيقٌ وغنّةٌ وقلقلةٌ وغيرُها) وأحكامَ التجويد.
+ *
+ * **ولا يعمل في هذا الخادم.** هو نموذجُ بايثون يحتاج وحدةَ رسوميات،
+ * فيُشغَّل خدمةً على حدةٍ ويُنادى منها. وعنوانُها في `MUAALEM_URL`، فإن
+ * لم يُضبَط فالميزةُ معطّلةٌ ويرجع المسارُ إلى قياس المدود وحده — ولا
+ * تنكسر الشاشةُ لأنّ خادماً لم يُنشَر بعد.
+ *
+ * **ولا يُرسَل إليه النصُّ المطلوب.** الخدمةُ تجد الموضعَ من المصحف
+ * بنفسها وتردُّ `start` و`end`، فيُقابَل ما ردّته بما اختاره الطالبُ
+ * عندنا: من سمّع غيرَ ما اختار عُلم ذلك من اختلاف السورة.
+ *
+ * والرخصةُ (QML 1.0) تُلزم ثلاثاً تُنفَّذ خارج هذا الملفّ: تنبيهَ
+ * الذكاء الاصطناعي في الواجهة، ومجّانيةَ الميزة لسكّان الاقتصادات
+ * منخفضة ومتوسطة الدخل الدنيا، وألّا يكون في التطبيق إعلان.
+ */
+
+const logger = require('../utils/logger');
+
+const BASE = () => String(process.env.MUAALEM_URL || '').trim().replace(/\/+$/, '');
+
+/**
+ * ما يُتسامَح به في مطابقة الموضع من المصحف.
+ *
+ * وهو معامِلُ الخدمة نفسِها (`error_ratio`): كم من الفونيمات يُسمَح أن
+ * تخالف قبل أن تقول «لم أجد هذا في المصحف».
+ */
+const ERROR_RATIO = () => {
+  const raw = parseFloat(process.env.MUAALEM_ERROR_RATIO);
+  return Number.isFinite(raw) && raw >= 0 && raw <= 1 ? raw : 0.1;
+};
+
+const TIMEOUT_MS = () => {
+  const raw = parseInt(process.env.MUAALEM_TIMEOUT_MS, 10);
+  return Number.isFinite(raw) && raw > 0 ? raw : 120 * 1000;
+};
+
+class MuaalemUnavailable extends Error {
+  constructor(message) {
+    super(message || 'خدمةُ تصحيح التجويد غير متاحة الآن');
+    this.name = 'MuaalemUnavailable';
+  }
+}
+
+/** أمضبوطٌ عنوانُ الخدمة أصلاً؟ به يُعرَف أتُنادى أم يُرجَع إلى المدود */
+const configured = () => BASE().length > 0;
+
+/**
+ * اسمُ الحكم بالعربية من قائمةٍ من قوائم القواعد.
+ *
+ * والعربيُّ لا الإنجليزي: الطالبُ يقرأ «المدّ المتصل» لا
+ * «madd muttasil». وإن لم يكن عربيٌّ رجع الإنجليزيُّ ثم الفراغ.
+ */
+function ruleName(rule) {
+  const name = rule?.name;
+  if (typeof name === 'string') return name.trim();
+  return String(name?.ar || name?.en || '').trim();
+}
+
+function ruleDescription(rule) {
+  const d = rule?.description;
+  if (typeof d === 'string') return d.trim();
+  return String(d?.ar || d?.en || '').trim();
+}
+
+/**
+ * موضعُ الخطأ من المصحف — ورقمُ الكلمة منه إن أمكن.
+ *
+ * وشكلُ `uthmani_pos` قد يكون كائناً بحقول الموضع أو رقماً مجرّداً،
+ * فيُقرأ الاثنان ولا يُفترَض أحدُهما: ردٌّ لم يُفهَم شكلُه يُترك بلا
+ * موضعٍ ولا يُرمى به الطلبُ كلُّه.
+ */
+function placeOf(pos) {
+  if (pos === null || pos === undefined) return {};
+  if (typeof pos === 'number') return { wordIndex: pos };
+  if (typeof pos !== 'object') return {};
+  const surah = Number(pos.sura_idx);
+  const ayah = Number(pos.aya_idx);
+  const word = Number(pos.uthmani_word_idx);
+  return {
+    surah: Number.isFinite(surah) ? surah : undefined,
+    ayah: Number.isFinite(ayah) ? ayah : undefined,
+    wordIndex: Number.isFinite(word) ? word : undefined
+  };
+}
+
+/** أنواعُ الخطأ كما تردُّها الخدمة، وما يُقابلها عندنا */
+const KIND_OF = {
+  tajweed: 'tajweed',
+  normal: 'letter',
+  tashkeel: 'tashkeel'
+};
+
+/**
+ * خطأٌ واحدٌ كما يُعرَض للطالب.
+ *
+ * والقواعدُ أربعُ قوائم في الردّ: المرجعيّةُ، والمُقحَمةُ، والمُبدَلةُ،
+ * والمتروكة. والمقصودُ في العرض ما أخلَّ به: المتروكةُ أوّلاً، ثم
+ * المبدَلةُ، ثم المقحَمة — وإلّا عُرض اسمُ حكمٍ أصابه على أنه خطؤه.
+ */
+function shapeError(raw) {
+  const broken = [
+    ...(Array.isArray(raw?.missing_tajweed_rules) ? raw.missing_tajweed_rules : []),
+    ...(Array.isArray(raw?.replaced_tajweed_rules) ? raw.replaced_tajweed_rules : []),
+    ...(Array.isArray(raw?.inserted_tajweed_rules) ? raw.inserted_tajweed_rules : [])
+  ];
+  const rule = broken[0] || null;
+  const place = placeOf(raw?.uthmani_pos);
+
+  return {
+    kind: KIND_OF[String(raw?.error_type || '').trim()] || 'letter',
+    how: String(raw?.speech_error_type || '').trim(),
+    ...place,
+    // و«preditected» بهذا الرسم في الخدمة نفسِها، فيُقرأ الرسمان:
+    // تصحيحُها عندهم يوماً لا يُسقط الحقلَ عندنا
+    expected: String(raw?.expected_ph ?? '').trim(),
+    said: String(raw?.preditected_ph ?? raw?.predicted_ph ?? '').trim(),
+    rule: rule ? ruleName(rule) : '',
+    ruleNote: rule ? ruleDescription(rule) : '',
+    rules: broken.map(ruleName).filter(Boolean)
+  };
+}
+
+/**
+ * تصحيحُ تلاوةٍ مُسجَّلة.
+ *
+ * @param {{audio:Buffer, mimeType:string, fileName?:string}} input
+ * @returns {Promise<{surah:number|null, ayahFrom:number|null,
+ *   ayahTo:number|null, uthmaniText:string, errors:Array<object>}>}
+ */
+async function correctRecitation({ audio, mimeType, fileName = 'recitation.wav' }) {
+  if (!configured()) throw new MuaalemUnavailable('خدمةُ تصحيح التجويد غير مُفعَّلة');
+  if (!Buffer.isBuffer(audio) || audio.length === 0) {
+    throw new MuaalemUnavailable('لا صوتَ في الطلب');
+  }
+
+  const form = new FormData();
+  form.append('error_ratio', String(ERROR_RATIO()));
+  form.append(
+    'file',
+    new Blob([audio], { type: mimeType || 'audio/wav' }),
+    fileName
+  );
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS());
+  let res;
+  try {
+    res = await fetch(`${BASE()}/correct-recitation`, {
+      method: 'POST',
+      headers: { accept: 'application/json' },
+      body: form,
+      signal: controller.signal
+    });
+  } catch (error) {
+    logger.error('Muaalem request failed', { error: error.message });
+    throw new MuaalemUnavailable('تعذّر الوصولُ إلى خدمة تصحيح التجويد');
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!res.ok) {
+    logger.error('Muaalem rejected', { status: res.status });
+    throw new MuaalemUnavailable('رفضت خدمةُ تصحيح التجويد الطلب');
+  }
+
+  let body;
+  try {
+    body = await res.json();
+  } catch (error) {
+    throw new MuaalemUnavailable('ردُّ خدمة تصحيح التجويد غير مفهوم');
+  }
+
+  const start = placeOf(body?.start);
+  const end = placeOf(body?.end);
+  const errors = Array.isArray(body?.errors) ? body.errors : [];
+
+  return {
+    surah: start.surah ?? null,
+    ayahFrom: start.ayah ?? null,
+    ayahTo: end.ayah ?? start.ayah ?? null,
+    uthmaniText: String(body?.uthmani_text || ''),
+    errors: errors.map(shapeError)
+  };
+}
+
+module.exports = {
+  correctRecitation,
+  configured,
+  shapeError,
+  placeOf,
+  ruleName,
+  MuaalemUnavailable,
+  KIND_OF
+};

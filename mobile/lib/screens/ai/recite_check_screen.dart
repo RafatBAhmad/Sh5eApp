@@ -1,13 +1,30 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/recitation_check.dart';
+import '../../models/tajweed.dart';
 import '../../providers/ai_provider.dart';
 import '../../services/live_session.dart';
+import '../../services/quran_audio_service.dart';
+import '../../services/quran_text_service.dart';
 import '../../utils/theme.dart';
+import '../../widgets/ayah_picker.dart';
+import '../../widgets/mistake_sheet.dart';
+import '../../widgets/passage_card.dart';
+import '../../widgets/tajweed_notice.dart';
 import '../../widgets/common.dart';
 
-/// التسميعُ الفوري: تكتب ما ستتلوه، ثم تتلوه، فتُقابَل تلاوتُك بنصّه.
+/// التسميعُ الفوري: تختار ما ستتلوه من المصحف، ثم تتلوه، فتُقابَل
+/// تلاوتُك بنصّه.
+///
+/// **والمصحفُ في التطبيق لا عند المستخدم.** كان يُطالَب بأن يأتي بالنصّ
+/// بنفسه فيلصقه قبل أن يفتح فمه، ومن أراد أن يسمّع الكهف لزمه أن يجده
+/// في مكانٍ آخر أوّلاً. وبابُ اللصق باقٍ لمن يسمّع متناً أو غيرَ قرآن.
 ///
 /// **والحَكَمُ حسابٌ لا نموذج.** الواجهةُ الحيّة تُستعمل هنا لشيءٍ واحد:
 /// تحويلُ الصوت نصّاً. ثم يُقابَل النصُّ بالنصّ في الخادم بمسافة تحريرٍ
@@ -23,9 +40,20 @@ class ReciteCheckScreen extends StatefulWidget {
 
 class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
   final TextEditingController _expected = TextEditingController();
+  final QuranTextService _quran = QuranTextService.instance;
   LiveSession? _session;
   RecitationCheck? _result;
   bool _checking = false;
+
+  /// مسارُ تلاوةِ الطالب الأخيرة على الجهاز — تبقى حتى التلاوة التالية.
+  String? _recordingPath;
+
+  /// المقطعُ المختار من المصحف — و`null` لمن ألصق نصّاً بيده.
+  AyahSelection? _selection;
+
+  /// بابُ اللصق: يُفتح بطلبٍ لا بالافتراض. وأكثرُ ما يُسمَّع قرآنٌ،
+  /// والمصحفُ بين يديه الآن — ولكنّ المتونَ تُسمَّع كذلك، فلا يُسدّ.
+  bool _pasting = false;
 
   @override
   void dispose() {
@@ -35,12 +63,37 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
     super.dispose();
   }
 
+  /// النصُّ الذي تُقابَل به التلاوة.
+  ///
+  /// **وهو الرسمُ الإملائيُّ لا العثماني** حين يُختار من المصحف:
+  /// المقابلةُ تُسقط التشكيل، والألفُ الخنجرية تسقط معه — فـ«ٱلصِّرَٰطَ»
+  /// تصير «الصرط» والطالبُ يقول «الصراط»، فيُحسَب عليه خطأٌ لم يقع.
+  String get _expectedText {
+    final selection = _selection;
+    if (selection == null) return _expected.text.trim();
+    return _quran.forMatching(selection.surah, selection.from, selection.to);
+  }
+
+  Future<void> _pickAyahs() async {
+    final picked = await showAyahPicker(context, initial: _selection);
+    if (picked == null || !mounted) return;
+    setState(() {
+      _selection = picked;
+      _pasting = false;
+      _result = null;
+      _recordingPath = null;
+    });
+  }
+
   Future<void> _startListening() async {
-    if (_expected.text.trim().isEmpty) {
-      showAppSnackBar(context, 'اكتب أوّلاً ما ستتلوه', isError: true);
+    if (_expectedText.isEmpty) {
+      showAppSnackBar(context, 'اختر الآيات أوّلاً', isError: true);
       return;
     }
-    setState(() => _result = null);
+    setState(() {
+      _result = null;
+      _recordingPath = null;
+    });
 
     // جلسةُ المحاولة السابقة تُصرَف قبل أن تُفتح هذه: مواردُها أُطلقت
     // في `_finish`، ولكنّ الكائنَ ومستمعَه يبقيان معلّقين بعدد ما أعاد
@@ -77,6 +130,8 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
     await session.finishInput();
     final heard = session.heard;
     await session.stop();
+    // بعد الإغلاق وحدَه يُقرأ المسار: الملفُّ قبله بلا ترويسةٍ تقول طولَه
+    final recording = session.recordingPath;
 
     if (!mounted) return;
     if (heard.isEmpty) {
@@ -88,7 +143,7 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
 
     final provider = context.read<AiProvider>();
     final result = await provider.checkRecitation(
-      expected: _expected.text,
+      expected: _expectedText,
       actual: heard,
     );
     if (!mounted) return;
@@ -96,10 +151,24 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
     setState(() {
       _checking = false;
       _result = result;
+      _recordingPath = recording;
     });
     if (result == null) {
       showAppSnackBar(context, provider.error ?? 'تعذّرت المقابلة',
           isError: true);
+    }
+
+    // ويُحسَب المقطعُ في يوم الطالب — بلا زرٍّ يضغطه: من سمّعه مصحَّحاً
+    // فقد تلاه، وأن يُطالَب بعد ذلك بإقرارٍ ثانٍ عبثٌ. ولمن ألصق نصّاً
+    // بيده لا مقطعَ يُسجَّل: العدُّ بأرقام آيات المصحف لا بالنصوص.
+    final selection = _selection;
+    if (result != null && selection != null) {
+      await provider.markRecited(
+        surah: selection.surah,
+        from: selection.from,
+        to: selection.to,
+        source: 'check',
+      );
     }
     // الرصيدُ خُصم في الخادم عند إغلاق القناة — تُعاد قراءتُه ليُرى
     provider.fetchStatus();
@@ -116,23 +185,54 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           const Text(
-            'اكتب ما ستتلوه — آيةً أو مقطعاً — ثم اقرأه، فتُقابَل تلاوتُك بنصّه كلمةً كلمة.',
+            'اختر ما ستتلوه من المصحف — آيةً أو مقطعاً — ثم اقرأه، '
+            'فتُقابَل تلاوتُك بنصّه كلمةً كلمة.',
             style: TextStyle(fontSize: 13, height: 1.7),
           ),
           const SizedBox(height: 14),
-          TextField(
-            controller: _expected,
-            maxLines: 6,
-            minLines: 3,
-            enabled: !live,
-            textDirection: TextDirection.rtl,
-            decoration: const InputDecoration(
-              hintText: 'ألصِقْ هنا نصّ ما ستسمّعه…',
-              border: OutlineInputBorder(),
-              alignLabelWithHint: true,
+          if (_pasting)
+            TextField(
+              controller: _expected,
+              maxLines: 6,
+              minLines: 3,
+              enabled: !live,
+              textDirection: TextDirection.rtl,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                hintText: 'ألصِقْ هنا نصّ ما ستسمّعه…',
+                border: OutlineInputBorder(),
+                alignLabelWithHint: true,
+              ),
+            )
+          else
+            PassageCard(
+              selection: _selection,
+              quran: _quran,
+              onPick: live ? null : _pickAyahs,
+            ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: live
+                  ? null
+                  : () => setState(() {
+                        _pasting = !_pasting;
+                        _result = null;
+                        // ولا يُترك اختيارٌ معلّقاً خلف الحقل: من فتح
+                        // اللصق يُقابَل بما لصق، ومن أغلقه يُقابَل بما
+                        // اختار — ولا يُقابَل بما لا يرى
+                        if (_pasting) _selection = null;
+                      }),
+              icon: Icon(_pasting ? Icons.menu_book : Icons.content_paste,
+                  size: 18),
+              label: Text(
+                _pasting ? 'اختر من المصحف' : 'أو ألصِقْ نصّاً (متناً أو غيره)',
+                style: const TextStyle(fontSize: 13),
+              ),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           if (session != null) _SessionStrip(session: session),
           const SizedBox(height: 12),
           if (_checking)
@@ -158,7 +258,11 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
             ),
           if (_result != null) ...[
             const SizedBox(height: 22),
-            _ResultCard(result: _result!),
+            _ResultCard(
+              result: _result!,
+              recordingPath: _recordingPath,
+              selection: _selection,
+            ),
           ],
         ],
       ),
@@ -275,7 +379,18 @@ class _LevelBar extends StatelessWidget {
 /// النتيجة: العلامةُ ثم النصُّ ملوّناً كلمةً كلمة.
 class _ResultCard extends StatelessWidget {
   final RecitationCheck result;
-  const _ResultCard({required this.result});
+
+  /// تلاوةُ الطالب على الجهاز — و`null` إن تعذّر حفظُها.
+  final String? recordingPath;
+
+  /// المقطعُ المختار — به وحده تُعرَف آياتُ القارئ للمقارنة.
+  final AyahSelection? selection;
+
+  const _ResultCard({
+    required this.result,
+    this.recordingPath,
+    this.selection,
+  });
 
   static Color _colorFor(String type) => switch (type) {
         'missed' => AppTheme.errorColor,
@@ -320,6 +435,40 @@ class _ResultCard extends StatelessWidget {
             ],
           ),
         ),
+        // التنقّلُ بين الأخطاء — ويغيب إن لم يكن خطأ
+        if (result.mistakeWords.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.tonalIcon(
+              onPressed: () => showMistakeSheet(
+                context,
+                mistakes: result.mistakeWords,
+                startAt: 0,
+                selection: selection,
+                recordingPath: recordingPath,
+              ),
+              icon: const Icon(Icons.fact_check_outlined, size: 19),
+              label: Text(
+                'تنقّلْ بين الأخطاء (${result.mistakeWords.length})',
+                style: const TextStyle(fontSize: 15),
+              ),
+            ),
+          ),
+        ],
+        if (recordingPath != null) ...[
+          const SizedBox(height: 14),
+          _PlaybackRow(path: recordingPath!, selection: selection),
+        ],
+        // تحليلُ المدود — ويغيب إن لم يُحفَظ تسجيلٌ أو لم يُختَر مقطع
+        if (recordingPath != null && selection != null) ...[
+          const SizedBox(height: 14),
+          _TajweedRow(
+            path: recordingPath!,
+            selection: selection!,
+            recordingPath: recordingPath,
+          ),
+        ],
         const SizedBox(height: 16),
         _Legend(result: result),
         const SizedBox(height: 14),
@@ -337,40 +486,228 @@ class _ResultCard extends StatelessWidget {
             runSpacing: 10,
             children: [
               for (final word in result.diff)
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      word.display,
-                      style: TextStyle(
-                        fontSize: 19,
-                        height: 1.9,
-                        color: _colorFor(word.type),
-                        fontWeight:
-                            word.isOk ? FontWeight.normal : FontWeight.bold,
-                        decoration: word.type == 'extra'
-                            ? TextDecoration.lineThrough
-                            : (word.isOk ? null : TextDecoration.underline),
-                      ),
-                    ),
-                    // ما قاله في موضع المبدَلة، تحتها مشطوباً: يرى
-                    // الصوابَ وزلّتَه معاً فيعرف أين وقعت
-                    if (word.saidInstead != null)
+                // والكلمةُ المخطوءةُ تُضغَط فتُفتَح ورقتُها: من رأى
+                // لوناً أحمرَ أراد أن يعرف ما فيه، ويدُه على الكلمة
+                // قبل أن تكون على زرٍّ أسفلَ الشاشة
+                _TapWord(
+                  onTap: word.isOk
+                      ? null
+                      : () => showMistakeSheet(
+                            context,
+                            mistakes: result.mistakeWords,
+                            startAt: result.mistakeWords.indexOf(word),
+                            selection: selection,
+                            recordingPath: recordingPath,
+                          ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        word.saidInstead!,
+                        word.display,
                         style: TextStyle(
-                          fontSize: 13,
-                          height: 1.2,
-                          color: Colors.grey[600],
-                          decoration: TextDecoration.lineThrough,
+                          fontSize: 19,
+                          height: 1.9,
+                          color: _colorFor(word.type),
+                          fontWeight:
+                              word.isOk ? FontWeight.normal : FontWeight.bold,
+                          decoration: word.type == 'extra'
+                              ? TextDecoration.lineThrough
+                              : (word.isOk ? null : TextDecoration.underline),
                         ),
                       ),
-                  ],
+                      // ما قاله في موضع المبدَلة، تحتها مشطوباً: يرى
+                      // الصوابَ وزلّتَه معاً فيعرف أين وقعت
+                      if (word.saidInstead != null)
+                        Text(
+                          word.saidInstead!,
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.2,
+                            color: Colors.grey[600],
+                            decoration: TextDecoration.lineThrough,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+/// كلمةٌ تُضغَط إن كان لها ما يُفتَح، وتبقى نصّاً إن لم يكن.
+///
+/// ولا يُلفّ كلُّ شيءٍ في `InkWell`: الكلمةُ الصحيحةُ لا تُفتَح، ومن
+/// ضغطها فلم يحدث شيءٌ ظنّ الشاشةَ عاطلة.
+class _TapWord extends StatelessWidget {
+  final VoidCallback? onTap;
+  final Widget child;
+
+  const _TapWord({required this.onTap, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    if (onTap == null) return child;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// سماعُ تلاوةِ الطالب، ومقارنتُها بتلاوةِ القارئ.
+///
+/// **والعلامةُ وحدَها لا تُعلّم.** من قيل له «خمسٌ وسبعون» ورأى كلمةً
+/// مشطوبةً لا يعرف كيف نطقها هو ولا كيف تُنطَق. فأن يسمع نفسَه ثم
+/// يسمعَ القارئَ على الموضع نفسِه هو الذي يُري الفرق.
+///
+/// والتلاوةُ على الجهاز: لا تُحفَظ عندنا، وتمحوها التلاوةُ التالية.
+/// ولا تُرفَع إلا إن طلب هو تحليلَ مدوده — وذاك زرٌّ يُضغَط قصداً.
+class _PlaybackRow extends StatefulWidget {
+  final String path;
+  final AyahSelection? selection;
+
+  const _PlaybackRow({required this.path, required this.selection});
+
+  @override
+  State<_PlaybackRow> createState() => _PlaybackRowState();
+}
+
+/// ما يُسمَع الآن.
+enum _Hearing { none, mine, reciter }
+
+class _PlaybackRowState extends State<_PlaybackRow> {
+  final AudioPlayer _mine = AudioPlayer();
+  final QuranAudioService _audio = QuranAudioService.instance;
+  StreamSubscription<void>? _done;
+
+  _Hearing _hearing = _Hearing.none;
+
+  /// رقمُ الطلب: كلُّ ضغطةٍ تُبطل ما قبلها. ومقارنةُ القارئ ثم النفسِ
+  /// انتظارانِ متتاليان، فلولا هذا لَعاد الأوّلُ بعد أن بدأ الثاني
+  /// فشغّل تلاوتَين معاً.
+  int _run = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _done = _mine.onPlayerComplete.listen((_) {
+      if (mounted && _hearing == _Hearing.mine) {
+        setState(() => _hearing = _Hearing.none);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _done?.cancel();
+    _mine.dispose();
+    _audio.stop();
+    super.dispose();
+  }
+
+  Future<void> _stop() async {
+    _run += 1;
+    await _audio.stop();
+    await _mine.stop();
+    if (mounted) setState(() => _hearing = _Hearing.none);
+  }
+
+  Future<void> _playMine() async {
+    final mine = ++_run;
+    await _audio.stop();
+    await _mine.stop();
+    if (!mounted || mine != _run) return;
+    setState(() => _hearing = _Hearing.mine);
+    await _mine.play(DeviceFileSource(widget.path));
+  }
+
+  /// القارئُ أوّلاً ثم تلاوةُ الطالب — بلا ضغطتَين ولا انتظارٍ يُقدَّر.
+  Future<void> _compare() async {
+    final selection = widget.selection;
+    if (selection == null) return;
+    final mine = ++_run;
+    await _mine.stop();
+    if (!mounted || mine != _run) return;
+    setState(() => _hearing = _Hearing.reciter);
+    try {
+      await _audio.playRange(selection.surah, selection.from, selection.to);
+    } catch (_) {
+      if (!mounted || mine != _run) return;
+      setState(() => _hearing = _Hearing.none);
+      showAppSnackBar(context, 'تعذّر صوتُ القارئ', isError: true);
+      return;
+    }
+    if (!mounted || mine != _run) return;
+    setState(() => _hearing = _Hearing.mine);
+    await _mine.play(DeviceFileSource(widget.path));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = _hearing != _Hearing.none;
+    // ولا تُعرَض المقارنةُ لمن ألصق نصّاً بيده: لا آيةَ تُطلَب من القارئ
+    final canCompare = widget.selection != null && _audio.reciter != null;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _hearing == _Hearing.mine ? _stop : _playMine,
+                icon: Icon(
+                  _hearing == _Hearing.mine ? Icons.stop : Icons.person_outline,
+                  size: 18,
+                ),
+                label: Text(
+                  _hearing == _Hearing.mine ? 'قِفْ' : 'اسمع قراءتي',
+                ),
+              ),
+              if (canCompare)
+                OutlinedButton.icon(
+                  onPressed: _hearing == _Hearing.reciter ? _stop : _compare,
+                  icon: Icon(
+                    _hearing == _Hearing.reciter
+                        ? Icons.stop
+                        : Icons.compare_arrows,
+                    size: 18,
+                  ),
+                  label: Text(
+                    _hearing == _Hearing.reciter
+                        ? 'قِفْ — القارئُ يتلو'
+                        : 'قارِنْ بالقارئ',
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            busy && _hearing == _Hearing.reciter
+                ? 'يتلو القارئُ المقطعَ، ثم تُسمَع تلاوتُك بعده'
+                : 'تلاوتُك محفوظةٌ على جهازك وحده، وتمحوها التلاوةُ التالية',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -407,6 +744,183 @@ class _Legend extends StatelessWidget {
                   style: TextStyle(fontSize: 12, color: Colors.grey[700])),
             ],
           ),
+      ],
+    );
+  }
+}
+
+/// تحليلُ المدود — **البابُ الوحيدُ في هذه الشاشة الذي يُنفِق عند كل
+/// ضغطة.**
+///
+/// والمقابلةُ قبله حسابٌ في الخادم لا ثمنَ له، وهذا يرفع التسجيلَ إلى
+/// نموذجٍ يُحاسِب على ثوانيه. فلا يُشغَّل من تلقائه بعد كل تسميع: يُضغَط
+/// قصداً، ويُقال في الزرّ إنه مدفوع قبل أن يُضغَط لا بعده.
+///
+/// **ولا يُقال «تجويدُك سليم».** المقيسُ المدودُ وحدَها: التوقيتُ يقول
+/// متى بدأت الكلمةُ ومتى انتهت ولا يقول كيف نُطقت — فلا مخارجَ ولا
+/// تفخيمَ ولا غنّة. وهذا مكتوبٌ تحت النتيجة لا في صفحةِ شروط.
+class _TajweedRow extends StatefulWidget {
+  final String path;
+  final AyahSelection selection;
+  final String? recordingPath;
+
+  const _TajweedRow({
+    required this.path,
+    required this.selection,
+    required this.recordingPath,
+  });
+
+  @override
+  State<_TajweedRow> createState() => _TajweedRowState();
+}
+
+class _TajweedRowState extends State<_TajweedRow> {
+  bool _busy = false;
+  TajweedReport? _report;
+
+  Future<void> _analyze() async {
+    // التنبيهُ قبل أوّل استعمال — شرطُ رخصة النموذج، ولا يُتجاوَز
+    if (!await TajweedNotice.acknowledged()) {
+      if (!mounted) return;
+      final agreed = await showTajweedNotice(context);
+      if (!agreed) return;
+    }
+    if (!mounted) return;
+
+    setState(() => _busy = true);
+    final ai = context.read<AiProvider>();
+    try {
+      final file = File(widget.path);
+      if (!await file.exists()) {
+        if (mounted) {
+          showAppSnackBar(context, 'لم يُعثَر على تسجيل تلاوتك', isError: true);
+        }
+        return;
+      }
+      // والترميزُ على الملفّ كاملاً: التسجيلُ محدودٌ بعشر دقائق في
+      // المسجّل نفسِه، والخادمُ يردُّ ما جاوز حدَّه برسالةٍ مفهومة
+      final audio = base64Encode(await file.readAsBytes());
+      final report = await ai.analyzeTajweed(
+        surah: widget.selection.surah,
+        from: widget.selection.from,
+        to: widget.selection.to,
+        audioBase64: audio,
+      );
+      if (!mounted) return;
+      if (report == null) {
+        showAppSnackBar(context, ai.error ?? 'تعذّر تحليلُ التجويد',
+            isError: true);
+        return;
+      }
+      setState(() => _report = report);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// ورقةٌ واحدةٌ للمحرّكين — فالطالبُ يتنقّل بين مواضعه كما يتنقّل
+  /// بين كلماته المتروكة، ولا يُفتَح له بابان لشيءٍ واحد
+  void _openFindings() {
+    final report = _report;
+    if (report == null) return;
+    final mistakes = report.isMuaalem
+        ? report.errors.map((e) => e.asWord).toList()
+        : report.findings.map((f) => f.asWord).toList();
+    if (mistakes.isEmpty) return;
+    showMistakeSheet(
+      context,
+      mistakes: mistakes,
+      startAt: 0,
+      selection: widget.selection,
+      recordingPath: widget.recordingPath,
+      noun: report.isMuaalem ? 'الموضع' : 'المدّ',
+    );
+  }
+
+  /// ما قِيسَ فعلاً، لا ما يُظَنّ أنه قِيس
+  String get _scope {
+    final report = _report;
+    if (report != null && report.isMuaalem) {
+      return 'المقيسُ هنا الحروفُ وصفاتُها وأحكامُ التجويد. '
+          'وهو حكمُ آلةٍ لا حكمُ شيخ — فما أشكل فاعرِضْه على مُقرئ.';
+    }
+    return 'المقيسُ هنا المدودُ وحدَها — لا المخارجُ ولا التفخيمُ '
+        'ولا الغنّة.';
+  }
+
+  /// لا يُكتَب «مدفوع» لمن لا يدفع — سكّانُ الدول التي تشترط رخصةُ
+  /// النموذج مجّانَها، ومن أقرّ أنه لا يقدر
+  String get _priceTag =>
+      context.read<AiProvider>().access.tajweedFree ? '' : ' (مدفوع)';
+
+  int get _count {
+    final report = _report;
+    if (report == null || report.elsewhere) return 0;
+    return report.isMuaalem ? report.errors.length : report.findings.length;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final report = _report;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OutlinedButton.icon(
+          onPressed: _busy ? null : _analyze,
+          icon: _busy
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.graphic_eq, size: 19),
+          label: Text(
+            _busy
+                ? 'يُحلَّل…'
+                : (report == null
+                    ? 'حلِّلْ تجويدي$_priceTag'
+                    : 'أعِدْ التحليل$_priceTag'),
+            style: const TextStyle(fontSize: 15),
+          ),
+        ),
+        if (report != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.teal.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.teal.withValues(alpha: 0.3)),
+            ),
+            child: Column(
+              children: [
+                Text(
+                  report.verdict,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.bold, height: 1.6),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _scope,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+                ),
+                if (_count > 0) ...[
+                  const SizedBox(height: 10),
+                  FilledButton.tonalIcon(
+                    onPressed: _openFindings,
+                    icon: const Icon(Icons.fact_check_outlined, size: 18),
+                    label: Text(report.isMuaalem
+                        ? 'تنقّلْ بين المواضع ($_count)'
+                        : 'تنقّلْ بين المدود ($_count)'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }

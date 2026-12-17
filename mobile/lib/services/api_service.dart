@@ -310,10 +310,17 @@ static String get baseUrl {
   }
 
   /// POST Request
+  /// `timeout` لما يطول عن ثلاثين ثانية بطبعه.
+  ///
+  /// ورفعُ تسجيلٍ إلى الخادم ثم تفريغُه في نموذجٍ كذلك: ثلاثون ثانيةً
+  /// تكفي طلباً يُجيب من قاعدة بيانات، ولا تكفي تحليلَ تلاوةٍ. ومن
+  /// انقضت مهلتُه ظنَّ العطلَ عطلاً وأعاد الطلبَ — فأُنفق ثمنُ تحليلٍ
+  /// مرّتين على تحليلٍ واحد.
   Future<Map<String, dynamic>> post(
     String endpoint,
     Map<String, dynamic> data, {
     bool requiresAuth = false,
+    Duration? timeout,
   }) async {
     return _handleApiCall(() async {
       return _executeRequestWithRetry(
@@ -325,7 +332,7 @@ static String get baseUrl {
                 headers: headers,
                 body: json.encode(data),
               )
-              .timeout(const Duration(seconds: 30));
+              .timeout(timeout ?? const Duration(seconds: 30));
         },
         requiresAuth: requiresAuth,
       );

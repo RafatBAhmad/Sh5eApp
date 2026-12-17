@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const PlatformSettings = require('../models/PlatformSettings');
 const logger = require('../utils/logger');
+const { isFreeRegion } = require('../services/incomeTier');
 const {
   matchRecitation,
   RecitationTooLong,
@@ -29,13 +30,48 @@ exports.getStatus = async (req, res) => {
     // رقمُ التواصل للدفع — هو نفسه الذي تُشترى به باقاتُ الدار
     const settings = await PlatformSettings.get();
 
+    /**
+     * أمجّانيٌّ تصحيحُ التجويد لهذا العضو؟ — **ويُقال له قبل أن يُطلَب
+     * منه مال.**
+     *
+     * رخصةُ نموذج التجويد تشترط أن يكون السبيلُ المجّانيُّ **ظاهراً
+     * قبل طلب الدفع**، فيُحسَب هنا لا في شاشةٍ بعد الدفع: تلقائياً
+     * لسكّان الاقتصادات منخفضة ومتوسطة الدخل الدنيا، وبالإقرار لمن
+     * أقرّ.
+     */
+    const declared = user.ai?.cannotAfford === true;
+    const freeRegion = declared
+      ? false
+      : await isFreeRegion(req.query?.regionCode || req.get('X-Region-Code'));
+
     res.status(200).json({
       success: true,
       data: {
         ...access,
         creditMinutes: Math.floor(access.creditSeconds / 60),
         lastUsedAt: user.ai?.lastUsedAt || null,
-        contactWhatsapp: settings.contactWhatsapp || ''
+        contactWhatsapp: settings.contactWhatsapp || '',
+        // السعرُ يُقرأ من الخادم: يتغيّر بسعر الصرف، ولو كُتب في
+        // التطبيق لَلزم إصدارٌ في المتجر لكل تغيير
+        pricing: {
+          monthly: settings.aiPricing?.monthly || '',
+          pack: settings.aiPricing?.pack || '',
+          note: settings.aiPricing?.note || ''
+        },
+        // والباقاتُ أرقامٌ تُعرَض صفّاً: دقائقُها وثمنُها. وتُرشَّح
+        // المُطفأةُ هنا لا في التطبيق — ما أطفأه صاحبُه لا يُرسَل أصلاً
+        tajweed: {
+          free: declared || freeRegion,
+          reason: declared ? 'declared' : (freeRegion ? 'region' : null)
+        },
+        packs: (settings.aiPacks || [])
+          .filter((p) => p.enabled !== false)
+          .map((p) => ({
+            minutes: p.minutes,
+            price: p.price,
+            currency: p.currency || 'USD',
+            label: p.label || ''
+          }))
       }
     });
   } catch (error) {
@@ -153,5 +189,31 @@ exports.grant = async (req, res) => {
   } catch (error) {
     logger.error('Error in grant:', { error: error.message });
     res.status(500).json({ success: false, message: 'تعذّر المنح' });
+  }
+};
+
+// @desc    إقرارُ العضو أنه لا يستطيع الدفع — سبيلُ الرخصة المجّاني
+// @route   PATCH /api/ai/free-access
+// @access  Private (كل عضو — يخصّ نفسه)
+//
+// **ولا يُسأل عن سببٍ ولا يُراجَع.** رخصةُ «معلّم القرآن» تشترط سبيلاً
+// بسيطاً بلا تحقّقٍ متطفّلٍ ولا اختبارِ حالٍ ولا مراجعةِ دعم. ومن رجع
+// عن إقراره رُفع عنه — فليس عقوبةً تلزمه.
+exports.declareCannotAfford = async (req, res) => {
+  try {
+    const cannotAfford = req.body.cannotAfford === true;
+    await User.findByIdAndUpdate(req.user._id, {
+      'ai.cannotAfford': cannotAfford
+    });
+    res.status(200).json({
+      success: true,
+      data: { cannotAfford },
+      message: cannotAfford
+        ? 'فُتح لك تصحيحُ التجويد — ولا شيءَ عليك'
+        : 'رُفع الإقرار'
+    });
+  } catch (error) {
+    logger.error('Error in declareCannotAfford:', { error: error.message });
+    res.status(500).json({ success: false, message: 'تعذّر حفظُ الإقرار' });
   }
 };

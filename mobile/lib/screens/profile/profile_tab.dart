@@ -11,6 +11,7 @@ import '../../utils/image_helper.dart';
 import '../../utils/theme.dart';
 import '../../utils/whatsapp.dart';
 import '../../widgets/common.dart';
+import '../../widgets/tajweed_notice.dart';
 
 /// تبويب حسابي: بيانات المستخدم + بيانات الدار + رمز الدعوة + الخروج
 class ProfileTab extends StatefulWidget {
@@ -1230,6 +1231,24 @@ class _ProfileTabState extends State<ProfileTab> {
                 style: TextStyle(fontSize: 12)),
             trailing: const Icon(Icons.chevron_left),
             onTap: () => context.push('/blocked'),
+          ),
+        ),
+
+        /**
+         * تنبيهُ «شيخي AI» — **مكانُه هنا شرطُ رخصةِ نموذج التجويد.**
+         *
+         * الرخصةُ تُلزم بأن يبقى التنبيهُ مبلوغاً في كلّ وقتٍ من القائمة
+         * الرئيسة أو شاشة «عن التطبيق» أو المساعدة، لا أن يُعرَض مرّةً
+         * عند أوّل استعمالٍ ثم يُنسى. وإخفاؤه أو تصغيرُه خرقٌ لها نصّاً.
+         */
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: const Text('عن شيخي AI'),
+            subtitle: const Text('ما هو، وما حدودُه',
+                style: TextStyle(fontSize: 12)),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => showTajweedNotice(context, mustAcknowledge: false),
           ),
         ),
 

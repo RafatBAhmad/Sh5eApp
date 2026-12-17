@@ -1,0 +1,198 @@
+const request = require('supertest');
+const app = require('../src/server');
+const { loginUser } = require('./helpers');
+const muaalem = require('../src/services/muaalemService');
+const { transcribeWords } = require('../src/services/geminiTranscribe');
+const { isFreeRegion, SNAPSHOT } = require('../src/services/incomeTier');
+
+// والتفريغُ مُزيَّفٌ هنا: طريقُ المدود مُختبَرٌ في `tajweed.test.js`،
+// والمقصودُ ها هنا أيُسلَك أصلاً أم لا
+jest.mock('../src/services/geminiTranscribe', () => {
+  const actual = jest.requireActual('../src/services/geminiTranscribe');
+  return { ...actual, transcribeWords: jest.fn().mockResolvedValue([]) };
+});
+
+/**
+ * «معلّم القرآن» — محرّكُ التجويد على الفونيمات.
+ *
+ * **ولا نموذجَ في هذه الاختبارات ولا خدمة.** النموذجُ بايثونٌ على وحدة
+ * رسوميات، والمقصودُ هنا ما يفعله الخادمُ بردّه: أيُقابل الموضعَ بما
+ * اختاره الطالب؟ أيرجع إلى قياس المدود إن لم تُشغَّل الخدمة؟ أيَفتح
+ * البابَ لمن ألزمت الرخصةُ بفتحه له؟
+ */
+describe('محرّك معلّم القرآن', () => {
+  let token;
+
+  beforeEach(async () => {
+    const me = await loginUser({
+      phoneNumber: '+970590000051',
+      name: 'طالب بشير أحمد المتقن'
+    });
+    token = me.token;
+    delete process.env.MUAALEM_URL;
+    jest.restoreAllMocks();
+    transcribeWords.mockResolvedValue([]);
+  });
+
+  afterAll(() => {
+    delete process.env.MUAALEM_URL;
+  });
+
+  const analyze = (body) => request(app)
+    .post('/api/ai/tajweed')
+    .set('Authorization', `Bearer ${token}`)
+    .send({
+      surah: 1,
+      from: 1,
+      to: 7,
+      regionCode: 'PS',
+      audio: Buffer.from('fake-wav').toString('base64'),
+      ...body
+    });
+
+  /** ردٌّ بشكل الخدمة كما توثّقه */
+  const report = ({ surah = 1, errors = [] } = {}) => ({
+    surah,
+    ayahFrom: 1,
+    ayahTo: 7,
+    uthmaniText: 'ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ',
+    errors
+  });
+
+  it('بلا عنوانِ خدمةٍ يرجع إلى قياس المدود ولا تنكسر الشاشة', async () => {
+    expect(muaalem.configured()).toBe(false);
+    const res = await analyze();
+    expect(res.status).toBe(200);
+    expect(res.body.data.engine).toBe('timing');
+  });
+
+  it('بعنوانِها يُقدَّم عليها، ويُصرَّح بما قِيسَ', async () => {
+    process.env.MUAALEM_URL = 'http://muaalem.test';
+    jest.spyOn(muaalem, 'correctRecitation').mockResolvedValue(report({
+      errors: [{
+        kind: 'tajweed',
+        how: 'replace',
+        rule: 'الغنّة',
+        ruleNote: 'غنّةٌ بمقدار حركتين'
+      }]
+    }));
+
+    const res = await analyze();
+    expect(res.status).toBe(200);
+    expect(res.body.data.engine).toBe('muaalem');
+    expect(res.body.data.measures).toEqual(['phoneme', 'sifat', 'tajweed']);
+    expect(res.body.data.errors).toHaveLength(1);
+    expect(res.body.data.errors[0].rule).toBe('الغنّة');
+  });
+
+  /**
+   * **والخدمةُ تجد الموضعَ بنفسها ولا يُرسَل إليها النصُّ المطلوب.**
+   *
+   * فإن ردّت سورةً غير التي اختار الطالبُ فقد سمّع غيرَها، ويُقال له
+   * ذلك — ولا تُعرَض عليه أخطاءٌ في آياتٍ لم يقصدها فيظنّ أنه أخطأ
+   * فيما أصاب.
+   */
+  it('من سمّع غيرَ ما اختار قيل له، ولم تُعرَض أخطاءُ آياتٍ لم يقصدها', async () => {
+    process.env.MUAALEM_URL = 'http://muaalem.test';
+    jest.spyOn(muaalem, 'correctRecitation').mockResolvedValue(report({
+      surah: 18,
+      errors: [{ kind: 'letter', how: 'replace', rule: '' }]
+    }));
+
+    const res = await analyze();
+    expect(res.status).toBe(200);
+    expect(res.body.data.elsewhere).toBe(true);
+    expect(res.body.data.errors).toEqual([]);
+    expect(res.body.data.note).toContain('ليس المقطعَ');
+  });
+
+  it('عطلُ الخدمة يُردّ ٥٠٣ لا ٥٠٠', async () => {
+    process.env.MUAALEM_URL = 'http://muaalem.test';
+    jest.spyOn(muaalem, 'correctRecitation')
+      .mockRejectedValue(new muaalem.MuaalemUnavailable('ساقطة'));
+
+    const res = await analyze();
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe('tajweed_unavailable');
+  });
+});
+
+/**
+ * تصنيفُ البنك الدولي — شرطٌ في الرخصة، فيُختبَر كما تُختبَر الأحكام.
+ */
+describe('تصنيف الدخل', () => {
+  it('فلسطينُ ومصرُ من المجّان، والسعوديةُ ليست', async () => {
+    expect(await isFreeRegion('PS')).toBe(true);
+    expect(await isFreeRegion('EG')).toBe(true);
+    expect(await isFreeRegion('SA')).toBe(false);
+  });
+
+  /**
+   * **والأردنُّ ليس منها** — وكنتُ قلتُ إنه منها فأخطأت: البحثَ أعطاني
+   * جدولاً قديماً، وبيانُ البنك الحيُّ يصنّفه «متوسط الدخل الأعلى».
+   */
+  it('الأردنُّ متوسطُ الدخل الأعلى فلا يدخل في المجّان', async () => {
+    expect(await isFreeRegion('JO')).toBe(false);
+  });
+
+  it('ما لم يُعرَف بلدُه يُعطى المجّان', async () => {
+    expect(await isFreeRegion(null)).toBe(true);
+    expect(await isFreeRegion('')).toBe(true);
+    expect(await isFreeRegion('XYZ')).toBe(true);
+  });
+
+  it('الحروفُ الصغيرة كالكبيرة', async () => {
+    expect(await isFreeRegion('ps')).toBe(true);
+  });
+
+  it('النسخةُ المؤرَّخةُ ليست فارغةً — وإلّا حُرم مستحقٌّ عند أول عطل', () => {
+    expect(SNAPSHOT.size).toBeGreaterThan(50);
+  });
+});
+
+/**
+ * تشكيلُ ردّ الخدمة — وهو موضعُ الزلل: أربعُ قوائمَ للقواعد في كل خطأ،
+ * وحقلٌ مكتوبٌ عندهم بخطأٍ إملائيّ.
+ */
+describe('قراءة ردّ الخدمة', () => {
+  const rule = (ar) => ({ name: { ar, en: 'x' }, description: { ar: `${ar}ٌ بيانُها` } });
+
+  /**
+   * **المتروكةُ قبل المبدَلة قبل المُقحَمة.** والقائمةُ المرجعيّة
+   * (`ref_tajweed_rules`) ليست خطأً: فيها ما أصابه الطالبُ كذلك، فمن
+   * عرضها عرض عليه حكماً أتقنه على أنه زلّتُه.
+   */
+  it('يُعرَض ما أخلَّ به لا ما أصابه', () => {
+    const shaped = muaalem.shapeError({
+      error_type: 'tajweed',
+      speech_error_type: 'replace',
+      ref_tajweed_rules: [rule('مدٌّ متصل')],
+      missing_tajweed_rules: [rule('الغنّة')],
+      replaced_tajweed_rules: [rule('القلقلة')]
+    });
+    expect(shaped.rule).toBe('الغنّة');
+    expect(shaped.rules).toEqual(['الغنّة', 'القلقلة']);
+    expect(shaped.kind).toBe('tajweed');
+  });
+
+  /** و«preditected» بهذا الرسم في الخدمة، فيُقرأ الرسمان */
+  it('يُقرأ الحقلُ بالرسمين — تصحيحُهم يوماً لا يُسقطه', () => {
+    expect(muaalem.shapeError({ preditected_ph: 'د' }).said).toBe('د');
+    expect(muaalem.shapeError({ predicted_ph: 'د' }).said).toBe('د');
+  });
+
+  it('نوعُ الخطأ يُترجَم، وما لم يُعرَف يُعَدّ حرفاً', () => {
+    expect(muaalem.shapeError({ error_type: 'tashkeel' }).kind).toBe('tashkeel');
+    expect(muaalem.shapeError({ error_type: 'normal' }).kind).toBe('letter');
+    expect(muaalem.shapeError({ error_type: 'ما لا يُعرَف' }).kind).toBe('letter');
+  });
+
+  /** وشكلُ الموضع قد يكون كائناً أو رقماً، فلا يُفترَض أحدُهما */
+  it('الموضعُ يُقرأ كائناً ورقماً، وما لم يُفهَم يُترَك بلا موضع', () => {
+    expect(muaalem.placeOf({ sura_idx: 2, aya_idx: 5, uthmani_word_idx: 3 }))
+      .toEqual({ surah: 2, ayah: 5, wordIndex: 3 });
+    expect(muaalem.placeOf(7)).toEqual({ wordIndex: 7 });
+    expect(muaalem.placeOf(null)).toEqual({});
+    expect(muaalem.placeOf('غير مفهوم')).toEqual({});
+  });
+});

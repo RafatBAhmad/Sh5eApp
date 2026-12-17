@@ -1,18 +1,27 @@
 /// موضعُ كلمةٍ واحدة في المقابلة.
 ///
 /// و`type` أربعة: `ok` أُصيبت، و`wrong` أُبدلت بغيرها، و`missed` تُركت،
-/// و`extra` زِيدت ليست من النصّ.
+/// و`extra` زِيدت ليست من النصّ. ويُزاد عليها `madd` من تحليل التجويد:
+/// كلمةٌ أُصيب نصُّها وقُصِّر مدُّها — وليست من المقابلة في شيء، وإنما
+/// تُعرَض في الورقة نفسِها لأنّ الطالبَ يريدها كما يريد تلك.
 class RecitationWord {
   final String type;
   final int index;
   final String? expected;
   final String? actual;
 
+  /// توضيحٌ لهذا الموضع بعينه، يَغلِب الشرحَ العامَّ لنوعه.
+  ///
+  /// فالمتروكةُ كالمتروكة يُقال فيهما قولٌ واحد، وأمّا المدُّ فيختلف
+  /// بمقداره: «قصّرتَ حركتين» غيرُ «قصّرتَ أربعاً».
+  final String? note;
+
   const RecitationWord({
     required this.type,
     required this.index,
     this.expected,
     this.actual,
+    this.note,
   });
 
   factory RecitationWord.fromJson(Map<String, dynamic> j) => RecitationWord(
@@ -73,6 +82,14 @@ class RecitationCheck {
       );
 
   int get mistakes => missed.length + extra.length + wrong.length;
+
+  /// الأخطاءُ بترتيب وقوعها في النصّ.
+  ///
+  /// و`missed` و`wrong` و`extra` مفرّقةٌ بأنواعها — وهي نافعةٌ للعدّ،
+  /// لا للتنقّل: الطالبُ يمرّ على أخطائه كما وقعت، الأولى فالثانية، لا
+  /// متروكاتٍ كلَّها ثم مبدَلاتٍ كلَّها.
+  List<RecitationWord> get mistakeWords =>
+      diff.where((w) => !w.isOk).toList();
 
   /// كلمةٌ تُقال لصاحبها — لا رقمٌ يُلقى في وجهه.
   ///

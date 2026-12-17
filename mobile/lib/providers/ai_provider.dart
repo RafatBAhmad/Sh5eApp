@@ -1,7 +1,11 @@
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:flutter/material.dart';
 
 import '../models/ai_access.dart';
 import '../models/recitation_check.dart';
+import '../models/recite_days.dart';
+import '../models/tajweed.dart';
 import '../models/wake_call.dart';
 import '../services/api_service.dart';
 import '../utils/exceptions.dart';
@@ -24,7 +28,12 @@ class AiProvider with ChangeNotifier {
     _error = null;
     notifyListeners();
     try {
-      final res = await _api.get('/ai/status', requiresAuth: true);
+      final region = _region;
+      final res = await _api.get(
+        '/ai/status',
+        requiresAuth: true,
+        queryParams: region == null ? null : {'regionCode': region},
+      );
       if (res['success'] == true) {
         _access = AiAccess.fromJson(Map<String, dynamic>.from(res['data'] as Map));
       } else {
@@ -37,6 +46,179 @@ class AiProvider with ChangeNotifier {
     } finally {
       _loading = false;
       notifyListeners();
+    }
+  }
+
+  // ===== الهدف اليومي وأيام المواظبة =====
+
+  ReciteSummary _recite = const ReciteSummary();
+  bool _reciteLoaded = false;
+
+  ReciteSummary get recite => _recite;
+
+  /// هل وصلت المواظبةُ مرّةً؟ — تُفرَّق بها الشاشةُ بين «لا شيءَ بعد»
+  /// و«لم يصل بعد»، فلا يُعرَض صفرٌ على من انقطع اتصالُه
+  bool get reciteLoaded => _reciteLoaded;
+
+  /// فارقُ توقيت الجهاز بالدقائق — به يقسم الخادمُ الأيام.
+  ///
+  /// ويُرسَل في كل نداء لا يُحفَظ: من سافر تغيّر يومُه، ومن حُفظ فارقُه
+  /// عند التسجيل انقطعت سلسلتُه في أوّل سفرة.
+  int get _offset => DateTime.now().timeZoneOffset.inMinutes;
+
+  /// رمزُ بلد الجهاز — **به يُعرَف مستحقُّ المجّان بحكم رخصة النموذج.**
+  ///
+  /// والرخصةُ تُجيز «الطرقَ المعقولةَ تجارياً» ومنها لغةُ الجهاز، وهي
+  /// أقلُّها تطفّلاً: لا موقعَ ولا إذنَ يُطلَب من المستخدم. ومن لم يكن
+  /// في لغته بلدٌ أُرسل فراغاً، والخادمُ يُعطي المجّان عند الجهل.
+  String? get _region {
+    final code = PlatformDispatcher.instance.locale.countryCode;
+    if (code == null || code.trim().length != 2) return null;
+    return code.trim().toUpperCase();
+  }
+
+  Future<void> fetchRecite() async {
+    try {
+      final res = await _api.get(
+        '/ai/recite-days',
+        requiresAuth: true,
+        queryParams: {'utcOffsetMinutes': '$_offset'},
+      );
+      if (res['success'] == true) {
+        _recite = ReciteSummary.fromJson(
+          Map<String, dynamic>.from(res['data'] as Map),
+        );
+        _reciteLoaded = true;
+        notifyListeners();
+      }
+    } catch (_) {
+      // المواظبةُ زينةُ الشاشة لا عمادُها: من تعذّرت عليه لا تُعرَض له
+      // رسالةُ خطأٍ تحجب ما جاء يفعله
+    }
+  }
+
+  /// تسجيلُ مدى آياتٍ تُلي — من تسميعٍ مصحَّح (`check`) أو قراءةٍ مع
+  /// القارئ (`read`). ويعود عددُ ما أُضيف جديداً، و`null` إن تعذّر.
+  /// تحليلُ مدود تلاوةٍ مُسجَّلة — **وهو مدفوع.**
+  ///
+  /// التسجيلُ يُرفَع بترميز base64 ويُفرَّغ في نموذجٍ يُحاسِب على ثوانيه،
+  /// فالخادمُ يحرسه بحارس الاشتراك. و`402` ترجع كما هي ليُعرَض بابُ
+  /// الاشتراك لا رسالةُ عطل.
+  ///
+  /// والمهلةُ دقيقتان ولا يُعاد الطلب: من أعاده أنفق ثمنَ تحليلين.
+  Future<TajweedReport?> analyzeTajweed({
+    required int surah,
+    required int from,
+    required int to,
+    required String audioBase64,
+    String mimeType = 'audio/wav',
+  }) async {
+    _error = null;
+    try {
+      final res = await _api.post(
+        '/ai/tajweed',
+        {
+          'surah': surah,
+          'from': from,
+          'to': to,
+          'audio': audioBase64,
+          'mimeType': mimeType,
+          if (_region != null) 'regionCode': _region,
+        },
+        requiresAuth: true,
+        timeout: const Duration(minutes: 2),
+      );
+      if (res['success'] != true) {
+        _error = res['message']?.toString();
+        notifyListeners();
+        return null;
+      }
+      return TajweedReport.fromJson(
+        Map<String, dynamic>.from(res['data'] as Map),
+      );
+    } on AppException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return null;
+    } catch (_) {
+      _error = 'تعذّر تحليلُ التجويد';
+      notifyListeners();
+      return null;
+    }
+  }
+
+  /// إقرارُ العضو أنه لا يستطيع الدفع — سبيلُ الرخصة المجّاني.
+  ///
+  /// **ولا يُسأل عن سببٍ ولا يُراجَع**: الرخصةُ تشترط سبيلاً بسيطاً بلا
+  /// تحقّقٍ ولا مراجعةِ دعم. ويُعاد جلبُ الحال بعده ليُرى أنّ البابَ
+  /// فُتح.
+  Future<String?> declareCannotAfford(bool cannotAfford) async {
+    try {
+      final res = await _api.patch(
+        '/ai/free-access',
+        {'cannotAfford': cannotAfford},
+        requiresAuth: true,
+      );
+      if (res['success'] != true) {
+        return res['message']?.toString() ?? 'حدث خطأ';
+      }
+      await fetchStatus();
+      return null;
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'تعذّر حفظُ الإقرار';
+    }
+  }
+
+  Future<int?> markRecited({
+    required int surah,
+    required int from,
+    required int to,
+    required String source,
+  }) async {
+    try {
+      final res = await _api.post(
+        '/ai/recite-days',
+        {
+          'surah': surah,
+          'from': from,
+          'to': to,
+          'source': source,
+          'utcOffsetMinutes': _offset,
+        },
+        requiresAuth: true,
+      );
+      if (res['success'] != true) return null;
+      final data = Map<String, dynamic>.from(res['data'] as Map);
+      _recite = ReciteSummary.fromJson(data);
+      _reciteLoaded = true;
+      notifyListeners();
+      return (data['added'] as num?)?.toInt() ?? 0;
+    } on AppException catch (e) {
+      _error = e.message;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> setDailyGoal(int goal) async {
+    try {
+      final res = await _api.patch(
+        '/ai/recite-days/goal',
+        {'goal': goal, 'utcOffsetMinutes': _offset},
+        requiresAuth: true,
+      );
+      if (res['success'] != true) return false;
+      _recite = ReciteSummary.fromJson(
+        Map<String, dynamic>.from(res['data'] as Map),
+      );
+      _reciteLoaded = true;
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

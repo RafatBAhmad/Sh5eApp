@@ -39,6 +39,7 @@ import 'screens/admin/subscription_screen.dart';
 import 'screens/members/student_plan_screen.dart';
 import 'screens/ai/ai_paywall_screen.dart';
 import 'screens/ai/live_talk_screen.dart';
+import 'screens/ai/read_along_screen.dart';
 import 'screens/ai/recite_check_screen.dart';
 import 'screens/ai/wake_calls_screen.dart';
 import 'screens/dhikr/dhikr_categories_screen.dart';
@@ -186,6 +187,13 @@ GoRouter createRouter(AuthProvider authProvider) {
       GoRoute(
         path: '/ai',
         builder: (context, state) => const AiPaywallScreen(),
+      ),
+      // القراءةُ مع القارئ — **بلا رصيدٍ ولا اشتراك.** المصحفُ مرفق
+      // وصوتُ القارئ من شبكةٍ عامّة، فلا ثانيةَ تُستهلَك على خادمنا.
+      // وهي بابُ المواظبة لمن لا دارَ له ولا اشتراك.
+      GoRoute(
+        path: '/ai/read',
+        builder: (context, state) => const ReadAlongScreen(),
       ),
       // محادثةٌ صوتية حيّة — تُفتح من البوّابة بعد التحقّق من الرصيد،
       // والجسرُ في الخادم يردّها بـ«denied» إن نفد في الأثناء

@@ -88,8 +88,10 @@ app.use(cors(corsOptions));
 // base64 (وهو يزيد الحجم ثلثاً)، فملاحظةٌ صوتية قصيرة تتجاوز الميغابايت
 // وتُردّ قبل أن تبلغ مسارها. له محلّله الخاص بحدٍّ أوسع في مساره.
 const jsonParser = express.json({ limit: '1mb' });
+// وتحليلُ التجويد مثلُها: تسجيلُ التلاوة يُرسَل base64 كذلك
+const WIDE_BODY_PATHS = new Set(['/api/chat/media', '/api/ai/tajweed']);
 app.use((req, res, next) => {
-  if (req.path === '/api/chat/media') return next();
+  if (WIDE_BODY_PATHS.has(req.path)) return next();
   return jsonParser(req, res, next);
 });
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
@@ -120,6 +122,9 @@ app.use('/api/', apiLimiter);
 app.use('/api/app', require('./routes/appRoutes'));
 // الأذكار — مفتوحةٌ للناس كافّة: لا توثيق ولا انتساب لدار
 app.use('/api/public/dhikr', require('./routes/dhikrRoutes'));
+// القرّاء وروابطُ تلاواتهم — مفتوحةٌ كذلك: الصوت يُبثّ من شبكةٍ عامّة
+// لا من خادمنا، فلا كلفةَ تُحتسَب ولا بابَ يُغلَق
+app.use('/api/public/quran', require('./routes/quranRoutes'));
 // شيخي AI — مدفوعٌ ويخصّ الشخص لا الدار: توثيقٌ بلا انتساب
 app.use('/api/ai', require('./routes/aiRoutes'));
 app.use('/api/auth', require('./routes/authRoutes'));
