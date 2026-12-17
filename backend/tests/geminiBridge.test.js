@@ -159,3 +159,31 @@ describe('بابُ الجسر الحيّ', () => {
     expect(after.code).toBe('no_access');
   });
 });
+
+describe('اسمُ النموذج', () => {
+  const bridge = require('../src/services/geminiBridge');
+
+  test('البادئةُ تُزاد إن نُسيت، ولا تُكرَّر إن ذُكرت', () => {
+    // هذا عينُ ما وقع: ضُبط المتغيّرُ باسمٍ مجرّدٍ فسقطت الجلسةُ صامتة
+    expect(bridge.withPrefix('gemini-transcribe-live-1'))
+      .toBe('models/gemini-transcribe-live-1');
+    expect(bridge.withPrefix('models/gemini-live-1'))
+      .toBe('models/gemini-live-1');
+    expect(bridge.withPrefix('  gemini-live-1  '))
+      .toBe('models/gemini-live-1');
+  });
+
+  test('الفارغُ يبقى فارغاً ولا يصير بادئةً وحدَها', () => {
+    expect(bridge.withPrefix('')).toBe('');
+    expect(bridge.withPrefix(undefined)).toBe('');
+    expect(bridge.withPrefix(null)).toBe('');
+  });
+
+  test('الوضعان إلى نموذجين مختلفين، وكلاهما حيٌّ عند المزوّد', () => {
+    const recite = JSON.parse(JSON.stringify(bridge.buildSetup('recite')));
+    const talk = JSON.parse(JSON.stringify(bridge.buildSetup('talk')));
+    expect(recite.setup.model).toBe('models/gemini-transcribe-live-1');
+    expect(talk.setup.model).toBe('models/gemini-live-1');
+    expect(recite.setup.model).not.toBe(talk.setup.model);
+  });
+});

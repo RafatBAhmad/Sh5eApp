@@ -58,9 +58,40 @@ const geminiUrl = () => {
  *
  * @param {'talk'|'recite'} mode
  */
-const MODEL = (mode) => (mode === 'recite'
-  ? process.env.GEMINI_TRANSCRIBE_MODEL || 'models/gemini-3.5-transcribe-live'
-  : process.env.GEMINI_LIVE_MODEL || 'models/gemini-2.5-flash-native-audio-latest');
+/**
+ * **وبُدّلت الافتراضاتُ بعد أن سقط الوضعان معاً عند أوّل مستعمل.**
+ *
+ * كان التسميعُ على `models/gemini-3.5-transcribe-live` والمحادثةُ على
+ * الاسم المستعار `…-native-audio-latest`. وصفحةُ نماذج Google اليوم
+ * تعدّ الأوّلَ جيلاً سابقاً بلا صفحةٍ خاصّةٍ به، وتجعل الثانيَ قديماً
+ * يُغلَق في ٣١ مارس ٢٠٢٧، وتوصي بهذين بدلاً منهما. والاسمُ المستعار
+ * لا يُضمَن بقاؤه، فمن علّق ميزتَه على اسمٍ متحرّكٍ سقطت ميزتُه يومَ
+ * يتحرّك ولا يدري لِمَ.
+ *
+ * و`gemini-transcribe-live-1` أرخصُ كذلك: ٠٫٠٠٦٤$ للدقيقة بدل
+ * ٠٫٠٠٨٩$ — وفرٌ ٢٩٪ في بابٍ يُحاسَب بالثانية.
+ *
+ * **وحدُّه عشرُ دقائقَ للجلسة الواحدة** بنصّ Google، وهو أقلُّ من
+ * `GEMINI_MAX_SESSION_MINUTES` الافتراضيّ، فمن أطال قُطع عليه من
+ * عند المزوّد لا من عندنا.
+ */
+const MODEL = (mode) => withPrefix(mode === 'recite'
+  ? process.env.GEMINI_TRANSCRIBE_MODEL || 'models/gemini-transcribe-live-1'
+  : process.env.GEMINI_LIVE_MODEL || 'models/gemini-live-1');
+
+/**
+ * `models/` تُزاد إن نُسيت.
+ *
+ * **وهذا خطأٌ وقع فعلاً**: ضُبط `GEMINI_TRANSCRIBE_MODEL` باسمٍ مجرّدٍ
+ * بلا بادئة، فأغلقت Gemini القناةَ عند الإعداد، فانتهت جلسةُ الطالب
+ * قبل أن تبدأ ولا شيءَ يقول له لِمَ. والأسماءُ تُكتب في لوحة المزوّد
+ * بلا بادئةٍ وفي هذه الواجهة ببادئة، فالخلطُ متوقَّعٌ لا نادر.
+ */
+function withPrefix(name) {
+  const trimmed = String(name || '').trim();
+  if (!trimmed) return trimmed;
+  return trimmed.startsWith('models/') ? trimmed : `models/${trimmed}`;
+}
 
 /**
  * عددٌ من البيئة — **والصفرُ فيه عددٌ لا غياب.**
@@ -517,6 +548,8 @@ function attachGeminiBridge(server, options = {}) {
     let settledAt = null;
     let upstream = null;
     let closed = false;
+    // أردَّت Gemini شيئاً قطُّ؟ به يُفرَّق الرفضُ من الانتهاء السويّ
+    let answered = false;
     let meter = null;
     let subscribed = access.subscribed === true;
     /** آخرُ سببٍ قالته القاعدة — به يُقال للطالب لماذا انقطع */
@@ -656,6 +689,7 @@ function attachGeminiBridge(server, options = {}) {
      * ثنائياً، وهو فرقٌ لا معنى له يُحمَّل كلَّ عميلٍ عبءَ تسويته.
      */
     upstream.on('message', (data, isBinary) => {
+      answered = true;
       if (client.readyState === WebSocket.OPEN) {
         client.send(data, { binary: isBinary });
       }
@@ -667,7 +701,31 @@ function attachGeminiBridge(server, options = {}) {
       bye('upstream_error');
     });
 
-    upstream.on('close', () => bye('upstream_closed'));
+    /**
+     * **وإغلاقُ Gemini لا يمرُّ صامتاً.**
+     *
+     * كان يُغلَق مقبسُ الطالب بلا كلمة، فإذا رفضت Gemini الإعدادَ —
+     * اسمُ نموذجٍ لا وجودَ له، أو مفتاحٌ لا يُجيز — رأى الطالبُ جلسةً
+     * تُفتَح وتُغلَق و«تم حفظُ التسجيل» ولا شيءَ غير ذلك، ولا يدري
+     * أعطلٌ هو أم هو أخطأ. والرمزُ والسببُ يُكتبان في السجلّ ليعرفهما
+     * صاحبُ الخادم، ويُقال للطالب إنّ العطل ليس منه.
+     */
+    upstream.on('close', (code, reasonBuf) => {
+      const reason = scrub(String(reasonBuf || '')).slice(0, 200);
+      // ١٠٠٠ إغلاقٌ سويّ، وما قبل أوّل ردٍّ من Gemini رفضٌ للإعداد
+      const rejected = code !== 1000 && !answered;
+      if (rejected) {
+        logger.error('Gemini upstream rejected the session', {
+          user: String(user._id), mode, code, reason, model: MODEL(mode)
+        });
+        say(client, 'error', {
+          message: 'تعذّر بدءُ الجلسة — العطلُ من الخدمة لا منك'
+        });
+      } else {
+        logger.info('Gemini upstream closed', { code, reason });
+      }
+      bye('upstream_closed');
+    });
 
     /**
      * صوتُ الطالب يمضي إلى Gemini.
@@ -691,6 +749,7 @@ function attachGeminiBridge(server, options = {}) {
 
 module.exports = {
   attachGeminiBridge,
+  withPrefix,
   claimSession,
   envInt,
   clientIp,
