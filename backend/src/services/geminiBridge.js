@@ -232,6 +232,37 @@ function buildSetup(mode) {
 }
 
 /**
+ * ماذا يُفعَل بإطارٍ جاء من تطبيق الطالب في وضع التسميع؟
+ *
+ * **ولِمَ يُفحَص أصلاً؟** لأنّ الجسرَ هو الذي عطّل الكشفَ التلقائيَّ عن
+ * النشاط، فصار هو المسؤولَ عن حدَّي الدور. وتطبيقُ الطالب في جهازه قد
+ * يكون نسخةً قديمةً لا تعرف `activityEnd` وتقول `audioStreamEnd` كما
+ * كانت تقول دائماً — **وقد جرى ذلك فعلاً**: نُشر الخادمُ وحدَه فصارت
+ * تلاوةُ رأفتَ لا تصل منها كلمة، إذ لا نشاطَ فُتح ولا أُغلق.
+ *
+ * فلا يُشترَط في العميل أن يعرف شيئاً: الجسرُ يفتح النشاطَ بنفسه،
+ * ويترجم `audioStreamEnd` إلى `activityEnd`، ويُسقط `activityStart`
+ * إن جاء من نسخةٍ تعرفه لئلّا يُفتَح نشاطٌ مرّتين.
+ *
+ * ولا يُفكَّك JSON لكلّ إطار: قِطَعُ الصوت كبيرةٌ وتأتي عشراتِ المرّات
+ * في الثانية. والإشاراتُ كلُّها إطاراتٌ صغيرة، فيُكتفى بفحص الصغير.
+ *
+ * @param {Buffer|ArrayBuffer|string} data
+ * @param {boolean} isBinary
+ * @returns {'pass'|'drop'|'end'} end: يُرسَل `activityEnd` مكانَه
+ */
+function reciteFrame(data, isBinary) {
+  if (isBinary) return 'pass';
+  const size = data && data.length;
+  // ٥١٢ بايتاً تسعُ كلَّ إشارةٍ معروفةٍ ولا تسعُ قطعةَ صوت
+  if (!(size > 0 && size < 512)) return 'pass';
+  const text = String(data);
+  if (text.includes('audioStreamEnd')) return 'end';
+  if (text.includes('activityStart')) return 'drop';
+  return 'pass';
+}
+
+/**
  * التحقّق من الرمز والإذن قبل فتح القناة.
  *
  * ويُقرأ المستخدمُ من القاعدة لا من الرمز وحده — كما في `requireAiAccess`
@@ -700,6 +731,12 @@ function attachGeminiBridge(server, options = {}) {
 
       // الإعداد أوّلَ ما يُرسَل: النموذجُ وصوتُه ووصفُ دوره
       upstream.send(JSON.stringify(buildSetup(mode)));
+      // وفي التسميع يُفتَح النشاطُ هنا لا في الجهاز: الكشفُ التلقائيُّ
+      // معطَّلٌ في الإعداد، فلو لم يُفتَح لَمضى صوتُ الطالب كلُّه خارجَ
+      // دورٍ فلا يُفرَّغ منه حرف.
+      if (mode === 'recite') {
+        upstream.send(JSON.stringify({ realtimeInput: { activityStart: {} } }));
+      }
       say(client, 'ready', { mode });
     });
 
@@ -759,6 +796,14 @@ function attachGeminiBridge(server, options = {}) {
      */
     client.on('message', (data, isBinary) => {
       if (upstream.readyState !== WebSocket.OPEN) return;
+      if (mode === 'recite') {
+        const what = reciteFrame(data, isBinary);
+        if (what === 'drop') return;
+        if (what === 'end') {
+          upstream.send(JSON.stringify({ realtimeInput: { activityEnd: {} } }));
+          return;
+        }
+      }
       upstream.send(data, { binary: isBinary });
     });
 
@@ -778,6 +823,7 @@ module.exports = {
   clientIp,
   authorize,
   buildSetup,
+  reciteFrame,
   TICK_SECONDS,
   maxSessionSeconds,
   SYSTEM_PROMPT,

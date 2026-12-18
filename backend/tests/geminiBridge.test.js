@@ -205,6 +205,31 @@ describe('حدُّ النشاط في التسميع', () => {
     expect(talk.realtimeInputConfig).toBeUndefined();
   });
 
+  // ونُشر الخادمُ وحدَه فسقط التسميعُ في جهاز رأفت: نسختُه تقول
+  // `audioStreamEnd` ولا تعرف النشاط، فمضى صوتُها خارجَ دورٍ فلم
+  // يُفرَّغ منه حرف. فلا يُعلَّق العملُ على نسخة التطبيق بعد اليوم.
+  test('audioStreamEnd من نسخةٍ قديمةٍ يصير activityEnd', () => {
+    expect(bridge.reciteFrame(
+      Buffer.from(JSON.stringify({ realtimeInput: { audioStreamEnd: true } })),
+      false
+    )).toBe('end');
+  });
+
+  test('وactivityStart من نسخةٍ تعرفه يُسقَط: الجسرُ فتحه أصلاً', () => {
+    expect(bridge.reciteFrame(
+      Buffer.from(JSON.stringify({ realtimeInput: { activityStart: {} } })),
+      false
+    )).toBe('drop');
+  });
+
+  test('وقطعةُ الصوت تمرّ بلا تفكيكِ JSON', () => {
+    const chunk = Buffer.from(JSON.stringify({
+      realtimeInput: { mediaChunks: [{ data: 'A'.repeat(4000) }] }
+    }));
+    expect(bridge.reciteFrame(chunk, false)).toBe('pass');
+    expect(bridge.reciteFrame(Buffer.alloc(300), true)).toBe('pass');
+  });
+
   test('والتفريغُ مطلوبٌ في الوضعين', () => {
     expect(bridge.buildSetup('recite').setup.inputAudioTranscription)
       .toBeDefined();
