@@ -403,6 +403,27 @@ class DeveloperProvider with ChangeNotifier {
     }
   }
 
+  /// فحصُ الوصل بخدمة التجويد — جوابُه يُعرَض كما هو ولا يُفسَّر هنا
+  Map<String, dynamic>? _tajweedService;
+  Map<String, dynamic>? get tajweedService => _tajweedService;
+
+  Future<String?> checkTajweedService() async {
+    try {
+      final res = await _apiService.get('/ai/tajweed-service',
+          requiresAuth: true);
+      if (res['success'] == true) {
+        _tajweedService = Map<String, dynamic>.from(res['data'] as Map);
+        notifyListeners();
+        return null;
+      }
+      return res['message']?.toString() ?? 'حدث خطأ';
+    } on AppException catch (e) {
+      return e.message;
+    } catch (_) {
+      return 'تعذّر فحصُ الخدمة';
+    }
+  }
+
   // ===== طلبات إنشاء الدور (موافقة/رفض) =====
   List<dynamic> _pending = [];
   List<dynamic> get pending => _pending;

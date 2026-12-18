@@ -187,3 +187,28 @@ describe('اسمُ النموذج', () => {
     expect(recite.setup.model).not.toBe(talk.setup.model);
   });
 });
+
+describe('حدُّ النشاط في التسميع', () => {
+  const bridge = require('../src/services/geminiBridge');
+
+  // الوقفُ على رأس الآية ليس انتهاءَ كلام: فإن قُسّمت التلاوةُ أدواراً
+  // بالكشف التلقائيّ ضاع ما يصل في أثناء توليد النموذج — وتلك كلماتٌ
+  // قرأها الطالبُ وتُحسَب عليه متروكة.
+  test('التسميعُ يُعطّل الكشفَ التلقائيَّ عن النشاط', () => {
+    const recite = bridge.buildSetup('recite').setup;
+    expect(recite.realtimeInputConfig.automaticActivityDetection.disabled)
+      .toBe(true);
+  });
+
+  test('والمحادثةُ تُبقيه: بغيره لا يعرف المساعدُ متى يردّ', () => {
+    const talk = bridge.buildSetup('talk').setup;
+    expect(talk.realtimeInputConfig).toBeUndefined();
+  });
+
+  test('والتفريغُ مطلوبٌ في الوضعين', () => {
+    expect(bridge.buildSetup('recite').setup.inputAudioTranscription)
+      .toBeDefined();
+    expect(bridge.buildSetup('talk').setup.inputAudioTranscription)
+      .toBeDefined();
+  });
+});

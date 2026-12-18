@@ -48,6 +48,13 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
   /// مسارُ تلاوةِ الطالب الأخيرة على الجهاز — تبقى حتى التلاوة التالية.
   String? _recordingPath;
 
+  /// نصُّ ما سمعه المحرّكُ من تلاوة الطالب — يُحفَظ ليُعرَض مع النتيجة.
+  ///
+  /// والشريطُ الحيُّ يعرضه في أثناء التلاوة ثم يختفي عند النتيجة، فإذا
+  /// حُسبت كلمةٌ قرأها متروكةً لم يبقَ ما يُفرَّق به: أهي المقابلةُ
+  /// أخطأت أم التفريغُ لم يسمعها أصلاً؟ وهما عطبان مختلفان.
+  String? _heard;
+
   /// المقطعُ المختار من المصحف — و`null` لمن ألصق نصّاً بيده.
   AyahSelection? _selection;
 
@@ -82,6 +89,7 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
       _pasting = false;
       _result = null;
       _recordingPath = null;
+      _heard = null;
     });
   }
 
@@ -93,6 +101,7 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
     setState(() {
       _result = null;
       _recordingPath = null;
+      _heard = null;
     });
 
     // جلسةُ المحاولة السابقة تُصرَف قبل أن تُفتح هذه: مواردُها أُطلقت
@@ -152,6 +161,7 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
       _checking = false;
       _result = result;
       _recordingPath = recording;
+      _heard = heard;
     });
     if (result == null) {
       showAppSnackBar(context, provider.error ?? 'تعذّرت المقابلة',
@@ -219,6 +229,7 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
                   : () => setState(() {
                         _pasting = !_pasting;
                         _result = null;
+                        _heard = null;
                         // ولا يُترك اختيارٌ معلّقاً خلف الحقل: من فتح
                         // اللصق يُقابَل بما لصق، ومن أغلقه يُقابَل بما
                         // اختار — ولا يُقابَل بما لا يرى
@@ -262,6 +273,7 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
               result: _result!,
               recordingPath: _recordingPath,
               selection: _selection,
+              heard: _heard,
             ),
           ],
         ],
@@ -386,10 +398,14 @@ class _ResultCard extends StatelessWidget {
   /// المقطعُ المختار — به وحده تُعرَف آياتُ القارئ للمقارنة.
   final AyahSelection? selection;
 
+  /// نصُّ ما سمعه المحرّك، كما وصل قبل المقابلة.
+  final String? heard;
+
   const _ResultCard({
     required this.result,
     this.recordingPath,
     this.selection,
+    this.heard,
   });
 
   static Color _colorFor(String type) => switch (type) {
@@ -471,6 +487,10 @@ class _ResultCard extends StatelessWidget {
         ],
         const SizedBox(height: 16),
         _Legend(result: result),
+        if (heard != null && heard!.trim().isNotEmpty) ...[
+          const SizedBox(height: 10),
+          _HeardPanel(heard: heard!),
+        ],
         const SizedBox(height: 14),
         Container(
           padding: const EdgeInsets.all(14),
@@ -534,6 +554,60 @@ class _ResultCard extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// نصُّ ما سمعه المحرّك، مطويّاً تحت النتيجة.
+///
+/// **ولِمَ يُعرَض وقد عُرض في أثناء التلاوة؟** لأنّ الشريطَ الحيَّ
+/// يختفي عند النتيجة، فمن رأى كلمةً قرأها وقد حُسبت متروكةً لم يبقَ
+/// معه ما يُحاكِم به. وهذا النصُّ يفصل في الأمر: فإن لم تكن الكلمةُ فيه
+/// فالتفريغُ لم يسمعها، وإن كانت فيه وحُسبت متروكةً فالعطبُ في
+/// المقابلة. ولا يُصلَح عطبٌ لا يُعرَف مكانُه.
+///
+/// ويُطوى لا يُبسَط: النتيجةُ هي المقصودة، وهذا دليلٌ يُطلَب عند الشكّ.
+class _HeardPanel extends StatelessWidget {
+  final String heard;
+  const _HeardPanel({required this.heard});
+
+  @override
+  Widget build(BuildContext context) {
+    final words = heard.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+
+    return Theme(
+      // الخطُّ الفاصلُ فوق العنوان وتحته يُشبه خطأً في التخطيط هنا
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: const EdgeInsets.symmetric(horizontal: 10),
+        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+        leading: Icon(Icons.hearing, size: 19, color: Colors.grey[600]),
+        title: Text(
+          'ما سمعه المحرّك (${words.length} كلمة)',
+          style: TextStyle(fontSize: 14, color: Colors.grey[700]),
+        ),
+        children: [
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: SelectableText(
+              heard.trim(),
+              textDirection: TextDirection.rtl,
+              style: const TextStyle(fontSize: 15, height: 1.9),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              'هذا نصُّ تفريغِ صوتك كما وصل، وعليه بُنيت المقابلة. فإن '
+              'رأيتَ كلمةً حُسبت متروكةً وهي مكتوبةٌ هنا فالخللُ في '
+              'المقابلة، وإن لم تكن هنا فالخللُ في السمع.',
+              style: TextStyle(
+                  fontSize: 12.5, height: 1.7, color: Colors.grey[600]),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

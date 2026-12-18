@@ -133,6 +133,7 @@ router.post(
  * صاحب الفاتورة لا شأنُ الناس.
  */
 router.get('/usage', requirePlatformAdmin, aiUsage.getUsage);
+router.get('/tajweed-service', requirePlatformAdmin, aiUsage.checkTajweedService);
 
 /**
  * إقرارُ العضو أنه لا يستطيع الدفع — **بلا تحقّقٍ ولا سؤال.**

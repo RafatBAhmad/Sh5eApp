@@ -188,6 +188,9 @@ class _AiTabState extends State<AiTab> {
           _UsageSection(usage: usage, error: _usageError),
           const SizedBox(height: 22),
 
+          const _TajweedServiceCard(),
+          const SizedBox(height: 22),
+
           const Text('باقاتُ الدقائق',
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
           const SizedBox(height: 4),
@@ -507,6 +510,97 @@ class _UsageSection extends StatelessWidget {
           }),
         ],
       ],
+    );
+  }
+}
+
+/// فحصُ الوصل بخدمة تصحيح التجويد.
+///
+/// **بُني بعد عطلٍ ضاع فيه وقتٌ طويل**: كانت المتغيّراتُ كلُّها
+/// مضبوطةً والميزةُ تقول «تعذّر الوصول»، ولا سبيلَ إلى السبب إلّا
+/// بتسميعٍ ثم قراءةِ سجلّ الخادم. فصار يُعرَف السببُ من هنا بضغطة:
+/// أمضبوطٌ العنوان، وأتردّ الخدمة، وإن لم تردّ فلِمَ.
+class _TajweedServiceCard extends StatefulWidget {
+  const _TajweedServiceCard();
+
+  @override
+  State<_TajweedServiceCard> createState() => _TajweedServiceCardState();
+}
+
+class _TajweedServiceCardState extends State<_TajweedServiceCard> {
+  bool _busy = false;
+
+  Future<void> _check() async {
+    setState(() => _busy = true);
+    final error = await context.read<DeveloperProvider>().checkTajweedService();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (error != null) showAppSnackBar(context, error, isError: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<DeveloperProvider>().tajweedService;
+    final ok = state?['ok'] == true;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('خدمةُ تصحيح التجويد',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            const SizedBox(height: 4),
+            Text(
+              'النموذجُ يعمل خدمةً على حدة. وما لم يُضبَط MUAALEM_URL '
+              'رجع التحليلُ إلى قياس المدود بالزمن.',
+              style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+            ),
+            const SizedBox(height: 10),
+            if (state != null) ...[
+              Row(
+                children: [
+                  Icon(
+                    ok ? Icons.check_circle : Icons.error_outline,
+                    size: 18,
+                    color: ok ? Colors.green[700] : Colors.red[700],
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${state['message'] ?? ''}',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+              if (state['code'] != null || state['ms'] != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    if (state['code'] != null) '${state['code']}',
+                    if (state['ms'] != null) '${state['ms']} ملّي ثانية',
+                  ].join(' · '),
+                  style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                ),
+              ],
+              const SizedBox(height: 8),
+            ],
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _check,
+              icon: _busy
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.network_check, size: 18),
+              label: Text(_busy ? 'يُفحَص…' : 'افحصِ الاتصال'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
