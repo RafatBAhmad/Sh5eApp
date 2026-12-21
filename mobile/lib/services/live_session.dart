@@ -498,13 +498,11 @@ class LiveSession with ChangeNotifier {
     }
     await _sealRecording();
 
-    // ونهايةُ الصوت تُعلَن بما يوافق وضعَ الجلسة: من عطّل الكشفَ
-    // التلقائيَّ أعلنها بـ`activityEnd`، والوثيقةُ تقول إنّ
-    // `audioStreamEnd` لا يُرسَل في ذاك الوضع أصلاً.
+    // ويُقال `audioStreamEnd` في الوضعين: الجسرُ هو الذي يعرف أعُطِّل
+    // الكشفُ التلقائيُّ أم لا، وهو يترجمه إلى `activityEnd` إن لزم.
+    // ولا يُعلَّق عملُ التسميع على نسخةِ التطبيق في جهاز الطالب.
     _send({
-      'realtimeInput': mode == LiveMode.recite
-          ? {'activityEnd': <String, dynamic>{}}
-          : {'audioStreamEnd': true}
+      'realtimeInput': {'audioStreamEnd': true}
     });
 
     final waiter = Completer<void>();
@@ -600,15 +598,6 @@ class LiveSession with ChangeNotifier {
     } catch (_) {
       await _fail('تعذّر تشغيل الميكروفون');
       return;
-    }
-
-    // في التسميع، الكشفُ التلقائيُّ عن النشاط معطَّلٌ في الجسر، فحدُّ
-    // النشاط على التطبيق: تبدأ التلاوةُ هنا وتنتهي في `finishInput`،
-    // وما بينهما دورٌ واحدٌ لا يقطعه وقفٌ على رأس آية.
-    if (mode == LiveMode.recite) {
-      _send({
-        'realtimeInput': {'activityStart': <String, dynamic>{}}
-      });
     }
 
     _setPhase(LivePhase.listening);
