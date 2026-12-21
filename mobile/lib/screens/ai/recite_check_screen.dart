@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/recitation_check.dart';
@@ -54,6 +55,13 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
   /// حُسبت كلمةٌ قرأها متروكةً لم يبقَ ما يُفرَّق به: أهي المقابلةُ
   /// أخطأت أم التفريغُ لم يسمعها أصلاً؟ وهما عطبان مختلفان.
   String? _heard;
+
+  /// أيقاطعُ المُقرئ الطالبَ عند الخطأ؟
+  ///
+  /// والاختيارُ له لا لنا: من يسمّع ليختبر حفظَه يريد أن يُقاطَع، ومن
+  /// يسمّع ليطمئنّ يريد أن يُتمّ ثم يرى. وافتراضُه المقاطعة، فهي
+  /// المقصودةُ من بابٍ اسمه «المُقرئ».
+  bool _interrupt = true;
 
   /// المقطعُ المختار من المصحف — و`null` لمن ألصق نصّاً بيده.
   AyahSelection? _selection;
@@ -112,6 +120,10 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
     final session = LiveSession(mode: LiveMode.recite);
     setState(() => _session = session);
     session.addListener(_onSession);
+    // المقطعُ يُعطى للجسر قبل البدء: هو يحتجزه حتى تُفتَح القناةُ ثم
+    // يرسله. ولا مقاطعةَ في نصٍّ ملصوقٍ ليس من المصحف؟ بل فيه أيضاً:
+    // الحكمُ مقابلةُ نصٍّ بنصّ، ولا يعنيه من أين جاء المطلوب.
+    if (_interrupt) session.expectPassage(_expectedText);
     await session.start();
   }
 
@@ -243,7 +255,26 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
+          SwitchListTile(
+            value: _interrupt,
+            onChanged: live ? null : (v) => setState(() => _interrupt = v),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text('قاطِعْني عند الخطأ',
+                style: TextStyle(fontSize: 14)),
+            subtitle: const Text(
+              'يُنبّهك فورَ الخطأ ويُريك الصواب، بدل أن تنتظر النتيجة',
+              style: TextStyle(fontSize: 12, height: 1.5),
+            ),
+          ),
+          const SizedBox(height: 4),
+          if (session != null && session.correction != null)
+            _CorrectionCard(
+              correction: session.correction!,
+              selection: _selection,
+              onDone: session.clearCorrection,
+            ),
           if (session != null) _SessionStrip(session: session),
           const SizedBox(height: 12),
           if (_checking)
@@ -276,6 +307,154 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
               heard: _heard,
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// المقاطعةُ نفسُها: يُوقَف الطالبُ على خطئه ويُرى الصوابَ وقتَه.
+///
+/// **ولِمَ تُعرَض ولا تُقال بصوت؟** لأنّ الصوتَ الذي يُقاطِع به مُقرئٌ
+/// حقيقيٌّ هو **الآيةُ بصوت القارئ**، وهي عندنا من CDN بالآية لا
+/// بالكلمة. فيُعرَض الصوابُ مكتوباً وقتَه، ويُترَك له زرُّ «اسمع
+/// الآية» إن أراد أن يسمعها — ولا يُولَّد صوتٌ من نموذجٍ ينطق القرآن،
+/// فإنّ خطأً في حرفٍ واحدٍ من ذلك أعظمُ من فائدة السماع كلِّها.
+class _CorrectionCard extends StatefulWidget {
+  final LiveCorrection correction;
+  final AyahSelection? selection;
+  final VoidCallback onDone;
+
+  const _CorrectionCard({
+    required this.correction,
+    required this.selection,
+    required this.onDone,
+  });
+
+  @override
+  State<_CorrectionCard> createState() => _CorrectionCardState();
+}
+
+class _CorrectionCardState extends State<_CorrectionCard> {
+  final QuranAudioService _audio = QuranAudioService.instance;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // اهتزازةٌ مع الظهور: الطالبُ عينُه في المصحف لا في الشاشة، ومقاطعةٌ
+    // لا يُحَسُّ بها ليست مقاطعة
+    HapticFeedback.heavyImpact();
+  }
+
+  /// أيُّ آيةٍ وقعت فيها الكلمة؟ — و`null` إن لم يكن اختيارٌ من المصحف
+  int? get _ayah {
+    final selection = widget.selection;
+    if (selection == null) return null;
+    return QuranTextService.instance
+        .placeOfWord(selection.surah, selection.from, selection.to,
+            widget.correction.index)
+        ?.ayah;
+  }
+
+  Future<void> _listen() async {
+    final ayah = _ayah;
+    final selection = widget.selection;
+    if (ayah == null || selection == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await _audio.playAyah(selection.surah, ayah);
+    } catch (_) {
+      if (mounted) {
+        showAppSnackBar(context, 'تعذّر تشغيل الصوت', isError: true);
+      }
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final correction = widget.correction;
+    final ayah = _ayah;
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.errorColor.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.errorColor, width: 1.4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.pan_tool_outlined,
+                  size: 18, color: AppTheme.errorColor),
+              const SizedBox(width: 6),
+              Text(
+                correction.isMissed ? 'تركتَ كلمة' : 'ليست هكذا',
+                style: TextStyle(
+                    color: AppTheme.errorColor,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.center,
+            child: Text(
+              correction.expected,
+              textDirection: TextDirection.rtl,
+              style: const TextStyle(
+                  fontSize: 26, height: 1.9, fontWeight: FontWeight.bold),
+            ),
+          ),
+          // ما قاله مكانها، مشطوباً: يرى الصوابَ وزلّتَه معاً
+          if (correction.said != null)
+            Align(
+              alignment: Alignment.center,
+              child: Text(
+                'قلتَ: ${correction.said}',
+                textDirection: TextDirection.rtl,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Colors.grey[700],
+                  decoration: TextDecoration.lineThrough,
+                ),
+              ),
+            ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              if (ayah != null)
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _listen,
+                    icon: const Icon(Icons.headphones, size: 18),
+                    label: const Text('اسمع الآية',
+                        style: TextStyle(fontSize: 14)),
+                  ),
+                ),
+              if (ayah != null) const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: widget.onDone,
+                  icon: const Icon(Icons.play_arrow, size: 18),
+                  label: const Text('تابِعْ', style: TextStyle(fontSize: 14)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'التلاوةُ لم تنقطع — تابِعْ من حيث وقفت، وما بعدها يُسمَع.',
+            style: TextStyle(
+                fontSize: 11.5, height: 1.6, color: Colors.grey[600]),
+          ),
         ],
       ),
     );

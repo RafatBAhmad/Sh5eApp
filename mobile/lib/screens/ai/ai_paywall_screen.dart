@@ -91,29 +91,22 @@ class _AiPaywallScreenState extends State<AiPaywallScreen> {
                 // ضغطها لَفُتحت قناةٌ يردّها الجسرُ بعد لحظة — وذاك
                 // وعدٌ يُخلَف، وأسوأُ من بابٍ مغلق
                 if (provider.access.allowed) ...[
+                  // **وبابُ المحادثة أُغلق وصار هذا.**
+                  //
+                  // كانت محادثةً صوتيةً لا ترى ما يتلوه الطالبُ أصلاً،
+                  // فلا تملك أن تصحّح: تمدح وتُثني ويتقطّع كلامُها،
+                  // وتُحاسَب بالدقيقة. فحلّ محلَّها مُقرئٌ يرى المقطعَ
+                  // ويقاطع عند الخطأ بحسابٍ قاطعٍ لا بظنّ نموذج.
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
-                      onPressed: () => context.push('/ai/talk'),
+                      onPressed: () => context.push('/ai/recite'),
                       style: ElevatedButton.styleFrom(
                         padding: const EdgeInsets.all(16),
                       ),
-                      icon: const Icon(Icons.graphic_eq),
-                      label: const Text('ابدأ محادثةً صوتية',
-                          style: TextStyle(fontSize: 16)),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () => context.push('/ai/recite'),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.all(14),
-                      ),
                       icon: const Icon(Icons.record_voice_over_outlined),
-                      label: const Text('سمّعْ وصحّحْ فوراً',
-                          style: TextStyle(fontSize: 15)),
+                      label: const Text('سمّعْ — ويقاطعك عند الخطأ',
+                          style: TextStyle(fontSize: 16)),
                     ),
                   ),
                   const SizedBox(height: 18),
@@ -240,9 +233,9 @@ class _FeatureList extends StatelessWidget {
       'قياسُ المدود والسكتات على تلاوتك المحفوظة'
     ),
     (
-      Icons.forum_outlined,
-      'محادثةٌ صوتية بالعربية',
-      'تسأل وتُجاب، وتقاطعه فيسكت كما يفعل معلّمُك'
+      Icons.pan_tool_outlined,
+      'مُقرئٌ يقاطعك عند الخطأ',
+      'يسمع تلاوتك، فإن تركتَ كلمةً أو أبدلتها أوقفك وأراك الصواب'
     ),
     (
       Icons.phone_in_talk_outlined,

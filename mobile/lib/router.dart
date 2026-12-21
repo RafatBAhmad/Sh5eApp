@@ -38,7 +38,6 @@ import 'screens/admin/study_plans_screen.dart';
 import 'screens/admin/subscription_screen.dart';
 import 'screens/members/student_plan_screen.dart';
 import 'screens/ai/ai_paywall_screen.dart';
-import 'screens/ai/live_talk_screen.dart';
 import 'screens/ai/read_along_screen.dart';
 import 'screens/ai/recite_check_screen.dart';
 import 'screens/ai/wake_calls_screen.dart';
@@ -195,12 +194,8 @@ GoRouter createRouter(AuthProvider authProvider) {
         path: '/ai/read',
         builder: (context, state) => const ReadAlongScreen(),
       ),
-      // محادثةٌ صوتية حيّة — تُفتح من البوّابة بعد التحقّق من الرصيد،
-      // والجسرُ في الخادم يردّها بـ«denied» إن نفد في الأثناء
-      GoRoute(
-        path: '/ai/talk',
-        builder: (context, state) => const LiveTalkScreen(),
-      ),
+      // ومسارُ `/ai/talk` أُزيل مع بابه: المحادثةُ الصوتيةُ لم تكن
+      // ترى المقطعَ فلم تكن تصحّح، وحلّ محلَّها المُقرئُ في `/ai/recite`.
       // التسميع الفوري — تلاوةٌ تُحوَّل نصّاً ثم تُقابَل بنصّها
       GoRoute(
         path: '/ai/recite',

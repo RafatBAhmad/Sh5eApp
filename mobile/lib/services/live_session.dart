@@ -181,6 +181,9 @@ class LiveSession with ChangeNotifier {
   /// سببُ المنع كما يقوله الجسر: 'no_access' | 'expired' | 'insufficient'
   String? _deniedCode;
 
+  /// آخرُ خطأٍ قاطَع به الجسرُ الطالبَ، أو `null` إن لم يكن.
+  LiveCorrection? _correction;
+
   DateTime? _startedAt;
   final StringBuffer _heard = StringBuffer();
   final StringBuffer _said = StringBuffer();
@@ -197,6 +200,39 @@ class LiveSession with ChangeNotifier {
 
   /// طولُ ما سُجّل من التلاوة.
   Duration get recordedLength => _recording?.duration ?? Duration.zero;
+
+  /// الخطأُ الذي يُقاطَع به الآن — تمحوه الشاشةُ بـ[clearCorrection].
+  LiveCorrection? get correction => _correction;
+
+  /// تُمحى المقاطعةُ بعد أن يراها الطالب ويُتمّ.
+  void clearCorrection() {
+    if (_correction == null) return;
+    _correction = null;
+    notifyListeners();
+  }
+
+  /// يُخبَر الجسرُ بالمقطع الذي اختاره الطالب، فيصير مُقرئاً يقاطع.
+  ///
+  /// ويُرسَل بعد `ready` لا قبله: ما يُرسَل قبل أن يُفتَح الاتصالُ
+  /// يضيع. والجسرُ يحتجزه ولا يرفعه إلى Google: الحكمُ حسابٌ قاطعٌ
+  /// عندنا لا ظنُّ نموذج.
+  void expectPassage(String text) {
+    if (text.trim().isEmpty) return;
+    _expected = text;
+    if (_phase == LivePhase.listening || _phase == LivePhase.speaking) {
+      _sendExpected();
+    }
+  }
+
+  String? _expected;
+
+  void _sendExpected() {
+    final text = _expected;
+    if (text == null) return;
+    // و`sh5e` أوّلُ المفاتيح عمداً: الجسرُ يعرف الإطارَ بأوّل حروفه
+    // لئلّا يُفكَّك JSON لكلّ قطعة صوت
+    _send({'sh5e': 'expect', 'text': text});
+  }
 
   LivePhase get phase => _phase;
   String? get error => _error;
@@ -267,6 +303,7 @@ class LiveSession with ChangeNotifier {
     _error = null;
     _heardAnything = false;
     _deniedCode = null;
+    _correction = null;
     _closed = false;
     _heard.clear();
     _said.clear();
@@ -402,7 +439,22 @@ class LiveSession with ChangeNotifier {
         _fail('${msg['message'] ?? 'تعذّر الاتصال بالمساعد'}');
         break;
       case 'ready':
-        // الجسرُ وصل إلى Gemini وأرسل الإعداد — ننتظر إقراره
+        // الجسرُ وصل إلى Gemini وأرسل الإعداد — ننتظر إقراره.
+        // والمقطعُ يُرسَل الآن: قبل هذا لا قناةَ يمضي فيها.
+        _sendExpected();
+        break;
+      case 'correct':
+        // **ولا تُزاحم مقاطعةٌ مقاطعة**: من رأى الأولى لم يُتمّها بعد،
+        // وإبدالُها بالثانية يُريه خطأً ثانياً ولم يفهم الأول.
+        if (_correction == null) {
+          _correction = LiveCorrection(
+            kind: '${msg['kind'] ?? 'missed'}',
+            expected: '${msg['expected'] ?? ''}',
+            said: msg['said'] is String ? msg['said'] as String : null,
+            index: msg['index'] is int ? msg['index'] as int : 0,
+          );
+          notifyListeners();
+        }
         break;
     }
   }
@@ -823,4 +875,32 @@ class LiveSession with ChangeNotifier {
     _disposed = true;
     super.dispose();
   }
+}
+
+/// خطأٌ قاطَع به المُقرئُ الطالبَ في أثناء تلاوته.
+///
+/// والحكمُ فيه حسابٌ قاطعٌ في الخادم (`liveCorrector`) لا ظنُّ نموذج:
+/// يُقابَل نصُّ التفريغ بنصّ المصحف كلمةً بكلمة، ولا يُقاطَع على كلمةٍ
+/// حتى تُؤكَّد بما بعدها.
+class LiveCorrection {
+  /// 'missed' كلمةٌ تُركت، أو 'wrong' كلمةٌ أُبدلت بغيرها
+  final String kind;
+
+  /// الكلمةُ الصوابُ بالرسم العثماني
+  final String expected;
+
+  /// ما قاله الطالبُ مكانَها، و`null` في المتروكة
+  final String? said;
+
+  /// موضعُ الكلمة من المقطع المختار
+  final int index;
+
+  const LiveCorrection({
+    required this.kind,
+    required this.expected,
+    required this.said,
+    required this.index,
+  });
+
+  bool get isMissed => kind == 'missed';
 }
