@@ -1,6 +1,7 @@
 const WebSocket = require('ws');
 const jwt = require('jsonwebtoken');
 const logger = require('../utils/logger');
+const { createCorrector } = require('../utils/liveCorrector');
 const {
   checkEntitlement,
   chargeSeconds,
@@ -249,10 +250,13 @@ function buildSetup(mode) {
  *
  * @param {Buffer|ArrayBuffer|string} data
  * @param {boolean} isBinary
- * @returns {'pass'|'drop'|'end'} end: يُرسَل `activityEnd` مكانَه
+ * @returns {'pass'|'drop'|'end'|'expect'} end: يُرسَل `activityEnd` مكانَه
  */
 function reciteFrame(data, isBinary) {
   if (isBinary) return 'pass';
+  // إطارُ المقطع المختار يخصّ الجسرَ ولا يُرفَع إلى Google. وقد يبلغ
+  // عشرين آيةً فلا يُقاس بالحجم: يُعرَف بأوّل حروفه.
+  if (String(data).startsWith('{"sh5e"')) return 'expect';
   const size = data && data.length;
   // ٥١٢ بايتاً تسعُ كلَّ إشارةٍ معروفةٍ ولا تسعُ قطعةَ صوت
   if (!(size > 0 && size < 512)) return 'pass';
@@ -741,6 +745,74 @@ function attachGeminiBridge(server, options = {}) {
     });
 
     /**
+     * مُقرئُ هذه الجلسة — يُنشَأ حين يُرسِل التطبيقُ المقطعَ المختار.
+     *
+     * ولا يكون في المحادثة: هي كلامٌ لا تسميع، ولا مقطعَ يُقابَل به.
+     */
+    let corrector = null;
+
+    /**
+     * ما سمعه النموذجُ من الطالب يُعرَض على المُقرئ قبل أن يُنسى.
+     *
+     * ولا يُفكَّك JSON إلا في التسميع ومع وجود مقطع: ردُّ المحادثة
+     * صوتٌ في قاعدة ٦٤ يأتي عشراتِ المرّات في الثانية، وتفكيكُه عبثٌ
+     * يُثقل الخادمَ بلا فائدة. وردُّ التسميع نصٌّ صغير.
+     */
+    function watch(data, isBinary) {
+      if (!corrector || isBinary) return;
+      if (!(data && data.length > 0 && data.length < 8192)) return;
+
+      let frame;
+      try {
+        frame = JSON.parse(String(data));
+      } catch (_) {
+        return;
+      }
+      /*
+       * **وللتفريغ قناتان لا واحدة**، وهذا ما أعطب التسميعَ من قبل:
+       * نموذجُ المحادثة يترجم ما يدخل في `inputTranscription`، وأمّا
+       * نموذجُ التفريغ فالتفريغُ **هو ردُّه** فيصل في
+       * `modelTurn.parts[].text`. فمن قرأ واحدةً وحدَها لم يسمع شيئاً.
+       *
+       * ولا تُجمعان لو جاءتا معاً: تُقرأ ترجمةُ الإدخال، وإلّا فالردّ
+       * — وإلّا حُسبت الكلمةُ مرّتين فصارت «زائدة» لا وجودَ لها.
+       */
+      const content = frame && frame.serverContent;
+      if (!content) return;
+
+      let text = content.inputTranscription && content.inputTranscription.text;
+      if (typeof text !== 'string' || text.length === 0) {
+        const parts = content.modelTurn && content.modelTurn.parts;
+        text = Array.isArray(parts)
+          ? parts.map((p) => (typeof p.text === 'string' ? p.text : '')).join('')
+          : '';
+      }
+      if (typeof text !== 'string' || text.length === 0) return;
+
+      let found;
+      try {
+        found = corrector.feed(text);
+      } catch (error) {
+        // كاشفُ الخطأ لا يُسقِط جلسةً: التسميعُ يمضي والنتيجةُ تُحسَب
+        // في آخره كما كانت تُحسَب قبل أن يوجد هذا الباب أصلاً
+        logger.error('live corrector failed', { error: scrub(error.message) });
+        corrector = null;
+        return;
+      }
+
+      for (const one of found) {
+        say(client, 'correct', {
+          kind: one.type,
+          index: one.index,
+          expected: one.expected,
+          said: one.said,
+          position: corrector.position,
+          total: corrector.total
+        });
+      }
+    }
+
+    /**
      * ما يأتي من Gemini يمضي إلى العميل **بنوع إطاره كما جاء**.
      *
      * ولا يُكتفى بـ`client.send(data)`: ما يصل من `ws` كائنُ Buffer ولو
@@ -753,6 +825,7 @@ function attachGeminiBridge(server, options = {}) {
       if (client.readyState === WebSocket.OPEN) {
         client.send(data, { binary: isBinary });
       }
+      watch(data, isBinary);
     });
 
     upstream.on('error', (error) => {
@@ -799,6 +872,22 @@ function attachGeminiBridge(server, options = {}) {
       if (mode === 'recite') {
         const what = reciteFrame(data, isBinary);
         if (what === 'drop') return;
+        if (what === 'expect') {
+          /*
+           * المقطعُ الذي اختاره الطالب، يُرسَل مرّةً عند البدء.
+           *
+           * وبه وحده يصير الجسرُ مُقرئاً: من لا يعرف ما ينبغي أن
+           * يُتلى لا يملك أن يقاطع. وهو يبقى هنا ولا يُرفَع إلى
+           * Google: الحكمُ حسابٌ قاطعٌ عندنا لا ظنُّ نموذج.
+           */
+          try {
+            const sent = JSON.parse(String(data));
+            corrector = sent.text ? createCorrector(String(sent.text)) : null;
+          } catch (_) {
+            corrector = null;
+          }
+          return;
+        }
         if (what === 'end') {
           upstream.send(JSON.stringify({ realtimeInput: { activityEnd: {} } }));
           return;

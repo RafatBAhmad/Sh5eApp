@@ -222,6 +222,13 @@ describe('حدُّ النشاط في التسميع', () => {
     )).toBe('drop');
   });
 
+  test('وإطارُ المقطع المختار يخصّ الجسرَ ولا يُرفَع', () => {
+    const big = JSON.stringify({ sh5e: 'expect', text: 'بسم '.repeat(300) });
+    // أطولُ من ٥١٢ بايتاً عمداً: يُعرَف بأوّله لا بحجمه
+    expect(big.length).toBeGreaterThan(512);
+    expect(bridge.reciteFrame(Buffer.from(big), false)).toBe('expect');
+  });
+
   test('وقطعةُ الصوت تمرّ بلا تفكيكِ JSON', () => {
     const chunk = Buffer.from(JSON.stringify({
       realtimeInput: { mediaChunks: [{ data: 'A'.repeat(4000) }] }
