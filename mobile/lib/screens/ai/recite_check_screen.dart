@@ -395,7 +395,11 @@ class _CorrectionCardState extends State<_CorrectionCard> {
                   size: 18, color: AppTheme.errorColor),
               const SizedBox(width: 6),
               Text(
-                correction.isMissed ? 'تركتَ كلمة' : 'ليست هكذا',
+                switch (correction.kind) {
+                  'elsewhere' => 'لستَ في المقطع الذي اخترت',
+                  'missed' => 'تركتَ كلمة',
+                  _ => 'ليست هكذا',
+                },
                 style: TextStyle(
                     color: AppTheme.errorColor,
                     fontWeight: FontWeight.bold,
@@ -404,6 +408,14 @@ class _CorrectionCardState extends State<_CorrectionCard> {
             ],
           ),
           const SizedBox(height: 10),
+          if (correction.kind == 'elsewhere')
+            Align(
+              alignment: Alignment.center,
+              child: Text(
+                'المنتظَرُ هنا:',
+                style: TextStyle(fontSize: 13, color: Colors.grey[700]),
+              ),
+            ),
           Align(
             alignment: Alignment.center,
             child: Text(
@@ -519,6 +531,27 @@ class _SessionStrip extends StatelessWidget {
           // عطبان مختلفان وعلاجاهما مختلفان. فإن تحرّك المقياسُ فالصوتُ
           // يخرج، والخللُ فيما بعده.
           _LevelBar(levels: session.levels),
+          const SizedBox(height: 8),
+          // أيتابع المُقرئ؟ — ولا يُترَك هذا يُستنتَج من صمت: من لم
+          // يُقاطَع لا يدري أسلِمَت تلاوتُه أم أنّ المُقرئ لا يسمع
+          Row(
+            children: [
+              Icon(
+                session.watching > 0 ? Icons.visibility : Icons.visibility_off,
+                size: 14,
+                color: Colors.grey[600],
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  session.watching > 0
+                      ? 'المُقرئ يتابعك (${session.watching} كلمة)'
+                      : 'المُقرئ لا يتابع — تُقابَل تلاوتُك في النهاية',
+                  style: TextStyle(fontSize: 11.5, color: Colors.grey[600]),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 8),
           Text(
             session.heard.isEmpty ? '…' : session.heard,

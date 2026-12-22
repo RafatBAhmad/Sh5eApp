@@ -37,6 +37,26 @@ const LOOK_AHEAD = 3;
 const CONFIRM_AFTER = 1;
 
 /**
+ * متى يُقال «لستَ في المقطع الذي اخترت»؟
+ *
+ * **وكان يُسكَت عن هذا عمداً** لئلّا يُقاطَع من بدأ من وسط المقطع،
+ * فكانت النتيجةُ أنّ رأفتَ اختار الفاتحةَ وتلا الإخلاصَ فلم يُقاطَع
+ * البتّة، ورأى «درجتُك ٢٣٫٥» في آخر التلاوة. والسكوتُ هنا ليس رحمة.
+ *
+ * **ولا يُعَدُّ التوالي**: جُرِّب فلم يكفِ. فالمقابلةُ تتسامح في حرفٍ
+ * من الكلمة الطويلة (`sameWord`) — و«الصمد» تُقابل «الحمد» بحرف —
+ * فكلماتُ سورةٍ أخرى تقع كلَّ حينٍ في موضعٍ من المقطع فيُصفَّر العدّ،
+ * ولا تبلغ أربعاً متوالياتٍ أبداً.
+ *
+ * فالمقياسُ **كثافةُ الإصابة في نافذة**: من ثماني كلماتٍ متتاليةٍ
+ * أقلُّ من ثلاثٍ وقعت في موضعها — فهو في وادٍ آخر. والقفزُ البعيد
+ * نفسُه (`resync`) لا يُعَدُّ إصابةً: مرّةً هو بدايةٌ من الوسط،
+ * وتكراراً هو تخبّط.
+ */
+const STRAY_WINDOW = 8;
+const CLEAN_MIN = 3;
+
+/**
  * يُنشَأ لكلّ جلسة تسميع: يحفظ المطلوبَ وموضعَ الطالب منه.
  *
  * @param {string} expectedText نصُّ المقطع الذي اختاره الطالب
@@ -58,6 +78,26 @@ function createCorrector(expectedText) {
   let tail = '';
   /** ما قيل في الخطأ مرّةً لا يُقال ثانية */
   const reported = new Set();
+  /** آخرُ ما مضى من الكلمات: ١ لما وقع في موضعه و٠ لما تاه */
+  const recent = [];
+  /** أقيل له «لستَ في المقطع» ولم يَعُدْ بعد؟ */
+  let strayTold = false;
+
+  /** تُسجَّل الكلمةُ في النافذة، ويُقال إن حان القول */
+  function mark(clean) {
+    recent.push(clean ? 1 : 0);
+    if (recent.length > STRAY_WINDOW) recent.shift();
+    if (recent.length < STRAY_WINDOW) return false;
+    const hits = recent.reduce((a, b) => a + b, 0);
+    if (hits >= CLEAN_MIN) {
+      // عاد إلى المقطع: يُفتَح البابُ لقولٍ ثانٍ إن تاه مرّةً أخرى
+      strayTold = false;
+      return false;
+    }
+    if (strayTold) return false;
+    strayTold = true;
+    return true;
+  }
 
   /** هل انتهى المطلوب؟ */
   const done = () => at >= want.length;
@@ -78,6 +118,7 @@ function createCorrector(expectedText) {
       if (sameWord(g.key, want[at].key)) {
         heard.shift();
         at += 1;
+        mark(true);
         continue;
       }
 
@@ -105,6 +146,7 @@ function createCorrector(expectedText) {
         }
         heard.shift();
         at += skip + 1;
+        mark(true);
         continue;
       }
 
@@ -143,6 +185,12 @@ function createCorrector(expectedText) {
       if (resync >= 0) {
         heard.shift();
         at = resync + 1;
+        if (mark(false)) {
+          found.push({
+            type: 'elsewhere', index: at, expected: want[at] ? want[at].raw : '',
+            said: g.raw
+          });
+        }
         continue;
       }
 
@@ -161,12 +209,22 @@ function createCorrector(expectedText) {
         }
         heard.shift();
         at += 1;
+        mark(false);
         continue;
       }
 
       // ٣د) ولا شيءَ من ذلك: كلمةٌ لا يُعرَف موضعُها ولا ما أُريد بها.
-      //     تُطرَح ولا يُحرَّك الموضع، ولا يُقال للطالب شيء — الحكمُ
-      //     بالظنّ على كتاب الله أسوأُ من السكوت.
+      //     تُطرَح بلا حكمٍ عليها بعينها — الحكمُ بالظنّ على كتاب الله
+      //     أسوأُ من السكوت. **ولكنّ تواليَها يُقال**: أربعٌ لا يقع
+      //     منها شيءٌ في المقطع معناها أنه يتلو غيرَه.
+      if (mark(false)) {
+        found.push({
+          type: 'elsewhere',
+          index: at,
+          expected: want[at].raw,
+          said: g.raw
+        });
+      }
       heard.shift();
     }
 
@@ -245,4 +303,6 @@ function createCorrector(expectedText) {
   };
 }
 
-module.exports = { createCorrector, LOOK_AHEAD, CONFIRM_AFTER };
+module.exports = {
+  createCorrector, LOOK_AHEAD, CONFIRM_AFTER, STRAY_WINDOW, CLEAN_MIN
+};

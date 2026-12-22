@@ -250,13 +250,16 @@ function buildSetup(mode) {
  *
  * @param {Buffer|ArrayBuffer|string} data
  * @param {boolean} isBinary
- * @returns {'pass'|'drop'|'end'|'expect'} end: يُرسَل `activityEnd` مكانَه
+ * @returns {'pass'|'drop'|'end'|'expect'|'segment'}
  */
 function reciteFrame(data, isBinary) {
   if (isBinary) return 'pass';
   // إطارُ المقطع المختار يخصّ الجسرَ ولا يُرفَع إلى Google. وقد يبلغ
   // عشرين آيةً فلا يُقاس بالحجم: يُعرَف بأوّل حروفه.
-  if (String(data).startsWith('{"sh5e"')) return 'expect';
+  const head = String(data).slice(0, 32);
+  if (head.startsWith('{"sh5e"')) {
+    return head.includes('"segment"') ? 'segment' : 'expect';
+  }
   const size = data && data.length;
   // ٥١٢ بايتاً تسعُ كلَّ إشارةٍ معروفةٍ ولا تسعُ قطعةَ صوت
   if (!(size > 0 && size < 512)) return 'pass';
@@ -872,6 +875,27 @@ function attachGeminiBridge(server, options = {}) {
       if (mode === 'recite') {
         const what = reciteFrame(data, isBinary);
         if (what === 'drop') return;
+        if (what === 'segment') {
+          /*
+           * **وقفةُ الطالب تُنهي دوراً وتبدأ آخر.**
+           *
+           * ولولا هذا لَما وصل من التفريغ حرفٌ قبل «انتهيتُ»: نموذجُ
+           * التفريغ يُخرج ما عنده عند انتهاء الدور لا في أثنائه،
+           * والكشفُ التلقائيُّ معطَّلٌ هنا، فكانت التلاوةُ كلُّها
+           * دوراً واحداً — فيرى الطالبُ «…» في شريط «أسمعك» حتى
+           * ينتهي، **ولا يملك المُقرئُ أن يقاطع لأنه لا يسمع شيئاً
+           * بعد.**
+           *
+           * والتطبيقُ هو الذي يقيس الوقفة (RMS عنده أصلاً)، والجسرُ
+           * يترجمها إلى حدَّي دور. وهما يُرسَلان متتابعين بلا فاصلٍ
+           * لئلّا يقع صوتٌ خارج دور.
+           */
+          upstream.send(JSON.stringify({ realtimeInput: { activityEnd: {} } }));
+          upstream.send(JSON.stringify({
+            realtimeInput: { activityStart: {} }
+          }));
+          return;
+        }
         if (what === 'expect') {
           /*
            * المقطعُ الذي اختاره الطالب، يُرسَل مرّةً عند البدء.
@@ -886,6 +910,10 @@ function attachGeminiBridge(server, options = {}) {
           } catch (_) {
             corrector = null;
           }
+          // ويُقال للتطبيق إنّ المقطعَ وصل: من رأى «المُقرئ يتابعك»
+          // عرف أنه يُسمَع، ومن لم يرَها عرف أنّ العطلَ قبل التلاوة
+          // لا فيها — ولا يُترَك هذا يُستنتَج من صمت.
+          say(client, 'watching', { words: corrector ? corrector.total : 0 });
           return;
         }
         if (what === 'end') {

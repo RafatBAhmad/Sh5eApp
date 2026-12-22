@@ -1,6 +1,7 @@
 const { createCorrector } = require('../src/utils/liveCorrector');
 
 const FATIHA = 'بسم الله الرحمن الرحيم الحمد لله رب العالمين الرحمن الرحيم';
+const FIVE = `${FATIHA} مالك يوم الدين إياك نعبد وإياك نستعين`;
 
 describe('المُقرئ الذي يقاطع', () => {
   test('التلاوةُ الصحيحةُ لا يُقاطَع صاحبُها', () => {
@@ -84,6 +85,35 @@ describe('المُقرئ الذي يقاطع', () => {
     // قفزٌ فوق ستّ كلماتٍ: ليس تركاً وإنما بدايةٌ من موضعٍ آخر
     const found = c.feed('العالمين الرحمن الرحيم ');
     expect(found).toEqual([]);
+  });
+
+  // **وهذا ما جرى لرأفت**: اختار الفاتحة وتلا الإخلاص فلم يُقاطَع
+  // البتّة، ورأى «٢٣٫٥» في آخر التلاوة.
+  test('ومن تلا سورةً غيرَ التي اختار قيل له: لستَ في المقطع', () => {
+    const c = createCorrector(FIVE);
+    const found = c.feed(
+      'بسم الله الرحمن الرحيم قل هو الله أحد الله الصمد لم يلد ولم يولد '
+    );
+    const stray = found.filter((f) => f.type === 'elsewhere');
+    expect(stray).toHaveLength(1);
+    expect(stray[0].expected).toBeTruthy();
+  });
+
+  test('والتواليَ وحدَه لا يكفي: «الصمد» تُقابل «الحمد» بحرف', () => {
+    // فلو كان المقياسُ أربعاً متوالياتٍ لَما قيل شيءٌ أبداً — والمقياسُ
+    // كثافةُ الإصابة في ثماني كلمات
+    const c = createCorrector(FIVE);
+    expect(c.feed('قل هو الله أحد الله الصمد لم يلد ولم يولد '))
+      .not.toEqual([]);
+  });
+
+  test('ولا يُقال مرّتين حتى يعود إلى المقطع ثم يتيه', () => {
+    const c = createCorrector(FIVE);
+    const first = c.feed('قل هو الله أحد الله الصمد لم يلد ولم يولد ');
+    expect(first.filter((f) => f.type === 'elsewhere')).toHaveLength(1);
+    // تيهٌ متّصلٌ لا يُقال فيه شيءٌ ثانٍ
+    const more = c.feed('ولم يكن له كفوا أحد ');
+    expect(more.filter((f) => f.type === 'elsewhere')).toHaveLength(0);
   });
 
   test('ونصٌّ فارغٌ لا يكسر شيئاً', () => {
