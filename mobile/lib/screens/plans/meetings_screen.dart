@@ -763,7 +763,7 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
       onRefresh: _load,
       child: ListView.separated(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+        padding: padSafeBottom(context, const EdgeInsets.fromLTRB(12, 12, 12, 24)),
         itemCount: report.meetings.length + 1,
         // مسافةٌ بين البطاقات كما طُلب — تُقرأ كلُّ بطاقةٍ وحدها
         separatorBuilder: (_, __) => const SizedBox(height: 10),

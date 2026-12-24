@@ -79,7 +79,7 @@ class _ReadAlongScreenState extends State<ReadAlongScreen> {
         onRefresh: context.read<AiProvider>().fetchRecite,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+          padding: padSafeBottom(context, const EdgeInsets.fromLTRB(16, 16, 16, 28)),
           children: [
             const ReciteStreakCard(),
             const SizedBox(height: 18),

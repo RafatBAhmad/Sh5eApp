@@ -78,7 +78,7 @@ class _DhikrCategoriesScreenState extends State<DhikrCategoriesScreen> {
             onRefresh: provider.refresh,
             child: GridView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(14),
+              padding: padSafeBottom(context, const EdgeInsets.all(14)),
               gridDelegate:
                   const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,

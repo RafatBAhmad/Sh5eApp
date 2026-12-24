@@ -328,7 +328,7 @@ class _BookRecitationScreenState extends State<BookRecitationScreen> {
       body: _loadingMembers
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
+              padding: padSafeBottom(context, const EdgeInsets.all(16)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
