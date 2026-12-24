@@ -184,6 +184,9 @@ class LiveSession with ChangeNotifier {
   /// آخرُ خطأٍ قاطَع به الجسرُ الطالبَ، أو `null` إن لم يكن.
   LiveCorrection? _correction;
 
+  /// أأخذ الجسرُ المقطعَ وصار يتابع؟ — و٠ إن لم يكن
+  int _watching = 0;
+
   DateTime? _startedAt;
   final StringBuffer _heard = StringBuffer();
   final StringBuffer _said = StringBuffer();
@@ -203,6 +206,9 @@ class LiveSession with ChangeNotifier {
 
   /// الخطأُ الذي يُقاطَع به الآن — تمحوه الشاشةُ بـ[clearCorrection].
   LiveCorrection? get correction => _correction;
+
+  /// كم كلمةً يتابعها المُقرئ؟ — و٠ إن لم يكن يتابع
+  int get watching => _watching;
 
   /// تُمحى المقاطعةُ بعد أن يراها الطالب ويُتمّ.
   void clearCorrection() {
@@ -304,6 +310,10 @@ class LiveSession with ChangeNotifier {
     _heardAnything = false;
     _deniedCode = null;
     _correction = null;
+    _watching = 0;
+    _voiceAt = null;
+    _voiceSinceCut = false;
+    _cutAt = DateTime.now();
     _closed = false;
     _heard.clear();
     _said.clear();
@@ -442,6 +452,10 @@ class LiveSession with ChangeNotifier {
         // الجسرُ وصل إلى Gemini وأرسل الإعداد — ننتظر إقراره.
         // والمقطعُ يُرسَل الآن: قبل هذا لا قناةَ يمضي فيها.
         _sendExpected();
+        break;
+      case 'watching':
+        _watching = msg['words'] is int ? msg['words'] as int : 0;
+        notifyListeners();
         break;
       case 'correct':
         // **ولا تُزاحم مقاطعةٌ مقاطعة**: من رأى الأولى لم يُتمّها بعد،
@@ -655,6 +669,49 @@ class LiveSession with ChangeNotifier {
     _setPhase(LivePhase.listening);
   }
 
+  /// آخرُ لحظةٍ سُمع فيها صوتٌ فوق عتبة الكلام
+  DateTime? _voiceAt;
+
+  /// أوصل صوتٌ منذ آخر حدِّ دور؟ — لا تُقطَع دورٌ فارغ
+  bool _voiceSinceCut = false;
+
+  /// متى قُطع الدورُ آخرَ مرّة؟
+  DateTime _cutAt = DateTime.now();
+
+  /// عتبةُ الكلام من جذر متوسّط المربّعات — ما دونها صمتٌ أو ضجيج
+  static const double _voiceRms = 0.02;
+
+  /// وقفةٌ بهذا الطول تُعَدُّ انتهاءَ عبارة
+  static const Duration _pause = Duration(milliseconds: 700);
+
+  /// وكلامٌ متّصلٌ بهذا الطول يُقطَع ولو لم يقف صاحبُه
+  static const Duration _maxTurn = Duration(seconds: 12);
+
+  /// **التفريغُ لا يصل إلّا في آخر الدور**، والدورُ هنا بيدنا.
+  ///
+  /// فلو تُركت التلاوةُ دوراً واحداً لَما وصل حرفٌ قبل «انتهيتُ»: يرى
+  /// الطالبُ «…» في شريط «أسمعك» طولَ تلاوته، ولا يملك المُقرئُ أن
+  /// يقاطع لأنه لا يسمع شيئاً بعد. وهذا ما وقع فعلاً.
+  ///
+  /// فيُقطَع الدورُ عند وقفة الطالب — وهي موضعُ المقاطعة الطبيعيّ:
+  /// المُقرئ يُصحّح عند رأس الآية لا في وسط الكلمة. ويُقطَع كذلك إن
+  /// طال الوصلُ، لئلّا يتلوَ صفحةً كاملةً بلا تصحيح.
+  void _cutTurnIfPaused() {
+    if (mode != LiveMode.recite || _closed) return;
+    final now = DateTime.now();
+    final voiceAt = _voiceAt;
+
+    final paused = _voiceSinceCut &&
+        voiceAt != null &&
+        now.difference(voiceAt) >= _pause;
+    final long = _voiceSinceCut && now.difference(_cutAt) >= _maxTurn;
+    if (!paused && !long) return;
+
+    _voiceSinceCut = false;
+    _cutAt = now;
+    _send({'sh5e': 'segment'});
+  }
+
   void _onMicChunk(Uint8List chunk) {
     if (_closed) return;
     _measure(chunk);
@@ -681,6 +738,9 @@ class LiveSession with ChangeNotifier {
         ]
       }
     });
+
+    // وبعد الصوت لا قبلَه: حدُّ الدور يقع خلف ما سُمع، لا أمامه
+    _cutTurnIfPaused();
   }
 
   /// جذرُ متوسّط المربّعات — علوُّ الصوت في هذه القطعة، مُعايَراً إلى ٠..١.
@@ -700,6 +760,11 @@ class LiveSession with ChangeNotifier {
       counted++;
     }
     final rms = math.sqrt(sum / counted);
+    // به يُعرَف الكلامُ من الصمت، فتُقطَع الأدوارُ عند الوقفات
+    if (rms >= _voiceRms) {
+      _voiceAt = DateTime.now();
+      _voiceSinceCut = true;
+    }
     // جذرٌ آخرُ يرفع الهمسَ إلى ما يُرى: السمعُ لوغاريتميّ والعينُ ليست
     final level = math.min(1.0, math.sqrt(rms) * 1.6);
 

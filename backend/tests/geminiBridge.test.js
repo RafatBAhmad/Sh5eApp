@@ -229,6 +229,14 @@ describe('حدُّ النشاط في التسميع', () => {
     expect(bridge.reciteFrame(Buffer.from(big), false)).toBe('expect');
   });
 
+  test('ووقفةُ الطالب إطارٌ يخصّ الجسرَ أيضاً', () => {
+    // بها يُقطَع الدورُ فيصل التفريغُ أوّلاً بأوّل — ولولاه لم يصل
+    // حرفٌ قبل «انتهيتُ» فلا يملك المُقرئُ أن يقاطع
+    expect(bridge.reciteFrame(
+      Buffer.from(JSON.stringify({ sh5e: 'segment' })), false
+    )).toBe('segment');
+  });
+
   test('وقطعةُ الصوت تمرّ بلا تفكيكِ JSON', () => {
     const chunk = Buffer.from(JSON.stringify({
       realtimeInput: { mediaChunks: [{ data: 'A'.repeat(4000) }] }
