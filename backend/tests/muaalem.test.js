@@ -261,3 +261,28 @@ describe('سببُ تعذّر الوصول', () => {
     expect(muaalem.reasonOf(new Error('x'))).toContain('تعذّر الوصول');
   });
 });
+
+describe('تقريرُ الأسماء حين لا يُعرَف العنوان', () => {
+  const muaalem = require('../src/services/muaalemService');
+
+  // رسالةُ «لا يُعرَف» وحدَها لا تفرّق بين اسمٍ خاطئٍ وخدمةٍ ساقطة،
+  // والثانيةُ أكثرُ وقوعاً: لا سجلَّ في Railway لخدمةٍ لا تعمل.
+  test('يقول إنّ الاسمَ لا سجلَّ له', async () => {
+    const was = process.env.MUAALEM_URL;
+    process.env.MUAALEM_URL = 'http://no-such-service.railway.internal:8001';
+    const report = await muaalem.diagnose();
+    expect(report.host).toBe('no-such-service.railway.internal');
+    expect(report.aaaa).toEqual([]);
+    expect(report.error).toBeTruthy();
+    process.env.MUAALEM_URL = was;
+  });
+
+  test('ولا يُسأل شيءٌ إن لم يُضبَط العنوان', async () => {
+    const was = process.env.MUAALEM_URL;
+    delete process.env.MUAALEM_URL;
+    const report = await muaalem.diagnose();
+    expect(report.host).toBe('');
+    expect(report.error).toBe('');
+    if (was !== undefined) process.env.MUAALEM_URL = was;
+  });
+});

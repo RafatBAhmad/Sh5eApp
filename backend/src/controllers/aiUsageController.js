@@ -185,14 +185,38 @@ exports.checkTajweedService = async (req, res) => {
       }
     });
   } catch (error) {
+    const code = muaalem.codeOf(error);
+    /*
+     * **ويُسأل نظامُ الأسماء حين لا يُعرَف الاسم.**
+     *
+     * «العنوانُ لا يُعرَف» وحدَها تُجلس صاحبَ الخادم أمام احتمالاتٍ لا
+     * يفرّق بينها: أخطأ في الاسم؟ أم الشبكةُ الداخليةُ مغلقة؟ أم
+     * **الخدمةُ ساقطةٌ فلا سجلَّ لها أصلاً** — وهذا أكثرُها وقوعاً،
+     * إذ لا يُسجَّل في Railway اسمُ خدمةٍ ليس لها نشرٌ يعمل.
+     */
+    let dns = null;
+    if (code === 'ENOTFOUND') {
+      try {
+        dns = await muaalem.diagnose();
+      } catch (_) {
+        dns = null;
+      }
+    }
+
+    const tail = dns && dns.error
+      ? ` — ${dns.error}. وأكثرُ ما يكون ذلك من خدمةٍ لا تعمل الآن: `
+        + `راجِعْ نشرَ الخدمة، لا العنوانَ وحدَه`
+      : '';
+
     return res.json({
       success: true,
       data: {
         configured: true,
         ok: false,
         ms: Date.now() - started,
-        code: muaalem.codeOf(error),
-        message: muaalem.reasonOf(error)
+        code,
+        dns,
+        message: `${muaalem.reasonOf(error)}${tail}`
       }
     });
   }

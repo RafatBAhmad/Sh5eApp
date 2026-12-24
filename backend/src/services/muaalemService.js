@@ -326,20 +326,78 @@ async function ping() {
   if (!configured()) throw new MuaalemUnavailable('العنوان غير مضبوط');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
+  const url = `${BASE()}/docs`;
+  const options = { method: 'GET', signal: controller.signal };
   try {
-    const res = await fetch(`${BASE()}/docs`, {
-      method: 'GET',
-      signal: controller.signal
-    });
+    let res;
+    try {
+      res = await fetch(url, options);
+    } catch (error) {
+      // **والفحصُ يسلك طريقَ التحليل نفسَه**: كان ينقر بـ`fetch` مجرّدةً
+      // بلا مخرج IPv6، فيقول «لا يُعرَف» وقد يكون التحليلُ يعمل — فيُرسَل
+      // صاحبُ الخادم يبحث عن عطلٍ ليس حيث يبحث.
+      if (codeOf(error) !== 'ENOTFOUND') throw error;
+      const sixth = await asIpv6(url);
+      if (!sixth) throw error;
+      res = await fetch(sixth, options);
+    }
     return { ok: res.ok, status: res.status };
   } finally {
     clearTimeout(timer);
   }
 }
 
+/**
+ * لِمَ لا يُعرَف الاسم؟ — تقريرٌ يُقرأ في لوحة المطوّر.
+ *
+ * ورسالةُ «العنوانُ لا يُعرَف» وحدَها تُجلس صاحبَ الخادم أمام أربعة
+ * احتمالاتٍ لا يملك أن يفرّق بينها: أخطأ في الاسم؟ أم الشبكةُ
+ * الداخليةُ غيرُ مفتوحة؟ أم الخدمةُ ساقطةٌ فلا سجلَّ لها؟ فيُسأل
+ * نظامُ الأسماء نفسُه ويُقال ما قال.
+ *
+ * **وسقوطُ الخدمة يُشبه خطأَ الاسم**: الاسمُ الداخليُّ في Railway لا
+ * سجلَّ له إن لم يكن للخدمة نشرٌ يعمل، فيكون الجوابُ ENOTFOUND وليس
+ * في العنوان خطأ.
+ */
+async function diagnose() {
+  const report = { host: '', aaaa: [], a: [], lookup: '', error: '' };
+  if (!configured()) return report;
+  try {
+    report.host = new URL(BASE()).hostname;
+  } catch (_) {
+    report.error = 'العنوانُ ليس عنواناً صالحاً';
+    return report;
+  }
+
+  const ask = async (fn) => {
+    try {
+      return await fn();
+    } catch (error) {
+      return error.code || error.message || 'failed';
+    }
+  };
+
+  const six = await ask(() => dns.resolve6(report.host));
+  const four = await ask(() => dns.resolve4(report.host));
+  const found = await ask(() => dns.lookup(report.host, { all: true, verbatim: true }));
+
+  report.aaaa = Array.isArray(six) ? six : [];
+  report.a = Array.isArray(four) ? four : [];
+  report.lookup = Array.isArray(found)
+    ? found.map((one) => one.address).join('، ')
+    : String(found);
+  if (!report.aaaa.length && !report.a.length) {
+    report.error = `لا سجلَّ لهذا الاسم (AAAA: ${
+      Array.isArray(six) ? 'فارغ' : six
+    })`;
+  }
+  return report;
+}
+
 module.exports = {
   correctRecitation,
   ping,
+  diagnose,
   reasonOf,
   codeOf,
   configured,
