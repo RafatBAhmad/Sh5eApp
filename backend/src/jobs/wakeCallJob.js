@@ -2,6 +2,7 @@ const WakeCall = require('../models/WakeCall');
 const User = require('../models/User');
 const logger = require('../utils/logger');
 const { placeWakeCall, isConfigured } = require('../services/voiceCall');
+const { localMinutesOfPrayer } = require('../services/prayerTimes');
 
 /**
  * دورةُ منبّه الصلاة: تُطلِق المنبّهات في مواعيدها، وتُلحّ حتى يُجاب.
@@ -50,17 +51,37 @@ function localNow(now, utcOffsetMinutes = 0) {
  */
 async function startDueAlarms(now = new Date(), windowMinutes = 2) {
   const alarms = await WakeCall.find({ isActive: true })
-    .select('user phoneNumber prayer time utcOffsetMinutes days retryMinutes retryEveryMinutes current')
+    .select('user phoneNumber prayer mode time location method madhab offsetMinutes utcOffsetMinutes days retryMinutes retryEveryMinutes current')
     .lean();
 
   let started = 0;
   for (const alarm of alarms) {
-    const at = minutesOf(alarm.time);
-    if (at == null) continue;
-
     const local = localNow(now, alarm.utcOffsetMinutes || 0);
+
     // القاعدةُ في النموذج لا هنا — «الفارغة تعني كل يوم» تُكتب مرّةً
     if (!WakeCall.runsOn(alarm.days, local.day)) continue;
+
+    /**
+     * ووقتُ الصلاة يُحسب **ليوم صاحبه** في كل دورة، لا يُخزَّن.
+     *
+     * ولمَ لا يُخزَّن؟ لأنّ الخزنَ يحتاج من يُجدّده كلَّ ليلةٍ لكل منبّه،
+     * ويوماً يتعطّل فيرنّ المنبّهُ على وقت أمس. والحسابُ أرخصُ من ذلك
+     * كلِّه: حسابٌ فلكيٌّ لمنبّهٍ واحدٍ في دورةٍ تجري كل دقيقة.
+     */
+    const at = WakeCall.canCompute(alarm)
+      ? localMinutesOfPrayer({
+        prayer: alarm.prayer,
+        latitude: alarm.location.latitude,
+        longitude: alarm.location.longitude,
+        localDate: local.date,
+        utcOffsetMinutes: alarm.utcOffsetMinutes || 0,
+        method: alarm.method,
+        madhab: alarm.madhab,
+        offsetMinutes: alarm.offsetMinutes || 0
+      })
+      : minutesOf(alarm.time);
+    // لا وقتَ له: ساعةٌ غيرُ صالحة، أو فجرٌ لا يطلع في عرضٍ عالٍ
+    if (at == null) continue;
 
     // داخل النافذة؟ ولا تُطلَق قبل وقتها
     const late = local.minutes - at;

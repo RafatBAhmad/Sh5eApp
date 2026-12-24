@@ -101,7 +101,7 @@ function verifyTwilioSignature(req) {
  * نصٌّ عربيٌّ يُنطَق، ثم يُطلَب ضغطُ مفتاح: الردُّ وحده قد يقع والنائم
  * نائم — يمدّ يده فيردّ ثم يعود. وضغطُ المفتاح فعلٌ يحتاج يقظة.
  */
-function wakeTwiml({ prayer = 'fajr', name = '' } = {}) {
+function wakeTwiml({ prayer = 'fajr', name = '', label = '' } = {}) {
   const labels = {
     fajr: 'الفجر',
     dhuhr: 'الظهر',
@@ -112,9 +112,14 @@ function wakeTwiml({ prayer = 'fajr', name = '' } = {}) {
   };
   const prayerLabel = labels[prayer] ?? '';
   const greeting = name ? `يا ${name}` : '';
+  // واسمُ المنبّه يُقال إن كان له اسم: «هذا تذكيرُك» لا تُعرَف منها حاجةٌ
+  // قام لها من نومه — و«موعدُ الدواء» يُعرَف
+  const named = String(label || '').trim();
   const line = prayerLabel
     ? `السلام عليكم ${greeting}. حانَ وقتُ صلاة ${prayerLabel}.`
-    : `السلام عليكم ${greeting}. هذا تذكيرُك.`;
+    : (named
+      ? `السلام عليكم ${greeting}. ${named}.`
+      : `السلام عليكم ${greeting}. هذا تذكيرُك.`);
 
   // XML يُبنى بيدٍ لا بمكتبة: قِصَرُه لا يستحقّ تبعيةً، ولكنّ ما يدخله
   // من اسمٍ يجب أن يُهرَّب — اسمٌ فيه `&` يكسر المستند كلَّه

@@ -253,16 +253,48 @@ router.patch(
 // منبّهاته ويُطفئها — ولا يُحبَس عنها لأنه لم يدفع
 router.get('/wake-calls', wakeCalls.list);
 
+// المدنُ والطرائق — قبل `/:id` فلا يُقرأ «options» معرّفاً
+router.get('/wake-calls/options', wakeCalls.options);
+
+/**
+ * قواعدُ الحساب التلقائي — تُكتب مرّةً وتُستعمل في الإنشاء والتعديل.
+ *
+ * والساعةُ مطلوبةٌ في وجه `fixed` وحده: منبّهُ الصلاة لا ساعةَ له
+ * تُكتب، فلو طُلبت لَلزم التطبيقَ أن يخترع ساعةً وهميّةً يُرسلها.
+ */
+const prayerModeRules = [
+  body('mode').optional().isIn(WakeCall.MODES)
+    .withMessage('وجه المنبّه غير معروف'),
+  body('label').optional().isLength({ max: 40 })
+    .withMessage('اسم المنبّه لا يزيد على ٤٠ حرفاً'),
+  body('latitude').optional({ nullable: true }).isFloat({ min: -90, max: 90 })
+    .withMessage('خطّ العرض غير صحيح'),
+  body('longitude').optional({ nullable: true })
+    .isFloat({ min: -180, max: 180 })
+    .withMessage('خطّ الطول غير صحيح'),
+  body('cityLabel').optional().isLength({ max: 60 })
+    .withMessage('اسم المدينة طويل'),
+  body('method').optional().isString().withMessage('طريقة الحساب غير معروفة'),
+  body('madhab').optional().isIn(['shafi', 'hanafi'])
+    .withMessage('المذهب غير معروف'),
+  // ساعتان قبل الأذان أو بعده — وما زاد فليس منبّهَ تلك الصلاة
+  body('offsetMinutes').optional().isInt({ min: -120, max: 120 })
+    .withMessage('الإزاحة من -١٢٠ إلى ١٢٠ دقيقة')
+];
+
 router.post(
   '/wake-calls',
   requireAiAccess,
   [
     body('phoneNumber').matches(/^\+[1-9]\d{6,14}$/)
       .withMessage('الرقم بصيغة دولية تبدأ بـ+'),
-    body('time').matches(/^([01]?\d|2[0-3]):[0-5]\d$/)
+    body('time')
+      .if(body('mode').not().equals('prayer'))
+      .matches(/^([01]?\d|2[0-3]):[0-5]\d$/)
       .withMessage('الوقت بصيغة HH:MM'),
     body('prayer').optional().isIn(WakeCall.PRAYERS)
       .withMessage('الصلاة غير معروفة'),
+    ...prayerModeRules,
     body('days').optional().isArray().withMessage('الأيام قائمة'),
     body('utcOffsetMinutes').optional().isInt({ min: -840, max: 840 })
       .withMessage('فارق التوقيت غير صحيح'),
@@ -276,7 +308,19 @@ router.post(
   wakeCalls.create
 );
 
-router.patch('/wake-calls/:id', idRule, validate, wakeCalls.update);
+router.patch(
+  '/wake-calls/:id',
+  idRule,
+  [
+    body('time').optional().matches(/^([01]?\d|2[0-3]):[0-5]\d$/)
+      .withMessage('الوقت بصيغة HH:MM'),
+    body('prayer').optional().isIn(WakeCall.PRAYERS)
+      .withMessage('الصلاة غير معروفة'),
+    ...prayerModeRules
+  ],
+  validate,
+  wakeCalls.update
+);
 router.post('/wake-calls/:id/awake', idRule, validate, wakeCalls.markAwake);
 router.delete('/wake-calls/:id', idRule, validate, wakeCalls.remove);
 
