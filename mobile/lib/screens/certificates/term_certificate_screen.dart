@@ -117,7 +117,7 @@ class _TermCertificateScreenState extends State<TermCertificateScreen> {
     final stamp = ImageHelper.decode('${institute['logo'] ?? ''}');
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: padSafeBottom(context, const EdgeInsets.all(16)),
       children: [
         Card(
           child: Padding(

@@ -139,7 +139,7 @@ class _StudentLogScreenState extends State<StudentLogScreen> {
                         : RefreshIndicator(
                             onRefresh: _load,
                             child: ListView(
-                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                              padding: padSafeBottom(context, const EdgeInsets.fromLTRB(12, 8, 12, 24)),
                               children: [
                                 ..._days.map(_dayCard),
                                 if (_recitations.isNotEmpty) ...[

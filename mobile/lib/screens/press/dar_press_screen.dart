@@ -51,7 +51,7 @@ class _DarPressScreenState extends State<DarPressScreen> {
         child: p.isLoading && press == null
             ? const Center(child: CircularProgressIndicator())
             : ListView(
-                padding: const EdgeInsets.all(20),
+                padding: padSafeBottom(context, const EdgeInsets.all(20)),
                 children: [
                   if (press != null) ...[
                     Card(

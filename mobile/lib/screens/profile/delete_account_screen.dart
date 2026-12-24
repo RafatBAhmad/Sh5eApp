@@ -146,7 +146,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
     final affected = _preview!['affectedMembers'] ?? 0;
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: padSafeBottom(context, const EdgeInsets.all(16)),
       children: [
         // ===== تحذير رئيسي =====
         Container(

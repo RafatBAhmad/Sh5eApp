@@ -110,7 +110,7 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
         child: RefreshIndicator(
           onRefresh: () => context.read<AuthProvider>().loadProfiles(),
           child: ListView(
-            padding: const EdgeInsets.all(12),
+            padding: padSafeBottom(context, const EdgeInsets.all(12)),
             children: [
               // سِيق إلى هنا بعد الدخول لأنّ الحساب فيه أكثر من ملفّ —
               // فيُقال له لِمَ هو هنا، وإلّا ظنّها شاشةً أخطأ بابَها
