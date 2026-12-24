@@ -289,12 +289,56 @@ class AiProvider with ChangeNotifier {
     }
   }
 
+  /// مُدُنُ الحساب وطرائقُه — تُجلَب مرّةً وتُحفَظ في الذاكرة.
+  ///
+  /// **ومن الخادم لا من التطبيق**، كجدول القرّاء: مدينةٌ تُزاد وإحداثيٌّ
+  /// يُصحَّح — ولا يُنتظَر لذلك إصدارٌ في المتجر.
+  List<PrayerLocation> _locations = const [];
+  List<NamedOption> _methods = const [];
+  List<NamedOption> _madhabs = const [];
+
+  List<PrayerLocation> get prayerLocations => _locations;
+  List<NamedOption> get calcMethods => _methods;
+  List<NamedOption> get madhabs => _madhabs;
+
+  Future<void> fetchAlarmOptions() async {
+    if (_locations.isNotEmpty) return;
+    try {
+      final res = await _api.get('/ai/wake-calls/options', requiresAuth: true);
+      if (res['success'] != true) return;
+      final data = Map<String, dynamic>.from(res['data'] as Map);
+      _locations = (data['locations'] as List? ?? const [])
+          .map((e) => PrayerLocation.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      _methods = (data['methods'] as List? ?? const [])
+          .map((e) => NamedOption.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      _madhabs = (data['madhabs'] as List? ?? const [])
+          .map((e) => NamedOption.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      notifyListeners();
+    } catch (_) {
+      // تعذّرُ الجلب لا يُعرَض: الشاشةُ تعرض «ساعةً محدّدة» وحدها حينئذٍ
+    }
+  }
+
   /// جدولةُ منبّه. وفارقُ التوقيت يُؤخذ من ساعة الجهاز نفسها: الخادم
   /// قد يكون في قارّةٍ أخرى، فلو قيس عليه لرنّ هاتفُ الفجر ظهراً.
+  ///
+  /// و`mode` وجهُه: `prayer` يحسب الخادمُ وقتَه كلَّ يومٍ من الموقع،
+  /// و`fixed` ساعةٌ كتبها بيده لغرضٍ آخر.
   Future<bool> addAlarm({
     required String phoneNumber,
     required String time,
     String prayer = 'fajr',
+    String mode = 'fixed',
+    String label = '',
+    double? latitude,
+    double? longitude,
+    String cityLabel = '',
+    String method = 'jordan',
+    String madhab = 'shafi',
+    int offsetMinutes = 0,
     List<String> days = const [],
     int retryMinutes = 10,
     int retryEveryMinutes = 2,
@@ -305,6 +349,14 @@ class AiProvider with ChangeNotifier {
         'phoneNumber': phoneNumber,
         'time': time,
         'prayer': prayer,
+        'mode': mode,
+        'label': label,
+        if (latitude != null) 'latitude': latitude,
+        if (longitude != null) 'longitude': longitude,
+        'cityLabel': cityLabel,
+        'method': method,
+        'madhab': madhab,
+        'offsetMinutes': offsetMinutes,
         'days': days,
         'retryMinutes': retryMinutes,
         'retryEveryMinutes': retryEveryMinutes,

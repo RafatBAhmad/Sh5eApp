@@ -9,9 +9,13 @@ import '../../widgets/common.dart';
 
 /// منبّهُ الصلاة بالاتصال الهاتفي.
 ///
-/// **ولا تُحسب أوقاتُ الصلاة هنا**: حسابُها يحتاج موقعاً وطريقةَ حسابٍ
-/// تختلف بها المذاهب والبلدان، وخطؤها في الفجر ليس هيّناً. فيختار
-/// صاحبُه الوقت بيده ويُسمّيه باسم الصلاة.
+/// وللمنبّه وجهان: أن يَحسب الخادمُ وقتَ الصلاة كلَّ يومٍ من موقع صاحبه
+/// (فالعصرُ يتقدّم ويتأخّر)، أو ساعةٌ يكتبها بيده لغرضٍ آخر.
+///
+/// **والحسابُ في الخادم لا هنا**: الدورةُ التي تُطلق المكالمة تجري هناك
+/// كلَّ دقيقة، ولو حُسب هنا لَلزم أن يُرسله الهاتفُ كلَّ ليلة — ومن أغلق
+/// هاتفه ليلةً فاته الفجر. والساعةُ المعروضة (`todayTime`) هي التي
+/// حسبها الخادمُ نفسُه، فلا يختلف ما يراه عمّا يرنّ.
 class WakeCallsScreen extends StatefulWidget {
   const WakeCallsScreen({super.key});
 
@@ -29,7 +33,10 @@ class _WakeCallsScreenState extends State<WakeCallsScreen> {
   }
 
   Future<void> _load() async {
-    await context.read<AiProvider>().fetchAlarms();
+    final provider = context.read<AiProvider>();
+    // والمدنُ تُجلَب مع المنبّهات لا عند فتح النموذج: نموذجٌ يُفتَح على
+    // قائمةٍ فارغةٍ ثم تمتلئ تحت الإصبع يُربك
+    await Future.wait([provider.fetchAlarms(), provider.fetchAlarmOptions()]);
     if (mounted) setState(() => _loading = false);
   }
 
@@ -66,7 +73,7 @@ class _WakeCallsScreenState extends State<WakeCallsScreen> {
     final ok = await showConfirmDialog(
       context,
       title: 'حذف المنبّه',
-      message: 'هل تريد حذف منبّه ${alarm.prayerLabel} (${alarm.time})؟',
+      message: 'هل تريد حذف منبّه ${alarm.prayerLabel} (${alarm.displayTime})؟',
       confirmText: 'حذف',
       isDestructive: true,
     );
@@ -158,8 +165,9 @@ class _WakeCallsScreenState extends State<WakeCallsScreen> {
                       )),
                 const SizedBox(height: 12),
                 Text(
-                  'أوقاتُ الصلاة تختارها بنفسك — التطبيق لا يحسبها، '
-                  'فحسابُها يختلف بالموقع والمذهب.',
+                  'وقتُ الصلاة يُحسب كلَّ يومٍ من موقعك — والساعةُ المعروضة '
+                  'هي ساعةُ اليوم. ويبقى لك أن تضبط منبّهاً بساعةٍ ثابتة '
+                  'لغرضٍ آخر.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 11, color: Colors.grey[600]),
                 ),
@@ -196,14 +204,33 @@ class _AlarmCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Text(alarm.time,
+                Text(alarm.displayTime,
                     style: const TextStyle(
                         fontSize: 24, fontWeight: FontWeight.bold)),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(alarm.prayerLabel,
-                      style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.bold)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(alarm.prayerLabel,
+                          style: const TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.bold)),
+                      // ويُقال صراحةً إنّ الوقت محسوب: بدونها يظنّ صاحبُه
+                      // الساعةَ ثابتةً فيقلق حين يجدها تبدّلت غداً
+                      if (alarm.isComputed)
+                        Row(
+                          children: [
+                            Icon(Icons.auto_awesome,
+                                size: 11, color: AppTheme.successColor),
+                            const SizedBox(width: 3),
+                            Text('وقتُ اليوم — محسوب',
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    color: AppTheme.successColor)),
+                          ],
+                        ),
+                    ],
+                  ),
                 ),
                 Switch(value: alarm.isActive, onChanged: onToggle),
                 IconButton(
@@ -213,6 +240,9 @@ class _AlarmCard extends StatelessWidget {
                 ),
               ],
             ),
+            Text(alarm.sourceLabel,
+                style: TextStyle(fontSize: 11, color: Colors.grey[700])),
+            const SizedBox(height: 2),
             Text(alarm.daysLabel,
                 style: TextStyle(fontSize: 12, color: Colors.grey[700])),
             const SizedBox(height: 2),
@@ -253,25 +283,41 @@ class _AlarmForm extends StatefulWidget {
 
 class _AlarmFormState extends State<_AlarmForm> {
   final _phoneC = TextEditingController();
+  final _labelC = TextEditingController();
+
+  /// `prayer`: يحسب الخادمُ وقتَه كلَّ يوم. `fixed`: ساعةٌ بيده.
+  String _mode = 'prayer';
   String _prayer = 'fajr';
   TimeOfDay _time = const TimeOfDay(hour: 4, minute: 30);
+  PrayerLocation? _location;
+  String _method = 'jordan';
+  String _madhab = 'shafi';
+  int _offsetMinutes = 0;
   final Set<String> _days = {};
   int _retryMinutes = 10;
   int _retryEvery = 2;
   bool _saving = false;
+
+  /// الصلواتُ التي لها وقتٌ محسوب — و«تذكير» ليست منها
+  static const _computable = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
 
   @override
   void initState() {
     super.initState();
     // رقمُ الحساب افتراضاً — وأكثرُ الناس يريده هو
     _phoneC.text = context.read<AuthProvider>().user?.phoneNumber ?? '';
+    // ومن تعذّر عليه جلبُ المدن لا يُحبَس: تبقى الساعةُ الثابتة
+    if (context.read<AiProvider>().prayerLocations.isEmpty) _mode = 'fixed';
   }
 
   @override
   void dispose() {
     _phoneC.dispose();
+    _labelC.dispose();
     super.dispose();
   }
+
+  bool get _computed => _mode == 'prayer';
 
   String get _timeText =>
       '${_time.hour.toString().padLeft(2, '0')}:'
@@ -282,18 +328,50 @@ class _AlarmFormState extends State<_AlarmForm> {
     if (picked != null) setState(() => _time = picked);
   }
 
+  /// اختيارُ المدينة — وطريقةُ بلدها تُقترَح معها ويبقى له تبديلُها
+  Future<void> _pickCity() async {
+    final picked = await showModalBottomSheet<PrayerLocation>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _CityPicker(
+        locations: context.read<AiProvider>().prayerLocations,
+      ),
+    );
+    if (picked != null) {
+      setState(() {
+        _location = picked;
+        _method = picked.method;
+      });
+    }
+  }
+
   Future<void> _save() async {
     final phone = _phoneC.text.trim();
     if (!RegExp(r'^\+[1-9]\d{6,14}$').hasMatch(phone)) {
       showAppSnackBar(context, 'الرقم بصيغة دولية تبدأ بـ+', isError: true);
       return;
     }
+    // ولا يُحفَظ منبّهٌ محسوبٌ بلا مدينة: يُحفَظ فلا يرنّ ولا يدري صاحبُه
+    if (_computed && _location == null) {
+      showAppSnackBar(context, 'اختر مدينتك ليُحسب وقتُ الصلاة',
+          isError: true);
+      return;
+    }
+
     setState(() => _saving = true);
     final provider = context.read<AiProvider>();
     final ok = await provider.addAlarm(
       phoneNumber: phone,
       time: _timeText,
       prayer: _prayer,
+      mode: _mode,
+      label: _computed ? '' : _labelC.text.trim(),
+      latitude: _computed ? _location?.latitude : null,
+      longitude: _computed ? _location?.longitude : null,
+      cityLabel: _computed ? (_location?.label ?? '') : '',
+      method: _method,
+      madhab: _madhab,
+      offsetMinutes: _computed ? _offsetMinutes : 0,
       days: _days.toList(),
       retryMinutes: _retryMinutes,
       retryEveryMinutes: _retryEvery,
@@ -308,8 +386,27 @@ class _AlarmFormState extends State<_AlarmForm> {
     }
   }
 
+  Widget _sectionTitle(String text) => Align(
+        alignment: Alignment.centerRight,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child:
+              Text(text, style: const TextStyle(fontWeight: FontWeight.bold)),
+        ),
+      );
+
+  /// «قبل الأذان بـ١٥ دقيقة» — أو «عند الأذان»
+  String get _offsetText {
+    if (_offsetMinutes == 0) return 'عند الأذان تماماً';
+    final n = _offsetMinutes.abs();
+    return _offsetMinutes < 0
+        ? 'قبل الأذان بـ$n دقيقة'
+        : 'بعد الأذان بـ$n دقيقة';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final provider = context.watch<AiProvider>();
     return Padding(
       padding: EdgeInsets.only(
           bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -325,16 +422,48 @@ class _AlarmFormState extends State<_AlarmForm> {
                   style:
                       TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
               const SizedBox(height: 16),
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Text('الصلاة:',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
+
+              // وجهُ المنبّه أوّلَ شيء: هو الذي يُبدّل كلَّ ما تحته
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(
+                    value: 'prayer',
+                    icon: Icon(Icons.mosque_outlined, size: 18),
+                    label: Text('وقتُ صلاة'),
+                  ),
+                  ButtonSegment(
+                    value: 'fixed',
+                    icon: Icon(Icons.access_time, size: 18),
+                    label: Text('ساعةٌ محدّدة'),
+                  ),
+                ],
+                selected: {_mode},
+                onSelectionChanged: (v) => setState(() {
+                  _mode = v.first;
+                  // و«تذكير» لا وقتَ لها يُحسب، فلا تبقى مختارةً في وجه
+                  // الحساب — اختيارٌ لا يظهر في الأزرار يُحيّر صاحبَه
+                  if (_mode == 'prayer' && _prayer == 'custom') {
+                    _prayer = 'fajr';
+                  }
+                }),
               ),
               const SizedBox(height: 6),
+              Text(
+                _computed
+                    ? 'يَحسب الوقتَ كلَّ يومٍ من موقعك — فالعصرُ يتقدّم '
+                        'ويتأخّر، ولا تكتبه بيدك.'
+                    : 'ساعةٌ ثابتةٌ لا تتبدّل — للسحور أو وِردٍ أو دواء.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Colors.grey[700]),
+              ),
+              const SizedBox(height: 14),
+
+              _sectionTitle(_computed ? 'الصلاة:' : 'نصُّ المكالمة:'),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: WakeCall.prayerNames.entries
+                    .where((e) => !_computed || _computable.contains(e.key))
                     .map((e) => ChoiceChip(
                           label: Text(e.value),
                           selected: _prayer == e.key,
@@ -343,19 +472,107 @@ class _AlarmFormState extends State<_AlarmForm> {
                     .toList(),
               ),
               const SizedBox(height: 14),
-              InkWell(
-                onTap: _pickTime,
-                child: InputDecorator(
-                  decoration: const InputDecoration(
-                    labelText: 'وقت الاتصال',
-                    prefixIcon: Icon(Icons.access_time),
+
+              if (_computed) ...[
+                InkWell(
+                  onTap: provider.prayerLocations.isEmpty ? null : _pickCity,
+                  child: InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'المدينة',
+                      prefixIcon: Icon(Icons.location_city),
+                    ),
+                    child: Text(
+                      _location?.label ?? 'اختر مدينتك',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: _location == null ? Colors.grey : null,
+                      ),
+                    ),
                   ),
-                  child: Text(_timeText,
-                      style: const TextStyle(
-                          fontSize: 18, fontWeight: FontWeight.bold)),
                 ),
-              ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _method,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'طريقة الحساب',
+                    prefixIcon: Icon(Icons.calculate_outlined),
+                  ),
+                  items: provider.calcMethods
+                      .map((m) => DropdownMenuItem(
+                            value: m.key,
+                            child: Text(m.label,
+                                style: const TextStyle(fontSize: 13),
+                                overflow: TextOverflow.ellipsis),
+                          ))
+                      .toList(),
+                  onChanged: (v) => setState(() => _method = v ?? _method),
+                ),
+                const SizedBox(height: 12),
+                // والفرقُ بين المذهبين في العصر قريبٌ من ساعة، فلا يُخفى
+                DropdownButtonFormField<String>(
+                  initialValue: _madhab,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'العصر على مذهب',
+                    prefixIcon: Icon(Icons.schedule),
+                  ),
+                  items: provider.madhabs
+                      .map((m) => DropdownMenuItem(
+                            value: m.key,
+                            child: Text(m.label,
+                                style: const TextStyle(fontSize: 13),
+                                overflow: TextOverflow.ellipsis),
+                          ))
+                      .toList(),
+                  onChanged: (v) => setState(() => _madhab = v ?? _madhab),
+                ),
+                const SizedBox(height: 14),
+                _sectionTitle('متى يتّصل؟ $_offsetText'),
+                Slider(
+                  value: _offsetMinutes.toDouble(),
+                  min: -60,
+                  max: 60,
+                  divisions: 24,
+                  label: '$_offsetMinutes',
+                  onChanged: (v) =>
+                      setState(() => _offsetMinutes = v.round()),
+                ),
+              ] else ...[
+                InkWell(
+                  onTap: _pickTime,
+                  child: InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'وقت الاتصال',
+                      prefixIcon: Icon(Icons.access_time),
+                    ),
+                    child: Text(_timeText,
+                        style: const TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // واسمُ المنبّه يُقال في المكالمة: «هذا تذكيرُك» لا يُعرَف
+                // منها لماذا قام
+                TextField(
+                  controller: _labelC,
+                  maxLength: 40,
+                  decoration: const InputDecoration(
+                    labelText: 'اسمُ المنبّه (يُقال في المكالمة)',
+                    hintText: 'السحور',
+                    prefixIcon: Icon(Icons.label_outline),
+                    counterText: '',
+                  ),
+                  // ومن سمّى منبّهه صار «تذكيراً» لا صلاة: الاسمُ هو الذي
+                  // يُقال في المكالمة، فلا يُقال معه «حان وقت صلاة الفجر»
+                  onChanged: (v) => setState(() {
+                    if (v.trim().isNotEmpty) _prayer = 'custom';
+                  }),
+                ),
+              ],
               const SizedBox(height: 12),
+
               TextField(
                 controller: _phoneC,
                 keyboardType: TextInputType.phone,
@@ -367,12 +584,7 @@ class _AlarmFormState extends State<_AlarmForm> {
                 ),
               ),
               const SizedBox(height: 14),
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Text('الأيام (اتركها فارغة لكل يوم):',
-                    style: TextStyle(fontWeight: FontWeight.bold)),
-              ),
-              const SizedBox(height: 6),
+              _sectionTitle('الأيام (اتركها فارغة لكل يوم):'),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
@@ -425,6 +637,87 @@ class _AlarmFormState extends State<_AlarmForm> {
                           child: CircularProgressIndicator(strokeWidth: 2))
                       : const Text('جدولة', style: TextStyle(fontSize: 16)),
                 ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// منتقي المدينة — بمرشّحٍ بالاسم.
+///
+/// وبلا مرشّحٍ لا يُنتفَع بقائمةٍ من سبعين مدينة: يمرّ صاحبُها بإصبعه
+/// دقيقةً ليجد بلده.
+class _CityPicker extends StatefulWidget {
+  final List<PrayerLocation> locations;
+
+  const _CityPicker({required this.locations});
+
+  @override
+  State<_CityPicker> createState() => _CityPickerState();
+}
+
+class _CityPickerState extends State<_CityPicker> {
+  final _queryC = TextEditingController();
+
+  @override
+  void dispose() {
+    _queryC.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _queryC.text.trim();
+    final shown = q.isEmpty
+        ? widget.locations
+        : widget.locations
+            .where((l) => l.city.contains(q) || l.country.contains(q))
+            .toList();
+
+    return Padding(
+      padding:
+          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.75,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: TextField(
+                  controller: _queryC,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    hintText: 'ابحث عن مدينتك',
+                    prefixIcon: Icon(Icons.search),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              Expanded(
+                child: shown.isEmpty
+                    ? const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'لا مدينةَ بهذا الاسم — اختر أقربَ مدينةٍ إليك، '
+                            'والفرقُ بين المتجاورتين دقيقةٌ أو دقيقتان.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: shown.length,
+                        itemBuilder: (_, i) => ListTile(
+                          title: Text(shown[i].city),
+                          subtitle: Text(shown[i].country,
+                              style: const TextStyle(fontSize: 12)),
+                          onTap: () => Navigator.pop(context, shown[i]),
+                        ),
+                      ),
               ),
             ],
           ),

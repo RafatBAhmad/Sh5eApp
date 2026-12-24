@@ -101,6 +101,147 @@ describe('منبّه الصلاة بالاتصال', () => {
     });
   });
 
+  /**
+   * **الحسابُ التلقائي** — وهو ما طُلب: «ينبّهني على العصر، هو يعرف متى
+   * العصر، لا أنا أعطيه الوقت».
+   */
+  describe('حساب وقت الصلاة من الموقع', () => {
+    // رام الله — والعصرُ فيها يوم ٢٤ كانون الأول ١٤:٢٣ بتوقيتها (+٢)
+    const inRamallah = (over = {}) => ({
+      mode: 'prayer',
+      prayer: 'asr',
+      latitude: 31.9038,
+      longitude: 35.2034,
+      cityLabel: 'رام الله، فلسطين',
+      utcOffsetMinutes: 120,
+      ...over
+    });
+
+    it('تُقبل الجدولةُ بلا ساعةٍ يكتبها بيده', async () => {
+      await giveAccess(fx.student.id);
+      const res = await auth(request(app).post('/api/ai/wake-calls'), fx.student)
+        .send({ phoneNumber: '+970590000009', ...inRamallah() });
+
+      expect(res.statusCode).toBe(201);
+      expect(res.body.data.mode).toBe('prayer');
+      // وتُرسَل ساعةُ اليوم محسوبةً — الحسابُ الذي يُطلِق هو الذي يُعرَض
+      expect(res.body.data.todayTime).toMatch(/^\d{2}:\d{2}$/);
+    });
+
+    it('ويرنّ حين يحين العصرُ عنده لا حين تبلغ ساعةٌ مكتوبة', async () => {
+      await giveAccess(fx.student.id);
+      await schedule(fx.student, inRamallah());
+
+      // ١٤:٢٣ عنده (+٢) = ١٢:٢٣ بتوقيت UTC، يوم ٢٤ كانون الأول ٢٠٢٦
+      expect((await startDueAlarms(new Date('2026-12-24T11:00:00Z'))).started)
+        .toBe(0);
+      expect((await startDueAlarms(new Date('2026-12-24T12:23:00Z'))).started)
+        .toBe(1);
+    });
+
+    /**
+     * وهذا هو مقصودُ الميزة كلِّها: أن يختلف الوقتُ باختلاف اليوم من غير
+     * أن يمسّ صاحبُه شيئاً.
+     */
+    it('ويتبدّل وقتُه بتبدّل اليوم بلا تعديلٍ منه', async () => {
+      await giveAccess(fx.student.id);
+      await schedule(fx.student, inRamallah());
+
+      // عصرُ الحادي والعشرين من حزيران عنده (+٣) = ١٥:٤٥ تقريباً
+      expect((await startDueAlarms(new Date('2026-12-24T12:23:00Z'))).started)
+        .toBe(1);
+      await WakeCall.updateOne(
+        { user: fx.student.id },
+        { $set: { 'current.day': null, utcOffsetMinutes: 180 } }
+      );
+      // ولا يرنّ في حزيران على وقت كانون الأول
+      expect((await startDueAlarms(new Date('2026-06-21T12:23:00Z'))).started)
+        .toBe(0);
+    });
+
+    it('والإزاحةُ تُقدّمه عن الأذان ليتوضّأ', async () => {
+      await giveAccess(fx.student.id);
+      await schedule(fx.student, inRamallah({ prayer: 'fajr', offsetMinutes: -15 }));
+
+      // فجرُ رام الله ٠٥:٠٩ عنده، وقبله بربع ساعةٍ ٠٤:٥٤ = ٠٢:٥٤ UTC
+      expect((await startDueAlarms(new Date('2026-12-24T03:09:00Z'))).started)
+        .toBe(0);
+      expect((await startDueAlarms(new Date('2026-12-24T02:54:00Z'))).started)
+        .toBe(1);
+    });
+
+    it('ومنبّهٌ محسوبٌ بلا موقعٍ يُردّ عند الجدولة لا يوم الفجر', async () => {
+      await giveAccess(fx.student.id);
+      const res = await auth(request(app).post('/api/ai/wake-calls'), fx.student)
+        .send({
+          phoneNumber: '+970590000009',
+          mode: 'prayer',
+          prayer: 'asr',
+          utcOffsetMinutes: 120
+        });
+      expect(res.statusCode).toBe(400);
+      expect(res.body.message).toContain('مدينتك');
+    });
+
+    it('و«تذكير» لا وقتَ لها يُحسب فتُردّ', async () => {
+      await giveAccess(fx.student.id);
+      const res = await auth(request(app).post('/api/ai/wake-calls'), fx.student)
+        .send({ phoneNumber: '+970590000009', ...inRamallah({ prayer: 'custom' }) });
+      expect(res.statusCode).toBe(400);
+    });
+
+    it('ولا يُحسب وقتُ منبّهٍ بساعةٍ مكتوبة ولو كان له موقع', async () => {
+      await giveAccess(fx.student.id);
+      await schedule(fx.student, {
+        prayer: 'asr',
+        time: '04:30',
+        utcOffsetMinutes: 180,
+        latitude: 31.9038,
+        longitude: 35.2034
+      });
+      // ٤:٣٠ عنده كما كُتبت، لا عصرُ رام الله
+      const res = await startDueAlarms(new Date('2026-12-24T01:30:00Z'));
+      expect(res.started).toBe(1);
+    });
+
+    it('والمدنُ والطرائقُ تُجلَب من الخادم لا من التطبيق', async () => {
+      const res = await auth(
+        request(app).get('/api/ai/wake-calls/options'), fx.student
+      );
+      expect(res.statusCode).toBe(200);
+      expect(res.body.data.locations.length).toBeGreaterThan(20);
+      expect(res.body.data.methods.map((m) => m.key)).toContain('jordan');
+      expect(res.body.data.madhabs.map((m) => m.key)).toContain('hanafi');
+    });
+  });
+
+  /**
+   * **منبّهٌ لغرضٍ آخر** — ساعةٌ بيده واسمٌ يُقال في المكالمة.
+   */
+  describe('منبّهٌ بساعةٍ محدّدة لغرضٍ آخر', () => {
+    it('يُسمّى باسمه ويُقال اسمُه في المكالمة', async () => {
+      await giveAccess(fx.student.id);
+      const res = await schedule(fx.student, {
+        prayer: 'custom',
+        time: '03:10',
+        label: 'السحور'
+      });
+      expect(res.statusCode).toBe(201);
+      expect(res.body.data.label).toBe('السحور');
+
+      const xml = require('../src/services/voiceCall')
+        .wakeTwiml({ prayer: 'custom', name: 'رأفت', label: 'السحور' });
+      expect(xml).toContain('السحور');
+    });
+
+    it('واسمٌ فيه محرفُ XML يُهرَّب ولا يكسر المستند', async () => {
+      const xml = require('../src/services/voiceCall')
+        .wakeTwiml({ prayer: 'custom', label: 'الوِرد & الدعاء' });
+      expect(xml).toContain('&amp;');
+      expect(xml).not.toContain('د & ا');
+    });
+  });
+
   describe('الملكية', () => {
     let alarmId;
 

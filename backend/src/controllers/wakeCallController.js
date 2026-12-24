@@ -7,9 +7,45 @@ const {
   confirmTwiml,
   isConfigured
 } = require('../services/voiceCall');
+const {
+  METHODS,
+  MADHAB_LABELS,
+  localMinutesOfPrayer,
+  formatMinutes
+} = require('../services/prayerTimes');
+const { LOCATIONS } = require('../data/prayerLocations');
 
 /** أقصى ما يجدوله عضوٌ واحد — خمسُ صلواتٍ وزيادة */
 const MAX_PER_USER = 10;
+
+/**
+ * ساعةُ رنين المنبّه اليوم — محسوبةً إن كان وجهُه `prayer`.
+ *
+ * **وتُحسب في الخادم وتُرسَل للعرض**، ولا تُترك للتطبيق: الحسابُ الذي
+ * يُطلِق المكالمة واحدٌ هو الذي يُعرَض على صاحبه. ولو حسبه التطبيقُ
+ * بمكتبةٍ أخرى لَرأى ٤:٣٠ ورنّ هاتفُه ٤:٣٣، فلا يدري أيُّهما الصواب.
+ *
+ * ويومُ الحساب يومُ صاحبه هو — يُؤخذ من فارق توقيته لا من يوم الخادم.
+ */
+function todayTimeOf(alarm) {
+  if (!WakeCall.canCompute(alarm)) return alarm.time || null;
+  const offset = Number(alarm.utcOffsetMinutes) || 0;
+  const localDate = new Date(Date.now() + offset * 60000)
+    .toISOString().slice(0, 10);
+  return formatMinutes(localMinutesOfPrayer({
+    prayer: alarm.prayer,
+    latitude: alarm.location.latitude,
+    longitude: alarm.location.longitude,
+    localDate,
+    utcOffsetMinutes: offset,
+    method: alarm.method,
+    madhab: alarm.madhab,
+    offsetMinutes: alarm.offsetMinutes || 0
+  }));
+}
+
+/** ما يُسنَد إلى كل منبّهٍ قبل إرساله — ساعةُ اليوم المحسوبة */
+const withToday = (alarm) => ({ ...alarm, todayTime: todayTimeOf(alarm) });
 
 // @desc    منبّهاتي
 // @route   GET /api/ai/wake-calls
@@ -22,7 +58,7 @@ exports.list = async (req, res) => {
     res.status(200).json({
       success: true,
       data: {
-        alarms,
+        alarms: alarms.map(withToday),
         // تُعرَض الميزةُ معطّلةً إن لم يُهيّأ الاتصال، فلا يجدول أحدٌ
         // منبّهاً لا يرنّ
         voiceReady: isConfigured()
@@ -48,11 +84,50 @@ exports.create = async (req, res) => {
     }
 
     const b = req.body || {};
+    const mode = WakeCall.MODES.includes(b.mode) ? b.mode : 'fixed';
+    const prayer = WakeCall.PRAYERS.includes(b.prayer) ? b.prayer : 'fajr';
+
+    /**
+     * منبّهٌ يُحسب وقتُه ولا موقعَ له لا يرنّ أبداً — فيُردّ عند الجدولة
+     * لا يوم الفجر. وكذلك `custom`: ليست صلاةً فلا وقتَ لها يُحسب.
+     */
+    if (mode === 'prayer') {
+      if (prayer === 'custom') {
+        return res.status(400).json({
+          success: false,
+          message: 'اختر صلاةً ليُحسب وقتُها، أو ساعةً محدّدةً للتذكير'
+        });
+      }
+      if (!Number.isFinite(Number(b.latitude))
+        || !Number.isFinite(Number(b.longitude))) {
+        return res.status(400).json({
+          success: false,
+          message: 'اختر مدينتك ليُحسب وقتُ الصلاة'
+        });
+      }
+    }
+
     const alarm = await WakeCall.create({
       user: req.user._id,
       phoneNumber: String(b.phoneNumber).trim(),
-      prayer: WakeCall.PRAYERS.includes(b.prayer) ? b.prayer : 'fajr',
-      time: String(b.time).trim(),
+      prayer,
+      mode,
+      // ساعةٌ لا تُقرأ في وجه الحساب، وتبقى محفوظةً إن عاد إلى `fixed`
+      time: mode === 'prayer'
+        ? (String(b.time || '').trim() || '00:00')
+        : String(b.time).trim(),
+      label: String(b.label || '').trim().slice(0, 40),
+      location: mode === 'prayer'
+        ? {
+          latitude: Number(b.latitude),
+          longitude: Number(b.longitude),
+          cityLabel: String(b.cityLabel || '').trim().slice(0, 60)
+        }
+        : { latitude: null, longitude: null, cityLabel: '' },
+      method: METHODS[b.method] ? b.method : 'jordan',
+      madhab: b.madhab === 'hanafi' ? 'hanafi' : 'shafi',
+      offsetMinutes:
+        Math.max(-120, Math.min(120, Number(b.offsetMinutes) || 0)),
       utcOffsetMinutes: Number(b.utcOffsetMinutes) || 0,
       days: Array.isArray(b.days)
         ? b.days.filter((d) => WakeCall.DAYS.includes(d))
@@ -74,7 +149,11 @@ exports.create = async (req, res) => {
       });
     }
 
-    res.status(201).json({ success: true, message: 'تمّت الجدولة', data: alarm });
+    res.status(201).json({
+      success: true,
+      message: 'تمّت الجدولة',
+      data: withToday(alarm.toObject())
+    });
   } catch (error) {
     if (error.name === 'ValidationError') {
       return res.status(400).json({
@@ -108,6 +187,27 @@ exports.update = async (req, res) => {
     if (b.prayer !== undefined && WakeCall.PRAYERS.includes(b.prayer)) {
       alarm.prayer = b.prayer;
     }
+    if (b.mode !== undefined && WakeCall.MODES.includes(b.mode)) {
+      alarm.mode = b.mode;
+    }
+    if (b.label !== undefined) {
+      alarm.label = String(b.label).trim().slice(0, 40);
+    }
+    if (b.latitude !== undefined && b.longitude !== undefined) {
+      alarm.location.latitude = Number(b.latitude);
+      alarm.location.longitude = Number(b.longitude);
+    }
+    if (b.cityLabel !== undefined) {
+      alarm.location.cityLabel = String(b.cityLabel).trim().slice(0, 60);
+    }
+    if (b.method !== undefined && METHODS[b.method]) alarm.method = b.method;
+    if (b.madhab !== undefined && ['shafi', 'hanafi'].includes(b.madhab)) {
+      alarm.madhab = b.madhab;
+    }
+    if (b.offsetMinutes !== undefined) {
+      alarm.offsetMinutes =
+        Math.max(-120, Math.min(120, Number(b.offsetMinutes) || 0));
+    }
     if (b.utcOffsetMinutes !== undefined) {
       alarm.utcOffsetMinutes = Number(b.utcOffsetMinutes) || 0;
     }
@@ -124,8 +224,22 @@ exports.update = async (req, res) => {
     }
     if (b.isActive !== undefined) alarm.isActive = !!b.isActive;
 
+    // ولا يُترك منبّهٌ محسوبٌ بلا موقع: يُحفَظ فلا يرنّ ولا يدري صاحبُه
+    if (alarm.mode === 'prayer' && !WakeCall.canCompute(alarm)) {
+      return res.status(400).json({
+        success: false,
+        message: alarm.prayer === 'custom'
+          ? 'اختر صلاةً ليُحسب وقتُها، أو ساعةً محدّدةً للتذكير'
+          : 'اختر مدينتك ليُحسب وقتُ الصلاة'
+      });
+    }
+
     await alarm.save();
-    res.status(200).json({ success: true, message: 'تم الحفظ', data: alarm });
+    res.status(200).json({
+      success: true,
+      message: 'تم الحفظ',
+      data: withToday(alarm.toObject())
+    });
   } catch (error) {
     if (error.name === 'ValidationError') {
       return res.status(400).json({
@@ -183,6 +297,30 @@ exports.markAwake = async (req, res) => {
   }
 };
 
+// @desc    مُدُنُ الحساب وطرائقُه — ليختار منها صاحبُه
+// @route   GET /api/ai/wake-calls/options
+// @access  Private
+//
+// **وفي الخادم لا في التطبيق**، كجدول القرّاء: مدينةٌ تُزاد وإحداثيٌّ
+// يُصحَّح وطريقةٌ تتبدّل في بلد — ولا يُنتظَر لذلك إصدارٌ في المتجر.
+exports.options = async (req, res) => {
+  try {
+    res.status(200).json({
+      success: true,
+      data: {
+        locations: LOCATIONS,
+        methods: Object.entries(METHODS)
+          .map(([key, m]) => ({ key, label: m.label })),
+        madhabs: Object.entries(MADHAB_LABELS)
+          .map(([key, label]) => ({ key, label }))
+      }
+    });
+  } catch (error) {
+    logger.error('Error in wake call options:', { error: error.message });
+    res.status(500).json({ success: false, message: 'تعذّر جلب المدن' });
+  }
+};
+
 // ===== ما يطلبه Twilio =====
 
 /** ردٌّ صوتيّ فارغ يُنهي المكالمة — يُستعمل عند كل حالٍ لا نصّ لها */
@@ -209,14 +347,16 @@ exports.twiml = async (req, res) => {
     if (!twilioGuard(req, res)) return;
 
     const alarm = await WakeCall.findById(req.params.id)
-      .select('user prayer').lean();
+      .select('user prayer label').lean();
     if (!alarm) return res.type('text/xml').send(HANGUP);
 
     const user = await User.findById(alarm.user).select('name').lean();
     // الاسمُ الأول وحده: «يا محمد» أدفأ من «يا محمد أديب عثمان الأحمد»
     const first = String(user?.name || '').trim().split(/\s+/)[0] || '';
 
-    res.type('text/xml').send(wakeTwiml({ prayer: alarm.prayer, name: first }));
+    res.type('text/xml').send(
+      wakeTwiml({ prayer: alarm.prayer, name: first, label: alarm.label })
+    );
   } catch (error) {
     logger.error('Error in twiml:', { error: error.message });
     res.type('text/xml').send(HANGUP);
