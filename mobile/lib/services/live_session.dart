@@ -704,7 +704,14 @@ class LiveSession with ChangeNotifier {
     final paused = _voiceSinceCut &&
         voiceAt != null &&
         now.difference(voiceAt) >= _pause;
-    final long = _voiceSinceCut && now.difference(_cutAt) >= _maxTurn;
+    // **وحدُّ الطول لا يُعلَّق على سماع صوت.**
+    //
+    // فعتبةُ RMS ظنٌّ في علوّ الصوت: ميكروفونٌ خافتٌ أو طالبٌ يُسِرُّ
+    // بالتلاوة لا يبلغ ٠٫٠٢ قطّ، فلا يُقطَع دورٌ أبداً، فلا يصل من
+    // التفريغ حرفٌ، فلا يُقاطَع ولا يُرى في «أسمعك» شيءٌ — ويعود
+    // العطبُ الذي أُصلح كأنّ شيئاً لم يكن، ولا دليلَ عليه في الشاشة.
+    // فيُقطَع الدورُ كلَّ اثنتي عشرةَ ثانيةً على كلّ حال.
+    final long = now.difference(_cutAt) >= _maxTurn;
     if (!paused && !long) return;
 
     _voiceSinceCut = false;
