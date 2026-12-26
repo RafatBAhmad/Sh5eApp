@@ -670,8 +670,10 @@ class LiveSession with ChangeNotifier {
     }
 
     try {
+      // ولا `const` هنا: التكبيرُ يتبع الوضع، والوضعُ لا يُعرَف
+      // قبل التشغيل
       final stream = await _recorder!.startStream(
-        const RecordConfig(
+        RecordConfig(
           encoder: AudioEncoder.pcm16bits,
           sampleRate: micRate,
           numChannels: 1,
