@@ -204,7 +204,7 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('التسميع الفوري')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        padding: padSafeBottom(context, const EdgeInsets.fromLTRB(16, 16, 16, 28)),
         children: [
           const Text(
             'اختر ما ستتلوه من المصحف — آيةً أو مقطعاً — ثم اقرأه، '

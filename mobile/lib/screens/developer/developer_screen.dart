@@ -97,7 +97,7 @@ class _OverviewTab extends StatelessWidget {
           onRefresh: provider.fetchOverview,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(12),
+            padding: padSafeBottom(context, const EdgeInsets.all(12)),
             children: [
               Row(children: [
                 Expanded(child: StatCard(title: 'الدور', value: '${o['institutes'] ?? 0}', icon: Icons.mosque_outlined, color: AppTheme.primaryColor)),

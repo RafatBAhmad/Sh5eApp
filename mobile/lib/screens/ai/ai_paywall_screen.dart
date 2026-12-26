@@ -64,7 +64,7 @@ class _AiPaywallScreenState extends State<AiPaywallScreen> {
             onRefresh: provider.fetchStatus,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+              padding: padSafeBottom(context, const EdgeInsets.fromLTRB(16, 16, 16, 28)),
               children: [
                 _StatusCard(access: provider.access),
                 const SizedBox(height: 16),

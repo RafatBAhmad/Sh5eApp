@@ -99,7 +99,7 @@ class _PendingApprovalScreenState extends State<PendingApprovalScreen> {
       ),
       body: ResponsiveCenter(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(28, 32, 28, 32),
+          padding: padSafeBottom(context, const EdgeInsets.fromLTRB(28, 32, 28, 32)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

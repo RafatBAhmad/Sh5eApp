@@ -827,7 +827,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
             onRefresh: () => provider.fetchGroupDetails(widget.groupId),
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(12),
+              padding: padSafeBottom(context, const EdgeInsets.all(12)),
               children: [
                 Card(
                   child: Padding(

@@ -105,20 +105,29 @@ class _AyahPickerSheetState extends State<_AyahPickerSheet> {
     final height = MediaQuery.of(context).size.height * 0.85;
     return SizedBox(
       height: height,
-      child: Column(
-        children: [
-          const SizedBox(height: 10),
-          Container(
-            width: 42,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.grey.withValues(alpha: 0.4),
-              borderRadius: BorderRadius.circular(2),
+      // **وزرُّ «اخترتُ» كان يقع تحت شريط تنقّل النظام.**
+      //
+      // و`useSafeArea` في `showModalBottomSheet` لا تتّقي إلّا أعلى
+      // الشاشة — هكذا كُتبت — والقائمةُ هنا عمودٌ آخرُه زرٌّ مثبَّت، لا
+      // يُمرَّر فيُرفع: فيبقى نصفُه مقصوصاً تحت الشريط، يراه صاحبُه
+      // ولا يبلغه. فتُتّقى الحافّةُ السفليّةُ ههنا.
+      child: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 42,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey.withValues(alpha: 0.4),
+                borderRadius: BorderRadius.circular(2),
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
-          Expanded(child: _body()),
-        ],
+            const SizedBox(height: 12),
+            Expanded(child: _body()),
+          ],
+        ),
       ),
     );
   }

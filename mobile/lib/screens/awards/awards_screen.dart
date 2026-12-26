@@ -59,7 +59,7 @@ class _AwardsScreenState extends State<AwardsScreen> {
                   onRefresh: _load,
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.all(12),
+                    padding: padSafeBottom(context, const EdgeInsets.all(12)),
                     children: [_AwardsCard(awards: _awards ?? const {})],
                   ),
                 ),

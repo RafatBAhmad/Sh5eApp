@@ -171,7 +171,7 @@ class _MistakeSheetState extends State<MistakeSheet> {
       maxChildSize: 0.92,
       builder: (context, controller) => ListView(
         controller: controller,
-        padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+        padding: padSafeBottom(context, const EdgeInsets.fromLTRB(18, 10, 18, 24)),
         children: [
           Center(
             child: Container(

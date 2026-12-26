@@ -103,7 +103,7 @@ class _CreatePressFormState extends State<_CreatePressForm> {
   Widget build(BuildContext context) {
     final loading = context.watch<PressProvider>().isLoading;
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: padSafeBottom(context, const EdgeInsets.all(24)),
       child: Form(
         key: _formKey,
         child: Column(

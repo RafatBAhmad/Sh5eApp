@@ -231,7 +231,7 @@ class _FeesScreenState extends State<FeesScreen> {
           : RefreshIndicator(
               onRefresh: () => p.load(),
               child: ListView(
-                padding: const EdgeInsets.all(12),
+                padding: padSafeBottom(context, const EdgeInsets.all(12)),
                 children: [
                   _monthBar(p),
                   const SizedBox(height: 12),

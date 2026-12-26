@@ -124,7 +124,7 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('إشعارات الدار')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: padSafeBottom(context, const EdgeInsets.all(16)),
         children: [
           // تأليف الإشعار
           Card(

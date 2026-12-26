@@ -439,7 +439,7 @@ class _DarSettingsScreenState extends State<DarSettingsScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: padSafeBottom(context, const EdgeInsets.all(16)),
               children: [
                 _timezoneCard(),
                 // إعدادات الفصل

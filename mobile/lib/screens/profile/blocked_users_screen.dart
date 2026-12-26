@@ -94,7 +94,7 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
                   : RefreshIndicator(
                       onRefresh: _load,
                       child: ListView.builder(
-                        padding: const EdgeInsets.all(12),
+                        padding: padSafeBottom(context, const EdgeInsets.all(12)),
                         itemCount: _blocked.length,
                         itemBuilder: (context, i) {
                           final u = _blocked[i];

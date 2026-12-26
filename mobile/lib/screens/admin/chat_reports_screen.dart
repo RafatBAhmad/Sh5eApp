@@ -272,7 +272,7 @@ class _ChatReportsScreenState extends State<ChatReportsScreen> {
                         : RefreshIndicator(
                             onRefresh: _load,
                             child: ListView.builder(
-                              padding: const EdgeInsets.all(12),
+                              padding: padSafeBottom(context, const EdgeInsets.all(12)),
                               itemCount: _reports.length,
                               itemBuilder: (context, i) => _card(_reports[i]),
                             ),

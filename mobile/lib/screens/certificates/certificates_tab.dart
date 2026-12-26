@@ -397,7 +397,7 @@ class _CertificatesTabState extends State<CertificatesTab> {
                     provider.fetchCertificates(status: _statusFilter),
                 child: ListView.builder(
                   physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.only(top: 4, bottom: 24),
+                  padding: padSafeBottom(context, const EdgeInsets.only(top: 4, bottom: 24)),
                   itemCount: provider.certificates.length,
                   itemBuilder: (context, index) {
                     final certificate = provider.certificates[index];

@@ -101,7 +101,7 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
                   onRefresh: _load,
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.all(16),
+                    padding: padSafeBottom(context, const EdgeInsets.all(16)),
                     children: [
                       // ملخص الفترة
                       Row(

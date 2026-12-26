@@ -121,7 +121,7 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
+      padding: padSafeBottom(context, const EdgeInsets.all(16)),
       children: [
         // ===== بطاقة الحالة =====
         Container(
