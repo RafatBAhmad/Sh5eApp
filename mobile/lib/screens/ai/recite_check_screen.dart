@@ -231,6 +231,8 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
               selection: _selection,
               quran: _quran,
               onPick: live ? null : _pickAyahs,
+              // ومن سمّع ليختبر حفظَه فالنصُّ أمام عينه ليس اختباراً
+              canHide: true,
             ),
           const SizedBox(height: 8),
           Align(

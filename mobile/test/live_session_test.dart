@@ -309,4 +309,96 @@ void main() {
       expect(LiveSession.shouldStartPump(high, false), isTrue);
     });
   });
+
+  /// **حدُّ الدور — وهو سببُ البطء الذي شكا منه رأفت.**
+  ///
+  /// نموذجُ التفريغ لا يُخرج نصّاً إلا في آخر الدور، والدورُ بيد
+  /// التطبيق. فإن لم تُكتشَف وقفةٌ لم يُقطَع دورٌ، ولم يصل تفريغٌ،
+  /// ولم يملك المُقرئُ أن يقاطع.
+  group('حدُّ الدور في التسميع', () {
+    test('الوقفةُ تقطع الدورَ وإن قصُر', () {
+      expect(
+        LiveSession.shouldCutTurn(
+          paused: true,
+          sinceCut: const Duration(milliseconds: 600),
+          voicing: false,
+        ),
+        isTrue,
+      );
+    });
+
+    test('ولا يُقطَع دورٌ قصيرٌ بلا وقفة', () {
+      expect(
+        LiveSession.shouldCutTurn(
+          paused: false,
+          sinceCut: const Duration(seconds: 2),
+          voicing: true,
+        ),
+        isFalse,
+      );
+    });
+
+    /// ولو قُطع في وسط الكلمة لَشُطرت شطرين في التفريغ، فحُسبا خطأين
+    /// لم يقعا — فيُنتظَر أوّلُ هدأة
+    test('وطولُ الوصل يُنتظَر به هدأةٌ لا يُقطَع في وسط الكلمة', () {
+      expect(
+        LiveSession.shouldCutTurn(
+          paused: false,
+          sinceCut: const Duration(seconds: 6),
+          voicing: true,
+        ),
+        isFalse,
+      );
+      expect(
+        LiveSession.shouldCutTurn(
+          paused: false,
+          sinceCut: const Duration(seconds: 6),
+          voicing: false,
+        ),
+        isTrue,
+      );
+    });
+
+    test('ولا يُنتظَر إلى ما لا نهاية: يُقطَع ولو لم يسكت', () {
+      expect(
+        LiveSession.shouldCutTurn(
+          paused: false,
+          sinceCut: const Duration(seconds: 12),
+          voicing: true,
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  /// **عتبةُ الكلام تتكيّف — وبغيرها لا تُكتشَف وقفةٌ أصلاً.**
+  ///
+  /// كانت عدداً ثابتاً، والمسجّلُ يعمل بتكبيرٍ تلقائيّ يرفع الصمتَ
+  /// فوقها، فلا وقفةَ ولا تفريغَ حتى يُقطَع الدورُ بحدّ الطول.
+  group('أرضيّةُ الضجيج', () {
+    test('تهبط سريعاً إلى السكون', () {
+      var floor = 0.05;
+      for (var i = 0; i < 20; i++) {
+        floor = LiveSession.nextFloor(floor, 0.002);
+      }
+      expect(floor, lessThan(0.005));
+    });
+
+    test('وترتفع بطيئاً فلا يرفعها صوتُ التلاوة نفسُه', () {
+      var floor = 0.01;
+      // ثانيةٌ من تلاوةٍ عاليةٍ (عشرُ قياساتٍ في الثانية)
+      for (var i = 0; i < 10; i++) {
+        floor = LiveSession.nextFloor(floor, 0.3);
+      }
+      expect(LiveSession.voiceThreshold(floor), lessThan(0.3));
+    });
+
+    test('ولا تهبط العتبةُ تحت حارسها مهما سكن المكان', () {
+      var floor = 0.05;
+      for (var i = 0; i < 200; i++) {
+        floor = LiveSession.nextFloor(floor, 0.0);
+      }
+      expect(LiveSession.voiceThreshold(floor), greaterThan(0.01));
+    });
+  });
 }

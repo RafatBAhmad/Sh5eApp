@@ -783,6 +783,18 @@ function attachGeminiBridge(server, options = {}) {
       const content = frame && frame.serverContent;
       if (!content) return;
 
+      /*
+       * **وانتهاءُ الدور فراغٌ يُفصَل به.**
+       *
+       * نصُّ كلِّ دورٍ يصل وحدَه، وكاشفُ الخطأ يحجز آخرَ كلمةٍ لم تنتهِ
+       * بفراغ (انظر `tail` في `liveCorrector`) — فتلتصق آخرُ كلمةٍ من
+       * هذا الدور بأوّل كلمةٍ من الذي يليه: «الرحيمالكوثر». وتلك
+       * كلمةٌ لا وجودَ لها تُحسَب خطأين: متروكةً وزائدة، وتُزحزح
+       * الموضعَ كلَّه فيضيع التتبّع.
+       */
+      const ends = content.generationComplete === true
+        || content.turnComplete === true;
+
       let text = content.inputTranscription && content.inputTranscription.text;
       if (typeof text !== 'string' || text.length === 0) {
         const parts = content.modelTurn && content.modelTurn.parts;
@@ -790,11 +802,14 @@ function attachGeminiBridge(server, options = {}) {
           ? parts.map((p) => (typeof p.text === 'string' ? p.text : '')).join('')
           : '';
       }
-      if (typeof text !== 'string' || text.length === 0) return;
+      if (typeof text !== 'string' || text.length === 0) {
+        if (!ends) return;
+        text = '';
+      }
 
       let found;
       try {
-        found = corrector.feed(text);
+        found = corrector.feed(ends ? `${text} ` : text);
       } catch (error) {
         // كاشفُ الخطأ لا يُسقِط جلسةً: التسميعُ يمضي والنتيجةُ تُحسَب
         // في آخره كما كانت تُحسَب قبل أن يوجد هذا الباب أصلاً

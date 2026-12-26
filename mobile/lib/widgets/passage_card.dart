@@ -10,15 +10,26 @@ import 'common.dart';
 ///
 /// ويُعرَض النصُّ كاملاً لا اسمُ المقطع وحده: من اختار «الكهف ١–٥» ثم
 /// رأى اسمَها فقط لا يدري أأصاب الموضعَ أم جاوزه، فيبدأ التلاوة على شكّ.
+///
+/// **وفيها زرُّ إخفاء النصّ.** ومن سمّع ليختبر حفظَه فالنصُّ أمام عينه
+/// ليس اختباراً: يقرأ منه ولا يدري أحَفِظ أم قرأ. وكان الإخفاءُ
+/// الوحيدُ أن يغمض عينيه أو يقلب هاتفَه. فيُخفى النصُّ بضغطةٍ ويبقى
+/// اسمُ المقطع وصوتُ القارئ — ويُستأنَف إظهارُه بضغطةٍ أخرى متى عسر
+/// عليه موضع.
 class PassageCard extends StatefulWidget {
   final AyahSelection? selection;
   final QuranTextService quran;
   final VoidCallback? onPick;
 
+  /// أيُعرَض زرُّ الإخفاء؟ — في التسميع نعم، وفي القراءة لا: تلك
+  /// صفحةٌ موضوعُها أن يُقرأ النصُّ لا أن يُحفظ عنه
+  final bool canHide;
+
   const PassageCard({
     required this.selection,
     required this.quran,
     required this.onPick,
+    this.canHide = false,
   });
 
   @override
@@ -28,6 +39,9 @@ class PassageCard extends StatefulWidget {
 class _PassageCardState extends State<PassageCard> {
   final QuranAudioService _audio = QuranAudioService.instance;
   bool _soundBusy = false;
+
+  /// أمخفيٌّ النصُّ الآن؟ — والاختيارُ يبقى ما بقيت الشاشةُ مفتوحة
+  bool _hidden = false;
 
   @override
   void initState() {
@@ -147,23 +161,68 @@ class _PassageCardState extends State<PassageCard> {
                         fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                 ),
+                // والزرُّ يعمل في أثناء التلاوة كما يعمل قبلها: الإخفاءُ
+                // إنّما يُطلَب حين يبدأ التسميع لا قبله
+                if (widget.canHide)
+                  IconButton(
+                    onPressed: () => setState(() => _hidden = !_hidden),
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    tooltip: _hidden ? 'أظهِرِ الآيات' : 'أخفِ الآيات',
+                    icon: Icon(
+                      _hidden ? Icons.visibility_off : Icons.visibility,
+                      size: 18,
+                      color: AppTheme.primaryColor,
+                    ),
+                  ),
+                if (widget.canHide && widget.onPick != null)
+                  const SizedBox(width: 10),
                 if (widget.onPick != null)
                   const Icon(Icons.edit, size: 16, color: Colors.grey),
               ],
             ),
             const SizedBox(height: 10),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 220),
-              child: SingleChildScrollView(
-                child: Text(
-                  widget.quran
-                      .display(selection.surah, selection.from, selection.to),
-                  textAlign: TextAlign.center,
-                  textDirection: TextDirection.rtl,
-                  style: const TextStyle(fontSize: 19, height: 2.1),
+            if (_hidden)
+              // ولا يُترَك موضعُ النصّ فراغاً: من أخفاه يحتاج أن يعرف
+              // أنه مخفيٌّ لا أنّ المقطعَ لم يُحمَّل
+              InkWell(
+                onTap: () => setState(() => _hidden = false),
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 26),
+                  child: Column(
+                    children: [
+                      Icon(Icons.visibility_off,
+                          size: 22, color: Colors.grey[500]),
+                      const SizedBox(height: 8),
+                      Text(
+                        'الآياتُ مخفيّة — اقرأْ من حفظك',
+                        style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'اضغط لإظهارها',
+                        style: TextStyle(fontSize: 11.5, color: Colors.grey[500]),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 220),
+                child: SingleChildScrollView(
+                  child: Text(
+                    widget.quran
+                        .display(selection.surah, selection.from, selection.to),
+                    textAlign: TextAlign.center,
+                    textDirection: TextDirection.rtl,
+                    style: const TextStyle(fontSize: 19, height: 2.1),
+                  ),
                 ),
               ),
-            ),
             // أزرارُ السماع تظهر إن جاء جدولُ القرّاء، وتغيب إن تعذّر —
             // ولا يُعرَض زرٌّ لا يعمل
             if (_audio.reciter != null) ...[

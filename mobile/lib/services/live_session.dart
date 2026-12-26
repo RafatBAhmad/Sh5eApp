@@ -313,6 +313,9 @@ class LiveSession with ChangeNotifier {
     _watching = 0;
     _voiceAt = null;
     _voiceSinceCut = false;
+    _voicingNow = false;
+    // وأرضيّةُ الضجيج تُستأنف لكلّ جلسة: المكانُ يتبدّل بين تلاوةٍ وأخرى
+    _floor = 0.01;
     _cutAt = DateTime.now();
     _closed = false;
     _heard.clear();
@@ -526,6 +529,16 @@ class LiveSession with ChangeNotifier {
       _appendSaid(output['text'] as String);
     }
 
+    // **وحدُّ الدور فراغٌ في النصّ.**
+    //
+    // نصُّ كلِّ دورٍ يصل وحدَه، وكان يُلصَق بالذي قبله كما هو — فتندمج
+    // آخرُ كلمةٍ في الدور بأوّل كلمةٍ في الذي يليه: «الرحيمالكوثر».
+    // وكلمةٌ ملتصقةٌ تُحسَب خطأً مرّتين: متروكةٌ وزائدة. فيُفصَل.
+    if (content['generationComplete'] == true
+        || content['turnComplete'] == true) {
+      _separate();
+    }
+
     if (content['turnComplete'] == true) {
       // انتهى ما سيأتي، فيُدفَع الباقي ولو كان دون عتبة التجميع —
       // وبلا هذا يبقى ردٌّ قصيرٌ في الطابور لا يُسمَع أبداً
@@ -536,6 +549,15 @@ class LiveSession with ChangeNotifier {
         _finalWait!.complete();
       }
       if (_phase == LivePhase.speaking) _setPhase(LivePhase.listening);
+    }
+  }
+
+  /// فراغٌ يُفصَل به دورٌ عن دور — ولا يُكرَّر ولا يُبدأ به.
+  void _separate() {
+    for (final buffer in [_heard, _said]) {
+      final text = buffer.toString();
+      if (text.isEmpty || text.endsWith(' ') || text.endsWith('\n')) continue;
+      buffer.write(' ');
     }
   }
 
@@ -657,7 +679,13 @@ class LiveSession with ChangeNotifier {
           // يتكلّم، فيسمع كلامَه، فيظنّ الطالبَ قاطعه، فيسكت
           echoCancel: true,
           noiseSuppress: true,
-          autoGain: true,
+          // **والتكبيرُ التلقائيُّ يُطفأ في التسميع.**
+          //
+          // هو يرفع الداخلَ حتى يبلغ مستوىً صالحاً، فيرفع الصمتَ معه
+          // — فلا يبقى في الموجة فرقٌ بين الوقفة والتلاوة، ولا
+          // تُكتشَف وقفةٌ تُقطَع عندها دورٌ، ولا يصل التفريغ. وأمّا
+          // المحادثةُ فلا وقفاتٍ تُقاس فيها، والرفعُ فيها نافع.
+          autoGain: mode == LiveMode.talk,
         ),
       );
       _micSub = stream.listen(_onMicChunk, onError: (_) {});
@@ -678,14 +706,47 @@ class LiveSession with ChangeNotifier {
   /// متى قُطع الدورُ آخرَ مرّة؟
   DateTime _cutAt = DateTime.now();
 
-  /// عتبةُ الكلام من جذر متوسّط المربّعات — ما دونها صمتٌ أو ضجيج
-  static const double _voiceRms = 0.02;
+  /// أدنى ما يُعَدُّ كلاماً مهما هبط ضجيجُ المكان — حارسٌ أسفلُ لا عتبة.
+  ///
+  /// فالعتبةُ الحقيقيّةُ متكيّفة (انظر [_floor])، ولولا هذا الحارس
+  /// لَانحدرت في غرفةٍ ساكنةٍ حتى يصير أنينُ الهواء كلاماً.
+  static const double _minVoiceRms = 0.012;
 
-  /// وقفةٌ بهذا الطول تُعَدُّ انتهاءَ عبارة
-  static const Duration _pause = Duration(milliseconds: 700);
+  /// أرضيّةُ الضجيج كما تُقاس من المكان نفسِه — **وبها عُرف الصمتُ أصلاً.**
+  ///
+  /// كانت العتبةُ عدداً ثابتاً (٠٫٠٢)، وكان المسجّلُ يعمل بتكبيرٍ
+  /// تلقائيّ (`autoGain`) يرفع كلَّ ما يدخل حتى يبلغ مستوىً صالحاً —
+  /// **فيرتفع الصمتُ نفسُه فوق العتبة**. فلا تُكتشَف وقفةٌ قطّ، ولا
+  /// يُقطَع دورٌ إلا بحدّ الطول، فلا يصل التفريغُ إلا كلَّ اثنتي عشرةَ
+  /// ثانية. وهو عينُ ما شكا منه رأفت: «بطيءٌ في تحويل الصوت كلمات».
+  ///
+  /// فأُطفئ التكبيرُ في التسميع، وصارت العتبةُ تتبع أهدأَ ما يُسمَع في
+  /// المكان: تهبط سريعاً إلى السكون وترتفع بطيئاً، فلا يرفعها نَفَسُ
+  /// التلاوة نفسُه.
+  double _floor = 0.01;
 
-  /// وكلامٌ متّصلٌ بهذا الطول يُقطَع ولو لم يقف صاحبُه
-  static const Duration _maxTurn = Duration(seconds: 12);
+  /// عتبةُ الكلام الآن: ضِعفا أرضيّة الضجيج، ولا تقلّ عن الحارس
+  double get _voiceRms => voiceThreshold(_floor);
+
+  /// وقفةٌ بهذا الطول تُعَدُّ انتهاءَ عبارة.
+  ///
+  /// وهي وقفةُ القارئ على رأس الآية — وتُقاس بأقصرَ منها عمداً: ما
+  /// بين نَفَسين في التلاوة المرتَّلة أقلُّ من نصف ثانيةٍ كثيراً، ومن
+  /// انتظر الطويلَ منها لم يُفرَّغ له شيءٌ حتى يفرغ من المقطع كلِّه.
+  static const Duration _pause = Duration(milliseconds: 420);
+
+  /// وكلامٌ متّصلٌ بهذا الطول يُقطَع عند أوّل هدأةٍ تقع بعده
+  static const Duration _maxTurn = Duration(seconds: 5);
+
+  /// وهذا سقفٌ لا يُنتظَر عنده شيء: يُقطَع ولو في وسط الكلمة.
+  ///
+  /// **والفرقُ بين الحدّين ليس زينة**: القطعُ في وسط كلمةٍ يشطرها
+  /// شطرين في التفريغ، فيُحسَبان خطأين لم يقعا. فيُنتظَر أوّلُ هدأةٍ
+  /// بعد الخمس، ولا يُنتظَر إلى ما لا نهاية.
+  static const Duration _hardTurn = Duration(seconds: 9);
+
+  /// أكان آخرُ ما قِيس كلاماً؟ — به يُعرَف موضعُ القطع الآمن
+  bool _voicingNow = false;
 
   /// **التفريغُ لا يصل إلّا في آخر الدور**، والدورُ هنا بيدنا.
   ///
@@ -706,18 +767,55 @@ class LiveSession with ChangeNotifier {
         now.difference(voiceAt) >= _pause;
     // **وحدُّ الطول لا يُعلَّق على سماع صوت.**
     //
-    // فعتبةُ RMS ظنٌّ في علوّ الصوت: ميكروفونٌ خافتٌ أو طالبٌ يُسِرُّ
-    // بالتلاوة لا يبلغ ٠٫٠٢ قطّ، فلا يُقطَع دورٌ أبداً، فلا يصل من
+    // فعتبةُ الصوت ظنٌّ مهما تكيّفت: طالبٌ يُسِرُّ بالتلاوة في مكانٍ
+    // ضاجٍّ قد لا يبلغها قطّ، فلا يُقطَع دورٌ أبداً، فلا يصل من
     // التفريغ حرفٌ، فلا يُقاطَع ولا يُرى في «أسمعك» شيءٌ — ويعود
     // العطبُ الذي أُصلح كأنّ شيئاً لم يكن، ولا دليلَ عليه في الشاشة.
-    // فيُقطَع الدورُ كلَّ اثنتي عشرةَ ثانيةً على كلّ حال.
-    final long = now.difference(_cutAt) >= _maxTurn;
-    if (!paused && !long) return;
+    //
+    // فيُقطَع على كلّ حال: عند أوّل هدأةٍ بعد [_maxTurn]، وبلا هدأةٍ
+    // عند [_hardTurn].
+    if (!shouldCutTurn(
+      paused: paused,
+      sinceCut: now.difference(_cutAt),
+      voicing: _voicingNow,
+    )) {
+      return;
+    }
 
     _voiceSinceCut = false;
     _cutAt = now;
     _send({'sh5e': 'segment'});
   }
+
+  /// أيُقطَع الدورُ الآن؟ — حسابٌ خالصٌ أُفرد ليُختبَر بلا ميكروفون.
+  ///
+  /// وثلاثةُ أبوابٍ له: وقفةُ الطالب، وطولُ الوصل مع هدأةٍ تقع، وطولٌ
+  /// لا يُنتظَر بعده شيء. وخطؤه لا يرمي استثناءً ولا يُرى في الشاشة:
+  /// يبطُؤ التفريغُ وحدَه، أو تُشطَر كلمةٌ شطرين.
+  @visibleForTesting
+  static bool shouldCutTurn({
+    required bool paused,
+    required Duration sinceCut,
+    required bool voicing,
+  }) {
+    if (paused) return true;
+    if (sinceCut >= _hardTurn) return true;
+    return sinceCut >= _maxTurn && !voicing;
+  }
+
+  /// أرضيّةُ الضجيج بعد هذه القياسة — تهبط سريعاً وترتفع بطيئاً.
+  ///
+  /// وأُفردت لتُختبَر: سرعةُ الهبوط وبطءُ الصعود هما كلُّ الفرق بين
+  /// عتبةٍ تتبع سكونَ الغرفة وأخرى يرفعها نَفَسُ التلاوة نفسُه.
+  @visibleForTesting
+  static double nextFloor(double floor, double rms) => rms < floor
+      ? floor * 0.7 + rms * 0.3
+      : floor * 0.995 + rms * 0.005;
+
+  /// عتبةُ الكلام عند أرضيّةٍ بعينها
+  @visibleForTesting
+  static double voiceThreshold(double floor) =>
+      math.max(_minVoiceRms, floor * 2.5);
 
   void _onMicChunk(Uint8List chunk) {
     if (_closed) return;
@@ -768,7 +866,11 @@ class LiveSession with ChangeNotifier {
     }
     final rms = math.sqrt(sum / counted);
     // به يُعرَف الكلامُ من الصمت، فتُقطَع الأدوارُ عند الوقفات
-    if (rms >= _voiceRms) {
+    // أرضيّةُ الضجيج قبل الحكم: تهبط سريعاً وترتفع بطيئاً، فتتبع
+    // أهدأَ ما في المكان لا متوسّطَ ما فيه
+    _floor = nextFloor(_floor, rms);
+    _voicingNow = rms >= _voiceRms;
+    if (_voicingNow) {
       _voiceAt = DateTime.now();
       _voiceSinceCut = true;
     }
