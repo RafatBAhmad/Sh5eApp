@@ -469,6 +469,8 @@ class LiveSession with ChangeNotifier {
             expected: '${msg['expected'] ?? ''}',
             said: msg['said'] is String ? msg['said'] as String : null,
             index: msg['index'] is int ? msg['index'] as int : 0,
+            word: msg['word'] is String ? msg['word'] as String : '',
+            rule: msg['rule'] is String ? msg['rule'] as String : '',
           );
           notifyListeners();
         }
@@ -1059,10 +1061,12 @@ class LiveSession with ChangeNotifier {
 /// يُقابَل نصُّ التفريغ بنصّ المصحف كلمةً بكلمة، ولا يُقاطَع على كلمةٍ
 /// حتى تُؤكَّد بما بعدها.
 class LiveCorrection {
-  /// 'missed' كلمةٌ تُركت، أو 'wrong' كلمةٌ أُبدلت بغيرها
+  /// 'missed' كلمةٌ تُركت، أو 'wrong' كلمةٌ أُبدلت بغيرها، أو
+  /// 'elsewhere' تلاوةٌ من غير المقطع، أو **'haraka'** حركةٌ أو حرفٌ
+  /// لم يُنطَق كما كُتب — وهذه وحدَها من محرّك التجويد لا من النصّ
   final String kind;
 
-  /// الكلمةُ الصوابُ بالرسم العثماني
+  /// الكلمةُ الصوابُ بالرسم العثماني — وفي الحركة: الفونيمُ المنتظَر
   final String expected;
 
   /// ما قاله الطالبُ مكانَها، و`null` في المتروكة
@@ -1071,12 +1075,24 @@ class LiveCorrection {
   /// موضعُ الكلمة من المقطع المختار
   final int index;
 
+  /// الكلمةُ التي وقع فيها خطأُ الحركة بالرسم العثماني — وفارغةٌ في
+  /// أخطاء النصّ: هي نفسُها [expected] هناك
+  final String word;
+
+  /// اسمُ الحكم إن كان للخطأ حكمٌ يُسمّى
+  final String rule;
+
   const LiveCorrection({
     required this.kind,
     required this.expected,
     required this.said,
     required this.index,
+    this.word = '',
+    this.rule = '',
   });
 
   bool get isMissed => kind == 'missed';
+
+  /// أهذا خطأُ نطقٍ لا خطأُ نصّ؟ — يُعرَض عرضاً آخر
+  bool get isHaraka => kind == 'haraka';
 }
