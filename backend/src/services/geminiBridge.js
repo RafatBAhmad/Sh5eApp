@@ -2,6 +2,8 @@ const WebSocket = require('ws');
 const jwt = require('jsonwebtoken');
 const logger = require('../utils/logger');
 const { createCorrector } = require('../utils/liveCorrector');
+const { createHarakaWatcher } = require('../utils/liveHaraka');
+const muaalem = require('./muaalemService');
 const {
   checkEntitlement,
   chargeSeconds,
@@ -230,6 +232,25 @@ function buildSetup(mode) {
       ...(recite ? {} : { outputAudioTranscription: {} })
     }
   };
+}
+
+/**
+ * عيّناتُ الصوت من إطار `realtimeInput` — أو فراغٌ إن لم يكن فيه صوت.
+ *
+ * **ولا يُفكَّك JSON لكلّ قطعة**: القِطَعُ تأتي عشرَ مرّاتٍ في الثانية
+ * لكلّ جلسة، وما نريده منها حقلٌ واحد. فيُقتَطَع بمطابقةٍ على النصّ،
+ * وما لم يُطابِقْ فليس قطعةَ صوتٍ أصلاً.
+ *
+ * @param {Buffer|string} data
+ * @returns {Buffer}
+ */
+function pcmOf(data) {
+  const text = String(data);
+  const at = text.indexOf('"data"');
+  if (at < 0) return Buffer.alloc(0);
+  const match = /"data"\s*:\s*"([A-Za-z0-9+/=]*)"/.exec(text.slice(at));
+  if (!match || !match[1]) return Buffer.alloc(0);
+  return Buffer.from(match[1], 'base64');
 }
 
 /**
@@ -643,6 +664,7 @@ function attachGeminiBridge(server, options = {}) {
       if (closed) return;
       closed = true;
       if (meter) clearInterval(meter);
+      haraka?.close();
       // لا تُحذَف إلا إن كانت هي هذه: جلسةٌ أحدثُ حلّت محلَّها، وحذفُها
       // هنا يترك الجديدةَ بلا قيدٍ فتُفتح ثالثةٌ إلى جانبها
       if (live.get(key) === client) live.delete(key);
@@ -755,6 +777,16 @@ function attachGeminiBridge(server, options = {}) {
     let corrector = null;
 
     /**
+     * سامعُ الحركة — ويُنشَأ مع المقطع إن كانت خدمةُ التجويد مضبوطة.
+     *
+     * **والحركةُ لا تُرى في نصٍّ بلا تشكيل**، فلا سبيل إليها من
+     * التفريغ. فيُرسَل الصوتُ نفسُه إلى `quran-muaalem` عند كلّ وقفة
+     * (انظر `liveHaraka`). وإن لم يُضبَط `MUAALEM_URL` بقي البابُ
+     * كما كان: مقاطعةٌ على الكلمات وحدَها، ولا شيءَ ينكسر.
+     */
+    let haraka = null;
+
+    /**
      * ما سمعه النموذجُ من الطالب يُعرَض على المُقرئ قبل أن يُنسى.
      *
      * ولا يُفكَّك JSON إلا في التسميع ومع وجود مقطع: ردُّ المحادثة
@@ -783,6 +815,18 @@ function attachGeminiBridge(server, options = {}) {
       const content = frame && frame.serverContent;
       if (!content) return;
 
+      /*
+       * **وانتهاءُ الدور فراغٌ يُفصَل به.**
+       *
+       * نصُّ كلِّ دورٍ يصل وحدَه، وكاشفُ الخطأ يحجز آخرَ كلمةٍ لم تنتهِ
+       * بفراغ (انظر `tail` في `liveCorrector`) — فتلتصق آخرُ كلمةٍ من
+       * هذا الدور بأوّل كلمةٍ من الذي يليه: «الرحيمالكوثر». وتلك
+       * كلمةٌ لا وجودَ لها تُحسَب خطأين: متروكةً وزائدة، وتُزحزح
+       * الموضعَ كلَّه فيضيع التتبّع.
+       */
+      const ends = content.generationComplete === true
+        || content.turnComplete === true;
+
       let text = content.inputTranscription && content.inputTranscription.text;
       if (typeof text !== 'string' || text.length === 0) {
         const parts = content.modelTurn && content.modelTurn.parts;
@@ -790,11 +834,14 @@ function attachGeminiBridge(server, options = {}) {
           ? parts.map((p) => (typeof p.text === 'string' ? p.text : '')).join('')
           : '';
       }
-      if (typeof text !== 'string' || text.length === 0) return;
+      if (typeof text !== 'string' || text.length === 0) {
+        if (!ends) return;
+        text = '';
+      }
 
       let found;
       try {
-        found = corrector.feed(text);
+        found = corrector.feed(ends ? `${text} ` : text);
       } catch (error) {
         // كاشفُ الخطأ لا يُسقِط جلسةً: التسميعُ يمضي والنتيجةُ تُحسَب
         // في آخره كما كانت تُحسَب قبل أن يوجد هذا الباب أصلاً
@@ -894,6 +941,9 @@ function attachGeminiBridge(server, options = {}) {
           upstream.send(JSON.stringify({
             realtimeInput: { activityStart: {} }
           }));
+          // ووقفتُه حدُّ مقطعٍ للحركة كما هي حدُّ دورٍ للتفريغ: هما
+          // موضعٌ واحد، فلا يُقاس مرّتين
+          haraka?.cut();
           return;
         }
         if (what === 'expect') {
@@ -910,6 +960,27 @@ function attachGeminiBridge(server, options = {}) {
           } catch (_) {
             corrector = null;
           }
+          haraka?.close();
+          haraka = corrector && muaalem.configured()
+            ? createHarakaWatcher({
+              analyze: (input) => muaalem.correctRecitation(input),
+              onError: (one) => say(client, 'correct', {
+                kind: 'haraka',
+                index: corrector ? corrector.position : 0,
+                expected: one.expected,
+                said: one.said,
+                word: one.word,
+                rule: one.rule,
+                position: corrector ? corrector.position : 0,
+                total: corrector ? corrector.total : 0
+              }),
+              // وسقوطُ التحليل لا يُقطَع به تسميعٌ ولا يُقال للطالب:
+              // المقاطعةُ على الكلمات ماضيةٌ، وهذه زيادةٌ عليها
+              onFail: (error) => logger.warn('live haraka failed', {
+                error: scrub(error.message)
+              })
+            })
+            : null;
           // ويُقال للتطبيق إنّ المقطعَ وصل: من رأى «المُقرئ يتابعك»
           // عرف أنه يُسمَع، ومن لم يرَها عرف أنّ العطلَ قبل التلاوة
           // لا فيها — ولا يُترَك هذا يُستنتَج من صمت.
@@ -918,8 +989,10 @@ function attachGeminiBridge(server, options = {}) {
         }
         if (what === 'end') {
           upstream.send(JSON.stringify({ realtimeInput: { activityEnd: {} } }));
+          haraka?.cut();
           return;
         }
+        if (haraka) haraka.feed(pcmOf(data));
       }
       upstream.send(data, { binary: isBinary });
     });
@@ -941,6 +1014,7 @@ module.exports = {
   authorize,
   buildSetup,
   reciteFrame,
+  pcmOf,
   TICK_SECONDS,
   maxSessionSeconds,
   SYSTEM_PROMPT,

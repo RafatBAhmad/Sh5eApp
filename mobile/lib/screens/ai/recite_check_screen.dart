@@ -231,6 +231,8 @@ class _ReciteCheckScreenState extends State<ReciteCheckScreen> {
               selection: _selection,
               quran: _quran,
               onPick: live ? null : _pickAyahs,
+              // ومن سمّع ليختبر حفظَه فالنصُّ أمام عينه ليس اختباراً
+              canHide: true,
             ),
           const SizedBox(height: 8),
           Align(
@@ -398,6 +400,9 @@ class _CorrectionCardState extends State<_CorrectionCard> {
                 switch (correction.kind) {
                   'elsewhere' => 'لستَ في المقطع الذي اخترت',
                   'missed' => 'تركتَ كلمة',
+                  // والحركةُ تُسمّى باسمها: الكلمةُ صوابٌ ونطقُها ليس
+                  // كذلك، فلو قيل «ليست هكذا» ظنّ أنه قرأ غيرَها
+                  'haraka' => 'الحركةُ ليست هكذا',
                   _ => 'ليست هكذا',
                 },
                 style: TextStyle(
@@ -419,14 +424,41 @@ class _CorrectionCardState extends State<_CorrectionCard> {
           Align(
             alignment: Alignment.center,
             child: Text(
-              correction.expected,
+              // في خطأ الحركة الكبيرُ هو **الكلمة**: هي صوابٌ وإنما
+              // نطقُها ليس كذلك، فلا يُكبَّر فونيمٌ مجرّدٌ لا يعرفه
+              correction.isHaraka && correction.word.isNotEmpty
+                  ? correction.word
+                  : correction.expected,
               textDirection: TextDirection.rtl,
               style: const TextStyle(
                   fontSize: 26, height: 1.9, fontWeight: FontWeight.bold),
             ),
           ),
+          if (correction.isHaraka) ...[
+            if (correction.rule.isNotEmpty)
+              Align(
+                alignment: Alignment.center,
+                child: Text(
+                  correction.rule,
+                  textDirection: TextDirection.rtl,
+                  style: TextStyle(fontSize: 13, color: Colors.grey[700]),
+                ),
+              ),
+            if (correction.expected.isNotEmpty)
+              Align(
+                alignment: Alignment.center,
+                child: Text(
+                  correction.said == null || correction.said!.isEmpty
+                      ? 'المنتظَر: ${correction.expected}'
+                      : 'المنتظَر: ${correction.expected} — وقلتَ: '
+                          '${correction.said}',
+                  textDirection: TextDirection.rtl,
+                  style: TextStyle(fontSize: 14, color: Colors.grey[700]),
+                ),
+              ),
+          ]
           // ما قاله مكانها، مشطوباً: يرى الصوابَ وزلّتَه معاً
-          if (correction.said != null)
+          else if (correction.said != null)
             Align(
               alignment: Alignment.center,
               child: Text(
